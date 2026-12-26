@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Laser-Heal starts with three short steps when no file is added. It offers your open drawing only when that drawing has something to clean, and says how many things. The plan rules and choices use plain words, for example "Remove tiny loose bits" and "Hold loose inner parts with small bridges", in all 13 languages. The gap tip now says that longer gaps are closed only when that closes a shape. F1 Help explains the new steps.
 
 - Laser-Heal says under "Apply plan to drawing" what it does with your drawing, and next to Save that Save only writes new laser files. After Apply on a single file the studio steps aside with "Back" and "Close the studio", as it does with several files. If you close the drawing that held the result, the file is no longer shown as applied.
 - Laser Studio remembers your Laser-Heal settings on this computer, and Default settings brings them back. A plan rule that also sets a field under Rules & Output now says so, both in the plan and next to the field. A damaged or old saved setting gives the defaults.

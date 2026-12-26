@@ -1082,7 +1082,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Funzione Preview: un piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio che trova polvere, piccole aperture, microfori, tagli doppi, angoli ultra-acuti, curve troppo dettagliate, fessure sottili e isole libere, mostra per ogni regola i rilevamenti, il valore consigliato e il tuo valore, e applica il piano al disegno in un solo passo di Annulla.",
+      "summary": "Funzione Preview: un piano nello studio Illustrator → Laser, basato sulla larghezza di taglio del laser (kerf), che trova pezzetti sciolti, piccoli spazi aperti, fori troppo piccoli da tagliare, linee disegnate due volte, punte molto acute, curve con troppi punti, fessure sottili e parti interne sciolte. Ogni regola mostra cosa ha trovato, il valore consigliato e il tuo valore, e il risultato entra nel disegno in un solo passo di Annulla.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1097,12 +1097,13 @@
       ],
       "steps": [
         "Laser-Heal è una funzione Preview: attiva Impostazioni → Mostra funzioni in anteprima / sperimentali. Poi apri Output → Laser-Heal (sotto Esporta DXF) o Strumenti → Illustrator → Laser, oppure digita LASERHEAL. Il piano d’azione compare in Illustrator → Laser Studio, sotto l’elenco dei file.",
-        "Leggi il piano d’azione Laser-Heal sotto l’elenco dei file. Imposta la larghezza di taglio (kerf, di solito 0,1–0,3 mm): ogni regola ne ricava un valore consigliato. Ogni regola mostra quanti punti ha rilevato, il valore consigliato e Il tuo valore: togli la spunta per saltare una regola o inserisci un valore tuo. Il disegno non cambia ancora.",
-        "Il preset imposta anche le spunte Laser-Heal corrispondenti; i valori di aperture, curve e ponticelli si modificano nel piano.",
-        "Fai clic su Applica piano al disegno per sostituire l’area di disegno attiva con layer CUT/SCORE/ENGRAVE puliti in un solo passo di annullamento (Ctrl+Z): la vista si adatta al risultato. Un file aggiunto viene posizionato accanto al disegno esistente; con più file lo studio si fa da parte per farti controllare il risultato e Torna riporta il lotto. Oppure fai clic su Salva per esportare DXF R12, DXF R2000 o SVG 1:1 mm pronti per il laser (singolo file o ZIP batch + report CSV/JSON)."
+        "Senza file, lo studio mostra tre brevi passi. Se il disegno aperto ha qualcosa da pulire, propone Pulisci il disegno aperto. Altrimenti aggiungi il tuo file con + Aggiungi file… (.ai, .svg, .pdf, .dxf, .dwg) o trascinalo sull’elenco.",
+        "Leggi il piano sotto l’elenco dei file. Imposta la larghezza di taglio (kerf, di solito 0,1–0,3 mm): ogni regola ne ricava un valore consigliato. Ogni regola mostra quanti punti ha trovato, la raccomandazione e Il tuo valore — togli la spunta per saltare una regola o scrivi un tuo valore. Il disegno non cambia ancora. Ctrl+Z nello studio annulla l’ultima modifica al piano, un passo alla volta, e non tocca mai il disegno.",
+        "La preimpostazione imposta anche le spunte corrispondenti nel piano; i valori di spazi, curve e ponti si modificano nel piano. Quando una regola del piano imposta anche un campo in Regole e output, lo dicono entrambi i punti. Le tue impostazioni restano per la prossima volta su questo computer; Impostazioni predefinite riporta i valori iniziali.",
+        "Fai clic su Applica piano al disegno per mettere il risultato nel disegno come layer CUT/SCORE/ENGRAVE in un solo passo di Annulla (Ctrl+Z) — la vista ingrandisce il risultato. Un file aggiunto viene messo accanto al disegno esistente. Lo studio si fa da parte per farti controllare il risultato: Torna a… riporta lo studio, Chiudi lo studio termina. Oppure fai clic su Salva per scrivere nuovi file laser — DXF R12, DXF R2000 o SVG 1:1 mm (un file, o uno ZIP + report CSV/JSON per più file) — senza cambiare il disegno."
       ],
       "tips": [
-        "Regole Laser-Heal: elimina micro-tratti e polvere, chiudi piccole aperture, rimuovi micro-fori non tagliabili, rimuovi doppi tagli e sovrapposizioni, smussa angoli ultra acuti (< 20°) e micro-intagli su contorni a lati dritti, leviga curve troppo dettagliate, trasforma le fessure dritte sottili in una linea SCORE e aggiungi ponticelli stencil alle isole interne libere. Fai clic su un numero in Rilevati per andare ai punti."
+        "Le regole: togliere pezzetti sciolti, chiudere piccoli spazi aperti, togliere fori troppo piccoli da tagliare, togliere linee disegnate due volte o sopra altre, arrotondare punte molto acute (sotto 20°) e piccole tacche sui contorni a lati dritti, lisciare curve con troppi punti, trasformare fessure dritte sottili in una linea SCORE e tenere le parti interne sciolte con piccoli ponti. Fai clic su un numero in Rilevati per ingrandire quei punti. Cosa significano i numeri? spiega ogni numero della panoramica."
       ]
     },
     "dxf-laser-cleanup": {

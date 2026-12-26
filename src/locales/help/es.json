@@ -1091,7 +1091,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Plan de acción según el ancho de corte en el Estudio Illustrator → Láser (LASERHEAL)",
-      "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Illustrator → Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y su valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",
+      "summary": "Función Preview: un plan en el estudio Illustrator → Láser, basado en el ancho de corte de su láser (kerf), que encuentra trocitos sueltos, huecos pequeños, agujeros demasiado pequeños para cortar, líneas dibujadas dos veces, puntas muy agudas, curvas con demasiados puntos, ranuras finas y piezas interiores sueltas. Cada regla muestra lo que encontró, el valor recomendado y su valor, y el resultado entra en su dibujo en un solo paso de Deshacer.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1106,12 +1106,13 @@
       ],
       "steps": [
         "Laser-Heal es una función Preview: activa Ajustes → Mostrar funciones preliminares / experimentales. Después abre Salida → Laser-Heal (debajo de Exportar DXF) o Herramientas → Illustrator → Láser, o escribe LASERHEAL. El plan de acción aparece en el Estudio Illustrator → Láser, debajo de la lista de archivos.",
-        "Lea el plan de acción Laser-Heal bajo la lista de archivos. Indique el ancho de corte (kerf, normalmente 0,1–0,3 mm): cada regla obtiene de él un valor recomendado. Cada regla muestra cuántos puntos encontró, la recomendación y Su valor; desmarque una regla para omitirla o escriba su propio valor. El dibujo todavía no cambia.",
-        "El preajuste también marca las reglas Laser-Heal correspondientes; los valores de huecos, curvas y puentes se editan en el plan.",
-        "Pulse Aplicar plan al dibujo para sustituir el lienzo activo por capas CUT/SCORE/ENGRAVE limpias en un solo paso de deshacer (Ctrl+Z); la vista hace zoom al resultado. Un archivo añadido se coloca junto al dibujo existente; con varios archivos el estudio se aparta para que compruebe el resultado y Volver recupera el lote. O pulse Guardar para exportar DXF R12, DXF R2000 o SVG 1:1 mm listos para láser (un archivo o ZIP por lotes + informe CSV/JSON)."
+        "Sin archivos, el estudio muestra tres pasos cortos. Si su dibujo abierto tiene algo que limpiar, ofrece Limpiar el dibujo abierto. Si no, añada su archivo con + Añadir archivos… (.ai, .svg, .pdf, .dxf, .dwg) o arrástrelo a la lista.",
+        "Lea el plan bajo la lista de archivos. Indique el ancho de corte (kerf, normalmente 0,1–0,3 mm): cada regla obtiene de él un valor recomendado. Cada regla muestra cuántos puntos encontró, la recomendación y Su valor — desmarque una regla para omitirla o escriba su propio valor. El dibujo aún no cambia. Ctrl+Z en el estudio deshace su último cambio en el plan, paso a paso, y nunca toca el dibujo.",
+        "El preajuste también marca las casillas correspondientes del plan; los valores de huecos, curvas y puentes se editan en el plan. Cuando una regla del plan también fija un campo en Reglas y salida, ambos lugares lo indican. Sus ajustes se guardan para la próxima vez en este equipo; Ajustes predeterminados recupera los valores iniciales.",
+        "Pulse Aplicar plan al dibujo para poner el resultado en su dibujo como capas CUT/SCORE/ENGRAVE en un solo paso de Deshacer (Ctrl+Z) — la vista se acerca al resultado. Un archivo que añadió se coloca junto al dibujo existente. El estudio se aparta para que pueda revisar el resultado: Volver a… trae de vuelta el estudio, Cerrar el estudio termina. O pulse Guardar para escribir nuevos archivos láser — DXF R12, DXF R2000 o SVG 1:1 mm (un archivo, o un ZIP + informe CSV/JSON para varios) — sin cambiar su dibujo."
       ],
       "tips": [
-        "Reglas Laser-Heal: borrar microtrazos y polvo, cerrar huecos pequeños, quitar microagujeros que no se pueden cortar, quitar cortes dobles y solapes, romper esquinas ultra agudas (< 20°) y micromuescas en contornos de lados rectos, suavizar curvas sobredetalladas, pasar ranuras rectas finas a una línea SCORE y añadir puentes de plantilla a islas interiores sueltas. Haga clic en un número de Hallados para ir a esos puntos."
+        "Las reglas: quitar trocitos sueltos, cerrar huecos pequeños, quitar agujeros demasiado pequeños para cortar, quitar líneas dibujadas dos veces o encima de otras, redondear puntas muy agudas (menos de 20°) y muescas diminutas en contornos de lados rectos, suavizar curvas con demasiados puntos, convertir ranuras rectas finas en una línea SCORE y sujetar piezas interiores sueltas con pequeños puentes. Pulse un número en Hallados para acercarse a esos puntos. ¿Qué significan los números? explica cada número del resumen."
       ]
     },
     "dxf-laser-cleanup": {

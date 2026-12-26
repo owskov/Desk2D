@@ -1135,7 +1135,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — handlingsplan ud fra snitbredden i Illustrator → Laser-studiet (LASERHEAL)",
-      "summary": "Preview-funktion: en handlingsplan ud fra snitbredden i Illustrator → Laser-studiet, der finder støv, små gab, mikro-huller, dobbelt-snit, ultra-spidse hjørner, overdetaljerede kurver, tynde spalter og løse øer, viser fund, anbefalet værdi og din værdi for hver regel og udfører planen på tegningen i ét Fortryd-trin.",
+      "summary": "Preview-funktion: en plan i Illustrator → Laser-studiet ud fra laserens snitbredde (kerf), der finder små løse stumper, små gab, huller der er for små til at skære, linjer tegnet to gange, meget spidse hjørner, kurver med for mange punkter, tynde spalter og løse indre dele. Hver regel viser, hvad den fandt, den anbefalede værdi og din værdi, og resultatet kommer ind i tegningen i ét Fortryd-trin.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1150,12 +1150,13 @@
       ],
       "steps": [
         "Laser-Heal er en Preview-funktion: slå Indstillinger → Vis Preview / Eksperimentelle funktioner til. Åbn derefter fanen Eksport → Laser-Heal (under Eksportér DXF) eller Værktøjer → Illustrator → Laser, eller skriv LASERHEAL. Handlingsplanen vises i Illustrator → Laser-studiet under fillisten.",
-        "Læs Laser-Heal-handlingsplanen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke.",
-        "Forudindstillingen sætter også de tilsvarende flueben i Laser-Heal-planen; gab-, kurve- og brobredder redigeres i planen.",
-        "Klik Udfør på tegningen for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning; med flere filer træder studiet til side, så du kan tjekke resultatet, og Tilbage henter batchen igen. Eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."
+        "Uden filer viser studiet tre korte trin. Har din åbne tegning noget at rense, foreslår det Rens den åbne tegning. Ellers tilføj din fil med + Tilføj filer… (.ai, .svg, .pdf, .dxf, .dwg) eller træk den ind på listen.",
+        "Læs planen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke. Ctrl+Z i studiet fortryder din seneste ændring i planen, ét trin ad gangen, og rører aldrig tegningen.",
+        "Forudindstillingen sætter også de tilsvarende flueben i planen; gab-, kurve- og brobredder redigeres i planen. Når en regel i planen også sætter et felt under Regler & Output, står det begge steder. Dine indstillinger huskes til næste gang på denne computer; Standardindstillinger henter startværdierne igen.",
+        "Klik Anvend planen på tegningen for at lægge resultatet ind i tegningen som CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning. Studiet træder til side, så du kan tjekke resultatet: Tilbage til… henter studiet igen, Luk studiet afslutter. Eller klik Gem for at skrive nye laserfiler — DXF R12, DXF R2000 eller 1:1 mm SVG (én fil, eller ZIP + CSV/JSON-rapport for flere) — uden at ændre tegningen."
       ],
       "tips": [
-        "Laser-Heal-reglerne: slet mikro-streger og støv, luk små gab, fjern mikro-huller der ikke kan skæres, fjern dobbelt-snit og overlap, knæk ultra-spidse hjørner (< 20°) og mikro-hak på konturer med lige kanter, udglat overdetaljerede kurver, flyt tynde lige spalter til én SCORE-linje og sæt stensil-broer på løse indre øer. Klik på et tal under Fund for at zoome til stederne."
+        "Reglerne: fjern små løse stumper, luk små gab, fjern huller der er for små til at skære, fjern linjer tegnet to gange eller oven i andre, rund meget spidse hjørner (under 20°) og små hak af på konturer med lige kanter, glat kurver med for mange punkter, gør tynde lige spalter til én SCORE-linje, og hold løse indre dele fast med små broer. Klik på et tal under Fund for at zoome til stederne. Hvad betyder tallene? forklarer hvert tal i oversigten."
       ]
     },
     "dxf-laser-cleanup": {

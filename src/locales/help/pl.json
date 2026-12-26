@@ -1082,7 +1082,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
+      "summary": "Funkcja Preview: plan w studiu Illustrator → Laser, oparty na szerokości cięcia lasera (kerf), który znajduje drobne luźne kawałki, małe szczeliny, otwory za małe do wycięcia, linie narysowane dwa razy, bardzo ostre końcówki, krzywe ze zbyt wieloma punktami, wąskie szczeliny i luźne części wewnętrzne. Każda reguła pokazuje, co znalazła, zalecaną wartość i Twoją wartość, a wynik trafia do rysunku w jednym kroku cofania.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1096,12 +1096,13 @@
       ],
       "steps": [
         "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Illustrator → Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Illustrator → Laser pod listą plików.",
-        "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
-        "Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
-        "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."
+        "Bez plików studio pokazuje trzy krótkie kroki. Jeśli otwarty rysunek ma coś do oczyszczenia, proponuje Oczyść otwarty rysunek. W przeciwnym razie dodaj plik przyciskiem + Dodaj pliki… (.ai, .svg, .pdf, .dxf, .dwg) lub upuść go na listę.",
+        "Przeczytaj plan pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje, ile miejsc znalazła, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia. Ctrl+Z w studiu cofa ostatnią zmianę planu, krok po kroku, i nigdy nie zmienia rysunku.",
+        "Ustawienie wstępne zaznacza też odpowiednie pola w planie; wartości szczelin, krzywych i mostków edytuje się w planie. Gdy reguła planu ustawia też pole w Reguły i wyjście, oba miejsca o tym mówią. Twoje ustawienia są zapamiętane na następny raz na tym komputerze; Ustawienia domyślne przywraca wartości początkowe.",
+        "Kliknij Zastosuj plan na rysunku, aby umieścić wynik w rysunku jako warstwy CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliża się do wyniku. Dodany plik jest umieszczany obok istniejącego rysunku. Studio usuwa się na bok, aby można było sprawdzić wynik: Wróć do… przywraca studio, Zamknij studio kończy. Albo kliknij Zapisz, aby zapisać nowe pliki laserowe — DXF R12, DXF R2000 lub SVG 1:1 mm (jeden plik albo ZIP + raport CSV/JSON dla kilku) — bez zmiany rysunku."
       ],
       "tips": [
-        "Reguły Laser-Heal: usuń mikrokreski i pył, zamknij małe przerwy, usuń mikrootwory niemożliwe do wycięcia, usuń podwójne cięcia i nakładki, stęp ultraostre narożniki (< 20°) i mikronacięcia na konturach o prostych krawędziach, wygładź zbyt szczegółowe krzywe, zamień cienkie proste szczeliny na jedną linię SCORE i dodaj mostki szablonowe do luźnych wysp wewnętrznych. Kliknij liczbę w kolumnie Wykryto, aby przybliżyć miejsca."
+        "Reguły: usuń drobne luźne kawałki, zamknij małe szczeliny, usuń otwory za małe do wycięcia, usuń linie narysowane dwa razy lub na innych, zaokrąglij bardzo ostre końcówki (poniżej 20°) i drobne nacięcia na konturach o prostych krawędziach, wygładź krzywe ze zbyt wieloma punktami, zamień wąskie proste szczeliny w jedną linię SCORE i przytrzymaj luźne części wewnętrzne małymi mostkami. Kliknij liczbę w Wykryto, aby przybliżyć te miejsca. Co oznaczają liczby? objaśnia każdą liczbę w podsumowaniu."
       ]
     },
     "dxf-laser-cleanup": {

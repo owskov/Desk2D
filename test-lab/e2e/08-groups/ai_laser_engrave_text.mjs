@@ -43,6 +43,8 @@ export default {
       await ctx.clickRibbonTab(page, 'Tools');
       await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
       await studio.waitFor({ state: 'visible', timeout: 5000 });
+      // With Preview on (Laser-Heal) the open drawing is suggested, not loaded by itself (laser-heal-ux-01).
+      await page.getByTestId('ailaser-suggest-load').click({ timeout: 15000 });
       await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 10000 });
     };
     // With Preview on, the studio opens with the Laser-Heal plan, and its button is the one commit action.

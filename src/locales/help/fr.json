@@ -1174,7 +1174,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Fonction Preview : un plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser qui détecte poussières, petits écarts, micro-trous, doubles coupes, angles ultra-aigus, courbes trop détaillées, fentes fines et îlots libres, affiche pour chaque règle les constats, la valeur recommandée et votre valeur, puis applique le plan au dessin en une seule étape d’annulation.",
+      "summary": "Fonction Preview : un plan dans le studio Illustrator → Laser, basé sur la largeur de coupe de votre laser (kerf), qui trouve les petits bouts isolés, les petits écarts, les trous trop petits pour être découpés, les lignes tracées deux fois, les pointes très aiguës, les courbes avec trop de points, les fentes fines et les pièces intérieures libres. Chaque règle montre ce qu’elle a trouvé, la valeur recommandée et votre valeur, et le résultat entre dans votre dessin en une seule étape d’annulation.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1189,12 +1189,13 @@
       ],
       "steps": [
         "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Illustrator → Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Illustrator → Laser, sous la liste des fichiers.",
-        "Lisez le plan d’action Laser-Heal sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle affiche le nombre de constats, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore.",
-        "Le préréglage coche aussi les règles Laser-Heal correspondantes ; les valeurs d’écart, de courbe et de pont se modifient dans le plan.",
-        "Cliquez sur Appliquer le plan au dessin pour remplacer le canevas actif par des calques CUT/SCORE/ENGRAVE propres en une seule annulation (Ctrl+Z) — la vue zoome sur le résultat. Un fichier ajouté est placé à côté du dessin existant ; avec plusieurs fichiers, le studio s’efface pour vous laisser vérifier le résultat, et Retour ramène le lot. Ou cliquez sur Enregistrer pour exporter un DXF R12, DXF R2000 ou SVG 1:1 mm prêt pour le laser (fichier unique ou ZIP par lot + rapport CSV/JSON)."
+        "Sans fichier, le studio affiche trois étapes courtes. Si votre dessin ouvert a quelque chose à nettoyer, il propose Nettoyer le dessin ouvert. Sinon, ajoutez votre fichier avec + Ajouter des fichiers… (.ai, .svg, .pdf, .dxf, .dwg) ou déposez-le sur la liste.",
+        "Lisez le plan sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle montre combien d’endroits elle a trouvés, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore. Ctrl+Z dans le studio annule votre dernière modification du plan, une étape à la fois, et ne touche jamais au dessin.",
+        "Le préréglage coche aussi les cases correspondantes du plan ; les valeurs d’écart, de courbe et de pont se modifient dans le plan. Quand une règle du plan règle aussi un champ dans Règles et sortie, les deux endroits l’indiquent. Vos réglages sont gardés pour la prochaine fois sur cet ordinateur ; Réglages par défaut remet les valeurs de départ.",
+        "Cliquez sur Appliquer le plan au dessin pour mettre le résultat dans votre dessin sous forme de calques CUT/SCORE/ENGRAVE en une seule étape d’annulation (Ctrl+Z) — la vue zoome sur le résultat. Un fichier ajouté est placé à côté du dessin existant. Le studio se met de côté pour que vous puissiez vérifier le résultat : Retour à… rouvre le studio, Fermer le studio termine. Ou cliquez sur Enregistrer pour écrire de nouveaux fichiers laser — DXF R12, DXF R2000 ou SVG 1:1 mm (un fichier, ou un ZIP + rapport CSV/JSON pour plusieurs) — sans modifier votre dessin."
       ],
       "tips": [
-        "Règles Laser-Heal : supprimer micro-traits et poussières, fermer les petits écarts, supprimer les micro-trous impossibles à découper, supprimer doubles coupes et chevauchements, émousser les angles ultra-aigus (< 20°) et micro-encoches des contours à bords droits, lisser les courbes trop détaillées, remplacer les fentes droites fines par une ligne SCORE et ajouter des ponts de pochoir aux îlots intérieurs libres. Cliquez sur un nombre de Constats pour zoomer sur ses emplacements."
+        "Les règles : supprimer les petits bouts isolés, fermer les petits écarts, supprimer les trous trop petits pour être découpés, supprimer les lignes tracées deux fois ou par-dessus d’autres, arrondir les pointes très aiguës (moins de 20°) et les minuscules encoches sur les contours à bords droits, lisser les courbes qui ont trop de points, transformer les fentes droites fines en une ligne SCORE et tenir les pièces intérieures libres par de petits ponts. Cliquez sur un nombre sous Constats pour zoomer sur ses endroits. Que signifient les chiffres ? explique chaque nombre de l’aperçu."
       ]
     },
     "dxf-laser-cleanup": {

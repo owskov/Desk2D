@@ -213,7 +213,12 @@ export interface BatchOperation<R> {
    */
   renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
-  renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
+  renderListTools?: (items: readonly BatchItem<R>[], ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
+  /**
+   * Replaces the general "No files yet" text of the empty list (laser-heal-ux-01: what to do first, and a
+   * suggestion for the open drawing). The add buttons stay below it.
+   */
+  emptyContent?: (ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
   isRowHighlighted?: (item: BatchItem<R>) => boolean;
   /**
@@ -2405,13 +2410,19 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
-            {operation.renderListTools?.(items)}
+            {operation.renderListTools?.(items, { addSources })}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
-                <div className="bfs-empty-title">{__tr("No files yet")}</div>
-                <div>
-                  {__tr("Drop")} {operation.acceptLabel} {__tr("files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is written until you press")} <b>{__tr("Save")}</b>.
-                </div>
+                {operation.emptyContent ? (
+                  operation.emptyContent({ addSources })
+                ) : (
+                  <>
+                    <div className="bfs-empty-title">{__tr("No files yet")}</div>
+                    <div>
+                      {__tr("Drop")} {operation.acceptLabel} {__tr("files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is written until you press")} <b>{__tr("Save")}</b>.
+                    </div>
+                  </>
+                )}
                 {operation.emptyHint && <div className="bfs-dim" data-testid="bfs-empty-hint">{operation.emptyHint}</div>}
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={() => fileInputRef.current?.click()}>

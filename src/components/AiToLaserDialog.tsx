@@ -16,7 +16,7 @@ import {
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
 import { checkCutPathsAsync, prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
-import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, createBatchItem, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
@@ -110,6 +110,8 @@ export interface AiToLaserDialogProps {
   onPeekChange?: (peeking: boolean) => void;
   /** App's park state (see `onPeekChange`); false again brings the studio back. */
   peeking?: boolean;
+  /** Load the open drawing straight away, also in Laser-Heal (the user chose it, e.g. in the Pre-Export Check). */
+  loadDrawing?: boolean;
   /** A message from the App shown inside the studio (see BatchFileStudio `notice`). */
   notice?: { id: number; text: string; resetApplied?: boolean } | null;
   /** Drawing Undo / Redo, so Ctrl+Z / Ctrl+Y work inside the studio after an Apply. */
@@ -936,6 +938,33 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     };
   }, []);
 
+  /**
+   * laser-heal-ux-01: Laser-Heal with nothing selected does not load the open drawing by itself. It is checked in the
+   * background and suggested in the empty list only when it has something to clean (it can still be used anyway).
+   * A selection is what the user picked, so it is loaded straight away; Core keeps loading the drawing as before.
+   */
+  const [loadDrawingAtOpen] = useState(props.loadDrawing === true);
+  const suggestDrawing = heal && selectedIds.size === 0 && !loadDrawingAtOpen && Boolean(drawingSource);
+  const studioSources = suggestDrawing ? [] : initialSources;
+  const [drawingCheck, setDrawingCheck] = useState<{ state: 'checking' | 'done' | 'error'; count: number }>({ state: 'checking', count: 0 });
+  useEffect(() => {
+    if (!suggestDrawing || !drawingSource) return;
+    const ac = new AbortController();
+    process(createBatchItem<AiLaserItemResult>(drawingSource), { signal: ac.signal, reportProgress: () => {} })
+      .then((out) => {
+        if (ac.signal.aborted) return;
+        if (!out.result) return setDrawingCheck({ state: 'error', count: 0 });
+        const { res, findings, on } = out.result;
+        const fixable = LASER_HEAL_RULE_IDS.reduce((n, id) => n + (on[id] ? findings[id] : 0), 0);
+        setDrawingCheck({ state: 'done', count: fixable + otherRepairs(res) });
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setDrawingCheck({ state: 'error', count: 0 });
+      });
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
     const numCol = (
       id: string,
@@ -1333,7 +1362,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   /** laser-heal-ux-01: a plan rule that also sets a field under Rules & Output says so where it is unticked. */
   const linkedField = (id: LaserHealRuleId): { field: string; value: string } | null => {
     if (id === 'duplicates') return { field: tr("Overlaps"), value: tr("Off (warn only)") };
-    if (id === 'smooth') return { field: tr("Curves"), value: tr("Keep exact splines") };
+    if (id === 'smooth') return { field: tr("Curves"), value: tr("Keep curves as drawn") };
     if (id === 'bridges') {
       const v = planOptions.floatingIslands;
       const label = v === 'to-score' ? tr("Move islands to SCORE") : v === 'to-engrave' ? tr("Move islands to ENGRAVE") : tr("Warn only");
@@ -1342,7 +1371,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     return null;
   };
   const linkedRuleName = (id: LaserHealRuleId): string =>
-    id === 'duplicates' ? tr("Remove double cuts and overlaps") : id === 'smooth' ? tr("Smooth over-detailed curves") : tr("Add stencil bridges to loose inner islands");
+    id === 'duplicates' ? tr("Remove lines drawn twice or on top of others") : id === 'smooth' ? tr("Smooth curves that have too many points") : tr("Hold loose inner parts with small bridges");
   /** Next to a linked field in Rules & Output: why it shows what it shows. */
   const setByPlanNote = (id: LaserHealRuleId) =>
     heal && !plan.on[id] ? (
@@ -1355,43 +1384,43 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     switch (id) {
       case 'dust':
         return {
-          label: tr("Delete micro-strokes and dust smaller than"),
+          label: tr("Remove tiny loose bits smaller than"),
           title: tr("Deletes isolated CUT / SCORE paths (or connected groups of them) whose whole size is below the value. A short piece of a longer outline is never deleted."),
         };
       case 'gaps':
         return {
           label: tr("Close small gaps up to"),
-          title: trFmt("Closes an almost closed CUT contour when the gap between its own ends is at most the value, and joins loose ends of two paths up to {v0} mm apart (never more than the value). Off: only ends that touch are joined.", { v0: fmtMm(options.joinToleranceMm) }, uiLang),
+          title: trFmt("Closes gaps up to your value when that closes a shape, for example a part outline drawn in pieces. Loose ends that do not close a shape are joined only up to {v0} mm apart. Off: only ends that touch are joined.", { v0: fmtMm(Math.min(options.joinToleranceMm, plan.values.gaps)) }, uiLang),
         };
       case 'microHoles':
         return {
-          label: tr("Remove micro-holes that cannot be cut, smaller than"),
+          label: tr("Remove holes too small to cut, smaller than"),
           title: tr("Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them."),
         };
       case 'duplicates':
         return {
-          label: tr("Remove double cuts and overlaps"),
+          label: tr("Remove lines drawn twice or on top of others"),
           title: tr("Deletes paths that lie on top of each other and joins overlapping CUT contours, so the laser never cuts the same line twice."),
         };
       case 'corners':
         return {
-          label: tr("Blunt ultra-sharp corners (< 20°) and remove micro-notches up to"),
+          label: tr("Round off very sharp tips (under 20°) and tiny notches up to"),
           title: tr("Straight-edged CUT contours only: a tiny notch on a straight edge is straightened, and a tip sharper than 20° gets a flat as wide as the kerf so it does not burn away."),
         };
       case 'smooth':
         return {
-          label: tr("Smooth over-detailed curves, max. deviation"),
+          label: tr("Smooth curves that have too many points, max. change"),
           title: tr("Refits dense curves as smooth circular arcs that stay within the value of the original shape."),
         };
       case 'slits':
         return {
-          label: tr("Move thin slits to SCORE, narrower than"),
+          label: tr("Turn thin slits into one marked line (SCORE), narrower than"),
           title: tr("A straight closed slit narrower than the value is replaced by one centre line on SCORE: the beam width makes the slit."),
         };
       case 'bridges':
       default:
         return {
-          label: tr("Add stencil bridges to loose inner islands, width"),
+          label: tr("Hold loose inner parts with small bridges, width"),
           title: tr("Holds a loose inner island (a part inside a hole) in place with bridges of this width, so it does not fall out."),
         };
     }
@@ -1689,7 +1718,54 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
       subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       saveHint: heal ? tr("Save writes the ticked files as new laser files. Your drawing is not changed.") : undefined,
-      emptyHint: (
+      emptyContent: heal ? ({ addSources }) => (
+        <div className="ailaser-start" data-testid="ailaser-start">
+          <div className="bfs-empty-title">{tr("Get a file ready for the laser cutter")}</div>
+          <ol className="ailaser-start-steps">
+            <li>{tr("Add your file with + Add Files… below, or drop it here. Files from drawing programs work: .ai, .svg, .pdf, .dxf and .dwg.")}</li>
+            <li>{tr("Look at the plan and the After picture. Your drawing does not change yet.")}</li>
+            <li>{tr("\"Apply plan to drawing\" puts the result in your drawing. \"Save\" writes a new file for the laser cutter.")}</li>
+          </ol>
+          {suggestDrawing && drawingSource && (
+            <div className="ailaser-suggest" data-testid="ailaser-suggest" data-state={drawingCheck.state} data-count={drawingCheck.count}>
+              {drawingCheck.state === 'checking' ? (
+                <span className="bfs-dim">{tr("Checking your open drawing…")}</span>
+              ) : drawingCheck.state === 'done' && drawingCheck.count > 0 ? (
+                <>
+                  <span>
+                    {drawingCheck.count === 1
+                      ? tr("Your open drawing has 1 thing to clean.")
+                      : trFmt("Your open drawing has {count} things to clean.", { count: drawingCheck.count }, uiLang)}
+                  </span>
+                  <button type="button" className="mini-btn accent" data-testid="ailaser-suggest-load" onClick={() => addSources([drawingSource])}>
+                    {tr("Clean the open drawing")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="bfs-dim">
+                    {drawingCheck.state === 'done' ? tr("Your open drawing has nothing to clean.") : tr("Your open drawing could not be checked.")}
+                  </span>
+                  <button type="button" className="mini-btn" data-testid="ailaser-suggest-load" onClick={() => addSources([drawingSource])}>
+                    {tr("Use the open drawing anyway")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ) : undefined,
+      renderListTools: suggestDrawing && drawingSource
+        ? (items, { addSources }) =>
+            items.length > 0 && !items.some((it) => it.source.kind === 'custom') ? (
+              <div className="ailaser-list-tools">
+                <button type="button" className="mini-btn" data-testid="ailaser-add-drawing" onClick={() => addSources([drawingSource])}>
+                  {tr("+ Open drawing")}
+                </button>
+              </div>
+            ) : null
+        : undefined,
+      emptyHint: heal ? undefined : (
         <>
           {tr("Drop one or more Adobe Illustrator")} <b>.ai</b> {tr("files (or")} <b>.svg / .pdf / .dxf</b>{tr(") here — or click")} <b>{tr("+ Add Files…")}</b> {tr("for automatic cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.")}
         </>
@@ -1734,8 +1810,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           id: RULE_MERGE_OVERLAPS,
           ...(heal
             ? {
-                label: tr("Remove double cuts and overlaps"),
-                description: tr("Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part."),
+                label: tr("Remove lines drawn twice or on top of others"),
+                description: tr("Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part."),
                 defaultOn: planOptions.removeDuplicates && planOptions.mergeOverlappingCuts !== 'off',
               }
             : {
@@ -1946,15 +2022,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <select
                 data-testid="ailaser-curve-mode"
                 value={heal ? (plan.on.smooth ? 'fit-arcs' : 'exact') : options.curveMode}
-                title={heal ? tr("Same as the Laser-Heal rule \"Smooth over-detailed curves\"") : undefined}
+                title={heal ? tr("Same as the Laser-Heal rule \"Smooth curves that have too many points\"") : undefined}
                 onChange={(e) =>
                   heal
                     ? setPlan((p) => setLaserHealRuleOn(p, 'smooth', (e.target.value as AiLaserCurveMode) === 'fit-arcs'))
                     : patchOptions({ curveMode: e.target.value as AiLaserCurveMode })
                 }
               >
-                <option value="fit-arcs">{tr("Fit smooth laser arcs")}</option>
-                <option value="exact">{tr("Keep exact splines")}</option>
+                <option value="fit-arcs">{tr("Smooth into arcs")}</option>
+                <option value="exact">{tr("Keep curves as drawn")}</option>
               </select>
               {setByPlanNote('smooth')}
             </label>
@@ -1986,7 +2062,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 value={options.openInsideAction}
                 onChange={(e) => patchOptions({ openInsideAction: e.target.value as AiLaserOpenAction })}
               >
-                <option value="score">{tr("Route to SCORE (preserve detail)")}</option>
+                <option value="score">{tr("Mark as SCORE line")}</option>
                 <option value="engrave">{tr("Route to ENGRAVE")}</option>
                 <option value="expand-slot">{tr("Expand to cut slot (CUT)")}</option>
                 <option value="keep-cut">{tr("Keep on CUT")}</option>
@@ -1998,7 +2074,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <select
                 data-testid="ailaser-merge-overlaps"
                 value={planOptions.mergeOverlappingCuts}
-                title={heal ? tr("Same as the Laser-Heal rule \"Remove double cuts and overlaps\"") : undefined}
+                title={heal ? tr("Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"") : undefined}
                 onChange={(e) => {
                   const v = e.target.value as AiLaserMergeMode;
                   if (!heal) {
@@ -2009,7 +2085,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                   setPlan((p) => setLaserHealRuleOn(p, 'duplicates', v !== 'off'));
                 }}
               >
-                <option value="all-cut">{tr("Merge all CUT layers (Union)")}</option>
+                <option value="all-cut">{tr("Join overlapping cut shapes")}</option>
                 <option value="same-layer">{tr("Same layer only")}</option>
                 <option value="off">{tr("Off (warn only)")}</option>
               </select>
@@ -2020,7 +2096,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <select
                 data-testid="ailaser-islands"
                 value={planOptions.floatingIslands}
-                title={heal ? tr("\"Auto stencil bridges\" is the Laser-Heal rule \"Add stencil bridges to loose inner islands\"") : undefined}
+                title={heal ? tr("\"Auto stencil bridges\" is the Laser-Heal rule \"Hold loose inner parts with small bridges\"") : undefined}
                 onChange={(e) => {
                   const v = e.target.value as AiLaserIslandMode;
                   if (!heal) {
@@ -2134,14 +2210,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, heal, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus, staleKerfCount, kerfRowCurrent],
+    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, heal, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus, staleKerfCount, kerfRowCurrent, drawingCheck],
   );
 
   return (
     <BatchFileStudio<AiLaserItemResult>
       operation={operation}
       onSelectionChange={onSelectionChange}
-      initialSources={initialSources}
+      initialSources={studioSources}
       uiLang={uiLang}
       onClose={onClose}
       onDownload={onDownload}

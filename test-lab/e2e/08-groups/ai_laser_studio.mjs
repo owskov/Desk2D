@@ -1191,6 +1191,8 @@ export default {
         await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
+        // laser-heal-ux-01: with nothing selected the studio suggests the open drawing; one click loads it.
+        await page.getByTestId('ailaser-suggest-load').click({ timeout: 15000 });
         await page.locator('[data-testid="ailaser-ready-badge"]').waitFor({ state: 'visible', timeout: 8000 });
 
         const applyBtn = page.locator('[data-testid="ailaser-heal-apply"]');
@@ -1494,7 +1496,7 @@ export default {
           const linked = (await page.getByTestId('ailaser-heal-linked-duplicates').innerText()).trim();
           assert(/Also sets Overlaps in Rules & Output to: Off \(warn only\)/.test(linked), `Unticking double cuts must say it sets Overlaps: "${linked}"`);
           const why = (await page.getByTestId('ailaser-linked-note-duplicates').innerText()).trim();
-          assert(/Set by the plan: "Remove double cuts and overlaps" is unticked/.test(why), `Overlaps must say why it is Off: "${why}"`);
+          assert(/Set by the plan: "Remove lines drawn twice or on top of others" is unticked/.test(why), `Overlaps must say why it is Off: "${why}"`);
           await setNumber('ailaser-heal-value-dust', 0.4);
           await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.4' }, 'Dust 0.4');
           const steps = [
@@ -1694,6 +1696,11 @@ export default {
 
           // A file added to a drawing that already has geometry lands beside it, not on top of it (UX test R1).
           const studio2 = await openAilaser();
+          // Nothing selected: the drawing (with its micro-holes) is suggested; one click loads it (laser-heal-ux-01).
+          const suggest = (await page.getByTestId('ailaser-suggest').innerText({ timeout: 15000 })).trim();
+          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-suggest"]')?.getAttribute('data-state') === 'done', null, { timeout: 15000 });
+          assert(/Your open drawing has \d+ things? to clean\./.test((await page.getByTestId('ailaser-suggest').innerText()).trim()), `The open drawing must be suggested with what it has to clean: "${suggest}"`);
+          await page.getByTestId('ailaser-suggest-load').click();
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
             name: 'clean-plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_CLEAN_SVG, 'utf8'),
           });
@@ -1742,7 +1749,7 @@ export default {
           await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
             .catch(async () => { throw new Error(`Open-detail status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
           assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'A file with other repairs must not be called "already clean"');
-          // Per-file exception for "Remove double cuts and overlaps": the plan's Found cell must follow it, never
+          // Per-file exception for "Remove lines drawn twice or on top of others": the plan's Found cell must follow it, never
           // claim "already clean" while two overlapping CUT contours stay (council R2).
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
             name: 'overlap.svg', mimeType: 'image/svg+xml',

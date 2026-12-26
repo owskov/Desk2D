@@ -1264,6 +1264,11 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(before.entities.length === 3, `Expected 3 drawn entities, got ${before.entities.length}`);
         await submitCli(page, 'LASERHEAL');
         await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'visible', timeout: 6000 });
+        // The studio starts empty and offers the open drawing only when it has something to clean (laser-heal-ux-01).
+        const suggest = page.locator('[data-testid="ailaser-suggest"][data-state="done"]');
+        await suggest.waitFor({ state: 'visible', timeout: 10000 });
+        assert(Number(await suggest.getAttribute('data-count')) >= 1, 'The open drawing with a too-small hole must be offered for cleaning');
+        await page.locator('[data-testid="ailaser-suggest-load"]').click();
         await page.waitForFunction(() => {
           const st = document.querySelector('[data-testid="ailaser-heal-status"]');
           const c = document.querySelector('[data-testid="ailaser-heal-found-microHoles"]');

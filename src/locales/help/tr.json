@@ -1081,7 +1081,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Illustrator → Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
-      "summary": "Preview özelliği: Illustrator → Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
+      "summary": "Preview özelliği: Illustrator → Lazer stüdyosunda, lazerinizin kesim genişliğine (kerf) dayanan bir plan; küçük gevşek parçaları, küçük boşlukları, kesilemeyecek kadar küçük delikleri, iki kez çizilmiş çizgileri, çok sivri uçları, çok fazla noktalı eğrileri, ince yarıkları ve gevşek iç parçaları bulur. Her kural ne bulduğunu, önerilen değeri ve sizin değerinizi gösterir; sonuç çizime tek bir geri alma adımında girer.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1096,12 +1096,13 @@
       ],
       "steps": [
         "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Illustrator → Lazer öğesini açın ya da LASERHEAL yazın. Eylem planı, Illustrator → Lazer stüdyosunda dosya listesinin altında görünür.",
-        "Dosya listesinin altındaki Laser-Heal eylem planını okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir; bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez.",
-        "Ön ayar, ilgili Laser-Heal işaretlerini de ayarlar; boşluk, eğri ve köprü değerleri planda düzenlenir.",
-        "Etkin tuvali tek bir geri alma adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Planı çizime uygula’ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz bir dosya mevcut çizimin yanına yerleştirilir; birden çok dosyada stüdyo sonucu kontrol edebilmeniz için kenara çekilir ve Geri toplu işi geri getirir. Ya da lazere hazır DXF R12, DXF R2000 veya 1:1 mm SVG dışa aktarmak için Kaydet’e tıklayın (tek dosya veya toplu ZIP + CSV/JSON raporu)."
+        "Dosya yokken stüdyo üç kısa adım gösterir. Açık çiziminizde temizlenecek bir şey varsa Açık çizimi temizle önerilir. Aksi halde dosyanızı + Dosya ekle… ile ekleyin (.ai, .svg, .pdf, .dxf, .dwg) veya listeye bırakın.",
+        "Dosya listesinin altındaki planı okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir — bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez. Stüdyoda Ctrl+Z plandaki son değişikliğinizi adım adım geri alır ve çizime asla dokunmaz.",
+        "Hazır ayar plandaki ilgili işaretleri de koyar; boşluk, eğri ve köprü değerleri planda düzenlenir. Bir plan kuralı Kurallar ve çıktı altındaki bir alanı da ayarladığında bu her iki yerde de yazılır. Ayarlarınız bu bilgisayarda bir sonraki sefer için saklanır; Varsayılan ayarlar başlangıç değerlerini geri getirir.",
+        "Sonucu tek bir geri alma adımında (Ctrl+Z) CUT/SCORE/ENGRAVE katmanları olarak çizime koymak için Planı çizime uygula'ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz dosya mevcut çizimin yanına yerleştirilir. Sonucu kontrol edebilmeniz için stüdyo kenara çekilir: … ekranına dön stüdyoyu geri getirir, Stüdyoyu kapat bitirir. Ya da çiziminizi değiştirmeden yeni lazer dosyaları yazmak için Kaydet'e tıklayın — DXF R12, DXF R2000 veya 1:1 mm SVG (tek dosya ya da birkaç dosya için ZIP + CSV/JSON raporu)."
       ],
       "tips": [
-        "Laser-Heal kuralları: mikro çizgileri ve tozu sil, küçük boşlukları kapat, kesilemeyen mikro delikleri kaldır, çift kesimleri ve çakışmaları kaldır, düz kenarlı konturlardaki çok sivri köşeleri (< 20°) ve mikro çentikleri körelt, aşırı ayrıntılı eğrileri yumuşat, ince düz yarıkları tek bir SCORE çizgisine taşı ve serbest iç adalara şablon köprüleri ekle. Yerlere yakınlaşmak için Bulunan sütunundaki bir sayıya tıklayın."
+        "Kurallar: küçük gevşek parçaları silin, küçük boşlukları kapatın, kesilemeyecek kadar küçük delikleri kaldırın, iki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldırın, düz kenarlı konturlardaki çok sivri uçları (20°'nin altında) ve minik çentikleri yuvarlayın, çok fazla noktalı eğrileri yumuşatın, ince düz yarıkları tek bir SCORE çizgisine dönüştürün ve gevşek iç parçaları küçük köprülerle tutun. O yerlere yakınlaşmak için Bulunan altındaki bir sayıya tıklayın. Sayılar ne anlama geliyor? özetteki her sayıyı açıklar."
       ]
     },
     "dxf-laser-cleanup": {

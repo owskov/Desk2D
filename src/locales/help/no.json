@@ -1114,7 +1114,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal – handlingsplan ut fra snittbredden i Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-funksjon: en handlingsplan ut fra snittbredden i Illustrator → Laser Studio som finner støv, små gap, mikrohull, doble snitt, ultraspisse hjørner, overdetaljerte kurver, tynne spalter og løse øyer, viser funn, anbefalt verdi og din verdi for hver regel, og bruker planen på tegningen i ett angre-trinn.",
+      "summary": "Preview-funksjon: en plan i Illustrator → Laser-studioet ut fra laserens snittbredde (kerf), som finner små løse biter, små åpninger, hull som er for små til å skjæres, linjer tegnet to ganger, svært spisse hjørner, kurver med for mange punkter, tynne spalter og løse indre deler. Hver regel viser hva den fant, anbefalt verdi og din verdi, og resultatet kommer inn i tegningen i ett angretrinn.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1128,12 +1128,13 @@
       ],
       "steps": [
         "Laser-Heal er en Preview-funksjon: slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner. Åpne deretter Utdata → Laser-Heal (under Eksporter DXF) eller Verktøy → Illustrator → Laser, eller skriv LASERHEAL. Handlingsplanen vises i Illustrator → Laser Studio under fillisten.",
-        "Les Laser-Heal-handlingsplanen under fillisten. Angi snittbredden (kerf, vanligvis 0,1–0,3 mm): hver regel får en anbefalt verdi ut fra den. Hver regel viser antall funn, anbefalingen og Din verdi — fjern haken for å hoppe over en regel, eller skriv din egen verdi. Tegningen endres ikke ennå.",
-        "Forhåndsinnstillingen setter også de tilsvarende Laser-Heal-hakene; gap-, kurve- og broverdier redigeres i planen.",
-        "Klikk Utfør på tegningen for å erstatte det aktive lerretet med rene CUT/SCORE/ENGRAVE-lag i ett angre-trinn (Ctrl+Z) — visningen zoomer til resultatet. En fil du har lagt til, plasseres ved siden av den eksisterende tegningen; med flere filer trer studioet til side så du kan sjekke resultatet, og Tilbake henter batchen igjen. Eller klikk Lagre for å eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkeltfil eller batch-ZIP + CSV/JSON-rapport)."
+        "Uten filer viser studioet tre korte trinn. Har den åpne tegningen noe å rense, foreslår det Rens den åpne tegningen. Ellers legg til filen med + Legg til filer… (.ai, .svg, .pdf, .dxf, .dwg) eller dra den inn på listen.",
+        "Les planen under fillisten. Angi snittbredden (kerf, vanligvis 0,1–0,3 mm): hver regel får en anbefalt verdi ut fra den. Hver regel viser antall funn, anbefalingen og Din verdi — fjern haken for å hoppe over en regel, eller skriv din egen verdi. Tegningen endres ikke ennå. Ctrl+Z i studioet angrer den siste endringen i planen, ett trinn om gangen, og rører aldri tegningen.",
+        "Forhåndsinnstillingen setter også de tilsvarende hakene i planen; verdier for åpninger, kurver og broer redigeres i planen. Når en regel i planen også setter et felt under Regler og utdata, står det begge steder. Innstillingene dine huskes til neste gang på denne datamaskinen; Standardinnstillinger henter startverdiene igjen.",
+        "Klikk Utfør på tegningen for å legge resultatet inn i tegningen som CUT/SCORE/ENGRAVE-lag i ett angretrinn (Ctrl+Z) — visningen zoomer til resultatet. En fil du har lagt til, plasseres ved siden av den eksisterende tegningen. Studioet går til side så du kan sjekke resultatet: Tilbake til… henter studioet igjen, Lukk studioet avslutter. Eller klikk Lagre for å skrive nye laserfiler — DXF R12, DXF R2000 eller 1:1 mm SVG (én fil, eller ZIP + CSV/JSON-rapport for flere) — uten å endre tegningen."
       ],
       "tips": [
-        "Laser-Heal-reglene: slett mikrostreker og støv, lukk små gap, fjern mikrohull som ikke kan skjæres, fjern doble snitt og overlapp, knekk ultraspisse hjørner (< 20°) og mikrohakk på konturer med rette kanter, glatt ut overdetaljerte kurver, flytt tynne rette spalter til én SCORE-linje og sett sjablongbroer på løse indre øyer. Klikk et tall under Funn for å zoome til stedene."
+        "Reglene: fjern små løse biter, lukk små åpninger, fjern hull som er for små til å skjæres, fjern linjer tegnet to ganger eller oppå andre, rund av svært spisse hjørner (under 20°) og små hakk på konturer med rette kanter, glatt ut kurver med for mange punkter, gjør tynne rette spalter om til én SCORE-linje, og hold løse indre deler fast med små broer. Klikk på et tall under Funn for å zoome til stedene. Hva betyr tallene? forklarer hvert tall i oversikten."
       ]
     },
     "dxf-laser-cleanup": {

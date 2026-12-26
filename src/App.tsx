@@ -2169,6 +2169,9 @@ export const App: React.FC = () => {
   // Drawing tab the Illustrator → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
   const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string; resetApplied?: boolean } | null>(null);
+  // Opened from the Pre-Export Check's "Clean up in Laser Studio…": the user chose the drawing, so Laser-Heal loads it
+  // straight away instead of only suggesting it (laser-heal-ux-01).
+  const [aiLaserLoadDrawing, setAiLaserLoadDrawing] = useState(false);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
     const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
@@ -2456,6 +2459,7 @@ export const App: React.FC = () => {
     else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) {
       setAiLaserTabId(null);
       setAiLaserNotice(null);
+      setAiLaserLoadDrawing(false);
     }
   }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
@@ -8952,6 +8956,7 @@ export const App: React.FC = () => {
         appendLogs(['WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.']);
       } else if (action.startsWith('command:')) {
         const cmd = action.slice('command:'.length);
+        if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
@@ -14315,6 +14320,7 @@ export const App: React.FC = () => {
               if (action.startsWith('command:')) {
                 closeToolPanel();
                 const cmd = action.slice('command:'.length);
+                if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
                 setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
               }
             }}
@@ -15698,6 +15704,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           uiLang={uiLang}
           laserHeal={isFeatureEnabled('laser_heal', showPreviewFeatures)}
+          loadDrawing={aiLaserLoadDrawing}
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {
