@@ -318,6 +318,67 @@ export default {
         return 'PLAAT plate: calm neutral line + Pre-Export Check → opens on loose ends; SNIJDEN asks; wiring: green tick, no line';
       });
 
+      // 3b — laser-lagnavne-03: the calm line stays right when the print source switches between Model and a sheet, and
+      //      when the area is Selection or Window (the check looks at the whole drawing, as the issue chip does).
+      await recordStep('Laser layer names', 'Plot PDF › Model / Sheet › Whole drawing / Selection / Window', 'Calm line in every source and area', async () => {
+        await ctx.startBlankViaRibbon(page);
+        const project = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+        const seg = (id, x1, y1, x2, y2) => ({ ...base, id, layer: 'PLAAT', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+        project.document.name = 'PlaatSheet';
+        project.document.settings.units = 'mm';
+        project.document.activeSpace = 'model';
+        project.document.layers = [...project.document.layers.filter((l) => l.name !== 'PLAAT'), { ...project.document.layers[0], name: 'PLAAT' }];
+        project.document.entities = [seg('p1', 0, 0, 200, 0), seg('p2', 200, 0, 200, 100), seg('p3', 200, 100, 0, 100), seg('p4', 0, 100, 0, 3)];
+        project.document.layouts = [{
+          id: 'layout-1', name: 'Sheet 1', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: false,
+          title: '', author: '', drawingNumber: '', revision: '',
+          viewports: [{ id: 'vp-1', x: 20, y: 30, width: 380, height: 237, scale: 1, camera: { x: 100, y: 50, zoom: 1 }, frozenLayers: [], locked: false }],
+        }];
+        project.document.camera = { x: 100, y: 50, zoom: 3 };
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'PlaatSheet.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'PlaatSheet', null, { timeout: 8000 });
+        await waitRaf(page);
+        const calm = async (where) => {
+          await plotChip().waitFor({ state: 'visible', timeout: 5000 });
+          const cls = await plotChip().getAttribute('class');
+          const text = await plotChip().innerText();
+          assert(cls.includes('is-neutral') && text.includes('This only matters if the drawing is to be cut.') && !text.includes('✓'), `${where}: calm line expected, got "${text}" (${cls})`);
+          assert(await page.locator('[data-testid="plot-precheck-quiet-open"]').isVisible(), `${where}: the Pre-Export Check button is there`);
+          return where;
+        };
+        const seen = [];
+        // Select the plate's top edge first, so Selection can be chosen.
+        const edge = await ctx.worldToPagePoint(page, 100, 100);
+        await page.mouse.click(edge.x, edge.y);
+        await waitRaf(page);
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds ?? []).length > 0, null, { timeout: 5000 });
+        await openPlot();
+        assert(await page.getByTestId('plot-source-model').getAttribute('aria-checked') === 'true', 'starts on Model');
+        seen.push(await calm('Model, whole drawing'));
+        await page.getByTestId('plot-area-selection').click();
+        seen.push(await calm('Model, Selection'));
+        await page.getByTestId('plot-source-layout-1').click();
+        await waitRaf(page);
+        seen.push(await calm('Sheet 1'));
+        await page.getByTestId('plot-source-model').click();
+        await waitRaf(page);
+        seen.push(await calm('back on Model'));
+        await page.getByTestId('plot-area-pick-window').click();
+        await waitRaf(page);
+        const w1 = await ctx.worldToPagePoint(page, -10, 110);
+        const w2 = await ctx.worldToPagePoint(page, 210, -10);
+        await page.mouse.click(w1.x, w1.y);
+        await waitRaf(page);
+        await page.mouse.move(w2.x, w2.y, { steps: 4 });
+        await page.mouse.click(w2.x, w2.y);
+        await page.getByTestId('plot-area-window-size').waitFor({ state: 'visible', timeout: 5000 });
+        seen.push(await calm('Model, Window'));
+        await capture('pdf-calm-window');
+        await page.keyboard.press('Escape');
+        return `calm line, never the green tick: ${seen.join('; ')}`;
+      });
+
       // 4 — laser-lagnavne-02: Turkish, Chinese, German and Polish plates saved as DWG by Desk2D, plus a Chinese DXF, in
       //     one batch; then Turkish and Chinese SVGs opened as drawings. Each unknown layer is asked about; cut,
       //     engraving, bend and left-out layers come out right in the saved laser files.
