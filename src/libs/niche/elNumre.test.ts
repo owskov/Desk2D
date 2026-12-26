@@ -264,6 +264,18 @@ describe('2) Renumber keeps the numbers the user set', () => {
     expect(st.options.map((o) => commandChoiceLabel(o, 'AUTOWIRENUM', 'da'))).toEqual(['Bevar mine numre (Enter)', 'Omnummerér alle ledninger']);
   });
 
+  it('after typing 1 and 2 on a drawing of W001 … W007, Renumber gives the others 3 … 7 (found while filming)', () => {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    const ins = ['ELEC-PUSHBUTTON', 'ELEC-PUSHBUTTON', 'ELEC-RELAY-COIL', 'ELEC-CONTACT-NO', 'ELEC-CONTACT-NO', 'ELEC-LAMP-PILOT', 'ELEC-FUSE', 'ELEC-FUSE']
+      .map((id, i) => addInsert(doc, id, i * 60, 0));
+    for (let i = 0; i < 7; i++) doc = connectBlockPinsWithWire(doc, { insertId: ins[i].id, pinId: doc.blocks[ins[i].blockName].connectionPins![1].id }, { insertId: ins[i + 1].id, pinId: doc.blocks[ins[i + 1].blockName].connectionPins![0].id }).doc;
+    doc = setWireNumber(doc, doc.wireNets![0].id, '1')!;
+    doc = setWireNumber(doc, doc.wireNets![1].id, '2')!;
+    const res = autoNumberWireNets(doc);
+    expect(res.doc.wireNets!.map((n) => n.wireNumber)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect([res.first, res.last, res.kept]).toEqual(['3', '7', 2]);
+  });
+
   it('a new wire continues the user\'s style: 4 after 1 … 3', () => {
     let { doc, s1, k1 } = mixed();
     doc = setWireNumber(doc, doc.wireNets![2].id, '3')!;

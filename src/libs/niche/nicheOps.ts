@@ -2768,9 +2768,12 @@ export function isUserWireNumber(net: Pick<WireNet, 'wireNumber' | 'numberSetByU
   return net.numberSetByUser ?? !AUTO_WIRE_NUMBER.test(net.wireNumber);
 }
 
-/** Plain numbers 1, 2, 3 … when at least half the wires already have plain numbers, else W001, W002 … */
+/** Plain numbers 1, 2, 3 … when at least half of the numbers the user set (or, with none, of all wires) are plain, else W001, W002 … */
 export function wireNumberScheme(doc: Pick<CadDocument, 'wireNets'>): { prefix: string; pad: number } {
-  const nets = doc.wireNets ?? [];
+  const all = doc.wireNets ?? [];
+  // The numbers the user typed set the style (1, 2 → 3 … 7), also while most wires still read W001 …
+  const own = all.filter(isUserWireNumber);
+  const nets = own.length > 0 ? own : all;
   const plain = nets.filter((n) => /^\d+$/.test(n.wireNumber)).length;
   return plain > 0 && plain * 2 >= nets.length ? { prefix: '', pad: 1 } : { prefix: 'W', pad: 3 };
 }
@@ -2781,7 +2784,6 @@ export function nextWireNumber(doc: CadDocument): string {
   return nextFreeWireNumber(doc, prefix, pad);
 }
 
-/** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
 /**
  * el-numre-01 (fund 3): a wire number is as tall as the designation text (K1) of the symbol it starts at, so the
  * schematic reads as one; 3.5 when that symbol has no text of its own.
