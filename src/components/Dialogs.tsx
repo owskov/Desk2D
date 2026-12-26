@@ -1,4 +1,3 @@
-import type { PlotNotes } from '@core/plotText';
 import { plotRatio } from '@core/plotScale';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -669,9 +668,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
                 ? undefined
-                : (scale, log, notes, custom) => {
+                : (fixed, log) => {
                     // One undo step restores the previous dimension scale.
-                    props.onCommitDoc((d) => applyLegibleDimScale(d, scale, custom, notes), true);
+                    props.onCommitDoc(() => fixed, true);
                     props.onLog([log]);
                   }
             }
@@ -1017,7 +1016,7 @@ const PlotModal: React.FC<{
   /** Open Sheets & Viewports to edit viewport scales on a viewport sheet. */
   onOpenViewports?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
-  onFixDimScale?: (scale: number, log: string, notes?: PlotNotes, custom?: boolean) => void;
+  onFixDimScale?: (fixed: CadDocument, log: string) => void;
   /** Fit broken (tiny, empty or off-paper) viewports on the active sheet in one undo step. */
   onFitSheetViewports?: (fixed: LayoutConfig, log: string) => void;
   /** Undo the last single-step fix applied from inside the Plot dialog. */
@@ -1223,17 +1222,31 @@ const PlotModal: React.FC<{
     [cfgScale, hasViewports, cfgTiled, plotDoc, effectiveCfg, effectivePlotArea]);
   const scaleLabel = dimCheck ? `${dimCheck.estimated ? '≈' : ''}${plotRatio(dimCheck.scale)}` : '';
   const notes = dimCheck?.notes;
-  const fixNotes = (custom: boolean) => {
-    if (!onFixDimScale || !dimCheck || !notes) return;
-    onFixDimScale(dimCheck.scale, trFmt('Print sizes adjusted for {scale}.', { scale: scaleLabel }), notes, custom);
-    setDimFixed({ kind: 'notes', scale: scaleLabel });
-    setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
-  };
   const dimFixScale = dimCheck?.fixKind === 'scale' && dimCheck.fixFactor !== null ? dimCheck.scale : null;
-  const overlapsAfterFix = useMemo(
-    () => (dimFixScale === null ? 0 : overlapCount(applyLegibleDimScale(doc, dimFixScale, false, notes))),
+  const previewFix = useMemo(
+    () => dimFixScale === null ? null : applyLegibleDimScale(doc, dimFixScale, false, notes),
     [doc, dimFixScale, notes],
   );
+  const overlapsAfterFix = useMemo(() => previewFix ? overlapCount(previewFix) : 0, [previewFix]);
+  const fixPrintSizes = (custom = false) => {
+    if (!onFixDimScale || !dimCheck) return;
+    const fixed = (!custom && previewFix) || applyLegibleDimScale(doc, dimCheck.scale, custom, notes);
+    // Fit changes with the extents of the resized lettering. Log what the PDF will use.
+    const fitted = fitScale && plotScalesForLayout(plotSheetsOnly ? nestSheetsOnlyDoc(fixed) : fixed, effectiveCfg, effectivePlotArea)[0];
+    const scale = fitted ? '≈' + plotRatio(fitted.scale) : scaleLabel;
+    if (notes?.automatic || custom) {
+      onFixDimScale(fixed, trFmt('Print sizes adjusted for {scale}.', { scale }));
+      setDimFixed({ kind: 'notes', scale });
+    } else if (dimCheck.fixKind === 'arrows') {
+      onFixDimScale(fixed, trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale }));
+      setDimFixed({ kind: 'arrows' });
+    } else if (dimCheck.fixFactor !== null) {
+      const factor = dimCheck.fixFactor;
+      onFixDimScale(fixed, trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', { factor, scale }));
+      setDimFixed({ kind: 'scale', factor });
+    }
+    setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
+  };
   const plotExtents = useMemo(() => (effectivePlotArea ? undefined : modelPlotExtents(plotDoc)), [plotDoc, effectivePlotArea]);
   const sheetFit = useMemo(
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
@@ -1569,29 +1582,7 @@ const PlotModal: React.FC<{
                     type="button"
                     className="mini-btn accent"
                     data-testid="plot-dim-fix-btn"
-                    onClick={() => {
-                      if (notes?.automatic) return fixNotes(false);
-                      const scaleStr = scaleLabel;
-                      if (dimCheck.fixKind === 'arrows') {
-                        onFixDimScale(
-                          dimCheck.scale,
-                          trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }),
-                        );
-                        setDimFixed({ kind: 'arrows' });
-                        setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
-                      } else if (dimCheck.fixFactor !== null) {
-                        const factor = dimCheck.fixFactor;
-                        onFixDimScale(
-                          dimCheck.scale,
-                          trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
-                            factor,
-                            scale: scaleStr,
-                          }),
-                        );
-                        setDimFixed({ kind: 'scale', factor });
-                        setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
-                      }
-                    }}
+                    onClick={() => fixPrintSizes()}
                   >
                     {notes?.automatic ? tr('Adjust dimensions and standard text')
                       : dimCheck.fixKind === 'arrows'
@@ -1600,7 +1591,7 @@ const PlotModal: React.FC<{
                           factor: new Intl.NumberFormat(uiLang, { maximumFractionDigits: 3 }).format(dimCheck.fixFactor ?? 1),
                         })}
                   </button>}
-                  {!!notes?.custom && <button type="button" className="mini-btn" data-testid="plot-custom-fix-btn" onClick={() => fixNotes(true)}>
+                  {!!notes?.custom && <button type="button" className="mini-btn" data-testid="plot-custom-fix-btn" onClick={() => fixPrintSizes(true)}>
                     {tr('Adjust including custom heights')}
                   </button>}
                   <span style={{ fontSize: 11, opacity: 0.85 }}>{tr('Updates the drawing (Ctrl+Z undoes).')}</span>

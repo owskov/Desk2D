@@ -46,6 +46,15 @@ export default {
         await warning.waitFor({ state: 'visible' });
         doc = await getActiveDoc(page);
         assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 3.5 && doc.entities.find(e => e.type === 'text')?.height === 3.5, 'One undo restores all sizes');
+        await scaleBox.fill('0');
+        await waitRaf(page);
+        assert(/≈[0-9.]+:1/.test(await warning.innerText()), 'Fit must show an enlargement, never 1:0');
+        await page.getByTestId('plot-dim-fix-btn').click();
+        const adjusted = await page.getByTestId('plot-dim-fixed').innerText();
+        const ratio = (await page.getByTestId('plot-preview-meta').innerText()).match(/≈[0-9.]+:1/);
+        assert(ratio && adjusted.includes(ratio[0]), 'Success message must use the final fitted scale');
+        await page.keyboard.press('Control+z');
+        await warning.waitFor({ state: 'visible' });
         await page.keyboard.press('Escape');
         await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
 
