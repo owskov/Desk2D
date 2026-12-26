@@ -85,6 +85,45 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 /** Default endpoint chaining tolerance (0.05 mm in document units), shared by 2D Nesting and CNC/CAM contours. */
 export const DEFAULT_CHAIN_TOLERANCE_MM = 0.05;
 
+export type NestSheetGrain = 'x' | 'y';
+
+/** The part's fixed grain (degrees in the drawing, 0 = along X, folded to 0–180), or undefined when it has none. */
+export function nestPartGrainDeg(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
+  const found = new Set<number>();
+  for (const e of part.outerEntities) {
+    const g = e.cutListMeta?.grainAngleDeg;
+    if (typeof g === 'number' && Number.isFinite(g)) found.add(Math.round((((g % 180) + 180) % 180) * 1e6) / 1e6 % 180);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** Kerf already in the part's outline (drawing units, Box Maker plates), or undefined. */
+export function nestPartKerf(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
+  const found = new Set<number>();
+  for (const e of part.outerEntities) {
+    const k = e.cutListMeta?.kerf;
+    if (typeof k === 'number' && Number.isFinite(k) && k > 0) found.add(k);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** The part's own stock thickness from its cut-list data (drawing units), when its outline names exactly one. */
+export function nestPartThickness(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
+  const found = new Set<number>();
+  for (const e of part.outerEntities) {
+    const t = e.cutListMeta?.thickness;
+    if (typeof t === 'number' && Number.isFinite(t) && t > 0) found.add(t);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** The two turns that lay a part's grain parallel to the sheet grain (the second is the first + 180°). */
+export function grainRotationsDeg(grainDeg: number, sheetGrain: NestSheetGrain = 'x'): number[] {
+  const norm = (d: number) => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6 % 360;
+  const first = norm((sheetGrain === 'y' ? 90 : 0) - grainDeg);
+  return [first, norm(first + 180)];
+}
+
 export function defaultChainTolerance(units: CadUnit): number {
   return DEFAULT_CHAIN_TOLERANCE_MM / (UNIT_TO_MM[units] ?? 1);
 }
@@ -182,8 +221,13 @@ export interface NestOptions {
   kerfAllowance?: number;
   /** Allowed rotation angles in degrees. Default `[0, 90, 180, 270]`. */
   allowedRotationsDeg?: number[];
-  /** Per-part rotation override keyed by partId or source entityId. */
+  /** Per-part rotation override keyed by partId or source entityId. The user's own choice: it wins over the grain. */
   partRotationsDeg?: Record<string, number[]>;
+  /**
+   * Grain direction of the stock sheet (default `'x'`, along the sheet width). A part with a fixed grain
+   * (`cutListMeta.grainAngleDeg`) only lies with its grain parallel to it, whatever `allowedRotationsDeg` says.
+   */
+  sheetGrain?: NestSheetGrain;
   /** Quantity per partId or source entityId. Default 1. */
   quantities?: Record<string, number>;
   /** Draw dashed sheet boundary rectangles on DEFPOINTS layer. Default true. */
@@ -454,6 +498,8 @@ export interface NestSheetPartCount {
   width: number;
   height: number;
   count: number;
+  /** Kerf already in the part's outline (`cutListMeta.kerf`, Box Maker): width / height are then the cut size. */
+  kerf?: number;
 }
 
 export interface NestSheetSummary {
@@ -493,6 +539,8 @@ export interface NestResult {
   unplacedIds: string[];
   /** Detailed per-part unplaced reasons keyed by partId. */
   unplacedReasons: Record<string, string>;
+  /** Parts laid with their fixed grain along the sheet grain (no own rotation choice in `partRotationsDeg`). */
+  grainLockedPartIds?: string[];
   /** What the cutting files leave out: parts that did not fit, and text and open lines on the placed parts. */
   leftOut: NestLeftOut;
   placements: NestedPartPlacement[];
@@ -5309,6 +5357,12 @@ function extractPartsOnce(
       }
     }
 
+    // 1b. The part's own cut-list name (Box Maker plates, Properties → Cut list part): the same name as in the cut list
+    if (!discoveredName) {
+      const metaNames = new Set(part.outerEntities.map((e) => e.cutListMeta?.partName?.trim()).filter((n): n is string => Boolean(n)));
+      if (metaNames.size === 1) discoveredName = [...metaNames][0];
+    }
+
     // 2. Block name (innermost non-anonymous block)
     if (!discoveredName) {
       discoveredName = resolveBlockPartName(part.blockNames);
@@ -7250,6 +7304,7 @@ function nestPartsByMaterialGroups(
   const allLabelIds: string[] = [];
   const allUnplacedIds: string[] = [];
   const allUnplacedReasons: Record<string, string> = {};
+  const allGrainLocked: string[] = [];
   let totalUsedArea = 0;
   let totalLeftOut: NestLeftOut = NO_LEFT_OUT;
   let anyTimedOut = false;
@@ -7342,6 +7397,7 @@ function nestPartsByMaterialGroups(
     allLabelIds.push(...sub.labelEntityIds);
     allUnplacedIds.push(...sub.unplacedIds);
     Object.assign(allUnplacedReasons, sub.unplacedReasons);
+    if (sub.grainLockedPartIds) allGrainLocked.push(...sub.grainLockedPartIds);
     totalLeftOut = addLeftOut(totalLeftOut, sub.leftOut);
 
     globalSheetIdx += localSheetCount;
@@ -7371,6 +7427,7 @@ function nestPartsByMaterialGroups(
     placedCount: allPlacements.length,
     unplacedIds: allUnplacedIds,
     unplacedReasons: allUnplacedReasons,
+    ...(allGrainLocked.length > 0 ? { grainLockedPartIds: allGrainLocked } : {}),
     leftOut: totalLeftOut,
     placements: allPlacements,
     sheets: allSheets,
@@ -7450,11 +7507,15 @@ function nestParts2DOnClock(
   const jobs: PreparedPart[] = [];
   const preparedByPartId = new Map<string, PreparedPart>();
 
+  const grainLocked = new Set<string>();
   for (const part of extraction.parts) {
-    const partRots =
+    const ownRots =
       options.partRotationsDeg?.[part.id] ??
-      (part.sourceEntityIds.length === 1 ? options.partRotationsDeg?.[part.sourceEntityIds[0]] : undefined) ??
-      rotations;
+      (part.sourceEntityIds.length === 1 ? options.partRotationsDeg?.[part.sourceEntityIds[0]] : undefined);
+    // A fixed grain lies parallel to the sheet's grain; the user's own rotation for that row still wins.
+    const grain = ownRots ? undefined : nestPartGrainDeg(part);
+    if (grain !== undefined) grainLocked.add(part.id);
+    const partRots = ownRots ?? (grain !== undefined ? grainRotationsDeg(grain, options.sheetGrain) : rotations);
 
     const variants = buildRotatedVariants(part, partRots, sheetW, sheetH, effMargin);
     const prepared: PreparedPart = {
@@ -7890,6 +7951,7 @@ function nestParts2DOnClock(
           width: p.width,
           height: p.height,
           count: 1,
+          ...(nestPartKerf(p) !== undefined ? { kerf: nestPartKerf(p) } : {}),
         });
       }
     }
@@ -8074,7 +8136,9 @@ function nestParts2DOnClock(
         ? `Larger than the remnant inside its margin (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units} at most)`
         : 'Does not fit in the space left on the remnant (outline, cut-outs and margin)'
       : up.variants.length === 0
-        ? `Exceeds usable sheet area (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units})`
+        ? grainLocked.has(up.part.id) && Math.max(up.part.width, up.part.height) <= Math.max(usableW, usableH)
+          ? `Fixed grain: does not fit with the grain along the sheet's grain, and it is not turned (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units})`
+          : `Exceeds usable sheet area (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units})`
         : 'Could not find a valid placement on the sheet';
   }
 
@@ -8120,6 +8184,7 @@ function nestParts2DOnClock(
     placedCount: placements.length,
     unplacedIds,
     unplacedReasons,
+    ...(grainLocked.size > 0 ? { grainLockedPartIds: [...grainLocked] } : {}),
     leftOut,
     placements,
     sheets: sheetSummaries,

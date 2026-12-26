@@ -55,6 +55,7 @@ export default {
       });
 
       await recordStep('Window title', 'Title bar / browser tab', 'Active file, unsaved marker and version', async () => {
+        await ctx.startSampleViaQuickSetup(page);
         const title0 = await page.title();
         const m = /^(.+?) — Desk2D v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(title0);
         assert(m, `Title should be "<file> — Desk2D v<version>", got "${title0}"`);
