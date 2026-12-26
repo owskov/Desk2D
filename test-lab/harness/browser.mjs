@@ -304,6 +304,36 @@ export async function submitCliAllowPreview(page, text) {
   if (await enable.isVisible().catch(() => false)) await enable.click();
 }
 
+const NO_ANSWER = Symbol('no answer');
+/**
+ * Waits until `fn` returns a truthy value in the page and returns that value. `fn` may be async (OPFS, the
+ * Service Worker). Playwright's page.waitForFunction cannot poll an async function: the Promise it returns counts
+ * as true, so it resolves after the first call whatever the Promise holds. superhatch_dxf_group read a DWG file
+ * before it was written that way, when the PC was busy. `label` names the state in the timeout message.
+ */
+export async function waitForPageCondition(page, fn, arg, { timeout = 10000, polling = 100, label = 'a page condition' } = {}) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(NO_ANSWER), Math.max(1, end - Date.now())); });
+    const answer = page.evaluate(fn, arg);
+    // A call still running at the deadline may fail later (page closed); that must not become an unhandled rejection.
+    answer.catch(() => {});
+    try {
+      last = await Promise.race([answer, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (last && last !== NO_ANSWER) return last;
+    if (Date.now() >= end) {
+      const seen = last === NO_ANSWER ? 'no answer from the page' : `last value ${JSON.stringify(last)}`;
+      throw new Error(`waitForPageCondition: Timeout ${timeout}ms exceeded waiting for ${label} (${seen})`);
+    }
+    await page.waitForTimeout(polling);
+  }
+}
+
 export async function waitForDocRevision(page, minRev, timeoutMs = 10000) {
   await page.waitForFunction(
     (target) => (window.__DESK2D_TEST__?.getStateSummary().docRevision ?? 0) >= target,
