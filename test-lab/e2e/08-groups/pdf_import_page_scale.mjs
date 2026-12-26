@@ -105,6 +105,7 @@ export default {
         const w = wall(d);
         assert(Math.abs(w - 9000) <= 0.5, `The 9000 mm wall must measure 9000 ± 0.5 mm, got ${w}`);
         assert(!d.entities.some((e) => e.type === 'text' && e.text === 'DETAIL PAGE 2'), 'Only page 1 may be imported');
+        assert(/PDFIMPORT: Imported "plan-2pages\.pdf" \(1 page, /.test(await history()), 'The history counts the imported page, not every page in the file');
         const dashed = d.entities.find((e) => e.type === 'line' && e.linetype !== 'CONTINUOUS');
         assert(dashed && Math.abs(dashed.ltscale - 50) < 1e-9, `The dashes must follow the scale (ltscale 50), got ${dashed?.ltscale}`);
         const shown = await notice.innerText();
@@ -260,6 +261,9 @@ export default {
         await clickRibbonTool(page, /^PDF Attach$/);
         await (await chooser).setFiles(plan);
         await page.waitForFunction(() => /as an underlay at paper size \(1:1\)/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 15000 });
+        // UT R1: other notices hide after 7 s; this one keeps its Calibrate Scale button until the user closes it.
+        await page.waitForTimeout(7600);
+        assert(await page.getByTestId('file-notice-calibrate').isVisible(), 'The Calibrate Scale notice must stay after 7 s');
         await page.getByTestId('file-notice-calibrate').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CALIBRATE', null, { timeout: 5000 });
         const sel = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length);
