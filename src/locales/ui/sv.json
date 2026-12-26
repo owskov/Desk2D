@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Före → efter: öppna linjer, korsningar och lösa delar före och efter rensningen. Efter bör vara 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punkter: antalet punkter i linjerna före och efter. Färre punkter och mjuka bågar ger ett snyggare snitt.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Fynd i planen: hur många ställen varje regel hittade i den här filen. Ditt värde är gränsen regeln arbetar med.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Överst: OK-filer är klara, filer att kontrollera har en varning, fel kunde inte läsas. Granskad räknar filerna du har tittat på i förhandsvisningen."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Överst: OK-filer är klara, filer att kontrollera har en varning, fel kunde inte läsas. Granskad räknar filerna du har tittat på i förhandsvisningen.",
+  "Your settings from last time": "Dina inställningar från förra gången",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Dina val sparas på den här datorn. Detta återställer alla regler, värden och inställningar till standard (ett ångra-steg).",
+  "Default settings": "Standardinställningar",
+  "Also sets {field} in Rules & Output to: {value}": "Sätter också {field} under Regler och utdata till: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Satt av planen: \"{rule}\" är avbockad",
+  "Smooth over-detailed curves": "Jämna ut överdetaljerade kurvor",
+  "Add stencil bridges to loose inner islands": "Sätt schablonbryggor på lösa inre öar"
 }

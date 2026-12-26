@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Antes → depois: linhas abertas, cruzamentos e peças soltas antes e depois da limpeza. Depois deveria ser 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Pontos: o número de pontos nas linhas antes e depois. Menos pontos e arcos suaves dão um corte mais limpo.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Ocorrências no plano: quantos lugares cada regra encontrou neste arquivo. Seu valor é o limite com que a regra trabalha.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "No topo: arquivos OK estão prontos, arquivos a verificar têm um aviso, erros não puderam ser lidos. Revisado conta os arquivos que você viu na pré-visualização."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "No topo: arquivos OK estão prontos, arquivos a verificar têm um aviso, erros não puderam ser lidos. Revisado conta os arquivos que você viu na pré-visualização.",
+  "Your settings from last time": "Suas configurações da última vez",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Suas escolhas ficam guardadas neste computador. Isto volta todas as regras, valores e configurações ao padrão (um passo de Desfazer).",
+  "Default settings": "Configurações padrão",
+  "Also sets {field} in Rules & Output to: {value}": "Também define {field} em Regras e saída como: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Definido pelo plano: \"{rule}\" está desmarcada",
+  "Smooth over-detailed curves": "Suavizar curvas demasiado detalhadas",
+  "Add stencil bridges to loose inner islands": "Adicionar pontes de estêncil a ilhas interiores soltas"
 }

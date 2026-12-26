@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Antes → después: líneas abiertas, cruces y piezas sueltas antes y después de limpiar. Después debería ser 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Puntos: el número de puntos de las líneas antes y después. Menos puntos y arcos suaves dan un corte más limpio.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Hallados en el plan: cuántos lugares encontró cada regla en este archivo. Su valor es el límite con el que trabaja la regla.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Arriba: los archivos OK están listos, los archivos por revisar tienen una advertencia, los errores no se pudieron leer. Revisado cuenta los archivos que ha mirado en la vista previa."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Arriba: los archivos OK están listos, los archivos por revisar tienen una advertencia, los errores no se pudieron leer. Revisado cuenta los archivos que ha mirado en la vista previa.",
+  "Your settings from last time": "Sus ajustes de la última vez",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Sus elecciones se recuerdan en este equipo. Esto devuelve todas las reglas, valores y ajustes a los predeterminados (un paso de Deshacer).",
+  "Default settings": "Ajustes predeterminados",
+  "Also sets {field} in Rules & Output to: {value}": "También pone {field} en Reglas y salida en: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Lo fija el plan: \"{rule}\" está desmarcada",
+  "Smooth over-detailed curves": "Suavizar curvas sobredetalladas",
+  "Add stencil bridges to loose inner islands": "Añadir puentes de plantilla a islas interiores sueltas"
 }

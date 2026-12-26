@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Vorher → nachher: offene Linien, Kreuzungen und lose Teile vor und nach der Bereinigung. Danach sollte 0 stehen.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punkte: die Anzahl der Punkte in den Linien vorher und nachher. Weniger Punkte und glatte Bögen ergeben einen saubereren Schnitt.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Funde im Plan: wie viele Stellen jede Regel in dieser Datei gefunden hat. Ihr Wert ist die Grenze, mit der die Regel arbeitet.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Oben: OK-Dateien sind fertig, Dateien zu prüfen haben eine Warnung, Fehler konnten nicht gelesen werden. Geprüft zählt die Dateien, die Sie in der Vorschau angesehen haben."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Oben: OK-Dateien sind fertig, Dateien zu prüfen haben eine Warnung, Fehler konnten nicht gelesen werden. Geprüft zählt die Dateien, die Sie in der Vorschau angesehen haben.",
+  "Your settings from last time": "Ihre Einstellungen vom letzten Mal",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Ihre Auswahl wird auf diesem Computer gespeichert. Dies setzt alle Regeln, Werte und Einstellungen auf die Standardwerte zurück (ein Rückgängig-Schritt).",
+  "Default settings": "Standardeinstellungen",
+  "Also sets {field} in Rules & Output to: {value}": "Setzt auch {field} unter Regeln & Ausgabe auf: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Vom Plan gesetzt: \"{rule}\" ist abgewählt",
+  "Smooth over-detailed curves": "Überdetaillierte Kurven glätten",
+  "Add stencil bridges to loose inner islands": "Schablonenstege an losen inneren Inseln setzen"
 }

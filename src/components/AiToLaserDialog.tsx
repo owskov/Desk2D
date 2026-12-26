@@ -1,4 +1,5 @@
 import { usePanelState } from './panelUndo';
+import { clearLaserHealPrefs, laserHealPrefsToJson, loadLaserHealPrefs, saveLaserHealPrefs } from '../libs/laser/laserHealPrefs';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
  * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
@@ -603,10 +604,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const healRef = useRef(heal);
   healRef.current = heal;
 
-  const [options, setOptions] = usePanelState<AiLaserOptions>(() => getAiLaserPreset('auto'));
+  // laser-heal-ux-01: Laser-Heal starts from the choices remembered on this computer (broken or old → defaults).
+  const [remembered] = useState(() => (heal ? loadLaserHealPrefs() : null));
+  const [options, setOptions] = usePanelState<AiLaserOptions>(() => remembered?.options ?? getAiLaserPreset('auto'));
   // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else. A panel value like
   // `options`, so one Ctrl+Z inside the studio undoes a preset (which sets both) as one step.
-  const [plan, setPlan] = usePanelState<LaserHealPlan>(() => createLaserHealPlan());
+  const [plan, setPlan] = usePanelState<LaserHealPlan>(() => remembered?.plan ?? createLaserHealPlan());
+  const healDefaultJson = useMemo(() => laserHealPrefsToJson(getAiLaserPreset('auto'), createLaserHealPlan()), []);
+  const healIsDefault = laserHealPrefsToJson(options, plan) === healDefaultJson;
+  useEffect(() => {
+    if (!heal) return;
+    if (healIsDefault) clearLaserHealPrefs();
+    else saveLaserHealPrefs(options, plan);
+  }, [heal, healIsDefault, options, plan]);
   const planOptions = useMemo(() => (heal ? applyLaserHealPlan(options, plan) : options), [heal, options, plan]);
   // Shown under the plan when a typed value is out of range (it is not taken; the old value stays).
   const [rangeNote, setRangeNote] = useState<string | null>(null);
@@ -732,6 +742,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     // The sheet thickness belongs to the material, not to the preset: keep it.
     setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm }));
     setPlan((p) => syncLaserHealPlanToOptions(p, preset));
+  };
+  /** Back to the recommended settings (one Ctrl+Z step); the sheet thickness stays with the material. */
+  const resetToDefaultSettings = () => {
+    setOptions((prev) => ({ ...getAiLaserPreset('auto'), sheetThicknessMm: prev.sheetThicknessMm, layerRoles: prev.layerRoles, targetWidthMm: prev.targetWidthMm }));
+    setPlan(createLaserHealPlan());
   };
   // Thickness already set in the drawing (Properties › Cut list): shown as the default in the field.
   const drawingThicknessMm = useMemo(() => sheetThicknessMm(doc), [doc]);
@@ -1308,6 +1323,26 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   );
 
   const fmtMm = (v: number) => fmtDec(v, decSep);
+  /** laser-heal-ux-01: a plan rule that also sets a field under Rules & Output says so where it is unticked. */
+  const linkedField = (id: LaserHealRuleId): { field: string; value: string } | null => {
+    if (id === 'duplicates') return { field: tr("Overlaps"), value: tr("Off (warn only)") };
+    if (id === 'smooth') return { field: tr("Curves"), value: tr("Keep exact splines") };
+    if (id === 'bridges') {
+      const v = planOptions.floatingIslands;
+      const label = v === 'to-score' ? tr("Move islands to SCORE") : v === 'to-engrave' ? tr("Move islands to ENGRAVE") : tr("Warn only");
+      return { field: tr("Islands"), value: label };
+    }
+    return null;
+  };
+  const linkedRuleName = (id: LaserHealRuleId): string =>
+    id === 'duplicates' ? tr("Remove double cuts and overlaps") : id === 'smooth' ? tr("Smooth over-detailed curves") : tr("Add stencil bridges to loose inner islands");
+  /** Next to a linked field in Rules & Output: why it shows what it shows. */
+  const setByPlanNote = (id: LaserHealRuleId) =>
+    heal && !plan.on[id] ? (
+      <span className="ailaser-linked-note" data-testid={`ailaser-linked-note-${id}`}>
+        {trFmt("Set by the plan: \"{rule}\" is unticked", { rule: linkedRuleName(id) }, uiLang)}
+      </span>
+    ) : null;
   /** Plan rows in the order of the F-002 brief. `label` ends where "Your value" continues the sentence. */
   const healText = (id: LaserHealRuleId): { label: string; title: string } => {
     switch (id) {
@@ -1469,6 +1504,24 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             >
               {tr("Use recommended")}
             </button>
+            {!healIsDefault && (
+              <>
+                {remembered && (
+                  <span className="ailaser-heal-remembered bfs-dim" data-testid="ailaser-heal-remembered">
+                    {tr("Your settings from last time")}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="ailaser-heal-defaults"
+                  title={tr("Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).")}
+                  onClick={resetToDefaultSettings}
+                >
+                  {tr("Default settings")}
+                </button>
+              </>
+            )}
           </div>
           <table className="ailaser-heal-table" data-testid="ailaser-heal-table">
             <thead>
@@ -1503,7 +1556,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       />
                     </td>
                     <td className="ailaser-heal-rule" id={labelId} title={text.title}>
-                      {text.label}
+                      <span className="ailaser-heal-rule-text">{text.label}</span>
+                      {!plan.on[id] && linkedField(id) && (
+                        <span className="ailaser-heal-linked" data-testid={`ailaser-heal-linked-${id}`}>
+                          {trFmt("Also sets {field} in Rules & Output to: {value}", linkedField(id)!, uiLang)}
+                        </span>
+                      )}
                     </td>
                     <td className="num" data-testid={`ailaser-heal-found-${id}`} data-count={n ?? ''}>
                       {n === null ? (
@@ -1876,6 +1934,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 <option value="fit-arcs">{tr("Fit smooth laser arcs")}</option>
                 <option value="exact">{tr("Keep exact splines")}</option>
               </select>
+              {setByPlanNote('smooth')}
             </label>
             {!heal && (
               <label title={tr("Max chordal error in mm (default 0.03 mm = zero visible detail loss)")}>
@@ -1932,6 +1991,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 <option value="same-layer">{tr("Same layer only")}</option>
                 <option value="off">{tr("Off (warn only)")}</option>
               </select>
+              {setByPlanNote('duplicates')}
             </label>
             <label>
               {tr("Islands")}{' '}
@@ -1954,6 +2014,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 <option value="to-engrave">{tr("Move islands to ENGRAVE")}</option>
                 <option value="warn">{tr("Warn only")}</option>
               </select>
+              {setByPlanNote('bridges')}
             </label>
             {planOptions.floatingIslands === 'bridge' && (
               <>

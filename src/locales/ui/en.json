@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.",
+  "Your settings from last time": "Your settings from last time",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).",
+  "Default settings": "Default settings",
+  "Also sets {field} in Rules & Output to: {value}": "Also sets {field} in Rules & Output to: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Set by the plan: \"{rule}\" is unticked",
+  "Smooth over-detailed curves": "Smooth over-detailed curves",
+  "Add stencil bridges to loose inner islands": "Add stencil bridges to loose inner islands"
 }

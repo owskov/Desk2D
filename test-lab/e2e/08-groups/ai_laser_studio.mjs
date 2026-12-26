@@ -1290,7 +1290,10 @@ export default {
         for (let i = 0; i < data.length; i += 16) if (Math.abs(data[i] - r0) + Math.abs(data[i + 1] - g0) + Math.abs(data[i + 2] - b0) > 25) diff++;
         return diff;
       });
-      const openAilaser = async (tab = 'Tools') => {
+      // laser-heal-ux-01: Laser-Heal remembers its settings on this computer. Each step starts from the defaults
+      // unless it checks the memory itself ({ keepSettings: true }).
+      const openAilaser = async (tab = 'Tools', { keepSettings = false } = {}) => {
+        if (!keepSettings) await page.evaluate(() => localStorage.removeItem('desk2d.laserHeal.settings.v1'));
         await ctx.clickRibbonTab(page, tab);
         // Output's entry is the Preview Laser-Heal button (LASERHEAL); Tools keeps the Core AILASER button.
         const cmd = tab === 'Output' ? 'LASERHEAL' : 'AILASER';
@@ -1467,6 +1470,11 @@ export default {
           await waitLook({ ...start, gaps: '0' }, 'Gaps off');
           await page.locator('[data-testid="ailaser-heal-on-duplicates"]').click();
           await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Double cuts off');
+          // The other field it changes says so, in the plan row and next to the field itself.
+          const linked = (await page.getByTestId('ailaser-heal-linked-duplicates').innerText()).trim();
+          assert(/Also sets Overlaps in Rules & Output to: Off \(warn only\)/.test(linked), `Unticking double cuts must say it sets Overlaps: "${linked}"`);
+          const why = (await page.getByTestId('ailaser-linked-note-duplicates').innerText()).trim();
+          assert(/Set by the plan: "Remove double cuts and overlaps" is unticked/.test(why), `Overlaps must say why it is Off: "${why}"`);
           await setNumber('ailaser-heal-value-dust', 0.4);
           await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.4' }, 'Dust 0.4');
           const steps = [
@@ -1488,15 +1496,32 @@ export default {
           assert(s4.entityCount === s0.entityCount && s4.undoDepth === s0.undoDepth, `An extra Ctrl+Z in the studio must not undo the drawing: ${JSON.stringify({ before: [s0.entityCount, s0.undoDepth], after: [s4.entityCount, s4.undoDepth] })}`);
           await page.keyboard.press('Control+y');
           await waitLook({ ...start, gaps: '0' }, 'Ctrl+Y (Gaps off again)');
-          await page.keyboard.press('Escape');
-          const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
-          if (await confirm.isVisible().catch(() => false)) await confirm.click();
-          await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          const close = async () => {
+            await page.keyboard.press('Escape');
+            const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+            if (await confirm.isVisible().catch(() => false)) await confirm.click();
+            await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          };
+          await close();
           assert((await summary()).entityCount === s0.entityCount, 'Closing the studio leaves the drawing as it was');
+          // The choice is remembered on this computer: a new studio starts with Gaps off and says so; Default settings
+          // brings everything back.
+          await openAilaser('Tools', { keepSettings: true });
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
+          await waitLook({ ...start, gaps: '0' }, 'Reopened: Gaps still off');
+          assert(await page.getByTestId('ailaser-heal-remembered').isVisible(), 'A reopened studio must say it uses the settings from last time');
+          await page.getByTestId('ailaser-heal-defaults').click();
+          await waitLook(start, 'Default settings');
+          assert((await page.getByTestId('ailaser-heal-defaults').count()) === 0, 'Default settings disappears once everything is default');
+          await close();
           // Back to a blank drawing for the next step: now Ctrl+Z belongs to the drawing again and removes the rectangle.
           await page.keyboard.press('Control+z');
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
-          return `Gaps off → Double cuts off (Overlaps follows) → Dust 0.4; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
+          return `Gaps off → Double cuts off (Overlaps follows, said in the plan and at the field) → Dust 0.4; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; reopened studio remembers Gaps off, Default settings resets; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
         },
       );
 

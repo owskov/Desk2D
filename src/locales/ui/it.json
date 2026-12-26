@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Prima → dopo: linee aperte, incroci e parti libere prima e dopo la pulizia. Dopo dovrebbe essere 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punti: il numero di punti nelle linee prima e dopo. Meno punti e archi morbidi danno un taglio più pulito.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Rilevati nel piano: quanti punti ha trovato ogni regola in questo file. Il tuo valore è il limite con cui lavora la regola.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "In alto: i file OK sono pronti, i file da controllare hanno un avviso, gli errori non sono stati letti. Revisionati conta i file che hai guardato nell'anteprima."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "In alto: i file OK sono pronti, i file da controllare hanno un avviso, gli errori non sono stati letti. Revisionati conta i file che hai guardato nell'anteprima.",
+  "Your settings from last time": "Le tue impostazioni dell'ultima volta",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Le tue scelte vengono ricordate su questo computer. Questo riporta tutte le regole, i valori e le impostazioni ai valori predefiniti (un passo di Annulla).",
+  "Default settings": "Impostazioni predefinite",
+  "Also sets {field} in Rules & Output to: {value}": "Imposta anche {field} in Regole e output su: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Impostato dal piano: \"{rule}\" è deselezionata",
+  "Smooth over-detailed curves": "Leviga curve troppo dettagliate",
+  "Add stencil bridges to loose inner islands": "Aggiungi ponticelli stencil alle isole interne libere"
 }

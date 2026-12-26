@@ -10542,7 +10542,8 @@ body {
 .ailaser-heal-table th.num { text-align: right; }
 .ailaser-heal-on { width: 22px; text-align: center; }
 .ailaser-heal-rule { line-height: 1.25; cursor: help; }
-.ailaser-heal-table tr.off .ailaser-heal-rule { color: var(--text-dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-dim) 60%, transparent); }
+.ailaser-heal-table tr.off .ailaser-heal-rule { color: var(--text-dim); }
+.ailaser-heal-table tr.off .ailaser-heal-rule-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-dim) 60%, transparent); }
 .ailaser-heal-value { display: inline-flex; align-items: center; gap: 3px; }
 .ailaser-heal-value input.edited { border-color: var(--accent); font-weight: 600; }
 .ailaser-heal-zoom {
@@ -10566,6 +10567,11 @@ body {
 .ailaser-heal-apply { font-weight: 600; padding: 4px 14px; }
 .ailaser-heal-target { flex-basis: 100%; text-align: right; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ailaser-heal-range { flex-basis: 100%; font-size: 11.5px; color: #f59e0b; }
+.ailaser-heal-linked { display: block; font-size: 11px; color: #f59e0b; margin-top: 1px; }
+[data-theme="light"] .ailaser-heal-linked { color: #b45309; }
+.ailaser-linked-note { margin-left: 6px; font-size: 11px; color: #f59e0b; }
+[data-theme="light"] .ailaser-linked-note { color: #b45309; }
+.ailaser-heal-remembered { font-size: 11px; }
 [data-theme="light"] .ailaser-heal-range { color: #b45309; }
 /* With a side panel (the Laser-Heal plan), the file list takes only the room its rows need, so the plan sits
    right under the files instead of below an empty block (UX test R1, 1920×1080). */

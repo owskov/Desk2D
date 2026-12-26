@@ -11038,5 +11038,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Önce → sonra: temizlikten önce ve sonra açık çizgiler, kesişmeler ve serbest parçalar. Sonra 0 olmalıdır.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Noktalar: çizgilerdeki nokta sayısı, önce ve sonra. Daha az nokta ve yumuşak yaylar daha temiz kesim sağlar.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Plandaki Bulunan: her kuralın bu dosyada kaç yer bulduğu. Sizin değeriniz kuralın kullandığı sınırdır.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Üstte: Tamam dosyalar hazırdır, denetlenecek dosyalarda bir uyarı vardır, hatalı dosyalar okunamadı. İncelendi, önizlemede baktığınız dosyaları sayar."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Üstte: Tamam dosyalar hazırdır, denetlenecek dosyalarda bir uyarı vardır, hatalı dosyalar okunamadı. İncelendi, önizlemede baktığınız dosyaları sayar.",
+  "Your settings from last time": "Geçen seferki ayarlarınız",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Seçimleriniz bu bilgisayarda hatırlanır. Bu, tüm kuralları, değerleri ve ayarları varsayılana döndürür (tek Geri Al adımı).",
+  "Default settings": "Varsayılan ayarlar",
+  "Also sets {field} in Rules & Output to: {value}": "Kurallar ve çıktı içindeki {field} ayarını da şuna getirir: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Plan tarafından ayarlandı: \"{rule}\" işaretli değil",
+  "Smooth over-detailed curves": "Aşırı ayrıntılı eğrileri yumuşat",
+  "Add stencil bridges to loose inner islands": "Serbest iç adalara şablon köprüleri ekle"
 }

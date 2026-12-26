@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Przed → po: otwarte linie, skrzyżowania i luźne części przed i po czyszczeniu. Po powinno być 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punkty: liczba punktów w liniach przed i po. Mniej punktów i gładkie łuki dają czystsze cięcie.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Wykryto w planie: ile miejsc każda reguła znalazła w tym pliku. Twoja wartość to granica, z którą działa reguła.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Na górze: pliki OK są gotowe, pliki do sprawdzenia mają ostrzeżenie, błędnych nie dało się odczytać. Sprawdzono liczy pliki obejrzane w podglądzie."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Na górze: pliki OK są gotowe, pliki do sprawdzenia mają ostrzeżenie, błędnych nie dało się odczytać. Sprawdzono liczy pliki obejrzane w podglądzie.",
+  "Your settings from last time": "Twoje ustawienia z ostatniego razu",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Twoje wybory są zapamiętywane na tym komputerze. To przywraca wszystkie reguły, wartości i ustawienia domyślne (jeden krok Cofnij).",
+  "Default settings": "Ustawienia domyślne",
+  "Also sets {field} in Rules & Output to: {value}": "Ustawia też {field} w Reguły i wyjście na: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Ustawione przez plan: „{rule}” jest odznaczone",
+  "Smooth over-detailed curves": "Wygładź zbyt szczegółowe krzywe",
+  "Add stencil bridges to loose inner islands": "Dodaj mostki szablonowe do luźnych wysp wewnętrznych"
 }

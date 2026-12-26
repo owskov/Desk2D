@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Voor → na: open lijnen, kruisingen en losse delen voor en na het opschonen. Na hoort 0 te zijn.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punten: het aantal punten in de lijnen voor en na. Minder punten en gladde bogen geven een mooiere snede.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Gevonden in het plan: hoeveel plekken elke regel in dit bestand vond. Jouw waarde is de grens waarmee de regel werkt.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Bovenaan: OK-bestanden zijn klaar, bestanden te controleren hebben een waarschuwing, fouten konden niet worden gelezen. Gecontroleerd telt de bestanden die je in het voorbeeld hebt bekeken."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "Bovenaan: OK-bestanden zijn klaar, bestanden te controleren hebben een waarschuwing, fouten konden niet worden gelezen. Gecontroleerd telt de bestanden die je in het voorbeeld hebt bekeken.",
+  "Your settings from last time": "Je instellingen van de vorige keer",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Je keuzes worden op deze computer onthouden. Dit zet alle regels, waarden en instellingen terug naar de standaard (één stap Ongedaan maken).",
+  "Default settings": "Standaardinstellingen",
+  "Also sets {field} in Rules & Output to: {value}": "Zet ook {field} onder Regels & uitvoer op: {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Ingesteld door het plan: \"{rule}\" staat uit",
+  "Smooth over-detailed curves": "Overgedetailleerde krommen gladmaken",
+  "Add stencil bridges to loose inner islands": "Sjabloonbruggen op losse binneneilanden plaatsen"
 }

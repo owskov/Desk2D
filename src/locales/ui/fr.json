@@ -10971,5 +10971,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Avant → après : lignes ouvertes, croisements et pièces libres avant et après le nettoyage. Après devrait être 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Points : le nombre de points dans les lignes avant et après. Moins de points et des arcs lisses donnent une découpe plus nette.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Constats dans le plan : combien d'endroits chaque règle a trouvés dans ce fichier. Votre valeur est la limite utilisée par la règle.",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "En haut : les fichiers OK sont prêts, les fichiers à vérifier ont un avertissement, les erreurs n'ont pas pu être lues. Révisé compte les fichiers que vous avez regardés dans l'aperçu."
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "En haut : les fichiers OK sont prêts, les fichiers à vérifier ont un avertissement, les erreurs n'ont pas pu être lues. Révisé compte les fichiers que vous avez regardés dans l'aperçu.",
+  "Your settings from last time": "Vos réglages de la dernière fois",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "Vos choix sont mémorisés sur cet ordinateur. Ceci remet toutes les règles, valeurs et réglages par défaut (une étape d'annulation).",
+  "Default settings": "Réglages par défaut",
+  "Also sets {field} in Rules & Output to: {value}": "Règle aussi {field} dans Règles et sortie sur : {value}",
+  "Set by the plan: \"{rule}\" is unticked": "Fixé par le plan : « {rule} » est décochée",
+  "Smooth over-detailed curves": "Lisser les courbes trop détaillées",
+  "Add stencil bridges to loose inner islands": "Ajouter des ponts de pochoir aux îlots intérieurs libres"
 }

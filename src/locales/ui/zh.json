@@ -11039,5 +11039,12 @@
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "处理前 → 处理后：清理前后的开放线、交叉和松散零件。处理后应为 0。",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "点数：处理前后线中的点数。点越少、圆弧越平滑，切割越顺滑。",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "计划中的“发现”：每条规则在此文件中找到的位置数。“您的值”是该规则使用的界限。",
-  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "顶部：“正常”表示文件已就绪，“待检查”的文件有警告，错误表示无法读取。“已审阅”统计您在预览中看过的文件。"
+  "At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.": "顶部：“正常”表示文件已就绪，“待检查”的文件有警告，错误表示无法读取。“已审阅”统计您在预览中看过的文件。",
+  "Your settings from last time": "您上次的设置",
+  "Your choices are remembered on this computer. This sets every rule, value and setting back to the defaults (one Undo step).": "您的选择会保存在这台电脑上。此操作会把所有规则、数值和设置恢复为默认值（一步撤销）。",
+  "Default settings": "默认设置",
+  "Also sets {field} in Rules & Output to: {value}": "同时把“规则与输出”中的 {field} 设为：{value}",
+  "Set by the plan: \"{rule}\" is unticked": "由计划设置：“{rule}”未勾选",
+  "Smooth over-detailed curves": "平滑过度细节的曲线",
+  "Add stencil bridges to loose inner islands": "为松散内岛添加镂空连接桥"
 }
