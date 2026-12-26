@@ -1,4 +1,4 @@
-import { useStudioWindow } from './StudioWindow';
+import { PreviewControls, useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -2479,7 +2479,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             const halfH = curView.span / 2;
             const halfW = halfH * aspect;
             return (
-              <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
+              <div ref={previewRef} className="cam-path" data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
                     <strong>{camSim.comp ? tr('Programmed contour', 'Programmeret omrids') : tr('Toolpath preview', 'Visning af værktøjsbane')}</strong>
@@ -2490,6 +2490,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>+</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>-</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
+                    <PreviewControls />
                   </span>
                 </div>
                 {camSim.comp && (
@@ -2509,7 +2510,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   preserveAspectRatio="xMidYMid meet"
                   style={{
                     width: '100%',
-                    height: 'min(380px, 42vh)',
                     background: 'var(--bg-canvas)',
                     borderRadius: 4,
                     border: '1px solid var(--border)',

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Maximize CNC/CAM or open the simulated toolpath full screen. Replay stays at the same move.
+
 - Zoom around the pointer with the wheel in the Nesting sheet preview.
 
 - Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.

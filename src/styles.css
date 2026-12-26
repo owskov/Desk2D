@@ -14578,3 +14578,18 @@ div.ribbon-smart-wide {
   color: var(--text-main);
 }
 .modal-header .studio-maximize:hover { background: var(--bg-hover); }
+
+.cam-path > svg { height: min(380px, 42vh); }
+.cam-studio:has(.studio-maximize[aria-pressed="true"]) .cam-path > svg { height: 56vh; }
+.cam-studio:has(.studio-expand[aria-pressed="true"]) :is(.modal-header, .modal-footer, .modal-body > :not(.cam-path)) {
+  visibility: hidden;
+}
+.cam-path:has(.studio-expand[aria-pressed="true"]) {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: auto;
+}
+.cam-path:has(.studio-expand[aria-pressed="true"]) > svg { flex: 1; min-height: 120px; }

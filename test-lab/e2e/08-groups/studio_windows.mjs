@@ -75,6 +75,22 @@ export default {
         assert.equal(await sheet.evaluate(svg => svg.style.width), '100%');
         await page.keyboard.press('Escape');
       });
+      await ctx.recordStep('Follow the toolpath', 'Simulate, maximize and return to the same step', 'GCODEOUT', async () => {
+        await ctx.submitCli(page, 'GCODEOUT');
+        await page.getByTestId('cam-simulate').click();
+        const path = page.getByTestId('cam-toolpath-preview');
+        const svg = path.locator('svg[role=img]');
+        const replay = path.locator('input[type=range]');
+        await replay.press('Home');
+        const initial = await svg.boundingBox();
+        await maximize.click();
+        assert.ok((await svg.boundingBox()).height > initial.height);
+        await page.getByTestId('studio-expand').click();
+        assert.ok((await svg.boundingBox()).height > 500);
+        await page.keyboard.press('Escape');
+        assert.equal(await replay.inputValue(), '1');
+        await page.keyboard.press('Escape');
+      });
       assert.deepEqual(guards.telemetry.pageErrors, []);
     } finally {
       await context.close();
