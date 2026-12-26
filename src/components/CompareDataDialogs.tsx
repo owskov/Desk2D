@@ -1137,7 +1137,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           </>}
           {!traceActive && !problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
         </div>}
-        {traceActive && (
+        {traceActive && !cleaning && (
           <p className="warning-box" data-testid="preflight-trace-active">
             {tr("A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).")}
           </p>

@@ -197,7 +197,9 @@ export default {
         assert.equal((await getActiveDoc(page)).activeTraceId, before.activeTraceId);
         assert.equal(await depth(), undo);
         await panel.getByRole('button', { name: /Clean & prepare/ }).click();
-        await panel.getByRole('button', { name: 'Exit trace and apply cleanup' }).click();
+        const apply = panel.getByRole('button', { name: 'Exit trace and apply cleanup' });
+        assert.ok(await apply.evaluate(b => b.scrollHeight <= b.clientHeight + 1), 'The trace action overflows its button');
+        await apply.click();
         await waitRaf(page);
         const after = await getActiveDoc(page);
         assert.ok(!after.activeTraceId);
