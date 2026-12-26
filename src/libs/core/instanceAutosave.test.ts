@@ -674,9 +674,13 @@ describe('P2 + P3 + P4 + P5 + P6 · Durable IndexedDB lifecycle (write, prune, d
     expect(local.getItem(instanceAutosaveKey('slot_dual'))).toBeNull();
     expect(idb.slots().get('slot_dual')?.name).toBe('DualLeft');
 
-    // deleteRecoveryCopy removes from both stores.
+    // deleteRecoveryCopy removes the drawing from both stores; IndexedDB keeps only a content-free deletion tombstone
+    // (eb44d5f0b), so an unflushed localStorage copy can never come back after a crash.
     await deleteRecoveryCopy('slot_dual', undefined, local);
-    expect(idb.slots().has('slot_dual')).toBe(false);
+    const left = idb.slots().get('slot_dual') as { raw?: unknown; name?: unknown; deletedAt?: number } | undefined;
+    expect(left?.raw).toBeUndefined();
+    expect(left?.name).toBeUndefined();
+    expect(left === undefined || (left.deletedAt ?? 0) > 0).toBe(true);
     expect(local.getItem(instanceAutosaveKey('slot_dual'))).toBeNull();
 
     // When IDB transactions fail (error / abort / throw / open error), functions return false / [] cleanly without throwing.

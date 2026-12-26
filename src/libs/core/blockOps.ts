@@ -32,6 +32,7 @@ import {
   attributeKeyTag,
   clipEntitiesToPolygon,
   cloneEntity,
+  collectModelOnlyBlockNames,
   createId,
   entityBBox,
   insertAttributeSlots,
@@ -252,7 +253,8 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
       const removed = removedTags?.some(
         (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
       );
-      if (!defKeys.some((d) => d.key === key) && !removed) nextAttrs[key] = value;
+      // Constants have no per-copy value. An imported ATTRIB with that name still belongs to the copy.
+      if (!Object.hasOwn(nextAttrs, key) && !removed) nextAttrs[key] = value;
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
@@ -1207,6 +1209,9 @@ export function createWBlockDocument(
       rawEntities = blk.entities.map((e) => cloneEntity(e, false));
       originShift = blk.basePoint;
     }
+    if (!collectModelOnlyBlockNames(doc).has(target.blockName)) {
+      outDoc.settings.annotativeScale = 1;
+    }
   } else {
     const picked = doc.entities
       .filter((e) => target.entityIds.has(e.id))
@@ -1218,9 +1223,17 @@ export function createWBlockDocument(
 
   const dx = -originShift.x;
   const dy = -originShift.y;
+  const hasSheetFrame = rawEntities.some((e) => e.nestCopy?.role === 'sheet');
   const shiftedEntities =
     Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9
-      ? rawEntities.map((e) => translateEntity(e, dx, dy))
+      ? rawEntities.map((e) => {
+          const moved = translateEntity(e, dx, dy);
+          if (!hasSheetFrame && moved.nestCopy?.sheetBox) {
+            const { sheetBox: _drop, ...restTag } = moved.nestCopy;
+            return { ...moved, nestCopy: restTag };
+          }
+          return moved;
+        })
       : rawEntities;
 
   const usedLayerNames = new Set<string>(['0']);
