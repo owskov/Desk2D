@@ -479,6 +479,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
@@ -680,8 +681,7 @@ interface BeditTabSession {
   undoMarks: number[];
   undoControl: UndoControlMode;
   undoAuto: boolean;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
+  lastErased: EraseBuffer | null;
   dirty: boolean;
 }
 
@@ -721,6 +721,12 @@ function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<u
   ref.current = tracked;
 }
 
+function withEraseBuffer(tab: DocTabState, lastErased: EraseBuffer | null): DocTabState {
+  return tab.beditSession
+    ? { ...tab, beditSession: { ...tab.beditSession, lastErased } }
+    : { ...tab, lastErased };
+}
+
 interface DocTabState {
   example?: boolean;
   tabId: string;
@@ -755,8 +761,7 @@ interface DocTabState {
   undoAuto: boolean;
   selectedIds: Set<string>;
   beditSession: BeditTabSession | null;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
+  lastErased: EraseBuffer | null;
   compareOverlay: DwgCompareResult | null;
   /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
   compareSession?: CompareSession | null;
@@ -1083,8 +1088,7 @@ function makeFreshTab(
     undoAuto: true,
     selectedIds: new Set(),
     beditSession: null,
-    lastErased: [],
-    lastErasedConstraints: [],
+    lastErased: null,
     compareOverlay: null,
     lispCommands: startup.commands,
     lispEnv: startup.env,
@@ -6849,11 +6853,8 @@ export const App: React.FC = () => {
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
-    const erasedPool = currentTab.beditSession ? currentTab.beditSession.lastErased : currentTab.lastErased;
-    const erasedConsPool = currentTab.beditSession
-      ? currentTab.beditSession.lastErasedConstraints
-      : currentTab.lastErasedConstraints;
-    if (erasedPool.length === 0) {
+    const buffer = (currentTab.beditSession ?? currentTab).lastErased;
+    if (!buffer) {
       appendLogs([
         currentTab.beditSession
           ? 'OOPS: Nothing recently erased in this Block Editor session.'
@@ -6861,57 +6862,25 @@ export const App: React.FC = () => {
       ]);
       return;
     }
-    const existingIds = new Set(doc.entities.map((e) => e.id));
-    // Preserve original IDs when no collision exists so associative dims/hatches/constraints reconnect!
-    const restore = erasedPool.map((e) => cloneEntity(e, existingIds.has(e.id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [], lastErasedConstraints: [] } }
-        : { ...tab, lastErased: [], lastErasedConstraints: [] },
-    );
-    let restoredConstraintCount = 0;
+    let log = '';
     commitDocChange(
       (d) => {
-        const nextEntities = [...d.entities, ...restore];
-        const allIds = new Set(nextEntities.map((e) => e.id));
-        const existingConIds = new Set((d.constraints ?? []).map((c) => c.id));
-        const eligibleCons = (erasedConsPool ?? []).filter(
-          (c) => !existingConIds.has(c.id) && c.entityIds.every((id) => allIds.has(id)),
-        );
-        if (eligibleCons.length === 0) return { ...d, entities: nextEntities };
-        // Restore constraints individually so one conflicting constraint never drops unrelated valid constraints!
-        let running: CadDocument = { ...d, entities: nextEntities };
-        let restoredCons = 0;
-        for (const c of eligibleCons) {
-          const trialDoc: CadDocument = { ...running, constraints: [...(running.constraints ?? []), c] };
-          const solved = solveConstraintsSafe(trialDoc, { scopeEntityIds: new Set(c.entityIds) });
-          if (!solved.rolledBack) {
-            running = trialDoc;
-            restoredCons++;
-          }
-        }
-        restoredConstraintCount = restoredCons;
-        return running;
+        const restored = restoreErased(d, buffer);
+        log = restored.log;
+        return restored.doc;
       },
       true,
       {
         onOutcome: (applied) => {
-          if (applied) {
-            appendLogs([
-              `OOPS: Restored ${restore.length} erased object(s)${
-                restoredConstraintCount > 0 ? ` and ${restoredConstraintCount} constraint(s)` : ''
-              }.`,
-            ]);
-          }
+          if (!applied) return;
+          mutateTab((tab) => (tab.beditSession ?? tab).lastErased === buffer ? withEraseBuffer(tab, null) : tab);
+          appendLogs([log]);
         },
       },
     );
-    // Like OOPS elsewhere, the objects come back unselected: a following ERASE must not take them away again.
   }, [
     currentTab.beditSession,
     currentTab.lastErased,
-    currentTab.lastErasedConstraints,
-    doc.entities,
     mutateTab,
     commitDocChange,
     appendLogs,
@@ -6958,8 +6927,7 @@ export const App: React.FC = () => {
           undoMarks: [],
           undoControl: 'ALL',
           undoAuto: true,
-          lastErased: [],
-          lastErasedConstraints: [],
+          lastErased: null,
           dirty: false,
         },
       }));
@@ -7396,14 +7364,8 @@ export const App: React.FC = () => {
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: { ...tab.beditSession, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
@@ -7983,21 +7945,7 @@ export const App: React.FC = () => {
       }
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
-        // A later click in the same ERASE adds to what OOPS brings back; a new ERASE starts the buffer again.
-        const erasedNow = res.erasedEntities;
-        const erasedConsNow = res.erasedConstraints ?? [];
-        const join = <T extends { id: string }>(earlier: readonly T[], now: readonly T[]): T[] => {
-          const ids = new Set(now.map((x) => x.id));
-          return [...earlier.filter((x) => !ids.has(x.id)), ...now];
-        };
-        mutateTab((tab) => {
-          const pool = tab.beditSession ?? tab;
-          const lastErased = res.appendErased ? join(pool.lastErased, erasedNow) : erasedNow;
-          const lastErasedConstraints = res.appendErased ? join(pool.lastErasedConstraints, erasedConsNow) : erasedConsNow;
-          return tab.beditSession
-            ? { ...tab, beditSession: { ...tab.beditSession, lastErased, lastErasedConstraints } }
-            : { ...tab, lastErased, lastErasedConstraints };
-        });
+        mutateTab((tab) => withEraseBuffer(tab, nextEraseBuffer(doc, (tab.beditSession ?? tab).lastErased, res)));
       }
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
@@ -9699,18 +9647,8 @@ export const App: React.FC = () => {
     const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: {
-              ...tab.beditSession,
-              lastErased: erasedClones,
-              lastErasedConstraints: erasedCons,
-            },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,

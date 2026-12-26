@@ -77,7 +77,8 @@ import {
 import { readTypedAngle } from '../../engine/angleInput';
 import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
 import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
-import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
+import { SCRIPT_OOPS_NOTHING } from './scriptOops';
 
 export interface LispSymbol {
   __sym: string;
@@ -213,7 +214,7 @@ interface RuntimeCtx {
   prevSelection: Set<string>;
   activeCmd: ActiveCommandState | null;
   /** What the latest ERASE of this LISP run took away, for (command "OOPS") (erase-oops-alt). */
-  eraseBuffer?: ScriptEraseBuffer | null;
+  eraseBuffer?: EraseBuffer | null;
   output: string[];
   outputChars?: number;
   registeredCommands: Set<string>;
@@ -1166,11 +1167,12 @@ function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdN
       appendLispOutput(ctx, SCRIPT_OOPS_NOTHING);
       res = rest;
     } else {
-      const restored = restoreScriptErased(ctx.doc, buffer);
+      const restored = restoreErased(ctx.doc, buffer);
       ctx.eraseBuffer = null;
       res = { ...rest, docPatch: () => restored.doc, pushUndo: true };
     }
   }
+  const before = ctx.doc;
   let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
@@ -1184,7 +1186,7 @@ function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdN
       if (!applied) rejected = true;
     }
   }
-  if (!rejected) ctx.eraseBuffer = nextScriptEraseBuffer(ctx.eraseBuffer ?? null, res);
+  if (!rejected) ctx.eraseBuffer = nextEraseBuffer(before, ctx.eraseBuffer ?? null, res);
   if (!rejected && res.selection) {
     if (res.selection.size > 0) ctx.prevSelection = new Set(res.selection);
     ctx.selection = res.selection;
