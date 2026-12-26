@@ -693,7 +693,7 @@
         "MVIEW fareyle bir görünüm penceresi yerleştirir: paftada iki köşeye tıklayın. Köşeler pafta kenarına, kenar boşluğuna, antete ve diğer görünüm pencerelerine yapışır. 1:50 için 50, otomatik ölçek için FIT yazın; ARRANGE paftayı eşit görünüm pencereleriyle doldurur. Enter veya Esc sonlandırır.",
         "VPLAYER bir katmanı yalnızca tek bir görünüm penceresinde gizler veya gösterir: katman adını yazın (ör. FURNITURE). Göstermek için adı yeniden yazın. Model alanından da çalışır — Desk2D paftaya geçer.",
         "PAGESETUP kağıt boyutu, yön, ölçek, kenar boşlukları (Standart 10 mm veya Tam sayfa 0 mm), antet, başlık, çizim numarası, revizyon ve malzemeyi ayarlar. Paftadaki Desk2D antedine çift tıklayınca bu alanlar başlık yazılmaya hazır olarak açılır. PLOTSTYLE kalem tablosunu belirler: ekran rengi → kağıt rengi ve kalem kalınlığı.",
-        "PUBLISH işaretlediğiniz paftaları tek bir PDF olarak kaydeder (PDF katmanlarıyla). SHEETSET aynı işlemi birkaç çizim genelinde yapar, paftaları numaralandırır ve çizim alanına bir dizin tablosu yerleştirebilir.",
+        "PUBLISH işaretlediğiniz paftaları tek bir PDF olarak kaydeder (PDF katmanlarıyla). SHEETSET aynı işlemi birkaç çizim genelinde yapar, paftaları numaralandırır ve çizim alanına bir dizin tablosu yerleştirebilir. Her çizim kendi Çizen bilgisini korur; Yazar / büro yalnızca bu bilgisi olmayan paftaları doldurur.",
         "Paketle ve paylaş: ETRANSMIT çizimi, DXF'i, kalem tablolarını ve bir dosya listesini içeren bir ZIP oluşturur; TEMPLATE bir .dwt (DWG şablonu) ve isteğe bağlı olarak bir .f2dt kaydeder; SAVEGIT sürüm denetimi için bir metin biçimi kaydeder (asla commit yapmaz); DWGOUTMODERN DWG + DXF kaydeder ve yazılan DWG sürümünü gösterir."
       ],
       "tips": [

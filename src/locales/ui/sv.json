@@ -10935,5 +10935,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} av dem ligger i block. Om du ersätter ett ändras blocket och därmed varje kopia av det.",
   "{v0} more inside blocks (for example a title block from another program).": "{v0} till i block (till exempel ett ritningshuvud från ett annat program).",
   "Include text in blocks": "Ta med text i block",
-  "Block {v0}": "Block {v0}"
+  "Block {v0}": "Block {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Används på blad utan eget Ritad av. En ritnings eget Ritad av behålls.",
+  "Only where a sheet has no Drawn by": "Bara där ett blad saknar Ritad av"
 }

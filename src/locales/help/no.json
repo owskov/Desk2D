@@ -721,7 +721,7 @@
         "MVIEW plasserer et visningsvindu med musen: klikk på to hjørner på arket. Hjørnene fester seg til arkkanten, margen, tittelfeltet og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk målestokk; ARRANGE fyller arket med jevnt fordelte visningsvinduer. Enter eller Esc avslutter.",
         "VPLAYER skjuler eller viser et lag i bare ett visningsvindu: skriv inn lagnavnet (f.eks. MOBLER). Skriv det igjen for å vise det. Fungerer også fra Modellrom – Desk2D bytter automatisk til arket.",
         "PAGESETUP setter papirformat, retning, målestokk, marger (Standard 10 mm eller Hel side 0 mm), tegningshode, tittel, tegningsnummer, revisjon og materiale. Dobbeltklikk på Desk2Ds tegningshode på arket for å åpne feltene med tittelen klar til å skrive i. PLOTSTYLE setter pennetabellen: skjermfarge → papirfarge og pennetykkelse.",
-        "PUBLISH lagrer arkene du krysser av for som én samlet PDF (med PDF-lag). SHEETSET gjør det samme på tvers av flere tegninger, nummererer arkene og kan plassere en indekstabell på tegneflaten.",
+        "PUBLISH lagrer arkene du krysser av for som én samlet PDF (med PDF-lag). SHEETSET gjør det samme på tvers av flere tegninger, nummererer arkene og kan plassere en indekstabell på tegneflaten. Hver tegning beholder sitt eget Tegnet av; Forfatter / studio fyller bare ut ark uten.",
         "Pakking og utveksling: ETRANSMIT lager en ZIP-fil med tegningen, DXF, pennetabeller og en filliste; TEMPLATE lagrer en .dwt (DWG-mal) og eventuelt en .f2dt; SAVEGIT lagrer et tekstformat for versjonskontroll (gjør aldri commit); DWGOUTMODERN lagrer DWG + DXF og viser hvilken DWG-versjon som ble skrevet."
       ],
       "tips": [

@@ -524,7 +524,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
       'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
       'PAGESETUP sets paper size, orientation, scale, margins (Standard 10 mm or Full page 0 mm), title block, sheet title, drawing number, revision and material. Double-click Desk2D\'s title block on a sheet to open these fields with the title ready to type. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
-      'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',
+      'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas. Each drawing keeps its own Drawn by; Author / studio fills in only sheets without one.',
       'Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written.',
     ],
     tips: [

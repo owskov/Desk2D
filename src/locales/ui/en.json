@@ -10935,5 +10935,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.",
   "{v0} more inside blocks (for example a title block from another program).": "{v0} more inside blocks (for example a title block from another program).",
   "Include text in blocks": "Include text in blocks",
-  "Block {v0}": "Block {v0}"
+  "Block {v0}": "Block {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.",
+  "Only where a sheet has no Drawn by": "Only where a sheet has no Drawn by"
 }

@@ -10935,5 +10935,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} av dem ligger inne i blokker. Erstatter du én, endres blokken og dermed alle kopiene av den.",
   "{v0} more inside blocks (for example a title block from another program).": "{v0} til inne i blokker (f.eks. et tegningshode fra et annet program).",
   "Include text in blocks": "Ta med tekst i blokker",
-  "Block {v0}": "Blokk {v0}"
+  "Block {v0}": "Blokk {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Brukes på ark uten eget Tegnet av. En tegnings eget Tegnet av beholdes.",
+  "Only where a sheet has no Drawn by": "Bare der et ark ikke har Tegnet av"
 }

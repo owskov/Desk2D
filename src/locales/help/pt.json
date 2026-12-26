@@ -714,7 +714,7 @@
         "MVIEW posiciona um viewport com o mouse: clique em dois cantos na folha. Os cantos se ajustam à borda da folha, margem, carimbo e outros viewports. Digite 50 para 1:50 ou FIT para escala automática; ARRANGE preenche a folha com viewports distribuídos por igual. Enter ou Esc encerra.",
         "VPLAYER oculta ou exibe uma camada em apenas um viewport: digite o nome da camada (por exemplo, FURNITURE). Digite novamente para exibi-la. Funciona também a partir do Espaço do modelo — o Desk2D alterna automaticamente para a folha.",
         "PAGESETUP define tamanho do papel, orientação, escala, margens (Padrão 10 mm ou Página inteira 0 mm), legenda, título, número do desenho, revisão e material. Clique duas vezes na legenda do Desk2D na folha para abrir esses campos com o título pronto para digitar. PLOTSTYLE define a tabela de penas: cor na tela → cor e espessura no papel.",
-        "PUBLISH salva as folhas marcadas em um único PDF (com camadas PDF). SHEETSET faz o mesmo com vários desenhos, numera as folhas e pode inserir uma tabela de índice na tela.",
+        "PUBLISH salva as folhas marcadas em um único PDF (com camadas PDF). SHEETSET faz o mesmo com vários desenhos, numera as folhas e pode inserir uma tabela de índice na tela. Cada desenho mantém o seu próprio Desenhado por; Autor / estúdio só preenche as folhas sem ele.",
         "Empacotamento e troca: ETRANSMIT cria um ZIP com o desenho, DXF, tabelas de penas e lista de arquivos; TEMPLATE salva um .dwt (modelo DWG) e opcionalmente um .f2dt; SAVEGIT salva um formato em texto para controle de versão (nunca faz commit); DWGOUTMODERN salva DWG + DXF e mostra a versão de DWG gravada."
       ],
       "tips": [

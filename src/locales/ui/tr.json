@@ -11002,5 +11002,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "Bunların {v0} tanesi blokların içinde. Birini değiştirmek bloğu, dolayısıyla bloğun tüm kopyalarını değiştirir.",
   "{v0} more inside blocks (for example a title block from another program).": "Blokların içinde {v0} tane daha (örneğin başka bir programdan gelen bir antet).",
   "Include text in blocks": "Bloklardaki metni dahil et",
-  "Block {v0}": "Blok {v0}"
+  "Block {v0}": "Blok {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Kendi Çizen bilgisi olmayan paftalarda kullanılır. Bir çizimin kendi Çizen bilgisi korunur.",
+  "Only where a sheet has no Drawn by": "Yalnızca paftada Çizen bilgisi yoksa"
 }

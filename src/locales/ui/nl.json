@@ -10935,5 +10935,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} hiervan staan in blokken. Als u er één vervangt, verandert het blok en dus elke kopie ervan.",
   "{v0} more inside blocks (for example a title block from another program).": "Nog {v0} in blokken (bijvoorbeeld een titelblok uit een ander programma).",
   "Include text in blocks": "Tekst in blokken meenemen",
-  "Block {v0}": "Blok {v0}"
+  "Block {v0}": "Blok {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Gebruikt op bladen zonder eigen Getekend door. Het eigen Getekend door van een tekening blijft staan.",
+  "Only where a sheet has no Drawn by": "Alleen waar een blad geen Getekend door heeft"
 }

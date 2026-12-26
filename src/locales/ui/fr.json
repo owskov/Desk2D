@@ -10935,5 +10935,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} d'entre eux sont dans des blocs. En remplacer un modifie le bloc, donc chacune de ses copies.",
   "{v0} more inside blocks (for example a title block from another program).": "{v0} de plus dans des blocs (par exemple un cartouche d'un autre programme).",
   "Include text in blocks": "Inclure le texte des blocs",
-  "Block {v0}": "Bloc {v0}"
+  "Block {v0}": "Bloc {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "Utilisé sur les feuilles sans leur propre Dessiné par. Le Dessiné par propre à un dessin est conservé.",
+  "Only where a sheet has no Drawn by": "Seulement là où une feuille n'a pas de Dessiné par"
 }

@@ -11003,5 +11003,7 @@
   "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "其中 {v0} 处位于块内。替换其中一处会修改该块，因此该块的每个副本都会改变。",
   "{v0} more inside blocks (for example a title block from another program).": "块内还有 {v0} 处（例如来自其他程序的标题栏）。",
   "Include text in blocks": "包括块内文字",
-  "Block {v0}": "块 {v0}"
+  "Block {v0}": "块 {v0}",
+  "Used on sheets without their own Drawn by. A drawing's own Drawn by is kept.": "用于没有自己“制图”的图纸。图纸文件自己的“制图”会保留。",
+  "Only where a sheet has no Drawn by": "仅用于没有“制图”的图纸"
 }
