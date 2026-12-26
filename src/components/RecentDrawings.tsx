@@ -3,7 +3,8 @@ import { appLanguageTag, trFmt, trUi, type AppLanguage } from '@core/i18n';
 import type { RecentEntry } from '@core/recentDrawings';
 
 /** "Today 10:42", "Yesterday 09:10" or a date, in the user's language. */
-export function recentTimeText(ms: number, lang: AppLanguage, now = Date.now()): string {
+/** `inSentence`: the relative day stays lower-case inside a sentence (»gemt i dag 14.24«). */
+export function recentTimeText(ms: number, lang: AppLanguage, now = Date.now(), inSentence = false): string {
   try {
     const tag = appLanguageTag(lang);
     const time = new Intl.DateTimeFormat(tag, { timeStyle: 'short' }).format(new Date(ms));
@@ -11,7 +12,7 @@ export function recentTimeText(ms: number, lang: AppLanguage, now = Date.now()):
     const diff = Math.round((day(now) - day(ms)) / 86_400_000);
     if (diff === 0 || diff === 1) {
       const word = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(-diff, 'day');
-      return word.charAt(0).toLocaleUpperCase(tag) + word.slice(1) + ' ' + time;
+      return (inSentence ? word : word.charAt(0).toLocaleUpperCase(tag) + word.slice(1)) + ' ' + time;
     }
     return new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms));
   } catch {

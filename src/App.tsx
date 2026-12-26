@@ -11791,7 +11791,7 @@ export const App: React.FC = () => {
       // A copy of a download is the downloaded file: Ctrl+S without changes downloads nothing again.
       if (entry.how === 'downloaded') downloadedRef.current.set(created.tabId, { name: file.name, rev: created.editRevision });
       setFileNotice(trFmt('Opened the local copy of “{name}” kept in this browser (saved {time}). The file itself was not opened.',
-        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang) }, uiLang));
+        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true) }, uiLang));
     }
   }, [markDirectFile, uiLang]);
 
@@ -14591,7 +14591,7 @@ export const App: React.FC = () => {
                           const file = copyFileOf(recentProblem.entry);
                           if (file) void openRecentFile(file, recentProblem.entry, true);
                         }}>
-                        {trFmt('Open local copy (saved {time})', { time: recentTimeText(recentProblem.entry.copyAt ?? recentProblem.entry.at, uiLang) }, uiLang)}
+                        {trFmt('Open local copy (saved {time})', { time: recentTimeText(recentProblem.entry.copyAt ?? recentProblem.entry.at, uiLang, Date.now(), true) }, uiLang)}
                       </button>
                     )}
                     <button type="button" className="sw-update-banner__btn" data-testid="recent-problem-find"
@@ -14607,8 +14607,8 @@ export const App: React.FC = () => {
                     <span className="sw-update-banner__text">
                       {trFmt('A newer “{name}” was saved in Desk2D ({time}). The file you opened is older ({fileTime}).', {
                         name: recentNewer.name,
-                        time: recentTimeText(recentNewer.entry.copyAt ?? recentNewer.entry.at, uiLang),
-                        fileTime: recentTimeText(recentNewer.fileTime, uiLang),
+                        time: recentTimeText(recentNewer.entry.copyAt ?? recentNewer.entry.at, uiLang, Date.now(), true),
+                        fileTime: recentTimeText(recentNewer.fileTime, uiLang, Date.now(), true),
                       }, uiLang)}
                     </span>
                     <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="recent-newer-open"
