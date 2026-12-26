@@ -35,6 +35,7 @@ import {
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
+  type TcountPlacementMode,
   updateAssociativeArray,
   updateSmartFilletRadius,
 } from '@core/index';
@@ -50,7 +51,7 @@ import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@expo
 import {
   nestParts2D,
 } from '@cam/index';
-import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
+import { buildTcountOptionsState, handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
 import { startSmartDim } from './smartDim';
 import {
   autoNumberWireNets,
@@ -1104,7 +1105,21 @@ export function tryHandleV4CommandInput(
     }
 
     case 'TCOUNT': {
-      const parts = rawInput.trim().split(',');
+      const ids = state.entityIds ?? [];
+      const trimmedInput = rawInput.trim();
+      const upperInput = trimmedInput.toUpperCase();
+      if (!trimmedInput.includes(',')) {
+        if (upperInput === 'BEFORE' || upperInput === 'PREFIX') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'prefix'), expectText: true };
+        }
+        if (upperInput === 'AFTER' || upperInput === 'SUFFIX') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'suffix'), expectText: true };
+        }
+        if (upperInput === 'REPLACE' || upperInput === 'OVERWRITE') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'overwrite'), expectText: true };
+        }
+      }
+      const parts = trimmedInput.split(',');
       const prefix = parts[0] ?? '';
       const start = parts[1] !== undefined && parts[1] !== '' ? Number(parts[1]) : 1;
       const step = parts[2] !== undefined && parts[2] !== '' ? Number(parts[2]) : 1;
@@ -1112,7 +1127,14 @@ export function tryHandleV4CommandInput(
       const suffix = parts[4] ?? '';
       const rawOrder = (parts[5] ?? 'x').trim().toLowerCase();
       const order = rawOrder === 'y' || rawOrder === 'select' ? rawOrder : 'x';
-      const ids = state.entityIds ?? [];
+      const rawMode = (parts[6] ?? '').trim().toLowerCase();
+      const mode: TcountPlacementMode =
+        rawMode === 'prefix' || rawMode === 'before' ? 'prefix'
+        : rawMode === 'suffix' || rawMode === 'after' ? 'suffix'
+        : rawMode === 'overwrite' || rawMode === 'replace' ? 'overwrite'
+        : state.mode === 'prefix' || state.mode === 'suffix' || state.mode === 'overwrite' ? state.mode
+        : 'overwrite';
+      const resolveField = (expr: string, d: CadDocument, ent: CadEntity) => evaluateFieldText(expr, d, ent, { space: 'model' });
       const opts = {
         prefix,
         suffix,
@@ -1120,15 +1142,62 @@ export function tryHandleV4CommandInput(
         step: Number.isFinite(step) ? step : 1,
         padZeros: Number.isFinite(padZeros) ? padZeros : 0,
         order: order as 'x' | 'y' | 'select',
+        mode,
+        resolveField,
       };
       const check = autoNumberEntities(doc, ids, opts);
+      const labelsText = `${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`;
+      let logLine: string;
+      if (check.numberedCount === 0) {
+        if (check.skippedLockedCount > 0 && check.skippedNoAttrCount === 0) {
+          logLine = historyLineCount(
+            check.skippedLockedCount,
+            'TCOUNT: Skipped 1 object on a locked layer — nothing numbered.',
+            'TCOUNT: Skipped {count} objects on locked layers — nothing numbered.',
+          );
+        } else if (check.skippedNoAttrCount > 0 && check.skippedLockedCount === 0) {
+          logLine = historyLineCount(
+            check.skippedNoAttrCount,
+            'TCOUNT: The selected block has no visible attribute to number — nothing changed.',
+            'TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.',
+          );
+        } else if (check.skippedLockedCount > 0 && check.skippedNoAttrCount > 0) {
+          logLine = historyLine(
+            'TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).',
+            { locked: check.skippedLockedCount, noAttr: check.skippedNoAttrCount },
+          );
+        } else {
+          logLine = historyLineCount(0, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', { labels: '' });
+        }
+      } else if (check.skippedLockedCount > 0 || check.skippedNoAttrCount > 0) {
+        const notes = [
+          ...(check.skippedLockedCount > 0
+            ? [historyCount(check.skippedLockedCount, 'skipped 1 on a locked layer', 'skipped {count} on locked layers')]
+            : []),
+          ...(check.skippedNoAttrCount > 0
+            ? [historyCount(check.skippedNoAttrCount, 'skipped 1 block without a visible attribute', 'skipped {count} blocks without a visible attribute')]
+            : []),
+        ];
+        const note = notes.length === 1 ? notes[0] : historyPart('{p0}, {p1}', { p0: notes[0], p1: notes[1] });
+        logLine = historyLineCount(
+          check.numberedCount,
+          'TCOUNT: Numbered 1 object: {labels} ({note})',
+          'TCOUNT: Numbered {count} objects: {labels} ({note})',
+          { labels: labelsText, note },
+        );
+      } else {
+        logLine = historyLineCount(
+          check.numberedCount,
+          'TCOUNT: Numbered 1 object: {labels}',
+          'TCOUNT: Numbered {count} objects: {labels}',
+          { labels: labelsText },
+        );
+      }
       return {
         nextState: null,
         docPatch: check.numberedCount > 0 ? (d) => autoNumberEntities(d, ids, opts).doc : undefined,
         pushUndo: check.numberedCount > 0,
-        logs: [historyLineCount(check.numberedCount, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', {
-          labels: `${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`,
-        })],
+        logs: [logLine],
       };
     }
 

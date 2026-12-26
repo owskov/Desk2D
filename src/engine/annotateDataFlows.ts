@@ -9,13 +9,20 @@ import {
   CadEntity,
   createId,
   createLiveWorksheet,
+  entityBBox,
   EntityType,
   explodeStrokeTextToPolylines,
+  firstVisibleBlockAttribute,
+  isEntityLocked,
   missingStrokeFontGlyphs,
   Layer,
   resolveDimensionCollisions,
   StrokeFontFamily,
+  tcountDefaultMode,
+  tcountTargetDisplayText,
+  type TcountPlacementMode,
 } from '@core/index';
+import { historyLine, historyLineCount } from '@core/historyMessage';
 import { evaluateFieldText } from '@scripting/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createVerbFirstPickState, tableLayerFor, unusableLayerMessage } from './annotatePlacement';
@@ -25,6 +32,61 @@ import { annotationLayerFor, createVerbFirstPickState, tableLayerFor, unusableLa
 // ---------------------------------------------------------------------------------------------
 
 const TCOUNT_TYPES = new Set(['text', 'mtext', 'leader', 'insert']);
+const TCOUNT_MODE_WORD: Record<TcountPlacementMode, string> = {
+  prefix: 'Before',
+  suffix: 'After',
+  overwrite: 'Replace',
+};
+
+function resolveTcountField(expr: string, doc: CadDocument, entity: CadEntity): string {
+  return evaluateFieldText(expr, doc, entity, { space: 'model' });
+}
+
+function tcountSamplePreview(firstText: string, mode: TcountPlacementMode): string {
+  const flat = firstText.replace(/\s+/g, ' ').trim();
+  const short = flat.length > 18 ? `${flat.slice(0, 17).trimEnd()}…` : flat;
+  if (!short) return '"" → "1"';
+  if (mode === 'prefix') return `"${short}" → "1 ${short}"`;
+  if (mode === 'suffix') return `"${short}" → "${short} 1"`;
+  return `"${short}" → "1"`;
+}
+
+export function buildTcountOptionsState(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  mode: TcountPlacementMode,
+): ActiveCommandState {
+  const idSet = new Set(entityIds);
+  const eligible = doc.entities.filter(
+    (e) => idSet.has(e.id) && tcountTargetDisplayText(e, doc, resolveTcountField) !== null,
+  );
+  const sorted = [...eligible].sort((a, b) => {
+    const ba = entityBBox(a, doc);
+    const bb = entityBBox(b, doc);
+    return ba.minX - bb.minX || bb.maxY - ba.maxY;
+  });
+  const firstText = sorted[0] ? (tcountTargetDisplayText(sorted[0], doc, resolveTcountField) ?? '') : '';
+  const example = tcountSamplePreview(firstText, mode);
+  const count = eligible.length;
+  const countLabel = count === 1 ? '1 object' : `${count} objects`;
+  return {
+    name: 'TCOUNT',
+    step: 0,
+    mode,
+    prompt: `TCOUNT (${countLabel}) · ${TCOUNT_MODE_WORD[mode]} (${example}): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y]:`,
+    options: [
+      { label: 'Before', keyword: 'BEFORE', pressed: mode === 'prefix' },
+      { label: 'After', keyword: 'AFTER', pressed: mode === 'suffix' },
+      { label: 'Replace', keyword: 'REPLACE', pressed: mode === 'overwrite' },
+      { label: '1, 2, 3 … left → right', keyword: ',1,1' },
+      { label: 'D-01, D-02 … left → right', keyword: 'D-,1,1,2' },
+      { label: 'P-1, P-2 … top → bottom', keyword: 'P-,1,1,0,,y' },
+      { label: '1, 2, 3 … in pick order', keyword: ',1,1,0,,select' },
+    ],
+    points: [],
+    entityIds: [...entityIds],
+  };
+}
 
 export function startTcount(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
   const targets = [...selectedIds].filter((id) => {
@@ -38,20 +100,54 @@ export function startTcount(doc: CadDocument, selectedIds: ReadonlySet<string>):
       selectedIds.size > 0 ? 'TCOUNT: The selection has no text, leader or block — pick the ones to number.' : undefined,
     );
   }
+  let eligibleCount = 0;
+  let lockedCount = 0;
+  let noAttrCount = 0;
+  for (const id of targets) {
+    const e = doc.entities.find((x) => x.id === id);
+    if (!e) continue;
+    if (isEntityLocked(e, doc)) {
+      lockedCount++;
+      continue;
+    }
+    if (e.type === 'insert' && !firstVisibleBlockAttribute(e, doc)) {
+      noAttrCount++;
+      continue;
+    }
+    eligibleCount++;
+  }
+  if (eligibleCount === 0) {
+    if (lockedCount > 0 && noAttrCount === 0) {
+      return {
+        nextState: null,
+        logs: [historyLineCount(
+          lockedCount,
+          'TCOUNT: Skipped 1 object on a locked layer — nothing numbered.',
+          'TCOUNT: Skipped {count} objects on locked layers — nothing numbered.',
+        )],
+      };
+    }
+    if (noAttrCount > 0 && lockedCount === 0) {
+      return {
+        nextState: null,
+        logs: [historyLineCount(
+          noAttrCount,
+          'TCOUNT: The selected block has no visible attribute to number — nothing changed.',
+          'TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.',
+        )],
+      };
+    }
+    return {
+      nextState: null,
+      logs: [historyLine(
+        'TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).',
+        { locked: lockedCount, noAttr: noAttrCount },
+      )],
+    };
+  }
+  const defaultMode = tcountDefaultMode(doc, targets, resolveTcountField);
   return {
-    nextState: {
-      name: 'TCOUNT',
-      step: 0,
-      prompt: `TCOUNT (${targets.length} objects): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y] (x = left→right, y = top→bottom):`,
-      options: [
-        { label: '1, 2, 3 … left → right', keyword: ',1,1' },
-        { label: 'D-01, D-02 … left → right', keyword: 'D-,1,1,2' },
-        { label: 'P-1, P-2 … top → bottom', keyword: 'P-,1,1,0,,y' },
-        { label: '1, 2, 3 … in pick order', keyword: ',1,1,0,,select' },
-      ],
-      points: [],
-      entityIds: targets,
-    },
+    nextState: buildTcountOptionsState(doc, targets, defaultMode),
     expectText: true,
   };
 }

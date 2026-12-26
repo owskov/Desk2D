@@ -711,7 +711,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' || activeCommand?.name === 'TCOUNT' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>
@@ -725,7 +725,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="button"
                 className={[
                   'cli-opt-chip',
-                  activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
+                  (activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE') || (activeCommand.name === 'TCOUNT' && opt.keyword === ',1,1') ? 'cli-opt-start-group' : '',
                   activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
                 ].filter(Boolean).join(' ')}
                 title={label}
