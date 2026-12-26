@@ -2401,7 +2401,7 @@ export function defaultBlockName(existing: readonly string[], da: boolean): stri
   return prefix + i;
 }
 
-const BlockCreateModal: React.FC<{
+export const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: () => Point2D;
   existingBlockNames: string[];
@@ -2411,7 +2411,7 @@ const BlockCreateModal: React.FC<{
   onStartPick?: (draft: BlockCreateDraft) => void;
   onStartPickBase?: (draft: BlockCreateDraft) => void;
 }> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   const da = lang === 'da';
   const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
@@ -2426,9 +2426,9 @@ const BlockCreateModal: React.FC<{
   // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
   const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
   const nameError = !normalizedName
-    ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
+    ? tr('Enter a block name.')
     : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
-      ? (da ? 'Brug et navn uden specialtegn, fx BESLAG_1.' : 'Use a name without reserved characters, e.g. BRACKET_1.')
+      ? tr('Use a name without reserved characters, e.g. BRACKET_1.')
       : '';
 
   return (
@@ -2481,9 +2481,8 @@ const BlockCreateModal: React.FC<{
         <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBase({ ...base, x: Number(e.target.value), explicit: true })} /></label>
         <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBase({ ...base, y: Number(e.target.value), explicit: true })} /></label>
         <p className="span-2 prop-hint" style={{ margin: 0 }}>
-          {base.explicit ? (da ? 'Valgt basispunkt' : 'Custom base point')
-            : (da ? 'Automatisk basispunkt ved valgets nederste venstre hjørne' : 'Automatic base point at the lower left of the selection')}
-          {da ? ' · Ringen viser indsætningspunktet.' : ' · The ring marks the insertion point.'}
+          {base.explicit ? tr('Custom base point') : tr('Automatic base point at the lower left of the selection')}
+          {' · '}{tr('The ring marks the insertion point.')}
         </p>
         {onStartPickBase && (
           <button
@@ -2500,9 +2499,9 @@ const BlockCreateModal: React.FC<{
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          {lang === 'da'
-            ? `Lav ${selectedCount === 1 ? 'det valgte objekt' : `de ${selectedCount} valgte objekter`} om til en blokreference`
-            : <>{tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}</>}
+          {selectedCount === 1
+            ? tr('Turn the selected object into a block insert')
+            : trFmt('Turn the {count} selected objects into a block insert', { count: selectedCount })}
         </label>
       </div>
       <div className="modal-footer">
@@ -2531,7 +2530,7 @@ const BlockCreateModal: React.FC<{
               onClose();
             }}
           >
-            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount} {lang === 'da' ? (selectedCount === 1 ? 'objekt' : 'objekter') : (selectedCount === 1 ? 'object' : 'objects')})
+            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount === 1 ? tr('1 object', 'blockDialog') : trFmt('{count} objects', { count: selectedCount }, 'blockDialog')})
           </button>
         )}
       </div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import type { Point2D } from '@geom/index';
 import { createBlankDocument, type CadDocument, type CadEntity, type InsertEntity } from './types';
 import { makeBaseProps, resolveInsertEntities } from './entityOps';
@@ -271,6 +272,31 @@ describe('FINDBLOCKS group matcher', () => {
     const res = findIdenticalGroups(doc, sel(seed));
     expect(res.matches).toHaveLength(400);
   });
+
+  // core-find-scripts-01: a big drawing must not get disproportionately slower. Searching and converting 4x as many
+  // copies (with 4x as much other geometry) may cost about 4x, measured against the small drawing in the same run.
+  it('a drawing with 4x as many copies costs about 4x to search and convert, not more', () => {
+    const build = (n: number) => {
+      const { doc, add } = drawing();
+      const seed = part(add, {});
+      for (let i = 1; i <= n; i++) part(add, { rot: (i * 47) % 360, dx: (i % 20) * 120, dy: Math.floor(i / 20) * 120 });
+      for (let i = 0; i < n * 5; i++) add({ type: 'line', p1: { x: i, y: -50 }, p2: { x: i + 0.5, y: -60 } });
+      return { doc, seed };
+    };
+    expectGrowth({
+      label: 'FINDBLOCKS search + convert',
+      sizes: [150, 600],
+      prepare: build,
+      measure: ({ doc, seed }) => {
+        const res = findIdenticalGroups(doc, sel(seed));
+        return { matches: res.matches.length, conv: convertFindBlocksResult(doc, res, 'Part') };
+      },
+      check: (r, n) => {
+        expect(r.matches).toBe(n);
+        expect(r.conv.doc.entities.filter((e) => e.type === 'insert')).toHaveLength(n + 1);
+      },
+    });
+  });
 });
 
 describe('FINDBLOCKS conversion', () => {
@@ -315,6 +341,39 @@ describe('FINDBLOCKS conversion', () => {
     expect(inserts[0].rotation).toBe(0);
     expect(inserts[1].rotation).toBe(Math.PI / 2);
     expect(nextFindBlocksName(out.doc)).toBe('Block_2');
+  });
+
+  it('converts only exact copies: text, hatches, existing blocks and near, mirrored or scaled copies stay as they were', () => {
+    const { doc, add } = drawing();
+    const seed = part(add, {});
+    const exact = part(add, { rot: 30, dx: 200 });
+    const mirrored = part(add, { mirror: true, dx: 400 });
+    const scaled = part(add, { scale: 1.2, dx: 600 });
+    // A small difference: the same part, but the hole is 0.05 larger.
+    const near = part(add, { dx: 800 });
+    const hole = doc.entities.find((e) => e.id === near[1])!;
+    if (hole.type === 'circle') hole.radius += 0.05;
+    // A label and a hatch next to the copies, and the same part already as a block with an insert.
+    const label = add({ type: 'text', position: { x: 200, y: 40 }, text: 'PART A', height: 5, rotation: 0 }).id;
+    const hatch = add({
+      type: 'hatch', pattern: 'ANSI31', scale: 1, angle: 0,
+      loops: [[{ x: 0, y: -40 }, { x: 40, y: -40 }, { x: 40, y: -20 }, { x: 0, y: -20 }]],
+    }).id;
+    const blockParts = doc.entities.filter((e) => seed.includes(e.id)).map((e) => ({ ...structuredClone(e), id: `b-${e.id}` }));
+    doc.blocks.EXISTING = { name: 'EXISTING', basePoint: { x: 0, y: 0 }, entities: blockParts };
+    const insert = add({ type: 'insert', blockName: 'EXISTING', position: { x: 1000, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }).id;
+    const before = structuredClone(doc);
+
+    const res = findIdenticalGroups(doc, sel(seed));
+    expect(res.matches.map((m) => [...m.entityIds].sort())).toEqual([[...exact].sort()]);
+    const out = convertFindBlocksResult(doc, res, 'PART');
+    const untouched = [...mirrored, ...scaled, ...near, label, hatch, insert];
+    for (const id of untouched) {
+      expect(out.doc.entities.find((e) => e.id === id), id).toEqual(before.entities.find((e) => e.id === id));
+    }
+    expect(out.doc.blocks.EXISTING).toEqual(before.blocks.EXISTING);
+    expect(out.doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'PART')).toHaveLength(2);
+    expect(out.doc.entities).toHaveLength(untouched.length + 2);
   });
 
   it('refuses taken or invalid names and results without copies', () => {

@@ -443,6 +443,7 @@ export async function runCadWorkflowsSuite({
         }
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="TOOLPALETTES"]').count() >= 1, 'Graduated Symbol Library missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="BEDIT"]').count() >= 1, 'Graduated Block Editor missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="FINDBLOCKS"]').count() >= 1, 'Graduated Find Blocks missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="REGION"]').count() >= 1, 'Graduated Region missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUPERHATCH"]').count() >= 1, 'Graduated SuperHatch missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GRADIENT"]').count() >= 1, 'Graduated Gradient missing on Insert in Core mode');

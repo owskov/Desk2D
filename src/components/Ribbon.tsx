@@ -1200,7 +1200,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                       {feat('find_blocks') && (
-                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
                       )}
                     </div>
                   </>
@@ -1212,7 +1212,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="EXPLODE" label="Explode" />
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                       {feat('find_blocks') && (
-                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
                       )}
                     </div>
                   </>

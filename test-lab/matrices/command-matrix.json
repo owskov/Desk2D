@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
     "commands.ts": "647a29b2f9a30529ae04714d3b70a5dc0cc675649fc63449c763ce418e62d40e",
-    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
+    "featureRegistry.ts": "8ab70a4016f1636381c4843d8803b7e2465729175095d194624f94e4b6416d18"
   },
   "cleanGroups": [
     {
@@ -150,10 +150,8 @@
     },
     {
       "id": "find_blocks",
-      "graduated": false,
-      "previewCommands": [
-        "FINDBLOCKS"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_box_maker",
@@ -170,7 +168,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T08:48:58.189Z",
+  "generatedAt": "2026-12-26T12:49:03.828Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,

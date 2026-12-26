@@ -112,9 +112,9 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
     expect(summary.coreGroups).toBe(2);
-    expect(summary.graduatedPreviewGroups).toBe(11);
+    expect(summary.graduatedPreviewGroups).toBe(12);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 13);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 14);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
     expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
     expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');
@@ -135,6 +135,7 @@ describe('Feature Maturity & Graduation Registry', () => {
     expect(isFeatureEnabled('regions_boolean_curves', false)).toBe(true);
     expect(isFeatureEnabled('annotation_styles_qa', false)).toBe(true);
     expect(isFeatureEnabled('ai_laser_studio', false)).toBe(true);
+    expect(isFeatureEnabled('find_blocks', false)).toBe(true);
     expect(isFeatureEnabled('cam_nesting', false)).toBe(false);
     expect(isFeatureEnabled('split_parts', false)).toBe(false);
     expect(isFeatureEnabled('split_parts', true)).toBe(true);
