@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
 - **Laser file (DXF)** skips the question for automatic sheets. It asks about dimensions and sheets with your own notes or objects. The default still leaves all sheets out of the copy.
 - **Show whole object** keeps the plate in view after you draw a hole. On a large plan, **Show new object** brings just the new detail into view when it would be too small to see.
 - **New users start on a blank sheet.** The first time, Quick setup has Blank Metric (mm) chosen. The sample floor plan is still one click away in the same place, under Sample Drawings. A start drawing you chose before stays as it is.
