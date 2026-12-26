@@ -10608,5 +10608,8 @@
   "Match dimension style, text and grid to": "Anpassa måttstil, text och rutnät till",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt till {units}. Befintliga mått lämnades oförändrade.",
   "Match sizes to {units}": "Anpassa storlekar till {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Anpassade måttstil, texthöjd och rutnät till {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Anpassade måttstil, texthöjd och rutnät till {units}.",
+  "Date": "Datum",
+  "Object Count": "Antal objekt",
+  "field::Sheet name": "Bladnamn"
 }

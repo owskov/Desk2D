@@ -192,12 +192,36 @@ export default {
           assert(await modal.getByText('Name already used.', { exact: true }).isVisible().catch(() => false), `No note for "${taken}"`);
           assert((await modal.getByRole('textbox', { name: 'Sheet name', exact: true }).inputValue()) === b.name, 'The name field must show the kept name');
         }
+        const depth = (await summary()).undoDepth;
         await renameTo(b.id, 'Snit A-A');
+        await modal.locator('h3').first().click();
+        const renamed = await summary();
+        assert(renamed.undoDepth === depth + 1, 'Enter and blur must commit a rename exactly once');
+        assert(renamed.lastLogs.filter((line) => line.includes('Renamed sheet') && line.includes('Snit A-A')).length === 1,
+          'Expected one rename in the command log');
         assert((await names()).includes('Snit A-A'), 'A free name must still be accepted');
         assert(!(await modal.getByText('Name already used.', { exact: true }).isVisible().catch(() => false)), 'The note must go away after a valid rename');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
-        return `"${a.name}", upper case, "Model" and "model" refused with a note; "Snit A-A" accepted`;
+        const input = modal.getByRole('textbox', { name: 'Sheet name', exact: true });
+        assert(await input.inputValue() === b.name && (await names()).includes(b.name), 'Undo must restore the sheet in the dialog');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(await input.inputValue() === 'Snit A-A', 'Redo must restore the new name in the dialog');
+        await closeSheets();
+        await page.getByTestId('space-tab-Snit A-A').dblclick();
+        await input.waitFor();
+        assert(await input.inputValue() === 'Snit A-A', 'Double-click should open the clicked sheet');
+        await input.fill('Detail');
+        await modal.locator('h3').first().click();
+        await closeSheets();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(await page.getByTestId('space-tab-Snit A-A').isVisible(), 'Undo must restore the tab after blur');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(await page.getByTestId('space-tab-Detail').isVisible(), 'Redo must restore the tab');
+        return 'Taken names refused. Enter and blur each rename once, undo and redo work in Sheets and on the tab.';
       });
 
       // 3. New sheets: the automatic name is never taken (also after a delete); a typed name that is taken is refused.

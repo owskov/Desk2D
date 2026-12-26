@@ -3,6 +3,7 @@ import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, 
 import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { isUserSheetTitle, restoreFileTitleBlocks, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
+import { refreshDocumentFields } from '../scripting/fieldsAndFormulas';
 import { getLibreDwg } from '@dwg/reader';
 import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { serializeDrawingDwg } from './drawingDwg';
@@ -453,6 +454,31 @@ describe('what cannot be kept is named before saving', () => {
     expect(withUserDxf.layouts[0].title).toBe('Hovedhal Syd');
     expect(resolveSheetTitle(withUserDxf.layouts[0], withUserDxf.name)).toBe('Hovedhal Syd');
   }, 60000);
+
+  it.each(['f2d', 'dxf', 'dwg'])('keeps copied sheets, reused names, field values and automatic or typed titles in %s', async (ext) => {
+    const original = drawing();
+    const sheet = original.layouts[0];
+    const previous = 'Plan';
+    Object.assign(sheet, { name: previous, title: '', autoTitle: undefined });
+    const copy = { ...sheet, id: 'copy', name: 'Plan copy', title: 'North elevation' };
+    original.layouts = [sheet, copy];
+    for (const layout of original.layouts) {
+      layout.paperEntities = [{
+        ...makeBaseProps(original), type: 'text', position: { x: 40, y: 80 }, height: 4, rotation: 0, align: 'left',
+        text: layout.name, fieldExpr: '%<\\AcVar Layout>%',
+      }];
+    }
+    const doc = refreshDocumentFields({ ...original, layouts: [{ ...sheet, name: 'Detail' }, { ...copy, name: previous }] });
+    const reopened = ext === 'f2d' ? deserializeProject(serializeProject(doc), 'Tegning1.f2d')
+      : ext === 'dxf' ? viaDxf(doc) : await viaDwg(doc);
+    expect(reopened.layouts.map((l) => l.name)).toEqual(['Detail', previous]);
+    expect(reopened.layouts.map((l) => resolveSheetTitle(l, reopened.name))).toEqual(['Detail', 'North elevation']);
+    for (const layout of reopened.layouts) {
+      const field = layout.paperEntities?.find((e) => e.type === 'text');
+      expect(field).toMatchObject({ text: layout.name });
+      if (ext === 'f2d') expect(field?.fieldExpr).toBe('%<\\AcVar Layout>%');
+    }
+  });
 
   it('autoTitle (not matching the filename) decides whether a title is automatic across .f2d, DXF, DWG, multi-sheet and beta.38 files', async () => {
     const roundTrip = async (doc: CadDocument, ext: 'f2d' | 'dxf' | 'dwg', name: string): Promise<CadDocument> => {
