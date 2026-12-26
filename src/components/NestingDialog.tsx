@@ -2761,16 +2761,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       el.removeEventListener('scroll', updateTabsOverflow);
     };
   }, [updateTabsOverflow, previewResult?.sheets.length]);
-  useEffect(() => {
-    const el = sheetTabsRef.current;
-    const tab = el ? document.getElementById(activeTabDomId) : null;
-    if (!el || !tab) return;
-    // Scroll only the strip, never the dialog around it.
-    const left = tab.offsetLeft - el.offsetLeft;
-    if (left < el.scrollLeft) el.scrollTo({ left: Math.max(0, left - 8) });
-    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollTo({ left: left + tab.offsetWidth - el.clientWidth + 8 });
-    updateTabsOverflow();
-  }, [activeTabDomId, previewResult?.sheets.length, updateTabsOverflow]);
   const scrollSheetTabs = (dir: -1 | 1) => {
     const el = sheetTabsRef.current;
     if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.7) });
@@ -2781,6 +2771,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const row = sheetOverview.rows.find((r) => r.sheetIndices.includes(activeSheetIdx));
     return row && row.sheetCount > 1 ? new Set(row.sheetIndices) : null;
   }, [activeSheetIdx, sheetOverview]);
+  // A string, so the strip only scrolls when the chosen sheet or group changes, not on every render.
+  const activeGroupKey = activeGroupSheets ? [...activeGroupSheets].join(',') : '';
+  useEffect(() => {
+    const el = sheetTabsRef.current;
+    const tab = el ? document.getElementById(activeTabDomId) : null;
+    if (!el || !tab) return;
+    // Scroll only the strip, never the dialog around it. A row of identical sheets brings all of its tabs into
+    // view when they fit; otherwise, and for a single sheet, the active tab.
+    const span = (t: HTMLElement) => [t.offsetLeft - el.offsetLeft, t.offsetLeft - el.offsetLeft + t.offsetWidth];
+    let [left, right] = span(tab);
+    if (activeGroupKey) {
+      const tabs = activeGroupKey.split(',').map((i) => document.getElementById(`nest-tab-${i}`)).filter((t): t is HTMLElement => !!t);
+      const lo = Math.min(...tabs.map((t) => span(t)[0]));
+      const hi = Math.max(...tabs.map((t) => span(t)[1]));
+      if (tabs.length && hi - lo + 16 <= el.clientWidth) [left, right] = [lo, hi];
+    }
+    if (left < el.scrollLeft) el.scrollTo({ left: Math.max(0, left - 8) });
+    else if (right > el.scrollLeft + el.clientWidth) el.scrollTo({ left: right - el.clientWidth + 8 });
+    updateTabsOverflow();
+  }, [activeTabDomId, activeGroupKey, previewResult?.sheets.length, updateTabsOverflow]);
   const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
   const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
   const fillBtnLabel = __tr(focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill');

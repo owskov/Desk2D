@@ -5,6 +5,30 @@
 
 import { openTwoMaterialNest, readOverviewRows } from '../nest-two-materials.mjs';
 
+/** Scrolls the strip back to its start and clicks overview row `i`. */
+async function clickRowFromStripStart(page, i, settle) {
+  await page.evaluate(() => { document.querySelector('.nest-sheet-tabs').scrollLeft = 0; });
+  await settle();
+  await page.getByTestId('nest-overview-row').nth(i).click();
+  await settle();
+}
+
+/** Where the marked (in-group) tabs lie relative to the visible part of the strip. */
+function markedTabsView(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('.nest-sheet-tabs');
+    const s = el.getBoundingClientRect();
+    const r = [...el.querySelectorAll('.nest-sheet-tab[data-in-group="true"]')].map((t) => t.getBoundingClientRect());
+    const lo = Math.min(...r.map((x) => x.left));
+    const hi = Math.max(...r.map((x) => x.right));
+    return {
+      fits: r.length > 1 && hi - lo + 16 <= el.clientWidth,
+      shown: lo >= s.left - 1 && hi <= s.right + 1,
+      span: Math.round(hi - lo), cw: el.clientWidth, left: Math.round(lo - s.left), right: Math.round(hi - s.right),
+    };
+  });
+}
+
 export default {
   id: 'nesting_sheet_tabs',
   title: '2D Nesting tab strip: arrows when tabs are hidden, active tab scrolls into view, a grouped row marks all its sheets',
@@ -62,20 +86,40 @@ export default {
 
       await recordStep('Sheet tabs', 'Overview › click a row of identical sheets', 'All sheets of the row are marked', async () => {
         const rows = await readOverviewRows(page);
-        const gi = rows.findIndex((r) => r.count > 1);
-        assert(gi >= 0, 'needs a grouped row');
-        await page.getByTestId('nest-overview-row').nth(gi).click();
-        await settle();
+        // The aluminium group (sheets 6–8) from the start of the strip, so its tabs lie past the right edge.
+        const gi = rows.findLastIndex((r) => r.count > 1);
+        assert(gi >= 0 && rows[gi].numbers[0] > 1, 'needs a grouped row after the first sheet');
+        await clickRowFromStripStart(page, gi, settle);
         const marked = await page.locator('.nest-sheet-tab[data-in-group="true"]').evaluateAll((els) => els.map((el) => Number(el.id.replace('nest-tab-', '')) + 1));
         marked.sort((a, b) => a - b);
         assert(JSON.stringify(marked) === JSON.stringify(rows[gi].numbers), `clicking "${rows[gi].label}" must mark sheets ${rows[gi].numbers}, marked ${marked}`);
         assert((await page.getByTestId('nest-overview-row').nth(gi).getAttribute('aria-selected')) === 'true', 'the grouped row stays selected');
+        // The marked tabs are shown together when the strip has room for them.
+        const view = await markedTabsView(page);
+        assert(!view.fits || view.shown, `all marked tabs must be in view when they fit (${view.span} of ${view.cw} px)`);
         const single = rows.findIndex((r) => r.count === 1);
         await page.getByTestId('nest-overview-row').nth(single).click();
         await settle();
         const after = await page.locator('.nest-sheet-tab[data-in-group="true"]').count();
         assert(after === 0, `a single sheet marks no group, got ${after}`);
         return `"${rows[gi].label}" marks ${marked.join(', ')}`;
+      });
+
+      await recordStep('Sheet tabs', 'At 1920 × 1080 › overview › click "Sheet 6–8 (identical)"', 'All tabs of the group come into view', async () => {
+        const wide = await ctx.openWorkflowPage({ viewport: { width: 1920, height: 1080 } });
+        try {
+          await wide.page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
+          await openTwoMaterialNest(ctx, wide.page, 'tabs-wide.dxf');
+          const rows = await readOverviewRows(wide.page);
+          const gi = rows.findLastIndex((r) => r.count > 1);
+          await clickRowFromStripStart(wide.page, gi, async () => { await waitRaf(wide.page); await waitRaf(wide.page); });
+          const view = await markedTabsView(wide.page);
+          assert(view.fits, `at 1920 the group's tabs fit in the strip (${view.span} of ${view.cw} px)`);
+          assert(view.shown, `clicking "${rows[gi].label}" must show all of its tabs (${view.left}–${view.right} outside the strip)`);
+          return `${rows[gi].label}: ${view.span} of ${view.cw} px in view`;
+        } finally {
+          await wide.context.close();
+        }
       });
 
       assert(
