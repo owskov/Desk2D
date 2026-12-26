@@ -110,6 +110,8 @@ export default {
               req.onsuccess = async () => {
                 const out = [];
                 for (const r of req.result || []) {
+                  // A deletion tombstone (no drawing, `deletedAt`; isIdbTombstone in instanceAutosave.ts) is no recovery copy.
+                  if (!r.raw && r.deletedAt > 0) continue;
                   let docs = [];
                   try {
                     const txt = typeof r.raw === 'string' ? r.raw : await r.raw.text();

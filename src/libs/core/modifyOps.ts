@@ -1865,6 +1865,12 @@ export function cloneEntitySetWithRemap(
   });
 }
 
+function withoutNestSheetBox<T extends CadEntity>(e: T): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  const { sheetBox: _drop, ...restTag } = e.nestCopy;
+  return { ...e, nestCopy: restTag };
+}
+
 /**
  * Remap electrical/piping wire nets whose wire polyline and both connected symbols are inside `idMap`.
  * Nets pointing outside the copied selection are omitted; an unselected label is cleared instead of
@@ -1931,7 +1937,7 @@ export function createRectangularArray(
       const dx = turned ? lx * cs - ly * sn : lx;
       const dy = turned ? lx * sn + ly * cs : ly;
       const idMap = onItem ? new Map<string, string>() : undefined;
-      const copies = cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy), undefined, idMap);
+      const copies = cloneEntitySetWithRemap(entities, (e) => withoutNestSheetBox(translateEntity(e, dx, dy)), undefined, idMap);
       if (onItem && idMap) onItem({ copies, idMap, dx, dy });
       out.push(...copies);
     }
@@ -1968,9 +1974,9 @@ export function createPolarArray(
       entities,
       (e) => {
         if (rotateItems) {
-          return rotateEntity(e, center, angRad);
+          return withoutNestSheetBox(rotateEntity(e, center, angRad));
         }
-        return translateEntity(e, dx, dy);
+        return withoutNestSheetBox(translateEntity(e, dx, dy));
       },
       undefined,
       idMap,
@@ -2225,13 +2231,14 @@ export function alignEntities2Point(
   const angleDelta = angleBetweenPoints(dst1, dst2) - angleBetweenPoints(src1, src2);
   const scaleFactor = doScale && srcLen > EPS ? dstLen / srcLen : 1;
 
+  const hasFrame = entities.some((e) => e.nestCopy?.role === 'sheet');
   return entities.map((e) => {
     let cur = translateEntity(e, dst1.x - src1.x, dst1.y - src1.y);
     cur = rotateEntity(cur, dst1, angleDelta);
     if (Math.abs(scaleFactor - 1) > 1e-6) {
       cur = scaleEntity(cur, dst1, scaleFactor);
     }
-    return cur;
+    return hasFrame ? cur : withoutNestSheetBox(cur);
   });
 }
 
@@ -2620,10 +2627,19 @@ const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle'
  * they look, plot or export is equal (layer, colour incl. ACI/truecolor, linetype and its scale, lineweight,
  * polyline width, transparency, annotative, plot style, section style and the Z flattened away on import).
  */
+function normalizedImportedZ(e: CadEntity): number {
+  return typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9 ? Number(e.importedZ.toFixed(6)) : 0;
+}
+
+function overkillStyleKeyBase(e: CadEntity): string {
+  return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
+    e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId]);
+}
+
 export function overkillStyleKey(e: CadEntity): string {
   return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
     e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId,
-    e.importedZ]);
+    normalizedImportedZ(e)]);
 }
 
 /** Exact matches only. OVERKILL can also merge partial lines, which are not duplicate copies. */
@@ -2736,11 +2752,15 @@ export function overkillDocument(
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
   hiddenSkipped: number;
+  /** Overlapping or duplicate objects left untouched solely because their imported Z heights differ (run FLATTEN first). */
+  zSkipped: number;
 } {
   let removedCount = 0;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
+  const comparableKept: CadEntity[] = [];
+  let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
   const polylines = new Set<string>();
@@ -2765,6 +2785,7 @@ export function overkillDocument(
       kept.push(e);
       continue;
     }
+    if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
 
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
@@ -2779,6 +2800,7 @@ export function overkillDocument(
       } else {
         polylines.add(key);
         kept.push(e);
+        comparableKept.push(e);
       }
       continue;
     }
@@ -2792,6 +2814,7 @@ export function overkillDocument(
     const keep = () => {
       bucket!.push(kept.length);
       kept.push(e);
+      comparableKept.push(e);
     };
 
     if (e.type === 'line') {
@@ -2837,6 +2860,27 @@ export function overkillDocument(
     } else keep();
   }
 
+  // Count overlapping/duplicate objects kept apart strictly because their importedZ values differ,
+  // so OVERKILL can explain why they stayed and point the user to FLATTEN.
+  let zSkipped = 0;
+  if (hasNonZeroImportedZ && comparableKept.length >= 2) {
+    const byBaseStyle = new Map<string, CadEntity[]>();
+    for (const e of comparableKept) {
+      const k = `${e.type}\u0000${overkillStyleKeyBase(e)}`;
+      const list = byBaseStyle.get(k);
+      if (list) list.push(e);
+      else byBaseStyle.set(k, [e]);
+    }
+    for (const group of byBaseStyle.values()) {
+      if (group.length < 2) continue;
+      const firstZ = normalizedImportedZ(group[0]);
+      if (group.every((g) => normalizedImportedZ(g) === firstZ)) continue;
+      const flatGroup = group.map((g) => (g.importedZ === undefined ? g : { ...g, importedZ: undefined }));
+      const probe = overkillDocument({ ...doc, entities: flatGroup }, tol, undefined, strictOverlap);
+      zSkipped += probe.removedCount + probe.mergedCount;
+    }
+  }
+
   return {
     doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
     removedCount,
@@ -2844,6 +2888,7 @@ export function overkillDocument(
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,
+    zSkipped,
   };
 }
 
@@ -2922,7 +2967,7 @@ export function createPathArray(
         if (turn) {
           copy = rotateEntity(copy, s.point, rotRad);
         }
-        return copy;
+        return withoutNestSheetBox(copy);
       },
       undefined,
       idMap,
