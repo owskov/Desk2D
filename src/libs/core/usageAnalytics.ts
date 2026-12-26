@@ -249,14 +249,20 @@ const SIZE_BUCKET_RANK: Record<UsageEntitySizeBucket, number> = {
   xl: 5,
 };
 
+// Preview groups, commands and help articles that are not counted until the owner approves measuring them.
+// They stay out of the anonymous usage summary in the app and out of the website allowlist alike.
+export const UNCOUNTED_FEATURE_GROUPS: ReadonlySet<string> = new Set(['linked_iso_views']);
+export const UNCOUNTED_HELP_ARTICLES: ReadonlySet<string> = new Set(['linked-iso-views']);
+
 export const ALLOWED_USAGE_FEATURE_GROUPS: ReadonlySet<string> = new Set([
-  ...FEATURE_REGISTRY.map((spec) => spec.id),
+  ...FEATURE_REGISTRY.map((spec) => spec.id).filter((id) => !UNCOUNTED_FEATURE_GROUPS.has(id)),
   'ai_laser',
 ]);
 
 // Commands that are never counted. SNAP is the F9 grid snap as a typed word; DIMSCALE is a CLI-only scale variable.
+// ISOLINK (Preview) waits for the owner's approval to be measured.
 // Counting them would add new server allowlist keys, so the website allowlist stays unchanged.
-const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP', 'DIMSCALE']);
+const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP', 'DIMSCALE', 'ISOLINK']);
 
 export const ALLOWED_USAGE_COMMANDS: ReadonlySet<string> = new Set([
   ...COMMAND_CATALOG.map((cmd) => cmd.name.toUpperCase()).filter((name) => !UNCOUNTED_COMMANDS.has(name)),
@@ -301,7 +307,7 @@ export const ALLOWED_USAGE_EXPORT_FORMATS: ReadonlySet<UsageExportFileFormat> = 
 ]);
 
 export const ALLOWED_USAGE_HELP_ARTICLES: ReadonlySet<string> = new Set(
-  HELP_ARTICLES.map((article) => article.id),
+  HELP_ARTICLES.map((article) => article.id).filter((id) => !UNCOUNTED_HELP_ARTICLES.has(id)),
 );
 
 export const ALLOWED_USAGE_WORKFLOWS: ReadonlySet<UsageWorkflowId> = new Set([

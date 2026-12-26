@@ -13,6 +13,8 @@ import {
   ALLOWED_USAGE_COMMANDS,
   ALLOWED_USAGE_EXPORT_FORMATS,
   ALLOWED_USAGE_FEATURE_GROUPS,
+  UNCOUNTED_FEATURE_GROUPS,
+  UNCOUNTED_HELP_ARTICLES,
   ALLOWED_USAGE_FRICTION_KEYS,
   ALLOWED_USAGE_HELP_ARTICLES,
   ALLOWED_USAGE_INPUT_SOURCES,
@@ -78,11 +80,12 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
   });
 
   it('maintains 100% exact allowlist parity between client registries and server /api/track', () => {
+    // Every group and article is counted, except the few that wait for the owner's approval to be measured.
     for (const spec of FEATURE_REGISTRY) {
-      expect(ALLOWED_USAGE_FEATURE_GROUPS.has(spec.id)).toBe(true);
+      expect(ALLOWED_USAGE_FEATURE_GROUPS.has(spec.id)).toBe(!UNCOUNTED_FEATURE_GROUPS.has(spec.id));
     }
     for (const art of HELP_ARTICLES) {
-      expect(ALLOWED_USAGE_HELP_ARTICLES.has(art.id)).toBe(true);
+      expect(ALLOWED_USAGE_HELP_ARTICLES.has(art.id)).toBe(!UNCOUNTED_HELP_ARTICLES.has(art.id));
     }
 
     const eqSets = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
