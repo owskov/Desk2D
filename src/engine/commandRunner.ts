@@ -6184,19 +6184,21 @@ function handleCommandPointInner(
       const dx = worldPt.x - state.points[0].x;
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
+      const move = movableSelection(doc, ids, e => translateEntity(e, dx, dy));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
+            entities: d.entities.map((e) => (move.ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
-          return rerouteConnectedWires(healed, ids).doc;
+          return rerouteConnectedWires(healed, move.ids).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`MOVE: Displaced ${ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`],
+        logs: [`MOVE: Displaced ${move.ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -6238,6 +6240,8 @@ function handleCommandPointInner(
       const ang = rotationFromDirection(state, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => rotateEntity(e, center, ang));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -6246,11 +6250,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          return rotateSelection(d, ids, center, ang).doc;
+          return rotateSelection(d, move.ids, center, ang).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs)],
+        logs: [...rotateResultLogs(doc, move.ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, move.ids, center, ang).logs), ...move.logs],
       };
     }
 
@@ -6286,6 +6290,8 @@ function handleCommandPointInner(
           : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -6294,11 +6300,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          return scaleSelection(d, ids, center, factor).doc;
+          return scaleSelection(d, move.ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
       };
     }
 
@@ -7207,20 +7213,22 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const move = movableSelection(doc, new Set(affectedIds), e => stretchEntity(e, box, delta));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
         };
         return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
       };
       const rawStretched = stretchDoc(doc);
-      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      const boundStretch = adaptBoundStretch(doc, rawStretched, move.ids, 'STRETCH');
       if (boundStretch.kind === 'blocked') {
         return {
           nextState: null,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-          logs: [boundStretch.message],
+          logs: [boundStretch.message, ...move.logs],
         };
       }
       if (boundStretch.kind === 'applied') {
@@ -7232,7 +7240,8 @@ function handleCommandPointInner(
           pushUndo: true,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
           logs: [
-            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            `STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...move.logs,
             ...(boundStretch.message ? [boundStretch.message] : []),
           ],
         };
@@ -7242,7 +7251,7 @@ function handleCommandPointInner(
         docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-        logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
+        logs: [`STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -10151,6 +10160,8 @@ function handleCommandInputInner(
       const angRad = deltaDeg * DEG2RAD;
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => rotateEntity(e, center, angRad));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -10159,11 +10170,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          return rotateSelection(d, ids, center, angRad).doc;
+          return rotateSelection(d, move.ids, center, angRad).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs)],
+        logs: [...rotateResultLogs(doc, move.ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, move.ids, center, angRad).logs), ...move.logs],
       };
     }
   }
@@ -10194,6 +10205,8 @@ function handleCommandInputInner(
       const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -10202,11 +10215,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          return scaleSelection(d, ids, center, factor).doc;
+          return scaleSelection(d, move.ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
       };
     }
   }
@@ -10707,14 +10720,17 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
+  const move = movableSelection(doc, ids, e => byId.get(e.id) ?? e);
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  for (const id of byId.keys()) if (!move.ids.has(id)) byId.delete(id);
   const srcLen = Math.hypot(s2.x - s1.x, s2.y - s1.y);
   const alignFactor = doScale && srcLen > 1e-9 ? Math.hypot(d2.x - d1.x, d2.y - d1.y) / srcLen : 1;
   return {
     nextState: null,
-    docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
+    docPatch: (d) => alignSelection(d, byId, move.ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs],
+    logs: [`ALIGN: Aligned ${byId.size} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, move.ids, alignFactor).logs, ...move.logs],
   };
 }
 

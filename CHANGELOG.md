@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Move, Rotate, Align, Stretch and Scale keep dimensions on fixed objects. Arrays with a fixed source can be edited again.
 - MIRROR with Erase source keeps dimensions on fixed objects and reports how many selected objects stayed in place.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.

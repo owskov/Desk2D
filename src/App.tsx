@@ -420,6 +420,7 @@ import {
   isWholeEntityFix,
   joinedAngleReference,
   movesPinnedPoint,
+  restoreFixedEntityGeometry,
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
@@ -1136,24 +1137,6 @@ function isCadDoc(v: unknown): v is CadDocument {
       Array.isArray((v as CadDocument).entities) &&
       Array.isArray((v as CadDocument).layers),
   );
-}
-
-/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
-function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
-  if (prev.type !== next.type) return prev;
-  return {
-    ...prev,
-    layer: next.layer,
-    color: next.color,
-    linetype: next.linetype,
-    lineweight: next.lineweight,
-    ltscale: next.ltscale,
-    visible: next.visible,
-    transparency: next.transparency,
-    annotative: next.annotative,
-    url: next.url,
-    groupId: next.groupId,
-  };
 }
 
 /** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
@@ -3431,7 +3414,7 @@ export const App: React.FC = () => {
             const pointFixList = (nextDoc.constraints ?? []).filter((c) => isPointFix(c));
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
-              let blockedFix = false;
+              let blockedFix = 0;
               let blockedPinRemap = false;
               const pinTolerance = opts?.skipConstraintSolve ? CONSTRAINT_SOLVE_TOLERANCE : undefined;
               const pinnedEntities = nextDoc.entities.map((e) => {
@@ -3440,19 +3423,19 @@ export const App: React.FC = () => {
                 if (!prevE || prevE === e) return e;
                 if (!wholeFixIds.has(e.id)) {
                   if (!movesPinnedPoint(pointFixList, e, pinTolerance, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
-                  blockedFix = true;
+                  blockedFix++;
                   blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
                   return prevE;
                 }
                 const restored = restoreFixedEntityGeometry(prevE, e);
                 if (JSON.stringify(restored) !== JSON.stringify(e)) {
-                  blockedFix = true;
+                  blockedFix++;
                   return restored;
                 }
                 return e;
               });
               if (blockedFix) {
-                warningSet.add(paramMsg('fixKept'));
+                warningSet.add(paramMsg('fixedCount', { n: blockedFix }));
                 // A failed topology edit must leave both the old geometry and the old endpoint references in place.
                 if (blockedPinRemap) {
                   recordOutcome(false, Array.from(warningSet), true);
@@ -13189,7 +13172,7 @@ export const App: React.FC = () => {
                   constraints,
                 }));
             if (hasFix) {
-              appendLogs([paramMsg('fixKept', undefined, uiLang)]);
+              appendLogs([paramMsg('fixedCount', { n: 1 }, uiLang)]);
               return;
             }
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));
