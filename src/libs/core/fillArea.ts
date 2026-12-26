@@ -418,11 +418,80 @@ export function detectFillArea(
   };
 }
 
+const FILL_BOUNDARY_TYPES = new Set<CadEntity['type']>([
+  'line',
+  'polyline',
+  'arc',
+  'circle',
+  'ellipse',
+  'spline',
+  'xline',
+  'ray',
+  'mline',
+  'region',
+  'insert',
+  'xref',
+]);
+
+function fillEntityLoops(e: CadEntity): readonly Point2D[][] | null {
+  if (e.type === 'hatch' || e.type === 'gradient') return e.loops;
+  return null;
+}
+
+function signedLoopAreaLocal(loop: readonly Point2D[]): number {
+  if (loop.length < 3) return 0;
+  const ox = loop[0].x;
+  const oy = loop[0].y;
+  let sum = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i];
+    const b = loop[(i + 1) % loop.length];
+    sum += (a.x - ox) * (b.y - oy) - (b.x - ox) * (a.y - oy);
+  }
+  return sum * 0.5;
+}
+
+function loopsActuallyOverlap(
+  aLoops: readonly Point2D[][],
+  aBox: { minX: number; minY: number; maxX: number; maxY: number },
+  bLoops: readonly Point2D[][],
+  bBox: { minX: number; minY: number; maxX: number; maxY: number },
+  eps: number,
+): boolean {
+  const aRel: Point2D[][] = [];
+  for (const l of aLoops) {
+    if (l.length < 3) continue;
+    const lb = loopBox(l);
+    if (lb.x1 >= bBox.minX - eps && lb.x0 <= bBox.maxX + eps && lb.y1 >= bBox.minY - eps && lb.y0 <= bBox.maxY + eps) {
+      aRel.push(l);
+    }
+  }
+  if (aRel.length === 0) return false;
+  const bRel: Point2D[][] = [];
+  for (const l of bLoops) {
+    if (l.length < 3) continue;
+    const lb = loopBox(l);
+    if (lb.x1 >= aBox.minX - eps && lb.x0 <= aBox.maxX + eps && lb.y1 >= aBox.minY - eps && lb.y0 <= aBox.maxY + eps) {
+      bRel.push(l);
+    }
+  }
+  if (bRel.length === 0) return false;
+  const inter = booleanLoops2D(aRel, bRel, 'intersect');
+  if (inter.length === 0) return false;
+  let interArea = 0;
+  for (const l of inter) interArea += signedLoopAreaLocal(l);
+  const aArea = aRel.reduce((s, l) => s + Math.abs(signedLoopAreaLocal(l)), 0);
+  const bArea = bRel.reduce((s, l) => s + Math.abs(signedLoopAreaLocal(l)), 0);
+  const minArea = Math.min(aArea, bArea);
+  return Math.abs(interArea) > Math.max(eps * eps, minArea * 1e-6);
+}
+
 /**
  * Insert a newly created hatch or gradient fill into `doc.entities` in CAD draw order:
  * - Right behind its own boundary (matching AutoCAD LT `HPDRAWORDER=3`), so boundary lines stay crisp on top.
- * - Never below an older overlapping fill (`hatch`, `gradient`, or `wipeout`), so a new hatch in a received
+ * - Never below an older overlapping fill (`hatch` or `gradient`), so a new hatch in a received
  *   drawing with existing room fills is immediately visible instead of hidden underneath them.
+ * - Existing `wipeout` masks are NOT treated as older fills: they remain above new hatches/gradients as masks.
  * Existing drawings are never reordered when opened; this only chooses the insertion index of a new fill.
  */
 export function insertFillInDrawOrder(
@@ -437,8 +506,10 @@ export function insertFillInDrawOrder(
   const hasBox = isBBoxValid(fillBox);
   const diag = hasBox ? Math.hypot(fillBox.maxX - fillBox.minX, fillBox.maxY - fillBox.minY) : 0;
   const eps = Math.max(1e-6, diag * 1e-6);
+  const fillLoops = fillEntityLoops(fill);
 
-  // 1. Lowest index among the fill's own boundary entities.
+  // 1. Lowest index among the fill's own boundary entities (both explicit associative IDs and geometric edges).
+  const assocList = boundaryIds ?? ((fill.type === 'hatch' || fill.type === 'gradient') ? fill.associativeIds : undefined);
   const explicitIds = new Set<string>();
   for (const id of boundaryIds ?? []) if (id) explicitIds.add(id);
   if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeIds) {
@@ -453,37 +524,51 @@ export function insertFillInDrawOrder(
         break;
       }
     }
-  } else if (hasBox && (fill.type === 'hatch' || fill.type === 'gradient') && fill.loops.length > 0) {
-    // Non-associative boundary (e.g. room enclosed by separate wall lines): locate the earliest boundary curve
-    // touching the outer loop vertices.
-    const outer = fill.loops[0];
-    const samplePts = outer.length <= 16 ? outer : outer.filter((_, idx) => idx % Math.ceil(outer.length / 16) === 0);
-    const touchTol = Math.max(1e-2, diag * 1e-4);
-    for (let i = 0; i < entities.length; i++) {
+  }
+  if (boundaryIdx > 0 && hasBox && fillLoops && fillLoops.length > 0) {
+    // Always check earlier geometric boundaries (loose wall lines, blocks, xrefs, mlines, etc.) even when
+    // another loop (such as an island circle) already had an explicit associative ID.
+    const outer = outerOf(fillLoops);
+    const samplePts: Point2D[] = [];
+    const pushSamples = (loop: readonly Point2D[], cap: number) => {
+      const step = loop.length <= cap ? 1 : Math.ceil(loop.length / cap);
+      for (let k = 0; k < loop.length && samplePts.length < 64; k += step) samplePts.push(loop[k]);
+    };
+    pushSamples(outer, 16);
+    for (let li = 0; li < fillLoops.length && samplePts.length < 64; li++) {
+      const loop = fillLoops[li];
+      if (loop === outer) continue;
+      if (!assocList || !assocList[li]) pushSamples(loop, 8);
+    }
+    const touchTol = Math.min(0.25, Math.max(1e-6, diag * 1e-4));
+    for (let i = 0; i < boundaryIdx; i++) {
       const e = entities[i];
-      if (!isEntityVisible(e, doc)) continue;
-      if (e.type !== 'line' && e.type !== 'polyline' && e.type !== 'arc' && e.type !== 'circle' && e.type !== 'ellipse' && e.type !== 'spline' && e.type !== 'region') {
-        continue;
-      }
+      if (!FILL_BOUNDARY_TYPES.has(e.type) || !isEntityVisible(e, doc)) continue;
+      if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
+      if (e.type === 'xref' && !e.loaded) continue;
       const eb = entityBBox(e, doc);
       if (!isBBoxValid(eb)) continue;
       if (eb.maxX < fillBox.minX - touchTol || eb.minX > fillBox.maxX + touchTol || eb.maxY < fillBox.minY - touchTol || eb.minY > fillBox.maxY + touchTol) {
         continue;
       }
-      if (samplePts.some((p) => entityDistanceToPoint(e, p, doc) <= touchTol)) {
+      const touches =
+        e.type === 'region'
+          ? samplePts.some((p) => e.loops.some((l) => distToLoop(p, l) <= touchTol))
+          : samplePts.some((p) => entityDistanceToPoint(e, p, doc) <= touchTol);
+      if (touches) {
         boundaryIdx = i;
         break;
       }
     }
   }
 
-  // 2. Highest index among existing visible overlapping fills (hatch, gradient, wipeout).
-  // Require strict interior overlap so adjacent rooms sharing a wall edge do not interfere.
+  // 2. Highest index among existing visible fills whose actual filled area overlaps `fill`.
+  // Scan backwards down to `boundaryIdx` (earlier fills cannot raise `insertIdx` above `boundaryIdx`).
   let lastOverlappingFillIdx = -1;
   if (hasBox) {
-    for (let i = 0; i < entities.length; i++) {
+    for (let i = entities.length - 1; i >= boundaryIdx; i--) {
       const e = entities[i];
-      if (e.type !== 'hatch' && e.type !== 'gradient' && e.type !== 'wipeout') continue;
+      if (e.type !== 'hatch' && e.type !== 'gradient') continue;
       if (!isEntityVisible(e, doc)) continue;
       const eb = entityBBox(e, doc);
       if (!isBBoxValid(eb)) continue;
@@ -493,7 +578,11 @@ export function insertFillInDrawOrder(
         eb.maxY > fillBox.minY + eps &&
         eb.minY < fillBox.maxY - eps
       ) {
-        lastOverlappingFillIdx = i;
+        const existingLoops = fillEntityLoops(e);
+        if (!fillLoops || !existingLoops || loopsActuallyOverlap(fillLoops, fillBox, existingLoops, eb, eps)) {
+          lastOverlappingFillIdx = i;
+          break;
+        }
       }
     }
   }
