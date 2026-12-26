@@ -8,7 +8,8 @@
 //   * one file of 100 can take a removed category back (bend lines) without touching the other 99;
 //   * every saved file keeps its units and holds exactly its cuts: no text, dimension, title block or bend line;
 //   * the customer's files are never written to (byte for byte the same afterwards);
-//   * 100 files cost about ten times 10 files, and the window keeps drawing frames while they are processed.
+//   * 100 files cost about ten times 10 files, and the window keeps drawing frames while they are processed;
+//   * without Preview, Laser Clean is on Output and the tab still fits at 1366 px.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -294,6 +295,51 @@ export default {
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `page errors: ${JSON.stringify(guards.telemetry.pageErrors).slice(0, 400)}`);
+
+      await recordStep('Laser Clean (standard)', 'Preview off › Ribbon › Output at 1366 px and 1920 px, all 13 languages', 'Laser Clean is on Output without Preview and pushes no other button out', async () => {
+        const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+        /** The Output buttons a user can see without scrolling the strip, in Core mode (Preview off), per language. */
+        const outputButtons = async (width, height) => {
+          const core = await ctx.openWorkflowPage({ viewport: { width, height }, enablePreview: false });
+          const out = {};
+          try {
+            for (const lang of LANGS) {
+              await core.page.evaluate((l) => localStorage.setItem('desk2d_ui_language_v1', l), lang);
+              await core.page.reload({ waitUntil: 'load' });
+              await core.page.locator('[data-ribbon-tab="output"]').click();
+              await core.page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NEST"]').waitFor({ state: 'visible', timeout: 10000 });
+              out[lang] = await core.page.evaluate(() => {
+                const strip = document.querySelector('.cad-ribbon-strip');
+                const box = strip.getBoundingClientRect();
+                const btns = [...strip.querySelectorAll('.cad-tool-btn')].filter((b) => b.getBoundingClientRect().width > 0);
+                const inView = (b) => { const r = b.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1; };
+                const name = (b) => b.getAttribute('data-ribbon-cmd') || b.getAttribute('data-testid') || b.textContent.trim();
+                return {
+                  tab: document.querySelector('[data-ribbon-tab="output"]').textContent.trim(),
+                  overflow: strip.scrollWidth > strip.clientWidth + 1,
+                  shown: btns.filter(inView).map(name).sort(),
+                  hidden: btns.filter((b) => !inView(b)).map(name),
+                };
+              });
+            }
+          } finally {
+            await core.context.close();
+          }
+          return out;
+        };
+        const narrow = await outputButtons(1366, 768);
+        const wide = await outputButtons(1920, 1080);
+        const bad = [];
+        for (const lang of LANGS) {
+          const n = narrow[lang];
+          if (!n.shown.includes('LASERCLEAN')) bad.push(`${lang}: no Laser Clean`);
+          if (n.overflow || n.hidden.length) bad.push(`${lang}: Output does not fit at 1366 px (${n.hidden.join(', ')})`);
+          if (JSON.stringify(n.shown) !== JSON.stringify(wide[lang].shown)) bad.push(`${lang}: 1366 px shows ${n.shown.length}, 1920 px ${wide[lang].shown.length}`);
+        }
+        assert(new Set(LANGS.map((l) => narrow[l].tab)).size > 5, `the app language changed: ${LANGS.map((l) => narrow[l].tab)}`);
+        assert(bad.length === 0, bad.join('; '));
+        return `${narrow.en.shown.length} Output buttons at 1366 px in all 13 languages, all in view and the same as at 1920 px (incl. LASERCLEAN)`;
+      });
     } finally {
       await context.close();
       fs.rmSync(tmp, { recursive: true, force: true });

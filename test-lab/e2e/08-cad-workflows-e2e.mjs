@@ -432,6 +432,7 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="ENGRAVETEXT"]').count() >= 1, 'Graduated Engrave Name missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERCLEAN"]').count() >= 1, 'Graduated Laser Clean missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GCODEOUT"]').count() === 0, 'Preview-gated CNC/CAM must stay hidden in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count() === 0, 'Preview-gated Laser-Heal must stay hidden on Output in Core mode');
@@ -460,7 +461,7 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean) & Preview-only groups (CAM, Split Parts, Scripting, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);

@@ -53,6 +53,25 @@
       }
     },
     {
+      "id": "laser-clean",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": false,
+      "since": "1.0.0-beta.6",
+      "status": "shipped",
+      "commands": ["LASERCLEAN", "DXFOUT"],
+      "en": {
+        "title": "Laser Clean: customer DXF/DWG files ready for the laser",
+        "summary": "Under Output → Laser Clean (LASERCLEAN): clean one drawing or a batch of 100+ customer DXF/DWG files for the laser. Title blocks, dimensions, texts, bend lines and thread symbols are removed, every cut stays once, a layer with an unknown name is marked to check, and after 2D Nesting only the packed parts are cleaned. Review before/after per file and save one ZIP; the original files are never changed.",
+        "audience": "Laser cutters, sheet metal & workshops"
+      },
+      "da": {
+        "title": "Laserrens: kunders DXF/DWG-filer klar til laseren",
+        "summary": "Under Eksport → Laserrens (LASERCLEAN): rens én tegning eller en batch på over 100 kunders DXF/DWG-filer til laseren. Tegningshoved, mål, tekster, bukkelinjer og gevindsymboler fjernes, hvert snit kommer kun med én gang, et lag med et ukendt navn markeres til tjek, og efter 2D Nesting renses kun de pakkede dele. Se før/efter for hver fil, og gem én ZIP; originalfilerne ændres aldrig.",
+        "audience": "Laserskæring, plade & værksteder"
+      }
+    },
+    {
       "id": "nesting-studio-2d",
       "category": "cnc",
       "persona": "maker",

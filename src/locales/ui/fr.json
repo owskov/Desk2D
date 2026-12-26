@@ -1336,7 +1336,7 @@
   "Button highlighted.": "Bouton mis en surbrillance.",
   "By Block Insert (INSERT)": "Par insertion de bloc (INSERT)",
   "By CAD Layer": "Par calque CAO",
-  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Par défaut, Desk2D affiche tous les outils CAO 2D principaux vérifiés et promus. Activez les Fonctionnalités en aperçu pour afficher CNC/CAM, Séparer les pièces, Scripts & Macros (LISP/.scr/JS), Tableaux/GD&T & Nettoyage laser DXF pendant la finalisation de leurs flux. Les dessins DWG/DXF existants s'ouvrent et s'enregistrent toujours normalement.",
+  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS) &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Par défaut, Desk2D affiche tous les outils CAO 2D principaux vérifiés et promus. Activez les Fonctionnalités en aperçu pour afficher CNC/CAM, Séparer les pièces, Scripts & Macros (LISP/.scr/JS) et Tableaux/GD&T pendant la finalisation de leurs flux. Les dessins DWG/DXF existants s'ouvrent et s'enregistrent toujours normalement.",
   "ByBlock": "DuBloc",
   "ByLayer": "DuCalque",
   "CAD & Vector Export": "Export CAO & vectoriel",

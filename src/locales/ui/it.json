@@ -1336,7 +1336,7 @@
   "Button highlighted.": "Pulsante evidenziato.",
   "By Block Insert (INSERT)": "Per inserimento blocco (INSERT)",
   "By CAD Layer": "Per layer CAD",
-  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Per impostazione predefinita Desk2D mostra tutti gli strumenti CAD 2D Core verificati e consolidati. Attiva le Funzioni in anteprima per mostrare CNC/CAM, Dividi parti, Script e macro (LISP/.scr/JS), Tabelle/GD&T e Pulizia laser DXF mentre i relativi flussi vengono completati. I disegni DWG/DXF esistenti si aprono e si salvano sempre normalmente.",
+  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS) &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Per impostazione predefinita Desk2D mostra tutti gli strumenti CAD 2D Core verificati e consolidati. Attiva le Funzioni in anteprima per mostrare CNC/CAM, Dividi parti, Script e macro (LISP/.scr/JS) e Tabelle/GD&T mentre i relativi flussi vengono completati. I disegni DWG/DXF esistenti si aprono e si salvano sempre normalmente.",
   "ByBlock": "DaBlocco",
   "ByLayer": "DaLayer",
   "CAD & Vector Export": "Esportazione CAD e vettoriale",

@@ -1336,7 +1336,7 @@
   "Button highlighted.": "Knapp uthevet.",
   "By Block Insert (INSERT)": "Etter blokkinnsetting (INSERT)",
   "By CAD Layer": "Etter CAD-lag",
-  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Som standard viser Desk2D alle verifiserte kjerne- og fullførte 2D CAD-verktøy. Aktiver forhåndsvisningsfunksjoner for å vise CNC/CAM, Del opp deler, skript og makroer (LISP/.scr/JS), tabeller/GD&T og DXF-laseropprydding mens arbeidsflytene ferdigstilles. Eksisterende DWG/DXF-tegninger åpnes og lagres alltid normalt.",
+  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS) &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Som standard viser Desk2D alle verifiserte kjerne- og fullførte 2D CAD-verktøy. Aktiver forhåndsvisningsfunksjoner for å vise CNC/CAM, Del opp deler, skript og makroer (LISP/.scr/JS) og tabeller/GD&T mens arbeidsflytene ferdigstilles. Eksisterende DWG/DXF-tegninger åpnes og lagres alltid normalt.",
   "ByBlock": "Etter blokk",
   "ByLayer": "Etter lag",
   "CAD & Vector Export": "CAD- og vektoreksport",

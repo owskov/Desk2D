@@ -402,8 +402,10 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     label: 'DXF Laser Cleanup (Batch)',
     summary: 'Strip title blocks, texts, dimensions, bend lines, countersink & thread symbols from DXF/DWG files for laser cutting — one drawing or 100+ files with list, notes and before/after review.',
     tier: 'preview',
-    l3TestLabVerified: false,
-    ownerApproved: false,
+    l3TestLabVerified: true,
+    ownerApproved: true,
+    approvedAt: '2026-12-25',
+    // Workshop proof: dxf_laser_cleanup_workshop.mjs (100 customer files) and dxf_laser_cleanup_nest.mjs (after 2D Nesting).
     flowDoc: 'test-lab/e2e/08-groups/dxf_laser_cleanup.mjs',
     commands: ['LASERCLEAN'],
     primaryCommands: ['LASERCLEAN'],

@@ -1231,7 +1231,7 @@
   "Button highlighted.": "Düğme vurgulandı.",
   "By Block Insert (INSERT)": "Blok eklemeye göre (INSERT)",
   "By CAD Layer": "CAD katmanına göre",
-  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Varsayılan olarak Desk2D, doğrulanmış tüm Çekirdek ve kullanıma alınmış 2B CAD araçlarını gösterir. İş akışları tamamlanırken CNC/CAM, Parçaları ayır, Betikler ve Makrolar (LISP/.scr/JS), Tablolar/GD&T ve DXF Lazer temizliği araçlarını görmek için Önizleme özelliklerini etkinleştirin. Mevcut DWG/DXF çizimleri her zaman normal şekilde açılır ve kaydedilir.",
+  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS) &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "Varsayılan olarak Desk2D, doğrulanmış tüm Çekirdek ve kullanıma alınmış 2B CAD araçlarını gösterir. İş akışları tamamlanırken CNC/CAM, Parçaları ayır, Betikler ve Makrolar (LISP/.scr/JS) ile Tablolar/GD&T araçlarını görmek için Önizleme özelliklerini etkinleştirin. Mevcut DWG/DXF çizimleri her zaman normal şekilde açılır ve kaydedilir.",
   "ByBlock": "Bloktan",
   "ByLayer": "Katmandan",
   "CAD & Vector Export": "CAD ve vektör dışa aktarma",
