@@ -90,11 +90,11 @@ const VIEWER_TEXTS: Record<string, Record<string, string>> = {
     saved: 'Salvato. Rimanda il file a chi ti ha inviato questo disegno.',
   },
   pt: {
-    pan: 'Mover / zoom', pen: 'Desenhar', note: 'Adicionar nota', undo: 'Desfazer', save: 'Guardar os meus comentários',
+    pan: 'Mover / zoom', pen: 'Desenhar', note: 'Adicionar nota', undo: 'Desfazer', save: 'Salvar meus comentários',
     title: 'Desk2D Revisão offline', zoomIn: 'Aproximar', zoomOut: 'Afastar',
-    name: 'O seu nome', notePrompt: 'Escreva a sua nota', ok: 'Adicionar', cancel: 'Cancelar',
-    help: 'Desenhe ou adicione notas no desenho, clique em «Guardar os meus comentários» e devolva o ficheiro guardado.',
-    saved: 'Guardado. Devolva o ficheiro a quem lhe enviou este desenho.',
+    name: 'Seu nome', notePrompt: 'Escreva sua nota', ok: 'Adicionar', cancel: 'Cancelar',
+    help: 'Desenhe ou adicione notas no desenho, clique em "Salvar meus comentários" e envie de volta o arquivo salvo.',
+    saved: 'Salvo. Envie o arquivo de volta para quem enviou este desenho para você.',
   },
   pl: {
     pan: 'Przesuń / powiększ', pen: 'Rysuj', note: 'Dodaj notatkę', undo: 'Cofnij', save: 'Zapisz moje komentarze',

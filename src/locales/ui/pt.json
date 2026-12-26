@@ -11026,11 +11026,11 @@
   "compared drawing": "desenho comparado",
   "only in {v0}": "apenas em {v0}",
   "moved by X {v0} / Y {v1}": "movido X {v0} / Y {v1}",
-  "Save clouds in drawing": "Guardar nuvens no desenho",
-  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Adiciona as nuvens ao desenho como nuvens de revisão numa camada própria, REVISION_CLOUDS. São guardadas com o desenho e nunca entram num ficheiro de corte.",
-  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 nuvem guardada na camada {v0}. Ctrl+Z remove-a.",
-  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nuvens guardadas na camada {v1}. Ctrl+Z remove-as.",
-  "The clouds are already saved in the drawing.": "As nuvens já estão guardadas no desenho.",
-  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» está desenhado em {v1}. É comparado no tamanho real em {v2}, a unidade deste desenho.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» foi guardado apenas neste computador. Nada foi enviado nem carregado. Envie o ficheiro à pessoa que deve rever o desenho."
+  "Save clouds in drawing": "Salvar nuvens no desenho",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Adiciona as nuvens ao desenho como nuvens de revisão em uma camada própria, REVISION_CLOUDS. Elas são salvas com o desenho e nunca entram em um arquivo de corte.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 nuvem salva na camada {v0}. Ctrl+Z a remove.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nuvens salvas na camada {v1}. Ctrl+Z as remove.",
+  "The clouds are already saved in the drawing.": "As nuvens já estão salvas no desenho.",
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" está desenhado em {v1}. Ele é comparado no tamanho real em {v2}, a unidade deste desenho.",
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" foi salvo apenas neste computador. Nada foi enviado. Envie o arquivo para a pessoa que vai revisar o desenho."
 }
