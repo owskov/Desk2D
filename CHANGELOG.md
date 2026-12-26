@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
+- Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
 - Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
 
 - A new mm drawing opens Plot on the smallest A sheet it fits on at a common scale, for example A4 at 1:5 for a 600 × 200 mm shelf. The title block then shows 1:5 instead of FIT. A drawing from the Parts & Workshop template gets the same suggestion when the part does not fit its A3 sheet at 1:1. A sheet or scale you chose is never changed.

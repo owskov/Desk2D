@@ -66,14 +66,17 @@ export function HatchGallery({ value, onChange }: {
   const label = usePatternLabel();
   const [query, setQuery] = useState('');
   const match = query.trim().toLowerCase();
-  const found = HATCH_PATTERNS.filter(p => (label(p) + ' ' + p).toLowerCase().includes(match));
+  const found = HATCH_PATTERNS.filter(p => {
+    const aliases = p === 'AR-BRICK' ? tr('Bricks') + ' ' + tr('Brickwork') : p === 'D2_END' ? tr('Timber stud') : '';
+    return (label(p) + ' ' + p + ' ' + aliases).toLowerCase().includes(match);
+  });
   return (
     <div className="hatch-gallery" data-testid="hatch-pattern-grid">
       <input type="search" aria-label={tr('Search patterns')} placeholder={tr('Search patterns')}
         value={query} onChange={e => setQuery(e.target.value)} />
       <div className="hatch-options" key={match}>
         {[true, false].map(material => {
-          const patterns = found.filter(p => isMaterial(p) === material);
+          const patterns = found.filter(p => (isMaterial(p) || p === 'AR-BRICK') === material);
           if (!patterns.length) return null;
           const title = material ? tr('Building materials') : tr('Pattern');
           return (
@@ -85,7 +88,7 @@ export function HatchGallery({ value, onChange }: {
                     data-hatch-pattern={p} className={p === value ? 'hatch-tile active' : 'hatch-tile'}
                     onClick={() => onChange(p)}>
                     <HatchPatternSvg pattern={p} />
-                    <span className="hatch-tile-label">{label(p)}</span>
+                    <span className="hatch-tile-label">{p === 'AR-BRICK' ? tr('Bricks') + ' · ' : ''}{label(p)}</span>
                   </button>
                 ))}
               </div>

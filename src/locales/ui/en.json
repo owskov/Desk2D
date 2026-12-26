@@ -1,4 +1,8 @@
 {
+  "Bricks": "Bricks",
+  "Brickwork": "Brickwork",
+  "Timber stud": "Timber stud",
+  "Pattern repeat {size}": "Pattern repeat {size}",
   "Import .PAT files in SECTIONSTYLE.": "Import .PAT files in SECTIONSTYLE.",
   "Too many hatch lines. The pattern was enlarged to cover the area.": "Too many hatch lines. The pattern was enlarged to cover the area.",
   "Building materials": "Building materials",

@@ -64,5 +64,6 @@ it('fits insulation when a stud bay shares its edges with adjacent wall layers',
   const selection = startCommand(resolveCommandName('HATCH')!, doc, new Set([doc.entities[0].id]));
   const selected = selection.docPatch!(doc).entities.find(e => e.type === 'hatch');
   expect(selected?.scale).toBeCloseTo(1.45);
+  expect(selection.outcome?.changedIds).toEqual([selected?.id]);
   expect(hatch?.scale).toBeCloseTo(1.45);
 });

@@ -2835,7 +2835,8 @@ function hatchSizeText(
   if (!ps) return tr('This pattern has no single size. Use the scale.');
   if (size === null) return '';
   let text: string;
-  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  if (ps.kind === 'module') text = trFmt('Pattern repeat {size}', { size });
+  else if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
   else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
   else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
   else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
@@ -2891,13 +2892,15 @@ export const HatchModal: React.FC<{
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
-  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern)
+  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
     ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
   const choosePattern = (next: HatchPatternName) => {
     if (next === pattern) return;
-    if (!isMaterial(pattern)) rememberScale(scale);
+    const fromBuilding = isMaterial(pattern) || pattern === 'AR-BRICK';
+    if (!fromBuilding) rememberScale(scale);
     if (isMaterial(next)) setScale(materialUnitScale(settings.units));
-    else if (isMaterial(pattern)) setScale(previousScale);
+    else if (next === 'AR-BRICK') setScale(22 * materialUnitScale(settings.units));
+    else if (fromBuilding) setScale(previousScale);
     setPattern(next);
   };
   const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');

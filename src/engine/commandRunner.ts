@@ -3339,6 +3339,7 @@ function startCommandInner(
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
+          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',

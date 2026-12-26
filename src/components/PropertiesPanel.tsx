@@ -548,11 +548,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const changePattern = (e: CadEntity, v: string): CadEntity =>
     e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
       ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined,
-          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle) : {}) } : e;
+          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle)
+            : v === 'AR-BRICK' ? { scale: 22 * materialUnitScale(doc.settings.units) } : {}) } : e;
   const hatchFields = () => (
     <>
       {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
-      {!targetsLocked && <details>
+      {!targetsLocked && <details open>
         <summary>{tr('Search patterns')}</summary>
         <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
           onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />

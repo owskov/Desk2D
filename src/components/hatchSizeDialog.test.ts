@@ -147,3 +147,12 @@ it('offers a searchable gallery with every material and all existing names', asy
   for (const word of ['Byggematerialer', 'mineraluld', 'Træ på langs', 'Gips', '.PAT-filer i SECTIONSTYLE', 'ANSI31', 'AR-BRICK']) expect(html).toContain(word);
   expect(html).toContain('type="search"');
 });
+
+it('lets a builder enter the repeat directly, including on paper', () => {
+  for (const [pattern, mm] of [['D2_WOOL', 100], ['D2_GRAIN', 60], ['D2_END', 80], ['D2_GYPSUM', 12]] as const) {
+    const html = renderMode('mm', { hatchPattern: pattern, hatchScale: 1 }, 'paper', 20);
+    expect(html).toContain('data-testid="hatch-paper-scale"');
+    expect(Number(fieldValue(html))).toBeCloseTo(mm / 20);
+  }
+  expect(render('mm', {}, 'da')).toContain('Mursten');
+});

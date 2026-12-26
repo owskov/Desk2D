@@ -1,4 +1,8 @@
 {
+  "Bricks": "Ziegel",
+  "Brickwork": "Mauerwerk",
+  "Timber stud": "Holzständer",
+  "Pattern repeat {size}": "Musterwiederholung alle {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importieren Sie .PAT-Dateien in SECTIONSTYLE.",
   "Too many hatch lines. The pattern was enlarged to cover the area.": "Zu viele Schraffurlinien. Das Muster wurde vergrößert, um die Fläche abzudecken.",
   "Building materials": "Baustoffe",

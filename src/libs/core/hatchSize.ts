@@ -16,10 +16,22 @@ import { MM_PER_UNIT } from './quickCalcExpr';
  * wrong one.
  */
 export type HatchPatternSize =
-  | { kind: 'spacing' | 'repeat' | 'square' | 'dots'; size: number }
+  | { kind: 'spacing' | 'repeat' | 'square' | 'dots' | 'module'; size: number }
   | { kind: 'brick'; size: number; height: number };
 
 const SIZES: Partial<Record<HatchPatternName, HatchPatternSize>> = {
+  // A repeat is measured along a lattice axis, or across groups of parallel lines.
+  D2_WOOL: { kind: 'module', size: 100 },
+  D2_RIGID: { kind: 'module', size: 28 },
+  D2_END: { kind: 'module', size: 80 },
+  D2_GRAIN: { kind: 'module', size: 60 },
+  D2_PLY: { kind: 'module', size: 12 },
+  D2_GYPSUM: { kind: 'module', size: 12 },
+  D2_PLASTER: { kind: 'module', size: 10 },
+  D2_SAND: { kind: 'module', size: 36 },
+  D2_EARTH: { kind: 'module', size: 40 },
+  D2_STEEL: { kind: 'module', size: 16 },
+  D2_TILE: { kind: 'module', size: 100 },
   ANSI31: { kind: 'spacing', size: 5 },
   DASH: { kind: 'spacing', size: 5 },
   ANSI32: { kind: 'repeat', size: 10 },

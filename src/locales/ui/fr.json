@@ -1,4 +1,8 @@
 {
+  "Bricks": "Briques",
+  "Brickwork": "Maçonnerie",
+  "Timber stud": "Montant en bois",
+  "Pattern repeat {size}": "Motif répété tous les {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importez les fichiers .PAT dans SECTIONSTYLE.",
   "Too many hatch lines. The pattern was enlarged to cover the area.": "Trop de lignes de hachures. Le motif a été agrandi pour couvrir la surface.",
   "Building materials": "Matériaux de construction",

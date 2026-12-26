@@ -1,4 +1,8 @@
 {
+  "Bricks": "砖",
+  "Brickwork": "砌体",
+  "Timber stud": "木立柱",
+  "Pattern repeat {size}": "图案间距 {size}",
   "Import .PAT files in SECTIONSTYLE.": "在 SECTIONSTYLE 中导入 .PAT 文件。",
   "Too many hatch lines. The pattern was enlarged to cover the area.": "填充线过多。已放大图案以覆盖整个区域。",
   "Building materials": "建筑材料",

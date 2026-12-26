@@ -8844,6 +8844,17 @@ export const App: React.FC = () => {
                   gapPoints: res.outcome.gapPoints,
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
+                  ...(res.outcome.cmd === 'HATCH' && res.outcome.changedIds?.length === 1
+                    ? { extraAction: {
+                        label: trUi('Search patterns', uiLang), tone: 'primary' as const, testId: 'outcome-hatch-pattern',
+                        onClick: () => {
+                          const id = res.outcome!.changedIds![0];
+                          setCommandOutcome(null);
+                          setSelectedIds(new Set([id]));
+                          openPropsPanel();
+                        },
+                      } }
+                    : {}),
                   ...(res.outcome.dimLayerMove && finalDoc
                     ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))

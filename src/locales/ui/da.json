@@ -1,4 +1,8 @@
 {
+  "Bricks": "Mursten",
+  "Brickwork": "Tegl",
+  "Timber stud": "Træstolpe",
+  "Pattern repeat {size}": "Mønsteret gentages for hver {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importér .PAT-filer i SECTIONSTYLE.",
   "Too many hatch lines. The pattern was enlarged to cover the area.": "For mange skraveringsstreger. Mønsteret er forstørret for at dække fladen.",
   "Building materials": "Byggematerialer",
