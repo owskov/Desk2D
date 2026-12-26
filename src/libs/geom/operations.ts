@@ -889,7 +889,10 @@ export function extendArcByAngles(
 
 // ---------- HATCH PATTERN ENGINE (100% Custom Scanline Clipping!) ----------
 
+import { MATERIAL_FAMILIES, type HatchLineFamily, type MaterialName } from './materialHatch';
+
 export type HatchPatternName =
+  | MaterialName
   | 'SOLID'
   | 'ANSI31'
   | 'ANSI32'
@@ -904,15 +907,8 @@ export type HatchPatternName =
   | 'ZIGZAG'
   | 'GRASS';
 
-interface HatchLineFamily {
-  angleDeg: number;
-  spacing: number;
-  offsetX?: number;
-  offsetY?: number;
-  dash?: number[]; // [dashLen, gapLen, ...]
-}
-
 export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, HatchLineFamily[]> = {
+  ...MATERIAL_FAMILIES,
   ANSI31: [{ angleDeg: 45, spacing: 5 }],
   ANSI32: [
     { angleDeg: 45, spacing: 10 },
@@ -1010,6 +1006,9 @@ export function generateHatchSegments(
     const startK = Math.floor(minY / spacing);
     const endK = Math.ceil(maxY / spacing);
     const dash = fam.dash?.map((v) => v * s);
+    const shift = (fam.shift ?? 0) * s;
+    const period = dash?.reduce((acc, v) => acc + v, 0) ?? 0;
+    const cos = Math.cos(theta), sin = Math.sin(theta);
 
     for (let k = startK; k <= endK; k++) {
       const y = k * spacing;
@@ -1040,9 +1039,9 @@ export function generateHatchSegments(
           const w2 = rotatePoint({ x: x2 + center.x + ox, y: y + center.y + oy }, center, theta);
           out.push({ p1: w1, p2: w2 });
         } else {
-          const period = dash.reduce((acc, v) => acc + v, 0);
+          const phase = k * shift;
           if (period < EPS) continue;
-          let cur = Math.floor(x1 / period) * period;
+          let cur = Math.floor((x1 - phase) / period) * period + phase;
           let safety = 0;
           while (cur < x2 && safety++ < 2000) {
             let subX = cur;
@@ -1050,9 +1049,11 @@ export function generateHatchSegments(
               const segStart = Math.max(x1, subX);
               const segEnd = Math.min(x2, subX + dash[dIdx]);
               if (segEnd > segStart + EPS) {
-                const w1 = rotatePoint({ x: segStart + center.x + ox, y: y + center.y + oy }, center, theta);
-                const w2 = rotatePoint({ x: segEnd + center.x + ox, y: y + center.y + oy }, center, theta);
-                out.push({ p1: w1, p2: w2 });
+                const bx = center.x - (y + oy) * sin, by = center.y + (y + oy) * cos;
+                out.push({
+                  p1: { x: bx + (segStart + ox) * cos, y: by + (segStart + ox) * sin },
+                  p2: { x: bx + (segEnd + ox) * cos, y: by + (segEnd + ox) * sin },
+                });
               }
               subX += dash[dIdx] + (dash[dIdx + 1] ?? 0);
             }

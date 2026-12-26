@@ -1,0 +1,69 @@
+/** Original section symbols. Coordinates are millimetres, relative to the centre of a repeat. */
+export interface HatchLineFamily {
+  angleDeg: number;
+  spacing: number;
+  offsetX?: number;
+  offsetY?: number;
+  shift?: number; // advance along the stroke from one parallel row to the next
+  dash?: number[];
+}
+
+type Vertex = [number, number];
+
+/** Turn a polyline repeated on a square lattice into ordinary dashed line families.
+ * For primitive direction (u,v), a neighbour (i,j) satisfies u*j-v*i=1.
+ * Its normal projection is the row spacing and the tangential one is the dash phase.
+ * All construction coordinates are small integers. This runs once at module load.
+ */
+function motif(pitch: number, ...points: Vertex[]): HatchLineFamily[] {
+  return points.slice(1).map(([x, y], n) => {
+    const [a, b] = points[n];
+    const dx = x - a, dy = y - b;
+    let g = Math.abs(dx), r = Math.abs(dy);
+    while (r) [g, r] = [r, g % r];
+    const u = dx / g, v = dy / g;
+    const length = Math.hypot(u, v);
+    let i = u ? 0 : -v;
+    while (u && (1 + v * i) % u) i++;
+    const j = u ? (1 + v * i) / u : 0;
+    const spacing = pitch / length;
+    return {
+      angleDeg: Math.atan2(v, u) * 180 / Math.PI,
+      offsetX: (a * u + b * v) / length, offsetY: (b * u - a * v) / length,
+      spacing, shift: spacing * (i * u + j * v),
+      dash: [length * g, length * (pitch - g)],
+    };
+  });
+}
+
+const row = (angleDeg: number, spacing: number, offsetY = 0, dash?: number[]): HatchLineFamily =>
+  ({ angleDeg, spacing, offsetY, dash });
+
+export const MATERIAL_FAMILIES = {
+  D2_WOOL: motif(100, [-20, 49], [20, 49], [30, 44], [34, 36], [34, 32], [16, -22],
+    [16, -36], [20, -44], [30, -49], [70, -49], [80, -44], [84, -36], [84, -22],
+    [66, 32], [66, 36], [70, 44], [80, 49]),
+  D2_RIGID: [row(45, 28), row(135, 28), row(45, 28, 4)],
+  D2_END: [
+    ...motif(80, [-40, -40], [40, 40]), ...motif(80, [-40, 40], [40, -40]),
+    ...[8, 18, 30].flatMap(r => motif(80, [-r, 0], [-r, -r / 2], [-r / 2, -r],
+      [r / 2, -r], [r, -r / 2], [r, r / 2], [r / 2, r], [-r / 2, r], [-r, r / 2], [-r, 0])),
+  ],
+  D2_GRAIN: [row(0, 60), ...motif(60, [-30, 12], [-10, 12], [10, 16], [30, 12]),
+    ...motif(60, [-30, -10], [-10, -14], [10, -14], [30, -10]),
+    ...motif(60, [-20, -28], [0, -23], [20, -28], [0, -33], [-20, -28])],
+  D2_PLY: [row(0, 12), row(0, 12, 6, [12, 4])],
+  D2_GYPSUM: [row(0, 12, 0, [2, 10]), { ...row(0, 12, 6, [2, 10]), offsetX: 6 }],
+  D2_PLASTER: [row(55, 10, 0, [5, 9]), row(55, 10, 5, [1, 13])],
+  D2_SAND: [...motif(36, [-12, 6], [-8, 14], [-4, 6], [-12, 6]),
+    ...motif(36, [4, -10], [8, -14], [14, -8], [10, -4], [4, -10]),
+    row(0, 18, 0, [2, 16]), row(90, 36, 12, [2, 16])],
+  D2_EARTH: [0, 90].flatMap(angle => [-6, 0, 6].map(y => ({
+    ...row(angle, 20, y, [16, 24]), offsetX: angle ? 12 : -8, shift: 20,
+  }))),
+  D2_STEEL: [row(45, 16), row(45, 16, 4), row(45, 16, 8)],
+  D2_TILE: [row(0, 100, -2), row(0, 100, 2), row(90, 100, -2), row(90, 100, 2)],
+};
+export type MaterialName = keyof typeof MATERIAL_FAMILIES;
+export const isMaterial = (name: string): name is MaterialName =>
+  Object.prototype.hasOwnProperty.call(MATERIAL_FAMILIES, name);
