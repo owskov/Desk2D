@@ -112,7 +112,7 @@ import {
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
-import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, type PriorNest } from '../libs/cam/nestReplace';
+import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, withoutReplacedNests, type PriorNest } from '../libs/cam/nestReplace';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
 import { earlierNestParts, isEarlierNestSheetFile, keptNestPartCount } from '../libs/cam/nestEarlierSheets';
@@ -580,6 +580,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
       .map((e) => e.id);
   }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
+
+  // Nests of the same parts already in the drawing (User Test r2 bug 5): an untouched one is replaced by Apply, one
+  // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
+  const [replaceChangedNest, setReplaceChangedNest] = useState(false);
+  const againRun = again?.run;
+  // The same parts nested on a remnant again (core-pladerest-03): the remnant is read from the drawing as Apply leaves
+  // it, so the earlier copies of these parts that Apply replaces are not cut-outs to keep free.
+  const remnantAfterReplace = useMemo(() => {
+    if (!remnantOk || baseEntityIds.length === 0) return null;
+    const sources = new Set(baseEntityIds);
+    const after = withoutReplacedNests(doc, sources, { exceptRun: againRun, replaceAsked: replaceChangedNest });
+    if (after.runs.length === 0) return null;
+    const r = resolveNestRemnant(after.doc, remnantOk.pickedId);
+    return r.ok ? { remnant: r, runs: after.runs, sources } : null;
+  }, [againRun, baseEntityIds, doc, remnantOk, replaceChangedNest]);
+  /** The sheet a remnant nest packs onto. */
+  const sheetRemnant = remnantAfterReplace?.remnant ?? remnantOk;
 
   // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
@@ -1565,7 +1582,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       drawSheetLabels,
       // Nest again: where the earlier nest lay (it is replaced on Apply)
       origin: again?.origin && placementMode === 'next-to-drawing' ? again.origin : computeOrigin(doc, placementMode, sheetW, partSpacing),
-      sheetContour: remnantOk?.contour,
+      sheetContour: sheetRemnant?.contour,
       quality,
       gravity,
       allowPartInHole,
@@ -1620,7 +1637,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       fillSheetMode,
       lang,
       hasMultipleMaterials ? `mat:${effectiveMaterialMode}:${activeRemnantMaterial?.key ?? '-'}` : 'mat:single',
-      remnantMode ? `remnant:${remnantId ?? '-'}:${remnantOk ? `${remnantOk.holeCount}:${remnantOk.netArea}` : 'invalid'}` : 'sheet',
+      remnantMode ? `remnant:${remnantId ?? '-'}:${sheetRemnant ? `${sheetRemnant.holeCount}:${sheetRemnant.netArea}` : 'invalid'}:${remnantAfterReplace?.runs.join(',') ?? ''}` : 'sheet',
       partKeyTokens.join('|'),
     ].join('#');
 
@@ -1661,6 +1678,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     remnantId,
     remnantMode,
     remnantOk,
+    remnantAfterReplace,
+    sheetRemnant,
     resolveBlocks,
     rotationPreset,
     sheetGrain,
@@ -1922,10 +1941,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const isPreviewFresh = Boolean(
     previewSnapshot && !busy && previewInvalidReason === null && previewSnapshot.signature === configSignature,
   );
-  // Nests of the same parts already in the drawing (User Test r2 bug 5): an untouched one is replaced by Apply, one
-  // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
-  const [replaceChangedNest, setReplaceChangedNest] = useState(false);
-  const againRun = again?.run;
   const priorNests = useMemo(
     () => (previewResult ? planPriorNests(doc, nestSourceIdsOf(previewResult.addedEntities), againRun) : null),
     [againRun, doc, previewResult],
@@ -2346,6 +2361,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Commit strictly FRESH previewed nest to CAD document with clean sanitized layers & zero mutated layer flags!
   const handleApplyToDrawing = () => {
+    const snapAfterReplace = remnantMode ? remnantAfterReplace : null;
     if (!isPreviewFresh || !previewSnapshot || previewSnapshot.result.placedCount === 0) {
       setStatusMsg(__tr('Wait for preview to finish updating before applying.'));
       return;
@@ -2482,9 +2498,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const existingIds = new Set(d.entities.map((e) => e.id));
         // Nest again (from CNC / CAM Studio), and an earlier nest of the same parts: it gives way to the new one with
         // its sheet frames, labels and kerf toolpaths. Nothing the user drew is removed (one Apply = one Undo).
-        const newSources = nestSourceIdsOf(res.addedEntities);
+        let newSources = nestSourceIdsOf(res.addedEntities);
         const prior = planPriorNests(d, newSources, again?.run);
-        const replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
+        let replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
+        // Nested on a remnant read without the earlier copies of these parts: those copies go, also of a part that did
+        // not fit this time, or they would lie under the new parts.
+        if (snapAfterReplace) {
+          replaceRuns = [...new Set([...replaceRuns, ...snapAfterReplace.runs])];
+          newSources = new Set([...newSources, ...snapAfterReplace.sources]);
+        }
         const base = withoutPriorNests(again ? withoutNestRun(d, again.run) : d, replaceRuns, newSources).entities;
         const kept = withoutSourcesAndKerf(base, removeSourceIds);
         const freshRaw = res.addedEntities
@@ -3304,7 +3326,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <span className="nest-remnant-text" title={__tr("Closed contours inside the remnant are cut-outs: parts keep the margin to them")}>
                     {__tr("Remnant")} {fmtUi(remnantOk.width, dimPrec)} × {fmtUi(remnantOk.height, dimPrec)} {doc.settings.units}
                     {' · '}
-                    {remnantOk.holeCount} {__tr("cut-out(s) kept free")}
+                    {(sheetRemnant ?? remnantOk).holeCount} {__tr("cut-out(s) kept free")}
                   </span>
                 ) : (
                   <span className="nest-remnant-text nest-remnant-error" role="alert" data-testid="nest-remnant-problem">
