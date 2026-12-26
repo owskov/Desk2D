@@ -113,10 +113,21 @@ export default {
           op = doc.entities.find((e) => e.type === 'mline').openings?.find((o) => o.insertId === doors[1].id);
           assert(op && near(op.offsetAlong, doors[1].position.x + 450, 1e-3), `The clicked door must cut its opening around itself: ${JSON.stringify(op)}`);
           // Measured: FROM the top-left corner, 1000 along the top wall.
-          for (const inp of ['FROM', '0,3000', '@1000,0']) await submitCli(page, inp);
+          // Typed on the keyboard with the mouse over the drawing: F and R are flip/rotate keys here, yet FROM must win.
+          const over = await toPage(2000, 1500);
+          await page.mouse.move(over.x, over.y);
+          await waitRaf(page);
+          const flipBefore = (await summary()).activeCommand;
+          for (const inp of ['FROM', '0,3000', '@1000,0']) {
+            await page.keyboard.type(inp, { delay: 60 });
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+          }
           doors = (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
           assert(doors.length === 3 && near(doors[2].position.x, 1000) && near(doors[2].position.y, 3000),
             `FROM 0,3000 @1000,0 must put the hinge at 1000,3000: ${JSON.stringify(doors[2]?.position)}`);
+          assert(Math.sign(doors[2].scaleX) === Math.sign(doors[1].scaleX), `Typing FROM must not flip the door: ${doors[2].scaleX}`);
+          assert(JSON.stringify((await summary()).activeCommand?.name) === JSON.stringify(flipBefore?.name), 'Still placing doors after FROM');
           await esc();
           await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
           return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
