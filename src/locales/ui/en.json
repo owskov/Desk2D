@@ -10607,5 +10607,8 @@
   "Match dimension style, text and grid to": "Match dimension style, text and grid to",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Units set to {units}. Existing dimensions were kept unchanged.",
   "Match sizes to {units}": "Match sizes to {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}.",
+  "Date": "Date",
+  "Object Count": "Object Count",
+  "field::Sheet name": "Sheet name"
 }

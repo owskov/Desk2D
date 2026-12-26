@@ -10607,5 +10607,8 @@
   "Match dimension style, text and grid to": "Adapter le style de cote, le texte et la grille à",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unités définies sur {units}. Les cotes existantes n’ont pas été modifiées.",
   "Match sizes to {units}": "Adapter les tailles à {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}.",
+  "Date": "Date",
+  "Object Count": "Nombre d’objets",
+  "field::Sheet name": "Nom de la feuille"
 }

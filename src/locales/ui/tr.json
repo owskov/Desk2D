@@ -10674,5 +10674,8 @@
   "Match dimension style, text and grid to": "Ölçü stili, metin ve ızgarayı şuna uyarla:",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Birimler {units} olarak ayarlandı. Mevcut ölçüler değiştirilmedi.",
   "Match sizes to {units}": "Boyutları {units} birimine uyarla",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
+  "Date": "Tarih",
+  "Object Count": "Nesne sayısı",
+  "field::Sheet name": "Pafta adı"
 }

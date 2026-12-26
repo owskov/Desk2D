@@ -10666,5 +10666,8 @@
   "Match dimension style, text and grid to": "Tilpas målstil, tekst og gitter til",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhed sat til {units}. Eksisterende mål blev ikke ændret.",
   "Match sizes to {units}": "Tilpas størrelser til {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
+  "Date": "Dato",
+  "Object Count": "Antal objekter",
+  "field::Sheet name": "Arknavn"
 }

@@ -10675,5 +10675,8 @@
   "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
   "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
   "Match sizes to {units}": "将尺寸适配为 {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
+  "Date": "日期",
+  "Object Count": "对象数量",
+  "field::Sheet name": "图纸名称"
 }
