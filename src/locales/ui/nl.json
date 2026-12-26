@@ -11317,5 +11317,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} wolken opgeslagen op laag {v1}. Ctrl+Z haalt ze weg.",
   "The clouds are already saved in the drawing.": "De wolken staan al in de tekening.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is getekend in {v1}. Hij wordt op ware grootte vergeleken in {v2}, de eenheid van deze tekening.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is alleen op deze computer opgeslagen. Er is niets verzonden of geüpload. Stuur het bestand naar degene die de tekening moet beoordelen."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is alleen op deze computer opgeslagen. Er is niets verzonden of geüpload. Stuur het bestand naar degene die de tekening moet beoordelen.",
+  "{v0} part": "{v0} onderdeel",
+  "{v0} parts": "{v0} onderdelen",
+  "{v0} pc": "{v0} st.",
+  "{v0} pcs": "{v0} st.",
+  "Border frame": "Tekenkader",
+  "Parts list": "Onderdelenlijst",
+  "Held out:": "Buitengesloten:",
+  "Included as part:": "Opgenomen als onderdeel:",
+  "Include {v0}": "{v0} opnemen",
+  "Hold out {v0}": "{v0} buitensluiten",
+  "Sheet note applied: {v0}": "Bladnotitie toegepast: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Onduidelijke tekst \"{v0}\" — kies:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} onderdeel heeft onduidelijke tekst — kies hieronder.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} onderdelen hebben onduidelijke tekst — kies hieronder."
 }

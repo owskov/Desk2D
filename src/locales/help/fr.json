@@ -1408,11 +1408,15 @@
         "nomenclature",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "diviser en pièces",
+        "séparer en pièces",
+        "découper en pièces",
+        "feuille de commande"
       ],
       "steps": [
         "Ouvrez un dessin multi-pièces (ou cliquez sur Sortie / Outils → Séparer les pièces, ou tapez SPLITPARTS / SPLIT) et déposez éventuellement des fichiers clients externes DXF/DWG/F2D/SVG directement dans le studio.",
-        "Passez en revue les pièces détectées et les liens de texte codés par couleur sur la carte interactive plein écran : molette pour zoomer vers le curseur, glissez l'arrière-plan ou maintenez le bouton central pour effectuer un panoramique, et utilisez Tout ajuster / Zoomer sur la sélection. Cliquez sur une ligne de pièce (ou naviguez avec ↑/↓) pour zoomer sur cette pièce avec mise en évidence et gros plan fidèle de ses tracés, ses dimensions, son nombre de trous, les textes associés et les propriétés ; cliquez sur Toutes les pièces (ou appuyez sur Esc) pour revenir à la feuille entière ; un second Esc ferme Séparer les pièces. Appuyez sur Space sur une ligne pour la marquer en vue d'une fusion, puis déplacez-vous vers d'autres lignes et appuyez sur Space pour les ajouter. Ctrl-clic sur 2 pièces ou plus les fusionne, cliquez sur un badge de texte pour le réaffecter ou activez/désactivez les cadres/bordures de dessin englobants.",
+        "Les cadres de bordure et cartouches sont exclus par défaut et affichés en haut avec un bouton en un clic pour les inclure à nouveau ; les trous restent dans leur pièce, les notes générales de matériau et d’épaisseur s’appliquent aux pièces sans indication propre et tout texte ambigu vous demande de choisir avant l’export. Vérifiez le nombre de pièces et d’unités, modifiez nom, quantité, matériau ou épaisseur dans la liste et examinez les pièces sur la carte (molette pour zoomer, faites glisser le fond pour déplacer, cliquez une ligne ou utilisez ↑/↓ pour le gros plan, Esc revient à toutes les pièces).",
         "Sous Détection et règles, réglez le regroupement (Contours + trous auto, Groupes de proximité, Insertions de blocs ou Par calque), les filtres de calques, la direction de recherche de texte et le mode d'analyse (Auto intelligent DK/EN/DE, Délimiteur ou Regex personnalisée) — puis enregistrez des profils clients réutilisables.",
         "Sous Propriétés et export, choisissez si les textes de matériau et de quantité à côté des pièces doivent être totalement supprimés, retirés de la géométrie de découpe et transférés dans le champ de propriété personnalisée libre de votre choix (stocké dans DXF $CUSTOMPROPERTY et F2D customProperties), ou déplacés sur un calque de gravure.",
         "Personnalisez le modèle de nom de fichier (ex. {part}_{material}_{thickness}_{qty}x), l'alignement à l'origine (0,0), et exportez en archive ZIP avec nomenclature CSV pour Excel, enregistrez directement dans un dossier local ou ouvrez les pièces séparées en onglets Desk2D."

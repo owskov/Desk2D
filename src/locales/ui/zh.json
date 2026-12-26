@@ -11385,5 +11385,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "已将 {v0} 个云线保存到图层 {v1}。按 Ctrl+Z 可撤销。",
   "The clouds are already saved in the drawing.": "云线已保存在图纸中。",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "“{v0}”以 {v1} 为单位绘制，将按本图纸的单位 {v2} 以真实尺寸比较。",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "“{v0}”仅保存在这台电脑上，没有发送或上传任何内容。请将文件发给需要审阅图纸的人。"
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "“{v0}”仅保存在这台电脑上，没有发送或上传任何内容。请将文件发给需要审阅图纸的人。",
+  "{v0} part": "{v0} 个零件",
+  "{v0} parts": "{v0} 个零件",
+  "{v0} pc": "{v0} 件",
+  "{v0} pcs": "{v0} 件",
+  "Border frame": "图框",
+  "Parts list": "明细表",
+  "Held out:": "已排除：",
+  "Included as part:": "已作为零件包含：",
+  "Include {v0}": "包含 {v0}",
+  "Hold out {v0}": "排除 {v0}",
+  "Sheet note applied: {v0}": "已应用图纸注释：{v0}",
+  "Ambiguous text \"{v0}\" — choose:": "文本“{v0}”存在歧义 — 请选择：",
+  "{v0} part needs a choice for ambiguous text.": "{v0} 个零件的文本存在歧义 — 请在下方选择。",
+  "{v0} parts need a choice for ambiguous text.": "{v0} 个零件的文本存在歧义 — 请在下方选择。"
 }

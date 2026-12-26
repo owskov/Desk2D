@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { COMMAND_CATALOG } from './commands';
 import { FEATURE_REGISTRY, isCommandVisibleInUi } from './featureRegistry';
 import {
@@ -153,6 +154,20 @@ describe('F1 Help: exact command name and alias always wins across all 13 langua
           .filter((h): h is NonNullable<typeof h> => Boolean(h))
           .map((h) => h.fn.id);
         expect(all, `browser ${showPreviewFeatures} "${q}"`).not.toContain(q);
+      }
+    }
+  });
+
+  it('shows Split Parts first for its everyday phrases with Preview off', () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const ctx: HelpPlaceContext = { lang, showPreviewFeatures: false };
+      const core = getHelpFunctions(ctx);
+      for (const [phrase, commands] of HELP_EVERYDAY_WORDS[lang]) {
+        if (commands[0] !== 'SPLITPARTS') continue;
+        const result = searchHelpFunctionsWithPreview(phrase, core, ctx);
+        expect(result.top?.fn.id, lang + ' ' + phrase).toBe('SPLITPARTS');
+        expect(result.previewPromoted).toBe(true);
+        expect(result.best).toBeNull();
       }
     }
   });

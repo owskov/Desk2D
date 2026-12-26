@@ -156,6 +156,10 @@ export default {
         assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must name the Preview tool');
         const turnOnBtn = card.getByTestId('help-turn-on-preview');
         assert(await turnOnBtn.isVisible(), 'Preview-off card must offer the existing Turn on Preview button');
+        // Everyday phrase "separate parts" must also surface Split Parts first even with Preview off (splitparts-ordreblad-01)
+        await search('separate parts');
+        assert(await card.getAttribute('data-cmd') === 'SPLITPARTS', `»separate parts« must answer SPLITPARTS, got ${await card.getAttribute('data-cmd')}`);
+        assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must announce Split Parts as Preview');
         await page.keyboard.press('Escape');
         return 'gd&t → Preview note, Turn on Preview button, no dead Show/Start button, counted and announced';
       });

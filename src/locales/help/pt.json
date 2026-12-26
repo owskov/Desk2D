@@ -1341,11 +1341,14 @@
         "bom",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "separar peças",
+        "dividir em peças",
+        "folha de pedido"
       ],
       "steps": [
         "Abra um desenho com várias peças (ou clique em Saída / Ferramentas → Dividir peças, ou digite SPLITPARTS / SPLIT) e, se desejar, solte arquivos externos de clientes DXF/DWG/F2D/SVG diretamente no estúdio.",
-        "Revise as peças detectadas e os vínculos de texto codificados por cor no mapa interativo em tela cheia: role para aplicar zoom na direção do cursor, arraste o fundo ou segure o botão do meio do mouse para panorâmica e use Ajustar tudo / Zoom na seleção. Clique em uma linha de peça (ou navegue com ↑/↓) para aproximar essa peça com destaque e uma vista ampliada de suas linhas exatamente como desenhadas, com tamanho, contagem de furos, textos associados e propriedades; clique em Todas as peças (ou pressione Esc) para voltar à folha completa; um segundo Esc fecha Dividir peças. Pressione Espaço em uma linha para marcá-la para mesclagem, avance para outras linhas e pressione Espaço para adicioná-las. Use Ctrl+clique em 2 ou mais peças para mesclá-las, clique em qualquer emblema de texto para reatribuí-lo ou ative/desative bordas/molduras envolventes do desenho.",
+        "Molduras e carimbos ficam excluídos por padrão e aparecem no topo com um clique para incluí-los novamente; furos permanecem na sua peça, notas gerais de material e espessura valem para peças sem indicação própria e textos ambíguos pedem escolha antes de exportar. Confira o total de peças e unidades, edite nome, quantidade, material ou espessura na lista e inspecione as peças no mapa (role para dar zoom, arraste o fundo para mover, clique numa linha ou use ↑/↓ para ver em detalhe, Esc volta a todas as peças).",
         "Em Detecção e Regras, ajuste o agrupamento (Contornos + Furos automático, Agrupamentos por proximidade, Inserções de bloco ou Por camada), filtros de camada, direção de busca de texto e modo de análise (Automático inteligente DK/EN/DE, Delimitador ou Regex personalizado) — depois salve Perfis de cliente reutilizáveis.",
         "Em Propriedades e Exportação, escolha se os textos de material e quantidade ao lado das peças devem ser apagados completamente, removidos da geometria de corte e movidos para o campo livre de propriedade personalizada escolhido (salvo em $CUSTOMPROPERTY no DXF e em customProperties no F2D) ou movidos para uma camada de gravação.",
         "Personalize o modelo de nome de arquivo (por exemplo, {part}_{material}_{thickness}_{qty}x), o alinhamento na origem (0,0) e exporte como arquivo ZIP com CSV de lista de materiais para Excel, salve diretamente em uma pasta local ou abra as peças divididas como abas no Desk2D."

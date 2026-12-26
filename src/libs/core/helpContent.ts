@@ -924,12 +924,12 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     requiresFeatures: ['split_parts'],
     summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
     keywords: [
-      'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',
-      'antal', 'custom property', 'provenu', 'dwgprops', 'customer profile', 'bom', 'zip', 'laser', 'cnc',
+      'split', 'splitparts', 'parts', 'separate parts', 'split into parts', 'order sheet', 'multi-part', 'emner', 'opdel', 'del op i emner',
+      'material', 'quantity', 'antal', 'custom property', 'provenu', 'dwgprops', 'customer profile', 'bom', 'zip', 'laser', 'cnc',
     ],
     steps: [
-      'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
-      'Review detected parts and color-coded text links on the full-screen interactive map: scroll to zoom toward the cursor, drag the background or hold the middle mouse button to pan, and use Fit all / Zoom to selected. Click a part row (or step with ↑/↓) to zoom onto that part with a highlight and a close-up of its lines exactly as drawn, with size, hole count, matched texts and properties; click All parts (or press Esc) to return to the whole sheet; a second Esc closes Split Parts. Press Space on a row to mark it for merging, then step to other rows and press Space to add them. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Open a multi-part drawing or order sheet (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
+      'Drawing frames and title blocks are held out by default and shown at the top with a 1-click button to include them again; holes stay inside their owning part, sheet-wide material/thickness notes apply to parts without their own, and ambiguous part text asks for a choice before export. Review the part and piece counts, edit name, quantity, material or thickness in the list, and inspect parts on the map (scroll to zoom, drag background to pan, click a row or use ↑/↓ for a close-up, Esc returns to all parts).',
       'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
       'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
       'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',

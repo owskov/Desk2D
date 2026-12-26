@@ -1314,11 +1314,14 @@
         "bom",
         "zip",
         "láser",
-        "cnc"
+        "cnc",
+        "separar piezas",
+        "dividir en piezas",
+        "hoja de pedido"
       ],
       "steps": [
         "Abre un dibujo multipieza (o haz clic en Salida / Herramientas → Dividir piezas, o escribe SPLITPARTS / SPLIT) y, opcionalmente, suelta archivos DXF/DWG/F2D/SVG de clientes directamente en el estudio.",
-        "Revisa las piezas detectadas y los enlaces de texto codificados por color en el mapa interactivo a pantalla completa: usa la rueda para hacer zoom hacia el cursor, arrastra el fondo o mantén el botón central para encuadrar, y usa Ajustar todo / Zoom a la selección. Haz clic en una fila de pieza (o recorre con ↑/↓) para enfocarla con resaltado y una vista de detalle exacta de sus líneas, tamaño, recuento de taladros, textos asociados y propiedades; haz clic en Todas las piezas (o pulsa Esc) para volver a la chapa completa; un segundo Esc cierra Dividir piezas. Pulsa Espacio en una fila para marcarla para fusión, muévete a otras filas y pulsa Espacio para añadirlas. Usa Ctrl+clic en 2 o más piezas para fusionarlas, haz clic en cualquier insignia de texto para reasignarla o alterna los marcos/bordes envolventes del dibujo.",
+        "Los marcos y cajetines se excluyen de forma predeterminada y se muestran arriba con un botón de un clic para incluirlos de nuevo; los agujeros permanecen en su pieza, las notas generales de material y espesor se aplican a las piezas sin datos propios y el texto ambiguo le pregunta antes de exportar. Revise el número de piezas y unidades, edite nombre, cantidad, material o espesor en la lista e inspeccione las piezas en el mapa (rueda para zoom, arrastre el fondo para desplazar, clic o ↑/↓ para detalle, Esc vuelve a todas las piezas).",
         "En Detección y reglas, ajusta el agrupamiento (Auto Contornos + Taladros, Grupos por proximidad, Inserciones de bloque o Por capa), filtros de capa, dirección de búsqueda de texto y modo de análisis (Auto inteligente DK/EN/DE, Delimitador o Expresión regular personalizada) y guarda Perfiles de cliente reutilizables.",
         "En Propiedades y exportación, elige si el texto de material y cantidad junto a las piezas debe borrarse por completo, eliminarse de la geometría de corte y moverse al campo libre de propiedad personalizada elegido (guardado en DXF $CUSTOMPROPERTY y F2D customProperties), o moverse a una capa de grabado.",
         "Personaliza la plantilla de nombre de archivo (p. ej., {part}_{material}_{thickness}_{qty}x), la alineación al origen (0,0), y exporta como archivo ZIP con BOM CSV para Excel, guarda directamente en una carpeta local o abre las piezas divididas como pestañas de Desk2D."

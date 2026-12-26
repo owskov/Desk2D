@@ -11317,5 +11317,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nuages enregistrés sur le calque {v1}. Ctrl+Z les retire.",
   "The clouds are already saved in the drawing.": "Les nuages sont déjà enregistrés dans le dessin.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "« {v0} » est dessiné en {v1}. Il est comparé à sa taille réelle en {v2}, l’unité de ce dessin.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "« {v0} » est enregistré sur cet ordinateur uniquement. Rien n’a été envoyé ni téléversé. Envoyez le fichier à la personne qui doit relire le dessin."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "« {v0} » est enregistré sur cet ordinateur uniquement. Rien n’a été envoyé ni téléversé. Envoyez le fichier à la personne qui doit relire le dessin.",
+  "{v0} part": "{v0} pièce",
+  "{v0} parts": "{v0} pièces",
+  "{v0} pc": "{v0} unité",
+  "{v0} pcs": "{v0} unités",
+  "Border frame": "Cadre de bordure",
+  "Parts list": "Nomenclature",
+  "Held out:": "Exclu :",
+  "Included as part:": "Inclus comme pièce :",
+  "Include {v0}": "Inclure {v0}",
+  "Hold out {v0}": "Exclure {v0}",
+  "Sheet note applied: {v0}": "Note de feuille appliquée : {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Texte ambigu « {v0} » — choisissez :",
+  "{v0} part needs a choice for ambiguous text.": "{v0} pièce a un texte ambigu — choisissez ci-dessous.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} pièces ont un texte ambigu — choisissez ci-dessous."
 }

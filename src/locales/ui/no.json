@@ -11317,5 +11317,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} skyer lagret på laget {v1}. Ctrl+Z fjerner dem.",
   "The clouds are already saved in the drawing.": "Skyene er allerede lagret i tegningen.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» er tegnet i {v1}. Den sammenlignes i riktig størrelse i {v2}, enheten i denne tegningen.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen.",
+  "{v0} part": "{v0} del",
+  "{v0} parts": "{v0} deler",
+  "{v0} pc": "{v0} stk.",
+  "{v0} pcs": "{v0} stk.",
+  "Border frame": "Kantramme",
+  "Parts list": "Stykkliste",
+  "Held out:": "Holdt ute:",
+  "Included as part:": "Tatt med som del:",
+  "Include {v0}": "Ta med {v0}",
+  "Hold out {v0}": "Hold {v0} ute",
+  "Sheet note applied: {v0}": "Arknotat brukt: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Tvetydig tekst «{v0}» — velg:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} del har tvetydig tekst — velg nedenfor.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} deler har tvetydig tekst — velg nedenfor."
 }

@@ -1311,11 +1311,14 @@
         "bom",
         "zip",
         "lazer",
-        "cnc"
+        "cnc",
+        "parçalara ayır",
+        "parçaları böl",
+        "sipariş sayfası"
       ],
       "steps": [
         "Çok parçalı bir çizim açın (veya Çıktı / Araçlar → Parçaları ayır'a tıklayın ya da SPLITPARTS / SPLIT yazın) ve isteğe bağlı olarak harici müşteri DXF/DWG/F2D/SVG dosyalarını doğrudan stüdyoya bırakın.",
-        "Algılanan parçaları ve renk kodlu metin bağlantılarını tam ekran etkileşimli haritada inceleyin: imlece doğru yakınlaştırmak için fare tekerleğini çevirin, kaydırmak için arka planı sürükleyin veya orta fare düğmesini basılı tutun ve Tümünü sığdır / Seçime yakınlaştır'ı kullanın. Bir parça satırına tıklayarak (veya ↑/↓ ile ilerleyerek) o parçaya vurgu ve çizgilerinin tam çizildiği gibi yakın görünümüyle yakınlaştırın; boyut, delik sayısı, eşleşen metinler ve özellikler de gösterilir. Tüm paftaya dönmek için Tüm parçalar'a tıklayın (veya Esc'ye basın); ikinci bir Esc Parçaları ayır'ı kapatır. Bir satırı birleştirme için işaretlemek üzere o satırda Boşluk tuşuna basın, ardından diğer satırlara geçip onları eklemek için Boşluk tuşuna basın. 2+ parçayı birleştirmek için Ctrl tuşuyla tıklayın, yeniden atamak için herhangi bir metin rozetine tıklayın veya çevreleyen çizim kenarlıklarını/çerçevelerini açıp kapatın.",
+        "Pafta çerçeveleri ve antetler varsayılan olarak hariç tutulur ve üstte tek tıkla yeniden dahil etme düğmesiyle gösterilir; delikler ait oldukları parçada kalır, sayfa genelindeki malzeme ve kalınlık notları kendi bilgisi olmayan parçalara uygulanır ve belirsiz metin dışa aktarmadan önce seçim ister. Parça ve adet sayılarını kontrol edin, listede ad, adet, malzeme veya kalınlığı düzenleyin ve parçaları haritada inceleyin (yakınlaştırmak için kaydırın, kaydırmak için arka planı sürükleyin, yakın görünüm için satıra tıklayın veya ↑/↓ kullanın, Esc tüm parçalara döner).",
         "Algılama ve kurallar altında gruplamayı (Otomatik konturlar + delikler, Yakınlık kümeleri, Blok eklemeleri veya Katmana göre), katman filtrelerini, metin arama yönünü ve ayrıştırma modunu (Akıllı otomatik DK/EN/DE, Ayırıcı veya Özel Regex) ayarlayın — ardından yeniden kullanılabilir Müşteri profilleri kaydedin.",
         "Özellikler ve dışa aktarma altında, parçaların yanındaki malzeme ve adet metninin tamamen mi silineceğini, kesim geometrisinden silinip seçtiğiniz serbest özel özellik alanına mı taşınacağını (DXF $CUSTOMPROPERTY ve F2D customProperties içinde saklanır) yoksa bir gravür katmanına mı taşınacağını seçin.",
         "Dosya adı şablonunu (ör. {part}_{material}_{thickness}_{qty}x) ve orijin hizalamasını (0,0) özelleştirin; Excel BOM CSV ile birlikte ZIP arşivi olarak dışa aktarın, doğrudan yerel bir klasöre kaydedin veya ayrılan parçaları Desk2D sekmeleri olarak açın."

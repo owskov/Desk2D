@@ -11384,5 +11384,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} bulut {v1} katmanına kaydedildi. Ctrl+Z bunları kaldırır.",
   "The clouds are already saved in the drawing.": "Bulutlar zaten çizime kaydedildi.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" {v1} biriminde çizilmiş. Bu çizimin birimi olan {v2} cinsinden gerçek boyutunda karşılaştırılır.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" yalnızca bu bilgisayara kaydedildi. Hiçbir şey gönderilmedi veya yüklenmedi. Dosyayı çizimi inceleyecek kişiye gönderin."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" yalnızca bu bilgisayara kaydedildi. Hiçbir şey gönderilmedi veya yüklenmedi. Dosyayı çizimi inceleyecek kişiye gönderin.",
+  "{v0} part": "{v0} parça",
+  "{v0} parts": "{v0} parça",
+  "{v0} pc": "{v0} adet",
+  "{v0} pcs": "{v0} adet",
+  "Border frame": "Pafta çerçevesi",
+  "Parts list": "Parça listesi",
+  "Held out:": "Hariç tutulan:",
+  "Included as part:": "Parça olarak dahil:",
+  "Include {v0}": "{v0} dahil et",
+  "Hold out {v0}": "{v0} hariç tut",
+  "Sheet note applied: {v0}": "Sayfa notu uygulandı: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Belirsiz metin \"{v0}\" — seçin:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} parçada belirsiz metin var — aşağıdan seçin.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} parçada belirsiz metin var — aşağıdan seçin."
 }

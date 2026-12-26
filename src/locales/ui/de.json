@@ -11317,5 +11317,19 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} Wolken auf Layer {v1} gespeichert. Ctrl+Z entfernt sie.",
   "The clouds are already saved in the drawing.": "Die Wolken sind bereits in der Zeichnung gespeichert.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "„{v0}“ ist in {v1} gezeichnet. Sie wird in realer Größe in {v2} verglichen, der Einheit dieser Zeichnung.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}“ ist nur auf diesem Computer gespeichert. Es wurde nichts gesendet oder hochgeladen. Senden Sie die Datei an die Person, die die Zeichnung prüfen soll."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}“ ist nur auf diesem Computer gespeichert. Es wurde nichts gesendet oder hochgeladen. Senden Sie die Datei an die Person, die die Zeichnung prüfen soll.",
+  "{v0} part": "{v0} Teil",
+  "{v0} parts": "{v0} Teile",
+  "{v0} pc": "{v0} Stk.",
+  "{v0} pcs": "{v0} Stk.",
+  "Border frame": "Zeichnungsrahmen",
+  "Parts list": "Stückliste",
+  "Held out:": "Ausgeschlossen:",
+  "Included as part:": "Als Teil enthalten:",
+  "Include {v0}": "{v0} einbeziehen",
+  "Hold out {v0}": "{v0} ausschließen",
+  "Sheet note applied: {v0}": "Blatthinweis angewendet: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Mehrdeutiger Text „{v0}“ — wählen Sie:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} Teil hat mehrdeutigen Text — wählen Sie unten.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} Teile haben mehrdeutigen Text — wählen Sie unten."
 }
