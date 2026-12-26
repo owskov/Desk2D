@@ -26,7 +26,8 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
   // options can wrap and reduce its height after the first zoom has run.
   const height = box.maxY - box.minY;
   // The partial-selection warning can push the input onto another row.
-  const bottomPadding = plan.partialSelection ? 0.16 : 0.11;
+  // Leave room under the chain preview when switching strategies on a short canvas.
+  const bottomPadding = plan.partialSelection ? 0.20 : 0.13;
   return { window: [{ x: box.minX, y: box.minY - (preview ? height * bottomPadding : 0) },
     { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: !tinyText };
 }

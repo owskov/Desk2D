@@ -1372,6 +1372,19 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return next;
 }
 
+// A scale adjustment changes the next text suggestion in the same history step.
+// Granular undo should still preserve unrelated preferences and the current view.
+function annotationSettingsAfterHistoryStep(current: CadDocument, step: CadDocument): DrawingSettings {
+  const settings = pointStyleAfterHistoryStep(current, step, current.settings);
+  if (settings.textHeight === step.settings.textHeight) return settings;
+  const changedSizes = current.dimStyle.scale !== step.dimStyle.scale ||
+    current.dimStyle.textHeight !== step.dimStyle.textHeight ||
+    (current.entities !== step.entities && current.entities.length === step.entities.length &&
+      current.entities.some((e, i) => e.standardHeight !== undefined && e.id === step.entities[i].id &&
+        e.standardHeight !== step.entities[i].standardHeight));
+  return changedSizes ? { ...settings, textHeight: step.settings.textHeight } : settings;
+}
+
 /**
  * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
  * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
@@ -1460,7 +1473,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           hatchGapTolerance: previous.settings.hatchGapTolerance,
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
-      : pointStyleAfterHistoryStep(tab.doc, previous, tab.doc.settings);
+      : annotationSettingsAfterHistoryStep(tab.doc, previous);
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
@@ -3855,7 +3868,7 @@ export const App: React.FC = () => {
               hatchGapTolerance: next.settings.hatchGapTolerance,
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
-          : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
+          : annotationSettingsAfterHistoryStep(tab.doc, next);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
       const redone: DocTabState = {

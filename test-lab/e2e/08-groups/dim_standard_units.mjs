@@ -45,7 +45,17 @@ export default {
         await page.keyboard.press('Control+z');
         await warning.waitFor({ state: 'visible' });
         doc = await getActiveDoc(page);
-        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 3.5 && doc.entities.find(e => e.type === 'text')?.height === 3.5, 'One undo restores all sizes');
+        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 3.5 && doc.entities.find(e => e.type === 'text')?.height === 3.5, `One undo restores all sizes, got scale ${doc.dimStyle.scale}, next ${doc.settings.textHeight}, note ${doc.entities.find(e => e.type === 'text')?.height}`);
+        // Redo is a canvas shortcut. Only Undo is available inside the PDF dialog.
+        await page.keyboard.press('Escape');
+        await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 10 && doc.settings.textHeight === 35 && doc.entities.find(e => e.type === 'text')?.height === 35, 'One redo restores all sizes');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        await submitCli(page, 'PLOT');
         await scaleBox.fill('0');
         await waitRaf(page);
         assert(/≈[0-9.]+:1/.test(await warning.innerText()), 'Fit must show an enlargement, never 1:0');
@@ -120,11 +130,11 @@ export default {
         await submitCli(page, 'DIMSCALE');
         await submitCli(page, '2');
         doc = await getActiveDoc(page);
-        assert(doc.dimStyle.scale === 2, `DIMSCALE 2 did not apply, got ${doc.dimStyle.scale}`);
+        assert(doc.dimStyle.scale === 2 && doc.settings.textHeight === 0.7, `DIMSCALE 2 did not apply, got ${doc.dimStyle.scale}`);
         await submitCli(page, 'DIMSCALE');
         await submitCli(page, '1');
         doc = await getActiveDoc(page);
-        assert(doc.dimStyle.scale === 1, `DIMSCALE 1 did not apply, got ${doc.dimStyle.scale}`);
+        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 0.35, `DIMSCALE 1 did not apply, got ${doc.dimStyle.scale}`);
 
         // Draw 20 x 15 m site plan + dimension, check PDF at 1:100 (clean) and 1:20 (tooLarge -> 1-click fix)
         for (const inp of ['RECTANG', '0,0', '20,15']) await submitCli(page, inp);
