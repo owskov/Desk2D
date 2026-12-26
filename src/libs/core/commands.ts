@@ -137,7 +137,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
-  { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
+  { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE', 'DWGUNITS'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'PDMODE', aliases: [], label: 'Point Style Number', category: 'settings', description: 'Type the point style number (0 dot, 2 +, 3 X, 34 circle with +), the same number as in Units & Styles' },
   { name: 'PDSIZE', aliases: [], label: 'Point Size', category: 'settings', description: 'Type the point size: 0 = 5% of the view, negative = percent of the view, positive = drawing units' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },

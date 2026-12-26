@@ -180,6 +180,8 @@ export default {
       await recordStep('F3: Filter CIRCLE stays shown and narrows the selection', 'Window select > Properties > Filter: CIRCLE', 'Noun-first selection', async () => {
         await windowSelectAll();
         const s = await summary();
+        const fits = await props.locator('.prop-selection-header strong').evaluate(el => el.scrollWidth <= el.clientWidth);
+        assert(fits, 'The full selection count must fit next to the type filter');
         assert((s.selectionIds?.length ?? 0) >= 18, `Window must select the whole plate (got ${s.selectionIds?.length})`);
         assert(await props.locator('[data-testid="props-mixed-hint"]').isVisible(), 'A mixed selection must say how to edit sizes');
         await filterTo('circle');

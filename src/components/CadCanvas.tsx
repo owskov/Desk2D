@@ -327,7 +327,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onRunCommand,
   canvasRefExternal,
 }) => {
-  const { tr: __tr, localeRev } = useUiI18n();
+  const { tr: __tr, t, localeRev } = useUiI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneSnapshotRef = useRef<HTMLCanvasElement | null>(null);
@@ -3695,37 +3695,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
             <span className="cmd-prompt">
-              {uiLang === 'da' ? (
-                mviewLayout
-                  ? 'Klik på to hjørner · Zoom med hjulet · Enter/Esc'
-                  : vplayerPickLayout
-                    ? 'Klik på et visningsvindue for at vælge det · Zoom med hjulet'
-                    : `Papirrum (${Math.round(paperView.zoom * 100)} %) · Træk for at panorere · Zoom med hjulet`
-              ) : mviewLayout
-                ? 'Click two corners · Scroll to zoom · Enter/Esc'
+              {mviewLayout
+                ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
                 : vplayerPickLayout
-                  ? 'Click a viewport to choose it · Scroll to Zoom'
-                  : `Paper Space Layout (${Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom`}
-              {mviewLayout && !mviewLayout.viewports?.length && (
-                uiLang === 'da' ? ' · Første ramme erstatter automatisk visning' : ' · First frame replaces the automatic view'
-              )}
+                  ? __tr('Click a viewport to choose it · Scroll to zoom')
+                  : trFmt('Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom', { zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+              {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
             {mviewLayout && onCommandInput && (
               <label style={{ whiteSpace: 'nowrap' }}>
-                {uiLang === 'da' ? 'Målestok ' : 'Scale '}
+                {__tr('Scale', 'paper')}{' '}
                 <select className="mini-btn" value={newScale} onChange={e => {
                   const value = Number(e.currentTarget.value);
                   e.currentTarget.blur();
                   onCommandInput(value ? `1:${value}` : 'FIT');
                 }}>
                   {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>1:{newScale}</option>}
-                  {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : uiLang === 'da' ? 'Tilpas' : 'Fit'}</option>)}
+                  {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : t('prompt.word.fitScale')}</option>)}
                 </select>
               </label>
             )}
             {!activeCommand && !!paperLayout?.viewports?.length && (
               <button type="button" className="mini-btn" onClick={() => onRunCommand('LAYOUT')}>
-                {uiLang === 'da' ? 'Udsnit og målestok…' : 'Edit view & scale…'}
+                {__tr('Edit view & scale…')}
               </button>
             )}
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
