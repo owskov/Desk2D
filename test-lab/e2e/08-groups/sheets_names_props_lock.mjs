@@ -168,7 +168,11 @@ export default {
         assert(JSON.stringify(after.position) === JSON.stringify(tb.position), 'The title block moved');
         assert(JSON.stringify((await getActiveDoc(page)).entities) === modelBefore, 'Model objects changed');
         assert((await summary()).undoDepth === depth + 1, 'Expected one undo step');
-        await page.mouse.click(at.x + 400, at.y - 300);
+        // The dock can occupy the space to the right of the title block. Return focus to the drawing.
+        const view = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(view.x + view.width * 0.5, view.y + view.height * 0.4);
+        await waitRaf(page);
+        assert(!await page.locator('[data-side-panel] :focus').count(), 'Focus stayed in a field');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const undone = (await activeLayout()).paperEntities.find((e) => e.id === tb.id);

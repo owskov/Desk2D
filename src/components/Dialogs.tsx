@@ -134,6 +134,7 @@ import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPa
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { isAppRenderedDialog } from './appRenderedDialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
@@ -505,16 +506,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   }, []);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
-  const isExternalDialog =
-    dialog === 'v4Studio' ||
-    dialog === 'camStudio' ||
-    dialog === 'v5Studio' ||
-    dialog === 'nesting' ||
-    dialog === 'splitParts' ||
-    dialog === 'laserClean' ||
-    dialog === 'aiToLaser' ||
-    dialog === 'engrave';
+  // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
+  const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
   useEffect(() => {
     if (!isOwnedDialog) {

@@ -6481,8 +6481,10 @@ export const App: React.FC = () => {
       }, uiLang),
     ]);
   };
+  // `shown` false: the notice waits in line behind a notice that needs an answer first (see the effect after
+  // floatingQueueBusy), so it never replaces the question whether a download finished.
   const [pdfSheetUpdate, setPdfSheetUpdate] = useState<{
-    tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
+    tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig; shown: boolean;
   } | null>(null);
   const handleExportPdf = useCallback(
     (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string, scriptFileName?: string) => {
@@ -6519,8 +6521,9 @@ export const App: React.FC = () => {
         const before = exportableDoc.layouts.find(l => l.id === update.id);
         if (!before || !tabsRef.current.find(t => t.tabId === currentTab.tabId)?.doc.layouts.includes(before)) return;
         const notice = trUi('This PDF uses different settings from the sheet.', uiLang);
-        setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update });
-        setFileNotice(notice);
+        const waits = floatingQueueBusyRef.current;
+        setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update, shown: !waits });
+        if (!waits) setFileNotice(notice);
       });
       const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
@@ -7189,8 +7192,11 @@ export const App: React.FC = () => {
   // The download can finish asynchronously. Do not apply a stale sheet to a different drawing or revision.
   useEffect(() => {
     if (!pdfSheetUpdate) return;
-    if (fileNotice !== pdfSheetUpdate.notice) setPdfSheetUpdate(null);
-    else if (currentTab.tabId !== pdfSheetUpdate.tabId || !doc.layouts.includes(pdfSheetUpdate.before) || dialog === 'plot') {
+    const stale = currentTab.tabId !== pdfSheetUpdate.tabId || !doc.layouts.includes(pdfSheetUpdate.before) || dialog === 'plot';
+    if (!pdfSheetUpdate.shown) {
+      if (stale) setPdfSheetUpdate(null);
+    } else if (fileNotice !== pdfSheetUpdate.notice) setPdfSheetUpdate(null);
+    else if (stale) {
       setFileNotice(null);
       setPdfSheetUpdate(null);
     }
@@ -7383,6 +7389,13 @@ export const App: React.FC = () => {
   const showAppMessage = startupReady && !cliHistoryExpanded && !showingWelcome && !dialog && !floatingQueueBusy &&
     !desktopNudgeVisible && !resultFeedbackVisible && appUpdate.mode !== 'off' && appUpdate.bundleKind !== 'msix';
   floatingQueueBusyRef.current = floatingQueueBusy;
+  // A PDF's "different settings from the sheet" notice waits in the same line (toast-over-gembanner-01): it comes once
+  // the save notice is answered and the notice line is free, never in place of the question.
+  useEffect(() => {
+    if (!pdfSheetUpdate || pdfSheetUpdate.shown || floatingQueueBusy || fileNotice !== null) return;
+    setPdfSheetUpdate({ ...pdfSheetUpdate, shown: true });
+    setFileNotice(pdfSheetUpdate.notice);
+  }, [pdfSheetUpdate, floatingQueueBusy, fileNotice]);
   useEffect(() => {
     if (!desktopNudgeVisible) setDesktopNudgeShown(false);
     else if (!floatingQueueBusy && dialog === null) setDesktopNudgeShown(true);

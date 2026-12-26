@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachDesk2dPageGuards, waitForDesk2dReady } from '../../harness/browser.mjs';
+import { attachDesk2dPageGuards, waitForDesk2dReady, waitForPageCondition } from '../../harness/browser.mjs';
 import { startStaticAppServer } from '../../harness/staticServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -114,7 +114,7 @@ export default {
       await waitForDesk2dReady(page, { requireTestHooks: hooks, timeoutMs: 30000 });
     };
     const controlled = (page) =>
-      page.waitForFunction(async () => {
+      waitForPageCondition(page, async () => {
         const reg = await navigator.serviceWorker.ready;
         return Boolean(reg.active && navigator.serviceWorker.controller);
       }, null, { timeout: 30000 });
