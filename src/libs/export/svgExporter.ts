@@ -72,6 +72,7 @@ import {
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
+  isRevisionCloudLayer,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -1121,6 +1122,14 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
+    return exportDocumentToSvg({
+      ...doc,
+      entities: doc.entities.filter((e) => !isRevisionCloudLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isRevisionCloudLayer(l.name)),
+    }, options);
+  }
   const opts: RenderOptions = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,

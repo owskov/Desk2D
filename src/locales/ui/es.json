@@ -10968,5 +10968,10 @@
   "current drawing": "dibujo actual",
   "compared drawing": "dibujo comparado",
   "only in {v0}": "solo en {v0}",
-  "moved by X {v0} / Y {v1}": "movido X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "movido X {v0} / Y {v1}",
+  "Save clouds in drawing": "Guardar nubes en el dibujo",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Añade las nubes al dibujo como nubes de revisión en su propia capa, REVISION_CLOUDS. Se guardan con el dibujo y nunca pasan a un archivo de corte.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 nube guardada en la capa {v0}. Ctrl+Z la quita.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nubes guardadas en la capa {v1}. Ctrl+Z las quita.",
+  "The clouds are already saved in the drawing.": "Las nubes ya están guardadas en el dibujo."
 }

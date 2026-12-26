@@ -10968,5 +10968,10 @@
   "current drawing": "aktuelle Zeichnung",
   "compared drawing": "verglichene Zeichnung",
   "only in {v0}": "nur in {v0}",
-  "moved by X {v0} / Y {v1}": "verschoben um X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "verschoben um X {v0} / Y {v1}",
+  "Save clouds in drawing": "Wolken in Zeichnung speichern",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Fügt die Wolken der Zeichnung als Revisionswolken auf einem eigenen Layer hinzu, REVISION_CLOUDS. Sie werden mit der Zeichnung gespeichert und gelangen nie in eine Schneiddatei.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 Wolke auf Layer {v0} gespeichert. Strg+Z entfernt sie.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} Wolken auf Layer {v1} gespeichert. Strg+Z entfernt sie.",
+  "The clouds are already saved in the drawing.": "Die Wolken sind bereits in der Zeichnung gespeichert."
 }

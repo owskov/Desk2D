@@ -10968,5 +10968,10 @@
   "current drawing": "huidige tekening",
   "compared drawing": "vergeleken tekening",
   "only in {v0}": "alleen in {v0}",
-  "moved by X {v0} / Y {v1}": "verplaatst X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "verplaatst X {v0} / Y {v1}",
+  "Save clouds in drawing": "Wolken in tekening opslaan",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Voegt de wolken aan de tekening toe als revisiewolken op een eigen laag, REVISION_CLOUDS. Ze worden met de tekening opgeslagen en komen nooit in een snijbestand.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 wolk opgeslagen op laag {v0}. Ctrl+Z haalt hem weg.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} wolken opgeslagen op laag {v1}. Ctrl+Z haalt ze weg.",
+  "The clouds are already saved in the drawing.": "De wolken staan al in de tekening."
 }

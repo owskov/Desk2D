@@ -122,6 +122,35 @@ export default {
           await page.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 5000 });
           return 'Danish header, statuses, types and decimal commas with ";"';
         });
+        await recordStep('DWG Compare revision clouds', 'Result card > Save clouds in drawing', 'Own layer, one Ctrl+Z', async () => {
+          const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          const clouds = (s) => s.entityCountsByLayer?.REVISION_CLOUDS ?? 0;
+          const before = await state();
+          assert(clouds(before) === 0, 'The drawing has REVISION_CLOUDS before the clouds are saved');
+          await page.getByRole('button', { name: 'Zoom to changes' }).click();
+          await waitRaf(page);
+          await page.getByTestId('compare-save-clouds-btn').click();
+          await page.getByTestId('compare-clouds-saved').waitFor({ timeout: 3000 });
+          const note = await page.getByTestId('compare-clouds-saved').innerText();
+          await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByLayer?.REVISION_CLOUDS ?? 0) > 0, null, { timeout: 3000 });
+          const saved = await state();
+          // The bore, the arc, the right edge, the text with the dimension's value and the far detail: a cloud each.
+          assert(clouds(saved) === 5, `Expected 5 separate clouds, got ${clouds(saved)}`);
+          assert(saved.undoDepth === before.undoDepth + 1, `Saving the clouds is not one undo step (${before.undoDepth} → ${saved.undoDepth})`);
+          assert(/5 clouds saved on layer REVISION_CLOUDS\. Ctrl\+Z removes them\./.test(note), `Unexpected note: ${note}`);
+          await page.getByTestId('compare-save-clouds-btn').click();
+          await page.waitForFunction(() => /already saved/.test(document.querySelector('[data-testid="compare-clouds-saved"]')?.textContent ?? ''), null, { timeout: 3000 });
+          assert(clouds(await state()) === 5, 'A second click added the clouds again');
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByLayer?.REVISION_CLOUDS ?? 0) === 0, null, { timeout: 3000 });
+          const undone = await state();
+          const total = (s) => Object.values(s.entityCountsByLayer ?? {}).reduce((a, b) => a + b, 0);
+          assert(total(undone) === total(before), `One Ctrl+Z did not restore the drawing (${total(before)} → ${total(undone)})`);
+          await page.getByTestId('compare-save-clouds-btn').click();
+          await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByLayer?.REVISION_CLOUDS ?? 0) === 5, null, { timeout: 3000 });
+          await waitRaf(page);
+          return `${clouds(saved)} clouds on REVISION_CLOUDS, one undo step, second click adds none, Ctrl+Z removes all`;
+        });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in compare list/CSV');
       } finally {
         await context.close();

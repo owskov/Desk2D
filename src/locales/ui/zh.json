@@ -11036,5 +11036,10 @@
   "current drawing": "当前图纸",
   "compared drawing": "对比图纸",
   "only in {v0}": "仅在 {v0} 中",
-  "moved by X {v0} / Y {v1}": "移动 X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "移动 X {v0} / Y {v1}",
+  "Save clouds in drawing": "将修订云线保存到图纸",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "将云线作为修订云线添加到图纸中的独立图层 REVISION_CLOUDS。它们随图纸保存，绝不会进入切割文件。",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "已将 1 个云线保存到图层 {v0}。按 Ctrl+Z 可撤销。",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "已将 {v0} 个云线保存到图层 {v1}。按 Ctrl+Z 可撤销。",
+  "The clouds are already saved in the drawing.": "云线已保存在图纸中。"
 }

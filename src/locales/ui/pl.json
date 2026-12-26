@@ -10968,5 +10968,10 @@
   "current drawing": "bieżący rysunek",
   "compared drawing": "porównywany rysunek",
   "only in {v0}": "tylko w {v0}",
-  "moved by X {v0} / Y {v1}": "przesunięto o X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "przesunięto o X {v0} / Y {v1}",
+  "Save clouds in drawing": "Zapisz chmurki w rysunku",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Dodaje chmurki do rysunku jako chmurki rewizyjne na osobnej warstwie REVISION_CLOUDS. Zapisują się z rysunkiem i nigdy nie trafiają do pliku cięcia.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "Zapisano 1 chmurkę na warstwie {v0}. Ctrl+Z ją usuwa.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "Zapisano chmurki ({v0}) na warstwie {v1}. Ctrl+Z je usuwa.",
+  "The clouds are already saved in the drawing.": "Chmurki są już zapisane w rysunku."
 }

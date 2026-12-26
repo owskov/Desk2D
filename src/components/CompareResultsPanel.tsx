@@ -5,6 +5,8 @@ import {
   CadDocument,
   CadEntity,
   DwgCompareResult,
+  REVISION_CLOUD_LAYER,
+  addRevisionClouds,
   compareDrawings,
   compareResultCounts,
   computeDimensionGeometry,
@@ -327,6 +329,30 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   // In the drawing's decimals (sammenlign-panel-01). "+ 0" turns -0 (a zero step mirrored by the swap) into 0,
   // so the list never shows "X -0".
   const precision = Math.max(0, Math.min(8, Math.round(doc.settings.precision ?? 2)));
+  // Save the clouds shown as real revision clouds on their own layer (sammenlign-panel-01): one Ctrl+Z removes them.
+  const [cloudNote, setCloudNote] = useState<string | null>(null);
+  useEffect(() => setCloudNote(null), [session.raw, session.filter]);
+  const saveClouds = () => {
+    const clouds = shown.revClouds;
+    if (addRevisionClouds(doc, clouds).added === 0) {
+      setCloudNote(tr("The clouds are already saved in the drawing."));
+      return;
+    }
+    let added = 0;
+    onCommitDoc((d) => {
+      const res = addRevisionClouds(d, clouds);
+      added = res.added;
+      return res.doc;
+    }, true, {
+      onOutcome: (applied) => {
+        if (!applied || added === 0) return;
+        setCloudNote(added === 1
+          ? trFmt('1 cloud saved on layer {v0}. Ctrl+Z removes it.', { v0: REVISION_CLOUD_LAYER }, lang)
+          : trFmt('{v0} clouds saved on layer {v1}. Ctrl+Z removes them.', { v0: added, v1: REVISION_CLOUD_LAYER }, lang));
+        onLog([`DWGCOMPARE: Saved ${added} revision cloud(s) on layer ${REVISION_CLOUD_LAYER}. Ctrl+Z removes them.`]);
+      },
+    });
+  };
   const localeTag = tr("en-US");
   const number = (v: number) => (Number(v.toFixed(precision)) + 0).toLocaleString(localeTag, { maximumFractionDigits: precision });
   let decimalMark: ',' | '.' = '.';
@@ -524,8 +550,19 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         >
           {tr("Export CSV")}
         </button>
+        <button
+          type="button"
+          className="mini-btn"
+          data-testid="compare-save-clouds-btn"
+          disabled={shown.revClouds.length === 0}
+          title={tr("Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.")}
+          onClick={saveClouds}
+        >
+          {tr("Save clouds in drawing")}
+        </button>
         <button type="button" className="mini-btn" onClick={onReopenCompare}>{tr("Compare again…")}</button>
       </div>
+      {cloudNote && <p className="prop-hint" role="status" data-testid="compare-clouds-saved">{cloudNote}</p>}
       {totalChanges > 0 && (
         <details className="compare-change-list" data-testid="compare-change-list" open>
           <summary>{trFmt('List of changes ({v0})', { v0: totalChanges }, lang)}</summary>

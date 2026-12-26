@@ -18,6 +18,7 @@ export * from './commands';
 export * from './samples';
 export * from './drawingTemplates';
 export * from './analysisOps';
+export { REVISION_CLOUD_LAYER, isRevisionCloudLayer, addRevisionClouds } from './compareClouds';
 export * from './compareOrder';
 export * from './blockTally';
 export * from './compareDataQa';

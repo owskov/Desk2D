@@ -72,6 +72,7 @@ import {
   sampleSplineEntity,
   TextEntity,
   translateEntity,
+  isRevisionCloudLayer,
 } from '@core/index';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -4675,6 +4676,11 @@ function extractPartsOnce(
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
     if (isKerfToolpath(ent)) return;
+    // Saved revision clouds mark changes; they are never a part, whatever the non-cutting setting (sammenlign-panel-01).
+    if (isRevisionCloudLayer(ent.layer)) {
+      skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
+      return;
+    }
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });

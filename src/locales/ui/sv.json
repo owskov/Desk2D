@@ -10968,5 +10968,10 @@
   "current drawing": "aktuell ritning",
   "compared drawing": "jämförd ritning",
   "only in {v0}": "endast i {v0}",
-  "moved by X {v0} / Y {v1}": "flyttat X {v0} / Y {v1}"
+  "moved by X {v0} / Y {v1}": "flyttat X {v0} / Y {v1}",
+  "Save clouds in drawing": "Spara moln i ritningen",
+  "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Lägger till molnen i ritningen som revisionsmoln på ett eget lager, REVISION_CLOUDS. De sparas med ritningen och hamnar aldrig i en skärfil.",
+  "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 moln sparat på lagret {v0}. Ctrl+Z tar bort det.",
+  "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} moln sparade på lagret {v1}. Ctrl+Z tar bort dem.",
+  "The clouds are already saved in the drawing.": "Molnen är redan sparade i ritningen."
 }

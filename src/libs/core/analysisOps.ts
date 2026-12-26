@@ -2,6 +2,7 @@ import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@ge
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
 import { computeDimensionGeometry, createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
+import { changeCloudsFromBoxes, changedPairCloudParts, objectCloudParts, type ChangeBox } from './compareClouds';
 import { getLayerMap, isEntityVisible } from './colors';
 import { countBlocksWithNested } from './blockTally';
 import { findTableName } from './tableNames';
@@ -44,20 +45,20 @@ export interface DwgCompareResult {
   shownBlocks?: Record<string, BlockDefinition>;
   /** With "ignore hidden layers": the ignored layer names (lower case), so the overlay can hide them in this drawing's blocks too. */
   ignoredLayers?: string[];
-  /** World box of every changed object by id, so a filtered view can rebuild its revision clouds. */
+  /** World box of every changed object by id ("A:id" / "B:id"): the zoom to a change and its mark on the canvas. */
   changeBoxes?: Record<string, ChangeBox>;
+  /**
+   * What the clouds wrap, by the same keys, so a filtered view can rebuild its clouds: a text with clear space round
+   * it, a dimension with its value, a line that changed length only where it changed (a pair's parts sit under its
+   * "B:" key). A key without parts falls back to its change box.
+   */
+  cloudParts?: Record<string, ChangeBox[]>;
   /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
   currentIsNewer?: boolean;
   /** Display only: the change picked in the result list ("A:id" / "B:id"), marked on the canvas. */
   focusKey?: string;
 }
-export interface ChangeBox { minX: number; minY: number; maxX: number; maxY: number }
-/** Revision clouds around merged change boxes (touching or overlapping boxes become one cloud). */
-export function changeCloudsFromBoxes(input: readonly ChangeBox[], tol = 1e-6): Point2D[][] {
-  const boxes = input.filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
-  for (let i=0; i<boxes.length; i++) for (let j=i+1; j<boxes.length;) { const a=boxes[i], b=boxes[j]; if (a.minX<=b.maxX+tol && a.maxX+tol>=b.minX && a.minY<=b.maxY+tol && a.maxY+tol>=b.minY) { a.minX=Math.min(a.minX,b.minX); a.minY=Math.min(a.minY,b.minY); a.maxX=Math.max(a.maxX,b.maxX); a.maxY=Math.max(a.maxY,b.maxY); boxes.splice(j,1); i=-1; break; } else j++; }
-  return boxes.map(b => { const pad=Math.max((b.maxX-b.minX+b.maxY-b.minY)*0.05,1); return generateRevCloudVertices([{x:b.minX-pad,y:b.minY-pad},{x:b.maxX+pad,y:b.minY-pad},{x:b.maxX+pad,y:b.maxY+pad},{x:b.minX-pad,y:b.maxY+pad}], Math.max(pad,1)); });
-}
+export { changeCloudsFromBoxes, type ChangeBox } from './compareClouds';
 export interface DwgCompareOptions {
   /** Ignore objects on layers that are off or frozen (and hidden objects) in either drawing. */
   skipHiddenLayers?: boolean;
@@ -793,11 +794,19 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     return [bb.minX, bb.minY, bb.maxX, bb.maxY].every(Number.isFinite) ? bb : entityBBox(e, d);
   };
   const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = shownBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
+  const cloudParts: Record<string, ChangeBox[]> = {};
+  const object = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const parts = objectCloudParts(e, d, box(e, d, side)); cloudParts[`${side}:${e.id}`] = parts; return parts; };
+  const pair = (c: DwgCompareChangedPair) => {
+    const parts = changedPairCloudParts(c.kind, c.from, c.to, cmpA, cmpB, box(c.from, cmpA, 'A'), box(c.to, cmpB, 'B'));
+    cloudParts[`A:${c.from.id}`] = [];
+    cloudParts[`B:${c.to.id}`] = parts;
+    return parts;
+  };
   const boxes = [
-    ...removed.map(e => box(e, cmpA, 'A')),
-    ...onlyInB.map(e => box(e, cmpB, 'B')),
-    ...(moved ?? []).flatMap((m) => [box(m.from, cmpA, 'A'), box(m.to, cmpB, 'B')]),
-    ...(changed ?? []).flatMap((c) => [box(c.from, cmpA, 'A'), box(c.to, cmpB, 'B')]),
+    ...removed.flatMap(e => object(e, cmpA, 'A')),
+    ...onlyInB.flatMap(e => object(e, cmpB, 'B')),
+    ...(moved ?? []).flatMap((m) => [...object(m.from, cmpA, 'A'), ...object(m.to, cmpB, 'B')]),
+    ...(changed ?? []).flatMap(pair),
   ];
   const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = (moved ? `, ${moved.length} moved` : '') + (changed ? `, ${changed.length} changed` : '');
@@ -821,6 +830,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...(offOrNone && offOrNone.size > 0 ? { ignoredLayers: [...offOrNone] } : {}),
     comparedLayers: docB.layers,
     changeBoxes,
+    cloudParts,
   };
 }
 /** Counts of a compare result read in the chosen direction (older → newer): what the result card and the CSV show. */

@@ -384,13 +384,14 @@ export function filterCompareResult(
   const changed = res.changed?.filter((c) => keep(c.to));
   // Clouds must follow the filter: rebuild them from the boxes of the changes that are still shown.
   const boxes = res.changeBoxes;
+  const parts = (key: string) => res.cloudParts?.[key] ?? (boxes?.[key] ? [boxes[key]] : []);
   const revClouds = boxes
     ? changeCloudsFromBoxes([
-        ...onlyInA.map((e) => boxes[`A:${e.id}`]),
-        ...onlyInB.map((e) => boxes[`B:${e.id}`]),
-        ...(moved ?? []).flatMap((m) => [boxes[`A:${m.from.id}`], boxes[`B:${m.to.id}`]]),
-        ...(changed ?? []).flatMap((c) => [boxes[`A:${c.from.id}`], boxes[`B:${c.to.id}`]]),
-      ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
+        ...onlyInA.flatMap((e) => parts(`A:${e.id}`)),
+        ...onlyInB.flatMap((e) => parts(`B:${e.id}`)),
+        ...(moved ?? []).flatMap((m) => [...parts(`A:${m.from.id}`), ...parts(`B:${m.to.id}`)]),
+        ...(changed ?? []).flatMap((c) => [...parts(`A:${c.from.id}`), ...parts(`B:${c.to.id}`)]),
+      ])
     : res.revClouds;
   return {
     ...res,
