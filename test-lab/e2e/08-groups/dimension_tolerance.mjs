@@ -8,7 +8,7 @@ export default {
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1440, height: 900 }, enablePreview: false });
     try {
       const blank = await getActiveDoc(page);
-      const detail = { ...blank.dimStyle, name: 'Detail', precision: 2, decimalSeparator: ',', textHeight: 2.5 };
+      const detail = { ...blank.dimStyle, name: 'Detail', scale: 1, precision: 2, decimalSeparator: ',', textHeight: 2.5 };
       const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
       const seed = { ...blank, name: 'plate', dimStyles: [blank.dimStyle, detail], entities: [
         { ...base, id: 'c', type: 'circle', center: { x: 20, y: 30 }, radius: 10 },
@@ -59,7 +59,7 @@ export default {
         assert(!(await label()).includes('H7') && (await label()).includes('+0,1'), 'Suffix reset affected tolerance');
         await page.keyboard.press('Escape');
         await pick(40, -2.15);
-        assert(await label() === '80,00', 'Neighbour should still read 80,00');
+        assert(await label() === '80,00', 'Neighbour should still read 80,00, got ' + await label());
       });
       await recordStep('Mixed dimensions', 'Select both → change one field → Undo', 'Mouse', async () => {
         await pick(15, 30);
