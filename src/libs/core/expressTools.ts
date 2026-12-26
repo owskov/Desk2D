@@ -144,7 +144,8 @@ export function shownEngravingLines(entity: TextEntity | MTextEntity): { lines: 
       stackedFractions: rich.some((l) => l.spans.some((s) => s.stack)),
       lines: rich.map((l) => ({
         indentEm: (l.indentEm ?? 0) + (l.isBullet ? 0.25 : 0),
-        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.color, underline: s.underline, overline: s.overline })),
+        // A `\C256;` / `\C0;` run becomes ByLayer / ByBlock strokes (mtext-lagfarve-01).
+        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.colorBy === 'layer' ? 'BYLAYER' : s.colorBy === 'block' ? 'BYBLOCK' : s.color, underline: s.underline, overline: s.overline })),
       })),
     };
   }
@@ -245,6 +246,12 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
       delete rec.z;
       if (typeof zv === 'number' && Math.abs(zv) > 1e-9) mutated = true;
       else if (zv !== undefined && zv !== 0) mutated = true;
+    }
+    if ('importedZ' in rec) {
+      const izv = rec.importedZ;
+      delete rec.importedZ;
+      if (typeof izv === 'number' && Math.abs(izv) > 1e-9) mutated = true;
+      else if (izv !== undefined && izv !== 0) mutated = true;
     }
     for (const [k, v] of Object.entries(rec)) {
       if (typeof v === 'number' && !Number.isFinite(v)) {

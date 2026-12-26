@@ -5,6 +5,7 @@ import { decomposePolyline, dist, type Point2D } from '@geom/index';
 import { extractNestableParts, type ExtractedNestPart } from './nestingEngine';
 import { countNestDuplicates, diagnoseOpenOutlines, findNonPartSuspects, removeNestDuplicates, removePolylineSpikes } from './nestPrep';
 import { joinOverlapLines, messyBracketDrawing, platesInFrameDrawing } from '../../../test-lab/fixtures/messy-nesting-dxf.mjs';
+import { cpuNow } from '../../test-support/cpuTime';
 
 // nesting-rodet-fil-01: a messy workshop drawing (doubles, an outline that does not close, a title block) in the
 // Nesting Studio. Expected values: test-lab/fixtures/messy-nesting-dxf.mjs (written before the fix).
@@ -130,9 +131,9 @@ describe('duplicate check speed and parity', () => {
     const d: CadDocument = { ...doc, constraints: [], entities: ents };
     const ids = ents.map((e) => e.id);
     const full = overkillDocument(d, 1e-3, undefined, true).removedEntities.length;
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const c = countNestDuplicates(d, ids);
-    const ms = performance.now() - t0;
+    const ms = cpuNow() - t0;
     expect(full).toBeGreaterThan(300);
     expect(c.total).toBe(full);
     console.log(`[nest-timing] duplicate check on ${ids.length} objects: ${ms.toFixed(0)} ms`);

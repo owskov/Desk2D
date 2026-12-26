@@ -202,6 +202,15 @@ export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
 
 export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
 
+/** An object's lineweight that follows its layer (DXF 370 = -1, DWG 29). */
+export const LINEWEIGHT_BYLAYER = -1;
+/** An object's lineweight that follows the block copy it is drawn in (DXF -2, DWG 30). */
+export const LINEWEIGHT_BYBLOCK = -2;
+/** An object's lineweight Default (DXF -3, DWG 31), drawn with `DEFAULT_LINEWEIGHT_MM`. */
+export const LINEWEIGHT_DEFAULT = -3;
+/** The Default lineweight ($LWDEFAULT), also used for ByBlock outside a block. */
+export const DEFAULT_LINEWEIGHT_MM = 0.25;
+
 const layerMapCache = new WeakMap<
   CadDocument['layers'],
   {
@@ -711,10 +720,17 @@ export function resolveEntityLinetype(
   return (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, raw) ? raw : 'CONTINUOUS') as Exclude<LinetypeName, 'BYLAYER'>;
 }
 
-export function resolveEntityLineweight(entity: CadEntity, doc: CadDocument): number {
-  if (entity.lineweight >= 0) return entity.lineweight;
+/**
+ * The lineweight an object is drawn and plotted with, in mm (never negative). ByBlock is replaced by the copy's
+ * lineweight when a block is resolved (`resolveInsertEntities`); outside a block it is drawn with Default, as
+ * Default itself is.
+ */
+export function resolveEntityLineweight(entity: Pick<CadEntity, 'lineweight' | 'layer'>, doc: CadDocument): number {
+  const lw = entity.lineweight;
+  if (lw >= 0) return lw;
+  if (lw === LINEWEIGHT_BYBLOCK || lw === LINEWEIGHT_DEFAULT) return DEFAULT_LINEWEIGHT_MM;
   const layer = getLayer(doc, entity.layer);
-  return layer ? layer.lineweight : 0.25;
+  return layer && layer.lineweight >= 0 ? layer.lineweight : DEFAULT_LINEWEIGHT_MM;
 }
 
 export const LAYER_HANDLE_PREFIX = 'tbl:LAYER:';
@@ -863,8 +879,11 @@ export function buildSheetPlotColorContext(
 ): SheetPlotColorContext {
   const styleName = (layout.plotStyleName ?? '').toLowerCase();
   const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
+  // Named plot styles switch the colour table off: an object without a named style prints with its own colour and
+  // lineweight, never through the CTB pens (plotstil-stb-graatone-01).
+  const stbMode = doc.plotStyleMode === 'stb';
   return {
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    ctb: styleName.startsWith('none') || stbMode ? undefined : doc.ctbTable,
     stb: styleName.startsWith('none') ? undefined : doc.stbTable,
     useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
     monochrome,
@@ -914,7 +933,7 @@ export function resolvePlotEntityColorAndWeight(
     let out: string;
     if (hasExplicitOut) {
       out = normalizeHexColor(matchedStb!.outputColor);
-      if (ctx.monochrome && !isFill) out = '#000000';
+      if (ctx.monochrome) out = isFill ? toGrayscaleHex(out) : '#000000';
     } else if (isFill) {
       if (isColor7) {
         out = ctx.monochrome ? '#000000' : '#111827';
@@ -936,18 +955,21 @@ export function resolvePlotEntityColorAndWeight(
   const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === normRaw);
   const lineweight = matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight;
   const hasExplicitCtbOut = Boolean(matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT');
+  // A pen marked grayscale prints gray like a Grayscale sheet, also when it keeps the object's colour.
+  const grayscale = ctx.grayscale || Boolean(matchedCtb?.grayscale);
 
   if (isFill) {
     let out: string;
     if (hasExplicitCtbOut) {
       out = normalizeHexColor(matchedCtb!.outputColor);
+      if (ctx.monochrome) out = toGrayscaleHex(out);
     } else if (isColor7) {
       out = ctx.monochrome ? '#000000' : '#111827';
     } else {
       out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
     }
     if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-    if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+    if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -963,7 +985,7 @@ export function resolvePlotEntityColorAndWeight(
     } else {
       out = base;
     }
-    if (ctx.grayscale) out = toGrayscaleHex(out);
+    if (grayscale) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -981,8 +1003,70 @@ export function resolvePlotEntityColorAndWeight(
     out = '#000000';
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return { color: out, lineweight };
+}
+
+/** The colour of a run inside MTEXT (`{\C1;…}`, `{\c…;…}`, `\C256;`, `\C0;`), as `parseRichMText` gives it. */
+export interface InlineTextColor {
+  color?: string;
+  colorAci?: number;
+  colorTrueColor?: boolean;
+  colorBy?: 'layer' | 'block';
+}
+
+/** The colour of the block copy an MTEXT with `\C0;` runs was resolved from (`resolveInsertEntities`). */
+const inlineBlockColors = new WeakMap<CadEntity, InlineBlockColor>();
+
+/** A block copy's colour; `layer` only when the copy is ByLayer (the copy's layer, not the text's). */
+export type InlineBlockColor = Pick<CadEntity, 'color' | 'colorAci' | 'colorTrueColor'> & { layer?: string };
+
+/** Records the colour of the block copy `text` (an MTEXT placed from a block) is in, for its `\C0;` runs. */
+export function setInlineBlockColor(text: CadEntity, copy: InlineBlockColor): void {
+  inlineBlockColors.set(text, copy);
+}
+
+/**
+ * mtext-lagfarve-01: the object a `\C256;` (ByLayer) or `\C0;` (ByBlock) run of `entity` is drawn as. It is the
+ * text itself with its colour ByLayer, or with the colour of the block copy it is in. Where that copy is not known,
+ * the run is ByBlock and takes the parent colour the caller draws with, as any ByBlock object does.
+ */
+export function inlineRunObject(entity: CadEntity, colorBy: 'layer' | 'block'): CadEntity {
+  const copy = colorBy === 'block' ? inlineBlockColors.get(entity) : undefined;
+  if (copy) {
+    return { ...entity, color: copy.color, colorAci: copy.colorAci, colorTrueColor: copy.colorTrueColor, layer: copy.layer ?? entity.layer } as CadEntity;
+  }
+  return { ...entity, color: colorBy === 'layer' ? 'BYLAYER' : 'BYBLOCK', colorAci: undefined, colorTrueColor: undefined } as CadEntity;
+}
+
+/**
+ * Paper/PDF colour of a coloured run inside MTEXT (mtext-farver-udskrift-01), for Plot, Publish, sheet sets, tiled
+ * and batch PDF and the sheet previews. Whenever a plot rule reaches the run (a CTB pen for its colour, the text's
+ * named STB style, a Grayscale or Monochrome sheet) it prints exactly like an ordinary object of that colour on the
+ * text's layer: `resolvePlotEntityColorAndWeight`. Otherwise it keeps its own colour, with near-white ink black on
+ * paper, as it always has. A `\C256;` or `\C0;` run always prints like the text with that colour (mtext-lagfarve-01);
+ * `parentColor` is the colour of the block copy being drawn, as for any object in it.
+ */
+export function resolvePlotInlineTextColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  run: InlineTextColor,
+  parentColor?: string,
+  parentIsColor7?: boolean,
+): string {
+  if (run.colorBy) {
+    const obj = inlineRunObject(entity, run.colorBy);
+    return resolvePlotEntityColorAndWeight(obj, doc, ctx, resolveEntityColor(obj, doc, 'dark', parentColor), 0, parentColor, parentIsColor7).color;
+  }
+  const raw = normalizeHexColor(run.color ?? '');
+  const styled = ctx.useStb && Boolean(entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName);
+  const pen = !styled && Boolean(ctx.ctb?.some((e) => normalizeHexColor(e.sourceColor) === raw));
+  if (!styled && !pen && !ctx.grayscale && !ctx.monochrome) {
+    return raw === '#e6edf3' || raw === '#ffffff' ? '#000000' : raw;
+  }
+  const asObject = { ...entity, color: raw, colorAci: run.colorAci, colorTrueColor: run.colorTrueColor } as CadEntity;
+  return resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
 }
 
 /**
@@ -1006,10 +1090,8 @@ export function resolvePlotGradientColor(
     let out =
       matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT'
         ? normalizeHexColor(matchedStb.outputColor)
-        : ctx.monochrome
-          ? toGrayscaleHex(norm)
-          : norm;
-    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) out = toGrayscaleHex(out);
+        : norm;
+    if (ctx.monochrome || matchedStb?.grayscale || ctx.grayscale) out = toGrayscaleHex(out);
     if (matchedStb) out = applyScreening(out, matchedStb.screening);
     return out;
   }
@@ -1017,11 +1099,9 @@ export function resolvePlotGradientColor(
   let out =
     matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
       ? normalizeHexColor(matchedCtb.outputColor)
-      : ctx.monochrome
-        ? toGrayscaleHex(norm)
-        : norm;
+      : norm;
+  if (ctx.monochrome || ctx.grayscale || matchedCtb?.grayscale) out = toGrayscaleHex(out);
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return out;
 }
 
@@ -1035,7 +1115,7 @@ export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean;
  * Preserves raw colors on non-Color-7 area fills (`SOLID` hatches & `gradient`s) while darkening pale lines/text.
  */
 export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
-  const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  const ctbSources = new Set((doc.plotStyleMode === 'stb' ? [] : doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
   const origLayerColors = new Map<string, string>();
   for (const l of doc.layers) origLayerColors.set(l.name.toLowerCase(), l.color);
   let layersChanged = false;

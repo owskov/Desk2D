@@ -304,8 +304,9 @@ export function dwgRawElevation(ent: unknown): number {
 
 function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0) return -1;
-  if (lw === 29 || lw === 30) return -1; // 29 = ByLayer, 30 = ByBlock
-  if (lw === 31) return 0.25; // 31 = Default ($LWDEFAULT = 0.25 mm)
+  if (lw === 29) return -1; // ByLayer
+  if (lw === 30) return -2; // ByBlock: the block copy's lineweight (stregtykkelse-byblock-01)
+  if (lw === 31) return -3; // Default ($LWDEFAULT, drawn as 0.25 mm)
   if (lw === 0) return isPreR2000 ? -1 : 0; // Pre-R2000 DWGs (R14/R10) lack lineweights -> ByLayer
   if (lw <= 23) return DWG_LWEIGHT_TABLE[lw] ?? -1;
   if (lw <= 250) return snapStandardLineweightMm(lw / 100);
@@ -2346,6 +2347,7 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
     }
     if (Array.isArray(meta.connectionPins)) block.connectionPins = meta.connectionPins as BlockDefinition['connectionPins'];
     if (typeof meta.description === 'string' && meta.description) block.description = meta.description;
+    if (typeof meta.units === 'string' && ['mm', 'cm', 'm', 'in', 'ft'].includes(meta.units)) block.units = meta.units as BlockDefinition['units'];
   }
 }
 
@@ -2943,14 +2945,7 @@ function convertDwgDatabase(
       }
       continue;
     }
-    if (upper.startsWith('*D')) {
-      // Dimension graphics are drawn again by Desk2D (solid-fill arrowheads): count their filled objects, as in DXF.
-      for (const ce of blk.entities ?? []) {
-        if (ce.type === 'SOLID' || ce.type === 'TRACE' || ce.type === '3DFACE') noteSolidFill(dwgReplaced, ce.type);
-      }
-      continue;
-    }
-    if (upper === '*F2D_LYT') continue;
+    if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
     const attDefHandles: number[] = [];

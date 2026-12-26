@@ -170,16 +170,16 @@ export default {
       // === ENGLISH (EN) ===
       await selectLanguage(page, 'en');
 
-      await recordStep('EN: Multiple single-number commands & LISP/LINE unchanged', 'FILLET, CHAMFER, LENGTHEN, TEXT, LINE, LISP', 'All number-only steps refuse comma-pairs in separator mode; LINE & LISP unchanged', async () => {
+      await recordStep('EN: Separator default on EN & single-number commands & LISP/LINE unchanged', 'FILLET, CHAMFER, LENGTHEN, TEXT, LINE, LISP', 'EN focuses separator by default; decimal click still gives 80.5 x 45.25; all number-only steps refuse comma-pairs in separator mode', async () => {
         await reloadCleanComma();
-        // Enter on fresh dialog accepts Decimal
+        // On English (decimal-point language), Separates x and y has initial focus (K2), while Decimal mark stays one click away.
         await typeKeys('RECTANG');
         await typeKeys('0,0');
         await typeKeys('D');
         await typeKeys('80,5');
         await dialog.waitFor({ state: 'visible', timeout: 3000 });
-        assert(await decBtn.evaluate((el) => el === document.activeElement), 'EN: Decimal mark must have focus');
-        await page.keyboard.press('Enter');
+        assert(await sepBtn.evaluate((el) => el === document.activeElement), 'EN: Separates x and y must have initial focus on English UI');
+        await decBtn.click();
         await dialog.waitFor({ state: 'hidden', timeout: 3000 });
         await typeKeys('45,25');
         const sz = rectSize((await entities())[0]);

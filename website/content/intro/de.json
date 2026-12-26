@@ -125,7 +125,7 @@
     },
     {
       "question": "Welche Daten erfasst diese Seite?",
-      "answer": "<p>Wir speichern Ihre Cookie-Auswahl. Wenn Sie zustimmen, messen wir die Besuche dieser Seite und die Klicks auf „Im Browser öffnen“, den Download und die Videolinks. Der Server ermittelt das Land, ohne Ihre IP-Adresse zu speichern. Ihre Zeichnungen gehören nicht zu dieser Statistik. YouTube-Links öffnen eine andere Website.</p><a href=\"/cookies/\" hreflang=\"en\">Cookie-Richtlinie (Englisch)</a>"
+      "answer": "<p data-site-count>Auch ohne Ihre Zustimmung zählt unser Server pro Tag, wie oft jede Seite der Website aufgerufen wird, die Klicks auf „Im Browser öffnen“ und auf den Download, Klicks auf den Link zu unserem Bilibili-Kanal, Besuche über den Link in unserem Bilibili-Profil sowie eine grobe Quelle: YouTube, Bilibili, Facebook, Google, andere oder direkt. Roboter werden getrennt gezählt. Die Quelle ermittelt der Server aus der Adresse der vorherigen Seite und verwirft diese Adresse sofort. Links in unseren Videos und Beiträgen tragen eine kurze Kennung: ?via=youtube, bilibili, facebook oder other. Sie nennt nur den Kanal, nie Sie. Dafür wird nichts in Ihrem Browser gespeichert oder gelesen: kein Cookie und kein Skript. Ein Klick wird gezählt, wenn der Link auf dem Weg zur App oder zur Datei über unseren Server läuft. Wir speichern weder Ihre IP-Adresse noch eine ID, Browserangaben oder die vollständige Herkunftsadresse. Wir speichern nur die Summen des Tages, nicht den Zeitpunkt Ihres Besuchs: je eine Summe pro Seite, pro Art von Klick und pro Quelle. Cloudflare, das die Datenbank betreibt, behält automatisch 7 Tage lang eine Wiederherstellungskopie. Sie könnte im Prinzip zeigen, ungefähr wann sich eine Summe geändert hat, aber nicht, wer die Seite besucht hat. Wir nutzen sie nur, um die Datenbank nach einem Fehler zu retten. Hängen Sie ?notrack=1 an die Adresse an, z. B. desk2d.com/de/?notrack=1, dann werden weder die Seite noch Klicks darauf gezählt.</p><p>Wir speichern Ihre Cookie-Auswahl. Wenn Sie zustimmen, messen wir genauer: die Besuche dieser Seite und die Klicks auf „Im Browser öffnen“, den Download und die Videolinks. Der Server ermittelt das Land, ohne Ihre IP-Adresse zu speichern. Ihre Zeichnungen gehören nicht zu dieser Statistik. YouTube-Links öffnen eine andere Website.</p><a href=\"/cookies/\" hreflang=\"en\">Cookie-Richtlinie (Englisch)</a>"
     }
   ],
   "footer": {
@@ -141,7 +141,7 @@
   "cookieBanner": {
     "ariaLabel": "Cookie-Auswahl",
     "title": "Ihre Cookie-Auswahl",
-    "body": "Wir speichern Ihre Auswahl in einem Cookie. Wenn Sie zustimmen, messen wir Besuche und Klicks.",
+    "body": "Wir speichern Ihre Auswahl in einem Cookie. Wenn Sie zustimmen, messen wir Besuche und Klicks genauer. Ohne Cookies zählt der Server nur Tagessummen.",
     "policyLink": "Cookie-Richtlinie (Englisch)",
     "acceptBtn": "Statistik erlauben",
     "necessaryBtn": "Nur notwendige Cookies",

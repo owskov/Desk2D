@@ -1,7 +1,7 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
-import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
@@ -1698,13 +1698,13 @@ function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   if (tag) dxfArrayTags.set(ent, tag);
 }
 
-/** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
-function blockPinsXdata(pairs: readonly DxfPair[]): BlockDefinition['connectionPins'] | undefined {
+/** The strings of the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by another program from a Desk2D DWG). */
+function blockDataStrings(pairs: readonly DxfPair[]): string[] | undefined {
   const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
   if (i < 0) return undefined;
   const strings: string[] = [];
   for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
-  return parseBlockPinsXdata(strings);
+  return strings;
 }
 
 /** Restores the connections of a Desk2D DXF: pins onto their blocks, then the wires that still end on them. */
@@ -1738,6 +1738,13 @@ const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> =
   INVCURVED: 'radial',
 };
 
+/** An object's group 370: mm, or ByBlock (-2) and Default (-3) kept; -1 and anything else is ByLayer (stregtykkelse-byblock-01). */
+function dxfEntityLineweight(raw: string | undefined): number {
+  const lw = raw === undefined ? NaN : parseInt(raw, 10);
+  if (lw >= 0) return lw / 100;
+  return lw === -2 || lw === -3 ? lw : -1;
+}
+
 function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: ParseEntityCtx): CadEntity | null {
   const { type, pairs } = rec;
   let dxfHandle: string | undefined;
@@ -1768,8 +1775,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     else if (p.code === 6) linetypeRaw = p.value;
     else if (p.code === 60) visible = parseInt(p.value, 10) !== 1;
     else if (p.code === 370) {
-      const lw = parseInt(p.value, 10);
-      if (lw >= 0) lineweight = lw / 100;
+      lineweight = dxfEntityLineweight(p.value);
     } else if (p.code === 48) {
       const sc = parseFloat(p.value);
       if (sc > 0) ltscale = sc;
@@ -3028,7 +3034,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           color: parseColor(aci),
           linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
           ...linetypeNameOf(polyPairs.find((p) => p.code === 6)?.value, mapDxfLinetype(polyPairs.find((p) => p.code === 6)?.value)),
-          lineweight: -1,
+          lineweight: dxfEntityLineweight(polyPairs.find((p) => p.code === 370)?.value),
           ltscale: 1,
           visible: visFlag !== 1,
           vertices,
@@ -3643,6 +3649,7 @@ function* parseDxfCore(
   const objectTableStyleHeights = new Map<string, number>();
   const tableStyleRefs = new Map<TableEntity, { styleHandle?: string; blockName?: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
+  const blockUnitsByName = new Map<string, NonNullable<BlockDefinition['units']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
   const replaced = emptyOpenReplacements();
@@ -3705,15 +3712,6 @@ function* parseDxfCore(
         const prev = ac1004PaperByIdx.get(lIdx) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
         ac1004PaperByIdx.set(lIdx, prev);
-      }
-    } else if (b.upper.startsWith('*D')) {
-      // Dimension graphics are not read: Desk2D draws each dimension again, with solid-fill arrowheads. Their filled
-      // SOLID/TRACE/3DFACE objects are counted as replaced, so the note matches what the file holds.
-      for (let k = 0; k < blkSlice.length; k++) {
-        const pair = blkSlice[k];
-        if (pair.code !== 0) continue;
-        const type = pair.value.trim().toUpperCase();
-        if (type === 'SOLID' || type === 'TRACE' || type === '3DFACE') noteSolidFill(replaced, type);
       }
     } else if (isRegularDxfBlock(b) && !RESERVED_OBJECT_KEYS.has(b.name)) {
       // Extract ATTDEF records inside the block definition into `attDefs`
@@ -4222,8 +4220,11 @@ function* parseDxfCore(
             if (handle && recName) {
               blockRecordHandleToName.set(handle, recName.toUpperCase());
             }
-            const pins = recName ? blockPinsXdata(secPairs.slice(recStart, k)) : undefined;
+            const data = recName ? blockDataStrings(secPairs.slice(recStart, k)) : undefined;
+            const pins = data ? parseBlockPinsXdata(data) : undefined;
             if (pins) blockPinsByName.set(recName.toUpperCase(), pins);
+            const ownUnit = data ? parseBlockUnitsXdata(data) : undefined;
+            if (ownUnit) blockUnitsByName.set(recName.toUpperCase(), ownUnit);
           } else {
             k++;
           }
@@ -4830,6 +4831,13 @@ function* parseDxfCore(
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
+  // A block drawn in its own unit (a standard part in mm) says so again (indsaet-tommer-rest-01).
+  if (blockUnitsByName.size) {
+    for (const block of Object.values(doc.blocks)) {
+      const own = blockUnitsByName.get(block.name.toUpperCase());
+      if (own && !block.units) block.units = own;
+    }
+  }
   // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01).
   restoreArraysFromFile(doc, (e) => dxfArrayTags.get(e));
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.

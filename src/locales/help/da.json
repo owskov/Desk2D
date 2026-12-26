@@ -86,7 +86,8 @@
         "Importér Adobe Illustrator (.ai)-grafik via Indsæt → AI-import (AIIMPORT) eller træk-og-slip.",
         "På Windows kan Ctrl+S gemme en verificeret DXF, R2000 DWG eller F2D direkte på stedet. Hvis konvertering kan miste data, så brug et nyt navn. Ctrl+Shift+S åbner Gem som. Filer → Gendan tidligere version åbner en lokal sikkerhedskopi i en ny fane. Ældre kopier ryddes ved gemning efter 30 dage eller når lagergrænsen overskrides (4 GiB som standard). Behold altid uafhængige sikkerhedskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Gem bevare de oprindelige poster intakte, mens du redigerer enkel modelgeometri. Hvis en redigering ikke kan verificeres, forbliver originalen urørt. Vælg Gem som for at oprette en separat kopi.",
-        "Tryk Ctrl+S (eller Gem) for at gemme i tegningens aktive format, eller brug DWGOUT, DXFOUT, SVGOUT, PNG og PLOT til eksplicit eksport."
+        "Tryk Ctrl+S (eller Gem) for at gemme i tegningens aktive format, eller brug DWGOUT, DXFOUT, SVGOUT, PNG og PLOT til eksplicit eksport.",
+        "I browserudgaven viser Filer › Seneste tegninger og Velkomst de tegninger, du har åbnet eller gemt, nyeste først. I Edge og Chrome åbner ét klik selve filen; ellers åbner Desk2D den lokale kopi, den gemmer i denne browser, og siger det. Er en fil flyttet eller slettet, vælger du mellem den lokale kopi og Åbn filer…. Dine egne skabeloner står under Ny fra skabelon › Mine skabeloner. × fjerner én linje, og Ryd listen sletter listen og dens lokale kopier. Intet sendes nogen steder hen. Når listen har en tegning eller skabelon, vises Velkommen tilbage ved senere start i stedet for Hurtigopsætning; Hurtigopsætning… åbner indstillingerne."
       ],
       "tips": [
         "DWG gemmes som R2000. I Windows-desktopappen kan Gem som lave en verificeret 2018-kopi ved hjælp af en installeret CAD Core Console (accoreconsole.exe). Gem også .f2d-filen til redigerbare Desk2D-data.",
@@ -381,7 +382,7 @@
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S). MIRROR, COPY og ROTATE med kopi viser, hvor mange kopier der ligger præcis oven på eksisterende objekter på samme lag. Kopierne bliver i tegningen, indtil du fortryder med Ctrl+Z.",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
-        "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
+        "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares, og mål og skraveringer på buen følger med; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
         "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
         "Opret parallel geometri med OFFSET (O) — kopien lægges som standard på kildens lag (skift til Aktivt lag i kommandolinjen ved behov; dit valg huskes) — eller lav mønsterkopier med ARRAY (Rektangulær, Polar eller Sti). I ARRAY går Fortryd, Ctrl+Z eller U tilbage gennem ændringerne i panelet og fjerner derefter markeringen. Luk panelet for at fortryde tidligere arbejde.",
         "Markér et objekt i hviletilstand for at vise blå greb; klik på et greb for at strække endepunkter, centre eller radier direkte.",
@@ -462,7 +463,7 @@
         "symbol"
       ],
       "steps": [
-        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I).",
+        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I). En standarddel eller et symbol tegnet i mm foreslås i den skala, der giver den rigtige størrelse i en tegning i tommer, cm eller m; en skala, du selv skriver, bruges som skrevet.",
         "Indsæt › Blok-editor (BEDIT) › Redigér geometri på tegningen åbner blokken. Du kan tegne, slette eller flytte et feltmærke direkte på tegningen. Gem blok (BSAVE) opdaterer alle kopier. Tilføj greb (DYNBLOCKEDITOR) tilføjer stræk-, vend- eller rotér-greb. Klik på blokken, hvor grebet skal sidde. Forhåndsvisningen viser hvad der flyttes.",
         "Indsæt › Tilføj felt (ATTDEF) placerer et delt felt på blokken med dens teksthøjde. Uden en blok placeres feltet på tegningen og viser sit navn; markér det sammen med tegningen og brug BLOCK, så bliver det et felt i blokken. INSERT spørger om værdierne, før du placerer kopien, og i en lille boks ved hver ny kopi (Enter beholder de sidste værdier). Redigér værdier (ATTEDIT) eller Egenskaber ændrer værdien på én kopi og tilføjer automatisk en manglende værdi. Synk. felter (ATTSYNC) forhåndsviser hvilke kopier der får eller mister felter, før du anvender opdateringen.",
         "WBlock gemmer en blok (med felter og greb), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åbner i andre CAD-programmer); uden markering spørger den hvad der skal gemmes, basispunktet og filnavnet.",
@@ -595,7 +596,7 @@
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT og STROKEFONT virker med eller uden markering: uden markering beder de dig vælge objekter på tegningen og trykke Enter. QDIM viser derefter kædemålene som forhåndsvisning, indtil du klikker mållinjens placering. ARCTEXT, DIMJOGGED og DIMBREAK kræver ét objekt: klik på det (intet behov for Enter), eller markér det først.",
         "Noter › Målsætning, henvisning & data: Målbrud (DIMBREAK, klik på en målsætning for manuelt brud, eller vælg Automatisk for at bryde krydsninger i valgte eller alle synlige målsætninger). Auto-afstand (DIMAUTOSPACE) holder kortere mål inden for længere mål og flytter trang tekst eller krydsende hjælpelinjer udad; viser forhåndsvisning før ændring på hele tegningen. Kontrolmål (DIMINSPECT) vælger etiket, frekvens og form; Juster henvisningslinjer (MLEADERALIGN) retter ind efter en klikket linje; Nummerér (TCOUNT) og Regneark (WORKSHEET) bruger tegningsgeometri. Gravér tekst (STROKEFONT) bevarer en redigerbar kopi på et skjult lag.",
         "Nye mål lægges på det lag, hvor tegningen har sine mål, eller på det aktuelle lag, når du har gjort et lag aktuelt til dem (et tomt lag eller et lag med kun mål eller tekst). I Målstile vælger Lag til nye mål mellem Automatisk, Aktuelt lag eller et navngivet lag. Lægges et mål ikke på det aktuelle lag, nævner linjen under kommandolinjen laget og tilbyder Flyt til aktuelt lag.",
-        "Dobbeltklik på en tekst, en flerlinjet tekst, et mål, en henvisning eller en tabel for at skrive den nye tekst i Egenskaber. Enter eller at forlade feltet gemmer den som ét fortryd-trin; Esc beholder den gamle tekst.",
+        "Dobbeltklik på en tekst, en flerlinjet tekst, et mål, en henvisning eller en tabel for at skrive den nye tekst i Egenskaber. Enter eller at forlade feltet gemmer den som ét fortryd-trin; Esc beholder den gamle tekst. En tekst inde i en blok, fx et tegningshoved fra et andet program, åbner sit felt eller blok-editoren på netop den tekst; BSAVE gemmer blokken som ét fortryd-trin. Søg & erstat siger, hvor mange fund der ligger i blokke, og erstatter dem også, når du sætter flueben ved Tag tekst i blokke med.",
         "Nye tomme mm-tegninger starter med 2,5 mm måltekst og tilsvarende pile, og Hurtig opsætning tilbyder også centimeter (cm) og meter (m). Skifter du enhed i en tom tegning, tilpasses mål, tekst, gitter og standardlængder automatisk; har tegningen allerede mål, ændres intet, før du klikker Tilpas størrelser. Skriv DIMSCALE på kommandolinjen for at sætte den samlede målskala. Før PDF-eksport advarer Plot, hvis mål bliver for små eller for store på papiret, og tilbyder rettelse med ét klik."
       ]
     },
@@ -742,8 +743,8 @@
         "Eksport › Ark og publicering › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget. Dobbeltklik på en arkfane for at omdøbe arket. Ctrl+Z fortryder navnet, og Ctrl+Y gendanner det. En titel, du selv har skrevet, bevares. Ellers viser skriftfeltet dit arknavn eller, hvis arket har et standardnavn, tegningens navn. Vælg Arknavn i FIELD for at vise navnet på det aktuelle rum.",
         "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
         "VPLAYER skjuler eller viser et lag i kun ét visningsvindue: skriv lagnavnet (fx MØBLER). Skriv det igen for at vise det. Virker også fra Modelrum — Desk2D skifter automatisk til arket.",
-        "PAGESETUP sætter papirformat, retning, målestok, margener (Standard 10 mm eller Fuld side 0 mm), tegningshoved, titel og tegningsnummer. PLOTSTYLE sætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
-        "PUBLISH gemmer de afkrydsede ark som én samlet PDF (med PDF-lag). SHEETSET gør det samme på tværs af flere tegninger, nummererer arkene og kan placere en indholdsfortegnelse på tegningen.",
+        "PAGESETUP sætter papirformat, retning, målestok, margener (Standard 10 mm eller Fuld side 0 mm), tegningshoved, titel, tegningsnummer, revision og materiale. Dobbeltklik på Desk2D's tegningshoved på arket for at åbne felterne med titlen klar til at skrive i. PLOTSTYLE sætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
+        "PUBLISH gemmer de afkrydsede ark som én samlet PDF (med PDF-lag). SHEETSET gør det samme på tværs af flere tegninger, nummererer arkene og kan placere en indholdsfortegnelse på tegningen. Hver tegning beholder sit eget Tegnet af; Tegnet af / tegnestue bruges kun på ark uden.",
         "Pak og udveksling: ETRANSMIT laver en ZIP med tegning, DXF, pennetabeller og filliste; TEMPLATE gemmer en .dwt (DWG-skabelon) og valgfrit en .f2dt; SAVEGIT gemmer et tekstformat til versionsstyring (committer aldrig); DWGOUTMODERN gemmer DWG + DXF og viser den skrevne DWG-version."
       ],
       "tips": [
@@ -1098,7 +1099,8 @@
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen. Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes (Hold indre øer via naboøer, slået til som standard).",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
-        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten."
+        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten.",
+        "Kerf-baner lavet i CNC/CAM skæres i stedet for deres omrids, aldrig begge, og snitbredden her lægges ikke oven i igen; detaljerne siger, hvilken snitbredde der bruges. Er et omrids ændret, efter banen blev lavet, laves filen først, når du klikker Beregn banerne igen."
       ]
     },
     "academy-mode": {
@@ -1270,7 +1272,9 @@
         "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst om værktøj, diameter, skæredybde, antal gennemløb og enhed. Uden radiuskompensation i styringen fræses lukkede konturer altid i fast medløbsretning (med uret på yderkontur, mod uret i hul; modløb når højrekompensation vælges) uden at ændre tegningen.",
         "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små.",
-        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange."
+        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange.",
+        "DXF- og SVG-skærefiler og pladefilerne efter 2D-nesting følger samme regel som G-koden: Er et omrids eller værktøjet ændret efter snitbreddetrinnet, også med 0,01 mm, gemmes filen ikke, og beskeden har ét klik, der beregner banerne igen.",
+        "Tekst på et mærke- eller graverlag skæres ikke: CNC/CAM skærer kun streger. Markerer du sådan tekst, siger studiet og eksportbeskeden det. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {
@@ -1487,7 +1491,7 @@
         "Markeringer: (ssget) eller (ssget \"I\") = objekter valgt før kommandoen; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle cirkler; (sslength ss), (ssname ss 0).",
         "Læs og opret objekter: (entget e) giver en liste af (kode . værdi); (entmake (list '(0 . \"TEXT\") …)) opretter et objekt på det aktuelle lag.",
         "Ny kommando: (defun c:HULLER () … (princ)) — skriv derefter HULLER i kommandolinjen.",
-        "Med Preview-funktioner aktiveret kan du afkrydse \"Indlæs i hver tegning\" efter kørsel af en fil for at beholde kommandoerne til nye tegninger og næste session."
+        "Efter kørsel af en fil kan du afkrydse \"Indlæs i hver tegning\" for at beholde kommandoerne til nye tegninger og næste session."
       ],
       "tips": [
         "Eksempel – nummerér de valgte cirkler: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

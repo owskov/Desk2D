@@ -48,6 +48,7 @@ import {
   CadDocument,
   CadEntity,
   clipEntitiesToPolygon,
+  collectModelOnlyBlockNames,
   blockDimensionMeasurement,
   computeDimensionGeometry,
   ordinateMeasurement,
@@ -484,6 +485,8 @@ const LW_BYBLOCK = 30;
 const LW_DEFAULT = 31;
 
 function lineweightIndex(mm: number | undefined): number {
+  if (mm === -2) return LW_BYBLOCK;
+  if (mm === -3) return LW_DEFAULT;
   if (mm === undefined || mm === null || !Number.isFinite(mm) || mm < 0) return LW_BYLAYER;
   let best = 0;
   let bestD = Infinity;
@@ -824,6 +827,11 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null | 'tooLa
   }
   if (block.description) {
     meta.description = block.description;
+    any = true;
+  }
+  // A block drawn in its own unit (a standard part in mm) keeps it after a save and open (indsaet-tommer-rest-01).
+  if (block.units) {
+    meta.units = block.units;
     any = true;
   }
   if (!any) return null;
@@ -1469,6 +1477,7 @@ class R2000Builder {
       this.loweringPaperSpace = false;
       this.fieldSpace = 'model';
     }
+    const modelOnlyBlocks = collectModelOnlyBlockNames(doc);
     this.preserveSpaceFields = true;
     this.fieldSpace = undefined;
     try {
@@ -1477,10 +1486,15 @@ class R2000Builder {
         const block = doc.blocks[key];
         // Remember which written objects each block entity became (a patterned hatch becomes many lines).
         const ranges: [number, number][] = [];
-        for (const e of block.entities) {
-          const start = out.prims.length;
-          this.lowerSource(out.prims, e, key);
-          ranges.push([start, out.prims.length]);
+        this.loweringPaperSpace = !modelOnlyBlocks.has(key);
+        try {
+          for (const e of block.entities) {
+            const start = out.prims.length;
+            this.lowerSource(out.prims, e, key);
+            ranges.push([start, out.prims.length]);
+          }
+        } finally {
+          this.loweringPaperSpace = false;
         }
         for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
         const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));

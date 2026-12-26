@@ -343,15 +343,22 @@ export function remapConstraintsForCopy(
 }
 
 /** Prepare once so callers can inspect the new IDs and bounds before committing the command. */
+/** A rotated, scaled or mirrored copy no longer lies on its nest sheet: drop the stale sheet origin (CAM export). */
+function withoutSheetBox<T extends CadEntity>(e: T): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  const { sheetBox: _drop, ...tag } = e.nestCopy;
+  return { ...e, nestCopy: tag };
+}
+
 export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEntity[], op: CopyTransform) {
   const transform =
     op.action === 'move'
       ? sheetTranslation(doc, op.ids, op.dx, op.dy, true)
       : op.action === 'rotate'
-        ? (e: CadEntity) => rotateEntity(e, op.center, op.radians)
+        ? (e: CadEntity) => withoutSheetBox(rotateEntity(e, op.center, op.radians))
         : op.action === 'scale'
-          ? (e: CadEntity) => scaleEntity(e, op.center, op.factor)
-          : (e: CadEntity) => mirrorEntity(e, op.p1, op.p2);
+          ? (e: CadEntity) => withoutSheetBox(scaleEntity(e, op.center, op.factor))
+          : (e: CadEntity) => withoutSheetBox(mirrorEntity(e, op.p1, op.p2));
   const idMap = new Map<string, string>();
   let copies = cloneEntitySetWithRemap(sources, transform, undefined, idMap);
   if (op.action === 'mirror') {

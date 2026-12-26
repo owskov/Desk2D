@@ -40,7 +40,9 @@ import {
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
+  isAdaptiveColor7,
   isEntityVisible,
+  toGrayscaleHex,
   layoutToleranceCell,
   parseRichMText,
   parseToleranceCellTokens,
@@ -56,6 +58,7 @@ import {
   resolveDynamicInsertEntities,
   xrefChildDoc,
   resolveEntityColor,
+  inlineRunObject,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -339,7 +342,7 @@ function renderEntitySvg(
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
   const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, opts.theme, parentColor);
-  const fallbackCol = opts.theme === 'light' ? '#111827' : '#f8fafc';
+  const fallbackCol = opts.monochrome ? (opts.theme === 'light' ? '#000000' : '#ffffff') : (opts.theme === 'light' ? '#111827' : '#f8fafc');
   const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
@@ -587,7 +590,10 @@ function renderEntitySvg(
                     ? ' text-decoration="overline"'
                     : '';
               const isLightBg = opts.theme !== 'dark';
-              let resolvedSpanColor = opts.monochrome ? '#000000' : (sp.color ?? '');
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              let resolvedSpanColor = sp.colorBy
+                ? (opts.monochrome ? color : safeSvgColor(resolveEntityColor(inlineRunObject(entity, sp.colorBy), doc, opts.theme, parentColor), fallbackCol))
+                : opts.monochrome ? '#000000' : (sp.color ?? '');
               if (!opts.monochrome && isLightBg && (resolvedSpanColor.toLowerCase() === '#e6edf3' || resolvedSpanColor.toLowerCase() === '#ffffff')) {
                 resolvedSpanColor = '#111827';
               }
@@ -652,7 +658,10 @@ function renderEntitySvg(
               ' Z',
           )
           .join(' ');
-        out.push(`<path d="${d}" fill="${color}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+        const solidFillCol = opts.monochrome
+          ? (isAdaptiveColor7(entity, doc, parentColor) ? color : toGrayscaleHex(safeSvgColor(rawColor, color)))
+          : color;
+        out.push(`<path d="${d}" fill="${solidFillCol}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
       } else if (entity.customPatternName) {
         const customDef = doc.customHatchPatterns?.find(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
@@ -947,7 +956,10 @@ function renderEntitySvg(
           `M ${fmt(loop[0].x)} ${Y(loop[0].y)} ` +
           loop.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
           ' Z';
-        const fillCol = entity.type === 'gradient' ? safeSvgColor(entity.color1, color) : color;
+        const fillCol =
+          entity.type === 'gradient'
+            ? (opts.monochrome ? toGrayscaleHex(safeSvgColor(entity.color1, color)) : safeSvgColor(entity.color1, color))
+            : color;
         const op = entity.type === 'gradient' ? entity.opacity ?? 0.45 : entity.fillOpacity ?? 0.16;
         out.push(`<path d="${d}" fill="${fillCol}" fill-opacity="${fmt(op)}" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
       }

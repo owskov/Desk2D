@@ -136,12 +136,15 @@ import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
+import { isStandardPartBlockName } from '@niche/standardParts';
+import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4SymbolLibrary';
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
@@ -239,7 +242,7 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
   onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
@@ -956,6 +959,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
+            onRefreshKerf={() => {
+              let made: KerfRefreshResult | null = null;
+              props.onCommitDoc((d) => {
+                made = refreshStaleKerfToolpaths(d, nestSheetsStaleKerf(d));
+                return made.doc;
+              }, true, {
+                onOutcome: (applied) => {
+                  if (applied && made) props.onLog([staleKerfRefreshedLog(made)]);
+                },
+              });
+            }}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
@@ -1034,7 +1048,8 @@ const PlotModal: React.FC<{
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  /** `sheetName`: what the PDF's footer calls the sheet (the translated word Model when plotting from Model). */
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
@@ -1996,7 +2011,17 @@ const PlotModal: React.FC<{
           </label>
           <label>
             {tr("Revision")}
-            <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+            <input type="text" placeholder={tr("e.g. A")} value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+          </label>
+          <label>
+            {tr("Material")}
+            <input
+              type="text"
+              data-testid="plot-material"
+              placeholder={tr("e.g. S235JR, 3 mm")}
+              value={cfg.material ?? ''}
+              onChange={(e) => setCfg({ ...cfg, material: e.target.value || undefined })}
+            />
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">
@@ -2141,7 +2166,7 @@ const PlotModal: React.FC<{
                       : tr("Color (raw)");
                 if (styleName.startsWith('none')) return modeLabel;
                 const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
-                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                const ctbActive = doc.plotStyleMode !== 'stb' && (doc.ctbTable?.length ?? 0) > 0;
                 if (stbActive) {
                   return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
                 }
@@ -2170,7 +2195,8 @@ const PlotModal: React.FC<{
             doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update);
+          // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
+          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -2401,7 +2427,7 @@ export function defaultBlockName(existing: readonly string[], da: boolean): stri
   return prefix + i;
 }
 
-const BlockCreateModal: React.FC<{
+export const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: () => Point2D;
   existingBlockNames: string[];
@@ -2411,7 +2437,7 @@ const BlockCreateModal: React.FC<{
   onStartPick?: (draft: BlockCreateDraft) => void;
   onStartPickBase?: (draft: BlockCreateDraft) => void;
 }> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   const da = lang === 'da';
   const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
@@ -2426,9 +2452,9 @@ const BlockCreateModal: React.FC<{
   // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
   const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
   const nameError = !normalizedName
-    ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
+    ? tr('Enter a block name.')
     : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
-      ? (da ? 'Brug et navn uden specialtegn, fx BESLAG_1.' : 'Use a name without reserved characters, e.g. BRACKET_1.')
+      ? tr('Use a name without reserved characters, e.g. BRACKET_1.')
       : '';
 
   return (
@@ -2481,9 +2507,8 @@ const BlockCreateModal: React.FC<{
         <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBase({ ...base, x: Number(e.target.value), explicit: true })} /></label>
         <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBase({ ...base, y: Number(e.target.value), explicit: true })} /></label>
         <p className="span-2 prop-hint" style={{ margin: 0 }}>
-          {base.explicit ? (da ? 'Valgt basispunkt' : 'Custom base point')
-            : (da ? 'Automatisk basispunkt ved valgets nederste venstre hjørne' : 'Automatic base point at the lower left of the selection')}
-          {da ? ' · Ringen viser indsætningspunktet.' : ' · The ring marks the insertion point.'}
+          {base.explicit ? tr('Custom base point') : tr('Automatic base point at the lower left of the selection')}
+          {' · '}{tr('The ring marks the insertion point.')}
         </p>
         {onStartPickBase && (
           <button
@@ -2500,9 +2525,9 @@ const BlockCreateModal: React.FC<{
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          {lang === 'da'
-            ? `Lav ${selectedCount === 1 ? 'det valgte objekt' : `de ${selectedCount} valgte objekter`} om til en blokreference`
-            : <>{tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}</>}
+          {selectedCount === 1
+            ? tr('Turn the selected object into a block insert')
+            : trFmt('Turn the {count} selected objects into a block insert', { count: selectedCount })}
         </label>
       </div>
       <div className="modal-footer">
@@ -2531,7 +2556,7 @@ const BlockCreateModal: React.FC<{
               onClose();
             }}
           >
-            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount} {lang === 'da' ? (selectedCount === 1 ? 'objekt' : 'objekter') : (selectedCount === 1 ? 'object' : 'objects')})
+            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount === 1 ? tr('1 object', 'blockDialog') : trFmt('{count} objects', { count: selectedCount }, 'blockDialog')})
           </button>
         )}
       </div>
@@ -2549,7 +2574,7 @@ const BlockInsertModal: React.FC<{
   onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -2562,11 +2587,26 @@ const BlockInsertModal: React.FC<{
   const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
   const [px, setPx] = usePanelState(Number(defaultPos.x.toFixed(2)));
   const [py, setPy] = usePanelState(Number(defaultPos.y.toFixed(2)));
-  const [sx, setSx] = usePanelState(1);
-  const [sy, setSy] = usePanelState(1);
+  // indsaet-tommer-rest-01: a block drawn in its own unit (a standard part or symbol in mm) is proposed at the scale
+  // that gives its real size here. A scale the user types is kept; other blocks start at 1 as before.
+  const units = doc.settings.units;
+  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : blockInsertScale(doc.blocks[name], units));
+  const [sx, setSx] = usePanelState(() => proposedScale(selected));
+  const [sy, setSy] = usePanelState(() => proposedScale(selected));
+  const choose = (name: string) => {
+    const before = proposedScale(selected);
+    const next = proposedScale(name);
+    if (sx === before) setSx(next);
+    if (sy === before) setSy(next);
+    setSelected(name);
+  };
   const [rot, setRot] = usePanelState(0);
   // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
   const blk = selected ? doc.blocks[selected] : undefined;
+  // A standard part from before blocks kept their unit: the scale stays 1, and the note says what is known for sure
+  // (the scale its copies here already have; else the scale a part drawn in mm needs). Its size is never guessed from.
+  const unknownUnit = Boolean(blk && !blk.units && isStandardPartBlockName(selected));
+  const copyScale = unknownUnit ? sharedCopyScale(doc.entities, selected) : undefined;
   const fields = askedBlockFields(blk);
   const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
   const [typed, setTyped] = usePanelState<Record<string, Record<string, string>>>({});
@@ -2596,7 +2636,7 @@ const BlockInsertModal: React.FC<{
           <>
             <label className="span-2">
               {tr("Select Block")}
-              <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+              <select value={selected} onChange={(e) => choose(e.target.value)}>
                 {names.map((n) => (
                   <option key={n} value={n}>
                     {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
@@ -2617,6 +2657,19 @@ const BlockInsertModal: React.FC<{
             <label>{tr("Insert Y (for X,Y mode)")}<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            {blk?.units && blk.units !== units ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-scale">
+                {trFmt('Drawn in {unit}: scale {scale} gives its real size in this drawing.', { unit: blk.units, scale: Number(proposedScale(selected).toPrecision(6)) })}
+              </p>
+            ) : unknownUnit && copyScale !== undefined && copyScale !== 1 ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
+                {trFmt('This block does not say which unit it is drawn in. Copies already in this drawing use scale {scale}.', { scale: Number(copyScale.toPrecision(6)) })}
+              </p>
+            ) : unknownUnit && units !== 'mm' ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
+                {trFmt('This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.', { scale: Number(symbolUnitScale('mm', units).toPrecision(6)) })}
+              </p>
+            ) : null}
             <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
             {(fields.length > 0 || constantFields.length > 0) && (
               <fieldset className="span-2 insert-fields" data-testid="insert-fields">
@@ -3719,7 +3772,7 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
+            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
           {previewEnabled && (
             <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">

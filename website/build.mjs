@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
+import { countedPages, countingActive, pageHeadersModule, redirectsText, routeProblems, routesJson, TEXT_PAGES, textProblems } from './tools/site-count-build.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
 import { earliestMessageDate, validateAppMessages } from './tools/app-messages.mjs';
 import { INTRO_LANGUAGES, renderIntroPage } from './tools/render-intro.mjs';
@@ -455,9 +456,16 @@ if (!/^https:\/\/[^/]+$/.test(config.siteUrl)) fail('site.config.json: siteUrl m
 if (!isValidCalendarDate(config.release.date)) fail(`site.config.json: release.date must be a valid calendar date YYYY-MM-DD (got "${config.release.date}")`);
 const demoUrl = get(config, 'demo.url') || '';
 if (demoUrl && !/^\/[\w-]+\/$/.test(demoUrl)) fail('site.config.json: "demo.url" must be a root-relative folder like /app/ (or empty)');
-if (['/assets/', '/media/', '/fonts/', '/da/', ...INTRO_LANGUAGES.map((l) => `/${l.path}/`), '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/'].includes(demoUrl)) {
+if (['/assets/', '/media/', '/fonts/', '/da/', ...INTRO_LANGUAGES.map((l) => `/${l.path}/`), '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/', '/start/', '/go/', '/dl/', '/v/', '/api/'].includes(demoUrl)) {
   fail(`site.config.json: "demo.url" ${demoUrl} is reserved for the site's own routes`);
 }
+// F-073: the "Open in browser" buttons link to /start/ (functions/start/), which counts the click and sends the visitor on.
+// demo.startUrl only applies while the app is published (demo.url); without it there is no start button.
+const configuredStartUrl = get(config, 'demo.startUrl') || '';
+if (configuredStartUrl && configuredStartUrl !== '/start/') fail('site.config.json: "demo.startUrl" must be "/start/" (functions/start/index.js) or empty');
+const startUrl = demoUrl ? configuredStartUrl : '';
+// functions/start/index.js always sends visitors to /app/, so /start/ only fits that app address.
+if (startUrl && demoUrl !== '/app/') fail(`site.config.json: "demo.startUrl" needs demo.url "/app/" (functions/start/index.js redirects there), got "${demoUrl}"`);
 if (demoUrl) config.demo.displayUrl = `${new URL(config.siteUrl).host}${demoUrl.replace(/\/$/, '')}`;
 
 const generatedSource = demoUrl ? `${demoUrl}source/` : '';
@@ -732,6 +740,9 @@ if (hasPrimaryDl && storeUrl) {
   fail('site.config.json: "downloads.microsoftStore.redirectPath" cannot be set without "downloads.microsoftStore.url".');
 }
 const allowedDlRedirectPaths = new Set(Object.keys(downloadRedirectTargets).map((slug) => `/dl/${slug}`));
+// F-073: same-site redirect links answered by Functions: the counted start link and the Bilibili channel link (/zh/).
+if (startUrl) allowedDlRedirectPaths.add(startUrl);
+allowedDlRedirectPaths.add('/v/bilibili');
 const dlTargetsFile = path.join(ROOT, 'functions', 'dl', 'targets.js');
 if (fs.existsSync(path.dirname(dlTargetsFile))) {
   const nextTargetsSrc = [
@@ -1291,6 +1302,23 @@ if ((verHeaders.get('access-control-allow-origin') || '').trim() !== '*') {
   problems.push('_headers: /version.json must allow CORS (Access-Control-Allow-Origin: *) for Tauri desktop update checks');
 }
 for (const f of allFiles) if (fs.statSync(f).size > 25 * 1024 * 1024) problems.push(`${rel(f)} exceeds Cloudflare Pages 25 MiB limit`);
+
+// Cookie-free site counting (F-073, lib/site-count.js): which paths run Functions, the /start/ fallback, the
+// header safety net for the middleware, and the privacy texts that must match the counting.
+{
+  const pages = countedPages(DIST, demoUrl || '/app/');
+  const routes = routesJson(pages);
+  problems.push(...routeProblems(ROOT, routes));
+  fs.writeFileSync(path.join(DIST, '_routes.json'), `${JSON.stringify(routes, null, 2)}\n`);
+  const redirects = redirectsText(startUrl, demoUrl);
+  if (redirects) fs.writeFileSync(path.join(DIST, '_redirects'), redirects);
+  if (startUrl && !fs.existsSync(path.join(ROOT, 'functions', 'start', 'index.js'))) problems.push(`demo.startUrl ${startUrl} has no functions/start/index.js`);
+  fs.writeFileSync(path.join(ROOT, 'lib', 'page-headers.js'), pageHeadersModule(headerRules, pages));
+  const textPages = TEXT_PAGES(INTRO_LANGUAGES.map((l) => l.path));
+  const texts = Object.fromEntries(textPages.map((p) => [p, fs.readFileSync(path.join(DIST, ...p.split('/').filter(Boolean), 'index.html'), 'utf8')]));
+  problems.push(...textProblems(texts, countingActive(ROOT)));
+  console.log(`✔ Cookie-free counting: Functions run for ${routes.include.length} paths (${pages.length} pages), privacy texts checked on ${textPages.length} pages`);
+}
 
 if (problems.length) fail(`Privacy audit failed:\n  - ${problems.join('\n  - ')}`);
 checkSourceOfferMatchesPublisher();

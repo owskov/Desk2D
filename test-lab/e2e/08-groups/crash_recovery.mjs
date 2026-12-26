@@ -53,7 +53,8 @@ export default {
           const tx = db.transaction(storeName, 'readonly');
           const req = tx.objectStore(storeName).getAll();
           req.onsuccess = () => {
-            const rows = (req.result || []).map((r) => ({
+            // A deletion tombstone (no drawing, `deletedAt`; isIdbTombstone in instanceAutosave.ts) is no recovery copy.
+            const rows = (req.result || []).filter((r) => r.raw || !(r.deletedAt > 0)).map((r) => ({
               id: r.id,
               name: r.name,
               updatedAt: r.updatedAt,
