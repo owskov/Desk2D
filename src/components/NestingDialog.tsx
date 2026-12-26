@@ -2598,7 +2598,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       typeof sheetFilter === 'number'
         ? (() => {
             const sh = previewResult.sheets[sheetFilter];
-            const n = (sh?.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex : sheetFilter) + 1;
+            const n = (sh?.sheetIndex ?? sheetFilter) + 1;
             return `sheet-${n}`;
           })()
         : 'sheets';
@@ -2654,7 +2654,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       typeof sheetFilter === 'number'
         ? (() => {
             const sh = previewResult.sheets[sheetFilter];
-            const n = (sh?.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex : sheetFilter) + 1;
+            const n = (sh?.sheetIndex ?? sheetFilter) + 1;
             return `sheet-${n}`;
           })()
         : 'overview';
@@ -4362,7 +4362,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       ? __tr('Remnant used')
                       : activeSheetSummary
                         ? activeSheetSummary.material
-                          ? `${activeSheetSummary.material} · ${formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: (activeSheetSummary.materialSheetIndex ?? activeSheetSummary.sheetIndex) + 1 })}`
+                          ? `${activeSheetSummary.material} · ${formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })}`
                           : formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
                         : __tr('Total Utilization', 'tekstfejl')}
                   </span>
@@ -4411,7 +4411,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
                     {sh.material
-                      ? `${sh.material} · ${previewResult?.remnant ? __tr('Remnant') : `${__tr('Sheet', 'nest')} ${(sh.materialSheetIndex ?? sh.sheetIndex) + 1}`}`
+                      ? `${sh.material} · ${previewResult?.remnant ? __tr('Remnant') : `${__tr('Sheet', 'nest')} ${sh.sheetIndex + 1}`}`
                       : previewResult?.remnant
                         ? __tr("Remnant")
                         : `${__tr("Sheet", 'nest')} ${sh.sheetIndex + 1}`}{' '}
@@ -4554,6 +4554,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               data-testid="nest-overview-row"
                               data-sheet-index={row.representativeSheetIndex}
                               data-sheet-count={row.sheetCount}
+                              data-sheet-numbers={row.displaySheetNumbers.join(',')}
                               tabIndex={isSelected || (activeSheetIdx === 'all' && rIdx === 0) ? 0 : -1}
                               aria-selected={isSelected}
                               className={`nest-overview-row${isSelected ? ' active' : ''}`}
@@ -5098,7 +5099,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           {sh.material
                             ? __trFmt(
                                 'Only {material} · sheet {n}',
-                                { material: sh.material, n: (sh.materialSheetIndex ?? sh.sheetIndex) + 1 },
+                                { material: sh.material, n: sh.sheetIndex + 1 },
                                 'nestMat',
                               )
                             : __trFmt('Only sheet {n}', { n: sh.sheetIndex + 1 }, 'nestFiles')}

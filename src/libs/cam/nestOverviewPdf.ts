@@ -256,9 +256,10 @@ function buildSummaryPages(
 
   // Column X positions inside tableW (~762 pt)
   const colSheet = tableLeft;
-  const colMat = tableLeft + 92;
-  const colSize = tableLeft + 216;
-  const colParts = tableLeft + 324;
+  // The sheet column fits a group label with its numbers, e.g. "Sheet 1–4, 6 (identical)".
+  const colMat = tableLeft + 128;
+  const colSize = tableLeft + 244;
+  const colParts = tableLeft + 344;
   const colQtyRight = tableRight - 108;
   const colUtilRight = tableRight - 54;
   const colScrapRight = tableRight;
@@ -536,8 +537,9 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     ops.push('0.96 0.97 0.99 rg', `${pdfNum(margin)} ${pdfNum(headY)} ${pdfNum(A4_W_PT - 2 * margin)} ${pdfNum(headerH)} re f`);
     ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(headY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(headY)} l S`);
 
-    const sheetNum = sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex + 1 : sh.sheetIndex + 1;
-    const sheetDenom = sh.material && typeof sh.materialSheetCount === 'number' ? sh.materialSheetCount : totalSheets;
+    // One number per physical sheet across all materials (nesting-tal-finpuds-01).
+    const sheetNum = sh.sheetIndex + 1;
+    const sheetDenom = totalSheets;
     const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
     const kpiW = measurePdfTextWidthPt(kpiLine, 9.5, true);
     const titleMaxW = Math.max(80, A4_W_PT - 2 * margin - 24 - kpiW - 14);

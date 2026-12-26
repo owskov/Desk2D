@@ -197,10 +197,8 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
   const minLegibleH = Math.min(preferredH, Math.max(mmToDoc(2.5), Math.min(preferredH * 0.5, safeSheetW * 0.05)));
 
   const pct = sheet.utilizationPct.toFixed(1);
-  const displayNum =
-    sheet.material && typeof sheet.materialSheetIndex === 'number'
-      ? sheet.materialSheetIndex + 1
-      : sheet.sheetIndex + 1;
+  // One number per physical sheet across all materials (nesting-tal-finpuds-01).
+  const displayNum = sheet.sheetIndex + 1;
   const matName = sheet.material?.trim() ?? '';
   const matPrefix = matName ? `${matName} · ` : '';
 

@@ -10812,6 +10812,7 @@
   "nestOverview::parts": "piezas",
   "nestOverview::sheet": "chapa",
   "nestOverview::sheets": "chapas",
+  "nestOverview::Sheet {numbers} (identical)": "Chapa {numbers} (idénticas)",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: Las líneas recordadas ya no coinciden con este arco en esa esquina — no se modificó nada. Elimine el arco y use FILLET para redondear la esquina de nuevo.",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: Las líneas recordadas ya no coinciden con esta esquina — no se modificó nada. Elimine el arco o el chaflán y use FILLET con radio 0.",
   "Print source": "Origen de impresión",

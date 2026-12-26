@@ -263,6 +263,8 @@ export interface NestOptions {
   materialGroups?: ReadonlyArray<{ name: string; partIds: readonly string[] }>;
   /** Optional single-material label for sheet headers and `nestCopy.material` (e.g. remnant nested for one material). */
   materialLabel?: string;
+  /** Sheets already used by earlier material groups, so drawn sheet titles keep one number per physical sheet. */
+  sheetNumberOffset?: number;
 }
 
 /** Dedicated non-cutting DXF layer for sheet boundary frames in Sheet DXF exports. */
@@ -5693,12 +5695,7 @@ export function buildSheetLocalExportDocument(
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
   // preserving source linetype settings & patterns so dashed bend/engraving lines stay dashed in DXF!).
-  const suffixArg: number | 'all' =
-    selectedSheets.length === 1
-      ? (selectedSheets[0].material && typeof selectedSheets[0].materialSheetIndex === 'number'
-          ? selectedSheets[0].materialSheetIndex
-          : selectedSheets[0].sheetIndex)
-      : 'all';
+  const suffixArg: number | 'all' = selectedSheets.length === 1 ? selectedSheets[0].sheetIndex : 'all';
   const suffix = nestSheetSuffix(suffixArg);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
   cleanDoc.settings = {
@@ -7266,6 +7263,7 @@ function nestPartsByMaterialGroups(
       ...options,
       materialGroups: undefined,
       materialLabel: grp.name,
+      sheetNumberOffset: globalSheetIdx,
       quantities: groupQuantities,
       origin: { x: cursorX, y: baseOrigin.y },
       timeBudgetMs: perGroupBudget,
@@ -7931,7 +7929,7 @@ function nestParts2DOnClock(
     if (options.drawSheetLabels) {
       const titleLayout = layoutNestSheetTitle({
         sheet: {
-          sheetIndex: sIdx,
+          sheetIndex: sIdx + (options.sheetNumberOffset ?? 0),
           ...(options.materialLabel ? { material: options.materialLabel, materialSheetIndex: sIdx } : {}),
           width: sheetW,
           height: sheetH,
