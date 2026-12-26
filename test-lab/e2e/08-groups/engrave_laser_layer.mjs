@@ -100,6 +100,8 @@ export default {
           const marks = await page.getByTestId('eng-marks-layer').innerText();
           assert(/1 frame on engraving layer "ENGRAVE" is a mark/.test(marks), `No note that the frame is a mark: "${marks}"`);
           assert((await page.getByTestId('eng-row-pen').innerText()).trim() === '3', 'Row pen is not the green ENGRAVE layer pen 3');
+          assert(await page.getByTestId('eng-pen-layer').isChecked(), 'Layer colour is not on by default');
+          assert((await page.getByTestId('eng-pen').inputValue()) === '3', 'Pen / colour field does not show the layer pen 3 that the text gets');
           assert((await page.getByTestId('eng-saved-as').getAttribute('data-output')) === 'text', 'Studio does not say it saves TEXT');
           assert(/saved as text/i.test(await page.getByTestId('eng-saved-as').innerText()), 'Saved-as line does not say text');
           assert(!(await page.getByTestId('bfs-apply-drawing').isDisabled()), 'Apply is disabled although nothing clashes');

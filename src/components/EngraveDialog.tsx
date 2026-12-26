@@ -6,7 +6,7 @@ import { usePanelState } from './panelUndo';
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
-import { aciToHex, entityToPrimitives, isEntityVisible, type CadDocument } from '@core/index';
+import { entityToPrimitives, isEntityVisible, type CadDocument } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import {
   applyEngravePlan,
@@ -925,8 +925,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         </label>
         <label title={tr("Pen number = CAD colour index (ACI 1–255), written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)")}>
           {tr("Pen / colour")}{' '}
-          <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v), penFromLayer: false })} />
-          <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />
+          <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={engravePen(props.doc, profile)} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v), penFromLayer: false })} />
+          <span className="eng-swatch" style={{ background: engraveColour(props.doc, profile).color }} aria-hidden="true" />
         </label>
         <label title={et(PEN_FROM_LAYER_TITLE)}>
           <input type="checkbox" data-testid="eng-pen-layer" checked={profile.penFromLayer} onChange={(e) => setProfile({ penFromLayer: e.target.checked })} /> {et(PEN_FROM_LAYER)}
