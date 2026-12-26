@@ -136,7 +136,7 @@ import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalS
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
-import { setBlockLinetypeScale } from './linetypeScale';
+import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
@@ -2140,6 +2140,15 @@ function resolveInsertLevel(
       continue;
     }
     const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    if (child.type === 'dimension' && placed.type === 'dimension') {
+      // A reference uses its definition's measurement, even when its IDs coincide with sheet IDs.
+      placed.blockPaperSpace = child.blockPaperSpace ?? false;
+      // Uniform scaling is undone by the existing insertion scale. Under a stretch or shear
+      // lengths depend on direction, so retain the original value on this resolved copy only.
+      if (!conformal && (resolveDimStyle(child, doc).linearFactor ?? 1) < 0) {
+        stretchedMeasurements.set(placed, computeDimensionGeometry(child, doc, false, placed.blockPaperSpace).value);
+      }
+    }
     setBlockLinetypeScale(placed, linetypeBlockScale);
     out.push(placed);
   }
@@ -2517,6 +2526,7 @@ function formatDeviationPair(
   return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
 }
 
+const stretchedMeasurements = new WeakMap<DimensionEntity, number>();
 const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
 const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
 
@@ -2524,7 +2534,8 @@ const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
  * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
  * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
  */
-function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+export function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  if (dim.blockPaperSpace !== undefined) return dim.blockPaperSpace;
   const layouts = doc.layouts;
   if (!layouts?.length) return false;
   let idCandidate = false;
@@ -2570,7 +2581,29 @@ export function effectiveLinearFactor(linearFactor: number | undefined, inPaperS
   return linearFactor;
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
+// A shared block has one set of dimension graphics for all its references. The stored actual
+// measurement (DXF 42 / DWG act_measurement) distinguishes a paper-derived dimension from
+// a model one. Never infer paper space from an INSERT, a text override or a stale measurement.
+export function restoreBlockDimensionSpace(dim: DimensionEntity, doc: CadDocument, stored: number): void {
+  if (!(stored > 0) || !Number.isFinite(stored) || dim.dimType === 'angular') return;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  if (factor == null || factor >= 0) return;
+  const raw = computeDimensionGeometry(dim, doc, false, false).value;
+  const paper = raw * effectiveLinearFactor(factor, true);
+  const tolerance = 1e-8 * Math.max(stored, raw, paper);
+  if (Math.abs(stored - paper) <= tolerance && Math.abs(stored - raw) > tolerance) dim.blockPaperSpace = true;
+}
+
+export function blockDimensionMeasurement(dim: DimensionEntity, doc: CadDocument, raw: number): number {
+  if (!dim.blockPaperSpace || dim.dimType === 'angular') return raw;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  return factor != null && factor < 0 ? raw * effectiveLinearFactor(factor, true) : raw;
+}
+
+function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, prefix: string, inPaperSpace: boolean): string {
+  if ((ds.linearFactor ?? 1) < 0 && dim.blockPaperSpace !== undefined) {
+    val = stretchedMeasurements.get(dim) ?? val / blockInsertionScale(dim);
+  }
   const prec = ds.precision;
   const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
@@ -2866,7 +2899,8 @@ export function computeDimensionGeometry(
   inPaperSpace?: boolean,
 ): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
-  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
+  const negative = (ds.linearFactor ?? 1) < 0;
+  const isPaper = negative && (inPaperSpace ?? isPaperSpaceDimension(dim, doc));
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2916,7 +2950,7 @@ export function computeDimensionGeometry(
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2943,7 +2977,7 @@ export function computeDimensionGeometry(
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -3033,7 +3067,7 @@ export function computeDimensionGeometry(
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -3054,7 +3088,7 @@ export function computeDimensionGeometry(
   // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
   // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,
@@ -7681,6 +7715,7 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
     const next = { ...c, id: createId() } as CadEntity;
+    if (next.type === 'dimension') delete next.blockPaperSpace;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
     return next;
   });
@@ -7724,6 +7759,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     const paths = options?.blockPaths;
     return children.map((c) => {
       const next = { ...c, id: createId() } as CadEntity;
+      if (next.type === 'dimension') delete next.blockPaperSpace;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
       const path = paths?.get(c);
       if (path) paths!.set(next, path);

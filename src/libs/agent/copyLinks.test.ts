@@ -88,6 +88,29 @@ function commandCopy(doc: ReturnType<typeof assembly>, action: string, ids = doc
   return handleCommandInput(copying, cmd === 'SCALE' ? '2' : '90', doc, null, 2).docPatch!(doc);
 }
 
+it('ROTATE Copy warns on the existing outline and links the dimension and hatch to the new one by click or angle', () => {
+  const doc = plate();
+  const ids = new Set(doc.entities.map(e => e.id));
+  doc.entities.push({ ...makeBaseProps(doc), id: 'target', type: 'polyline', closed: true,
+    vertices: [{ x: -10, y: 10 }, { x: -10, y: 50 }, { x: -30, y: 50 }, { x: -30, y: 10 }] });
+  for (const mode of ['click', 'angle']) {
+    const start = startCommand('ROTATE', doc, ids).nextState!;
+    const first = handleCommandPoint(start, { x: 0, y: 0 }, doc, 2).nextState!;
+    const copying = handleCommandInput(first, 'C', doc, null, 2).nextState!;
+    const result = mode === 'click'
+      ? handleCommandPoint(copying, { x: 0, y: 10 }, doc, 2)
+      : handleCommandInput(copying, '90', doc, null, 2);
+    const next = result.docPatch!(doc);
+    expect(next.entities).toHaveLength(7);
+    expect(next.entities.slice(0, 4)).toEqual(doc.entities);
+    const copies = next.entities.slice(4);
+    expect(copies[0].id).not.toBe('target');
+    checkPlate(copies);
+    expect(result.pushUndo).toBe(true);
+    expect.soft(result.logs, mode).toEqual(['ROTATE: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.']);
+  }
+});
+
 describe.each(transforms)('agent $action copy', transform => {
   it('matches command links for the wall, rule and wire and undoes in one step', async () => {
     const doc = assembly();
