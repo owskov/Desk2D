@@ -1538,7 +1538,7 @@
         "Sélections : (ssget) ou (ssget \"I\") = objets sélectionnés avant le lancement de la commande ; (ssget \"X\" '((0 . \"CIRCLE\"))) = tous les cercles ; (sslength ss), (ssname ss 0).",
         "Lire et créer des objets : (entget e) renvoie une liste de paires (code . valeur) ; (entmake (list '(0 . \"TEXT\") …)) crée une entité sur le calque courant.",
         "Nouvelle commande : (defun c:HULLER () … (princ)) — tapez ensuite HULLER dans la ligne de commande.",
-        "Avec les fonctionnalités en aperçu activées, cochez « Charger dans chaque dessin » après avoir exécuté un fichier pour conserver ses commandes dans les nouveaux dessins et à la session suivante."
+        "Après avoir exécuté un fichier, cochez « Charger dans chaque dessin » pour conserver ses commandes dans les nouveaux dessins et à la session suivante."
       ],
       "tips": [
         "Exemple – numéroter les cercles sélectionnés : (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

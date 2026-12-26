@@ -1429,7 +1429,7 @@
         "Selezioni: (ssget) o (ssget \"I\") = oggetti selezionati prima del comando; (ssget \"X\" '((0 . \"CIRCLE\"))) = tutti i cerchi; (sslength ss), (ssname ss 0).",
         "Lettura e creazione oggetti: (entget e) restituisce una lista di (codice . valore); (entmake (list '(0 . \"TEXT\") …)) crea un oggetto sul layer corrente.",
         "Nuovo comando: (defun c:FORI () … (princ)) — in seguito digita FORI nella riga di comando.",
-        "Con le funzioni in anteprima attive, spunta \"Carica in ogni disegno\" dopo l'esecuzione di un file per mantenere i suoi comandi nei nuovi disegni e nella sessione successiva."
+        "Dopo l'esecuzione di un file, spunta \"Carica in ogni disegno\" per mantenere i suoi comandi nei nuovi disegni e nella sessione successiva."
       ],
       "tips": [
         "Esempio – numera i cerchi selezionati: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

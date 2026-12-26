@@ -1433,7 +1433,7 @@
         "选择集：(ssget) 或 (ssget \"I\") = 命令运行前已选择的对象；(ssget \"X\" '((0 . \"CIRCLE\"))) = 所有圆；(sslength ss)、(ssname ss 0)。",
         "读取和创建对象：(entget e) 返回由 (code . value) 组成的列表；(entmake (list '(0 . \"TEXT\") …)) 在当前图层上创建一个对象。",
         "新命令：(defun c:HULLER () … (princ))——之后在命令行中输入 HULLER。",
-        "启用预览功能后，在运行文件后勾选“在每个图纸中加载”，即可在新图纸和下次会话中保留其命令。"
+        "运行文件后，勾选“在每个图纸中加载”，即可在新图纸和下次会话中保留其命令。"
       ],
       "tips": [
         "示例——为选定的圆编号：(setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

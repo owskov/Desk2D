@@ -1501,7 +1501,7 @@
         "Selecties: (ssget) of (ssget \"I\") = objecten die vóór de opdracht zijn geselecteerd; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle cirkels; (sslength ss), (ssname ss 0).",
         "Objecten lezen en maken: (entget e) geeft een lijst van (code . waarde); (entmake (list '(0 . \"TEXT\") …)) maakt een object aan op de actieve laag.",
         "Nieuwe opdracht: (defun c:GATEN () … (princ)) — typ daarna GATEN in de opdrachtregel.",
-        "Met Voorvertoningsfuncties ingeschakeld vink je na het uitvoeren van een bestand \"In elke tekening laden\" aan om de opdrachten te behouden voor nieuwe tekeningen en de volgende sessie."
+        "Vink na het uitvoeren van een bestand \"In elke tekening laden\" aan om de opdrachten te behouden voor nieuwe tekeningen en de volgende sessie."
       ],
       "tips": [
         "Voorbeeld – geselecteerde cirkels nummeren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

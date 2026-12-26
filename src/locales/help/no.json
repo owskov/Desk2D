@@ -1471,7 +1471,7 @@
         "Utvalg: (ssget) eller (ssget \"I\") = objekter valgt før kommandoen kjørte; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle sirkler; (sslength ss), (ssname ss 0).",
         "Les og opprett objekter: (entget e) gir en liste med (kode . verdi); (entmake (list '(0 . \"TEXT\") …)) oppretter et objekt på aktivt lag.",
         "Ny kommando: (defun c:HULL () … (princ)) – etterpå kan du skrive HULL på kommandolinjen.",
-        "Med forhåndsvisningsfunksjoner aktivert krysser du av for «Last inn i hver tegning» etter å ha kjørt en fil for å beholde kommandoene i nye tegninger og neste økt."
+        "Etter å ha kjørt en fil krysser du av for «Last inn i hver tegning» for å beholde kommandoene i nye tegninger og neste økt."
       ],
       "tips": [
         "Eksempel – nummerer valgte sirkler: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

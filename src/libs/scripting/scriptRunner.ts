@@ -1,5 +1,6 @@
 import {
   CadDocument,
+  COMMAND_CATALOG,
   dashCommandName,
   layersStructurallyEqual,
   preserveViewLayerFlags,
@@ -45,6 +46,8 @@ export interface CadScriptResult {
   doc: CadDocument;
   logs: string[];
   commandsExecuted: number;
+  /** Commands that ran before the error: the command the error stopped counts only if it changed the drawing. */
+  commandsBeforeError?: number;
   /** Host-level action names requested by the script (e.g. 'save', 'dxf', 'dwg', 'svg', 'undo', 'redo') */
   requestedActions?: string[];
   /** Exact document snapshots captured at the moment each host action executed */
@@ -342,6 +345,19 @@ function formatScriptLispFeed(raw: unknown): string | null {
   return null;
 }
 
+/** The English error when Enter (a line end) or the end of the script ends a draw command that drew nothing. */
+export function scriptEndWaitingText(cmd: string): string {
+  return `${cmd} ended without drawing anything because it was still waiting for input. Add the missing value to this line.`;
+}
+
+/** A draw command (LINE, CIRCLE, RECTANG …): ending it without a new object is never what a script meant. */
+const isDrawCommand = (name: string): boolean => COMMAND_CATALOG.some((c) => c.name === name && c.category === 'draw');
+
+/** The English error when a script line starts a command while the previous one still waits for input. */
+export function scriptStillWaitingText(cmd: string, word: string): string {
+  return `${cmd} is still waiting for input, so "${word}" was read as part of it. Put an empty line before "${word}" to end ${cmd}.`;
+}
+
 function unknownCommandMessage(token: string, lispNames: Iterable<string>): string {
   // A word for something Desk2D does not have names the closest thing that does the same, never a look-alike.
   const hint = unavailableCommandHint(token);
@@ -473,6 +489,8 @@ function* runCadScriptSteps(
   }
 
   let currentDoc = doc;
+  /** The drawing when the command that is still waiting for input started (null when no command waits). */
+  let openCmdStartDoc: CadDocument | null = null;
   const undoStack: CadDocument[] = hostHistory ? [...hostHistory.undoStack] : [];
   const redoStack: CadDocument[] = hostHistory ? [...hostHistory.redoStack] : [];
   const initialHostUndoLen = undoStack.length;
@@ -669,6 +687,7 @@ function* runCadScriptSteps(
       }
     }
     const before = currentDoc;
+    const startedIdle = activeState === null;
     let blockedByTrace = false;
     if (res.undoRedo === 'undo') {
       applyUndoOrRedo('undo');
@@ -725,6 +744,8 @@ function* runCadScriptSteps(
     if (activeState === null && suspendedStack.length > 0) {
       activeState = suspendedStack.pop()!;
     }
+    if (activeState === null) openCmdStartDoc = null;
+    else if (startedIdle) openCmdStartDoc = before;
   };
 
   let errTokIdx = -1;
@@ -827,7 +848,11 @@ function* runCadScriptSteps(
           const inv = cmdRes.logs?.some((l) => l.startsWith('Invalid input'));
           applyResult(cmdRes, cur.name);
           if (inv) {
-            error = cmdRes.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${feed}".`;
+            const invalidLine = cmdRes.logs?.find((l) => l.startsWith('Invalid input'));
+            // Shown once, as the error, not again as an output line.
+            const at = invalidLine ? logs.lastIndexOf(invalidLine) : -1;
+            if (at >= 0) logs.splice(at, 1);
+            error = invalidLine ?? `Invalid input "${feed}".`;
             break;
           }
           continue;
@@ -1251,10 +1276,29 @@ function* runCadScriptSteps(
       break;
     }
     const invalid = res.logs?.some((l) => l.startsWith('Invalid input'));
+    const startDoc = openCmdStartDoc;
     applyResult(res, curState.name);
+    // "CIRCLE 0,0" and a line end: Enter ends CIRCLE without a circle. Say so instead of a quiet success
+    // (core-find-scripts-01 user test).
+    if (!invalid && resolvedToken.trim() === '' && activeState === null && startDoc && currentDoc === startDoc && isDrawCommand(curState.name)) {
+      errTokIdx = i > 0 ? i - 1 : i; // the line with the command's last value, not the line break after it
+      error = scriptEndWaitingText(curState.name);
+      openCmdStartDoc = startDoc;
+      break;
+    }
 
     if (invalid) {
-      error = res.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${resolvedToken}".`;
+      // A command name read as input means the running command still waited for more (core-find-scripts-01):
+      // "LINE 0,0 50,0" followed by "CIRCLE …" needs an empty line to end LINE first.
+      const word = resolvedToken.trim();
+      const startsOther = !tok.quoted && resolveCommandName(word, aliases) !== null && resolveCommandName(word, aliases) !== curState.name;
+      const invalidLine = res.logs?.find((l) => l.startsWith('Invalid input'));
+      if (invalidLine) {
+        // The error replaces the engine's "Invalid input" line, so the panel does not show both.
+        const at = logs.lastIndexOf(invalidLine);
+        if (at >= 0) logs.splice(at, 1);
+      }
+      error = startsOther ? scriptStillWaitingText(curState.name, word) : invalidLine ?? `Invalid input "${resolvedToken}".`;
       break;
     }
   }
@@ -1267,10 +1311,23 @@ function* runCadScriptSteps(
   // send a final Enter so accumulated geometry is cleanly committed.
   if (!error && activeState !== null) {
     const finalState: ActiveCommandState = activeState;
+    const startDoc = openCmdStartDoc;
     const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
     if (res.openDialog) error = scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog);
-    else applyResult(res, finalState.name);
+    else {
+      applyResult(res, finalState.name);
+      // "CIRCLE 0,0" with no radius: Enter ends CIRCLE without a circle. Say so instead of a quiet success
+      // (core-find-scripts-01 user test).
+      if (startDoc && currentDoc === startDoc && activeState === null && isDrawCommand(finalState.name)) {
+        const lastLine = tokens.length ? tokens[tokens.length - 1].lineIdx + 1 : 1;
+        error = `Line ${lastLine}: ${scriptEndWaitingText(finalState.name)}`;
+        openCmdStartDoc = startDoc;
+      }
+    }
   }
+  // The command an error stopped counts as run only if it already changed the drawing.
+  const failedCmdDidNothing = Boolean(error) && openCmdStartDoc !== null && currentDoc === openCmdStartDoc;
+  const commandsBeforeError = failedCmdDidNothing ? Math.max(0, commandsExecuted - 1) : commandsExecuted;
 
   const requestedHostActions: HostActionSnapshot[] = requestedHostActionsRaw.map((h) => ({
     action: h.action,
@@ -1292,6 +1349,7 @@ function* runCadScriptSteps(
     doc: currentDoc,
     logs,
     commandsExecuted,
+    commandsBeforeError,
     ...(requestedActions.length > 0 ? { requestedActions } : {}),
     ...(requestedHostActions.length > 0 ? { requestedHostActions } : {}),
     ...(hostHistoryMutated ? { hostHistoryMutated: true, undoStack, redoStack } : {}),

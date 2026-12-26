@@ -1491,7 +1491,7 @@
         "Markeringer: (ssget) eller (ssget \"I\") = objekter valgt før kommandoen; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle cirkler; (sslength ss), (ssname ss 0).",
         "Læs og opret objekter: (entget e) giver en liste af (kode . værdi); (entmake (list '(0 . \"TEXT\") …)) opretter et objekt på det aktuelle lag.",
         "Ny kommando: (defun c:HULLER () … (princ)) — skriv derefter HULLER i kommandolinjen.",
-        "Med Preview-funktioner aktiveret kan du afkrydse \"Indlæs i hver tegning\" efter kørsel af en fil for at beholde kommandoerne til nye tegninger og næste session."
+        "Efter kørsel af en fil kan du afkrydse \"Indlæs i hver tegning\" for at beholde kommandoerne til nye tegninger og næste session."
       ],
       "tips": [
         "Eksempel – nummerér de valgte cirkler: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

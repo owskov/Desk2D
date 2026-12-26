@@ -1434,7 +1434,7 @@
         "Seçimler: (ssget) veya (ssget \"I\") = komut çalışmadan önce seçilmiş nesneler; (ssget \"X\" '((0 . \"CIRCLE\"))) = tüm daireler; (sslength ss), (ssname ss 0).",
         "Nesneleri okuma ve oluşturma: (entget e) bir (kod . değer) listesi verir; (entmake (list '(0 . \"TEXT\") …)) etkin katmanda bir nesne oluşturur.",
         "Yeni komut: (defun c:HULLER () … (princ)) — ardından komut satırına HULLER yazın.",
-        "Önizleme özellikleri etkinken, bir dosyayı çalıştırdıktan sonra komutlarını yeni çizimler ve sonraki oturum için korumak üzere \"Her çizimde yükle\" seçeneğini işaretleyin."
+        "Bir dosyayı çalıştırdıktan sonra, komutlarını yeni çizimler ve sonraki oturum için korumak üzere \"Her çizimde yükle\" seçeneğini işaretleyin."
       ],
       "tips": [
         "Örnek – seçili daireleri numaralandırma: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

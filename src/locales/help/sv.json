@@ -1479,7 +1479,7 @@
         "Markeringar: (ssget) eller (ssget \"I\") = objekt markerade innan kommandot startade; (ssget \"X\" '((0 . \"CIRCLE\"))) = alla cirklar; (sslength ss), (ssname ss 0).",
         "Läs och skapa objekt: (entget e) ger en lista med (kod . värde); (entmake (list '(0 . \"TEXT\") …)) skapar ett på aktivt lager.",
         "Nytt kommando: (defun c:HAL () … (princ)) — skriv sedan HAL i kommandoraden.",
-        "Med Förhands- / experimentella funktioner aktiverat kan du kryssa i ”Ladda i varje ritning” efter att en fil körts för att behålla dess kommandon i nya ritningar och nästa session."
+        "Efter att en fil körts kan du kryssa i ”Ladda i varje ritning” för att behålla dess kommandon i nya ritningar och nästa session."
       ],
       "tips": [
         "Exempel – numrera markerade cirklar: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
