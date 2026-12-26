@@ -1455,7 +1455,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
       const prev = computeCommandPreviewInSpace(activeCommand, previewPoint ?? null, doc, viewZoom,
-        typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
+        typedFactor !== null ? { scaleFactor: typedFactor }
+          : activeCommand.name === 'PLACEBLOCK' && cursorWorld ? { pointer: cursorWorld } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
@@ -2715,6 +2716,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         onCommandPoint(commitPt, pickTol, {
           endSnap: freshSnap,
+          pointer: wp,
           inferredPreviews,
           suppressConstraints: modHeld,
         });

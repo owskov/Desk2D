@@ -1,12 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, resolveInsertEntities, type InsertEntity } from '@core/index';
+import { makeBaseProps, createBlankDocument, resolveInsertEntities, type InsertEntity } from '@core/index';
 import { STANDARD_SYMBOL_LIBRARY } from '@core/symbolLibrary';
-import { applyPlaceBlockFieldValues, createPlaceBlockCommandState, handleCommandPoint, PLACEBLOCK_FIELD_VALUES } from './commandRunner';
+import { computeCommandPreview, applyPlaceBlockFieldValues, createPlaceBlockCommandState, handleCommandPoint, PLACEBLOCK_FIELD_VALUES } from './commandRunner';
 
 const block = STANDARD_SYMBOL_LIBRARY.find(s => s.id === 'SURFACE-FINISH')!.block;
 const start = () => ({ ...createPlaceBlockCommandState(block.name, 1, 1, 0, block), fromSymbolLibrary: true });
 
 describe('Surface texture notes', () => {
+  it('projects the ghost and stamp onto a slope and keeps the lower edge readable after flipping', () => {
+    const doc = createBlankDocument('shaft', 'mm');
+    doc.entities.push({ ...makeBaseProps(doc), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 30 }, { x: 0, y: 130 }] });
+    for (const [x, y, px, py, angle] of [[51, 81, 50, 80, -45], [50, 1, 50, 0, 180], [99, 12, 100, 12, -90]]) {
+      const cursor = { x, y };
+      const ghost = computeCommandPreview(start(), cursor, doc, 5).entities[0] as InsertEntity;
+      const after = handleCommandPoint(start(), cursor, doc, 2).docPatch!(doc);
+      const stamp = after.entities[1] as InsertEntity;
+      expect(ghost.position).toEqual(stamp.position);
+      expect(ghost.rotation).toBe(stamp.rotation);
+      expect(stamp.position.x).toBeCloseTo(px);
+      expect(stamp.position.y).toBeCloseTo(py);
+      expect(Math.cos(stamp.rotation - angle * Math.PI / 180)).toBeCloseTo(1);
+      for (const scaleX of [1, -1]) {
+        const parts = resolveInsertEntities({ ...stamp, scaleX, attributes: { ROUGHNESS: 'N6' } }, after);
+        const t = parts.find(e => e.type === 'text')!;
+        expect(t.text).toBe('N6');
+        expect(Math.cos(t.rotation)).toBeGreaterThan(-1e-8);
+        if (angle === -90) expect(Math.sin(t.rotation)).toBeCloseTo(1);
+      }
+    }
+  });
+  it('uses the radial normal on arcs, cursor side on lines and leaves free points alone', () => {
+    const doc = createBlankDocument('shaft', 'mm');
+    doc.entities.push({ ...makeBaseProps(doc), type: 'arc', center: { x: 0, y: 0 }, radius: 10, startAngle: 0, endAngle: Math.PI },
+      { ...makeBaseProps(doc), type: 'line', p1: { x: 30, y: -50 }, p2: { x: 30, y: 50 } });
+    const preview = (x: number, y: number) => computeCommandPreview(start(), { x, y }, doc, 5).entities[0] as InsertEntity;
+    expect(preview(6.6, 8.8).position.x).toBeCloseTo(6);
+    expect(Math.sin(preview(6.6, 8.8).rotation)).toBeCloseTo(-0.6);
+    expect(Math.sin(preview(29, 0).rotation)).toBeCloseTo(1);
+    expect(Math.sin(preview(31, 0).rotation)).toBeCloseTo(-1);
+    expect(preview(37, 5).position).toEqual({ x: 37, y: 5 });
+  });
   it('distinguishes the open legs, removal bar and no-removal circle', () => {
     const variants = STANDARD_SYMBOL_LIBRARY.filter(s => s.id.startsWith('SURFACE-FINISH'));
     expect(variants.map(s => s.id)).toEqual(['SURFACE-FINISH-ANY', 'SURFACE-FINISH', 'SURFACE-FINISH-KEEP']);

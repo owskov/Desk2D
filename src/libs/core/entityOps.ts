@@ -1606,7 +1606,7 @@ export function resolveBlockAttributeTexts(
         : undefined;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
-    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
     const localRot = ov?.rotation ?? def.rotation ?? 0;
     // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
@@ -1641,6 +1641,17 @@ export function resolveBlockAttributeTexts(
       effObl = textFrame.obliqueDeg;
     }
     const finalHeight = Math.max(1e-4, effHeight);
+    if (surface) {
+      // Read from below or the right. Keep the text on its side of the shelf, including on an underside
+      // or a flipped stamp. File ATTRIB positions are already baselines in the containing frame.
+      if (textRot > Math.PI / 2 + 1e-9 && textRot <= 3 * Math.PI / 2 + 1e-9) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+      if (!ov?.position && m.d * Math.cos(textRot) - m.c * Math.sin(textRot) < 0) {
+        worldPos = polarPoint(worldPos, finalHeight, textRot - Math.PI / 2);
+      }
+    }
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
