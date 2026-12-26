@@ -15869,6 +15869,13 @@ export const App: React.FC = () => {
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
         onUpdateSettings={(patch, opts) => {
           updateSettings(patch, opts);
+          if (patch.hatchPattern && activeCommand?.name === 'HATCH') {
+            const pattern = patch.hatchPattern;
+            setActiveCommand(cur => cur?.name === 'HATCH' ? {
+              ...cur, pendingText: undefined,
+              prompt: cur.prompt.replace(/Pattern=[^,)]+/, `Pattern=${pattern}`),
+            } : cur);
+          }
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }

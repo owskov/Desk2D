@@ -186,7 +186,10 @@ export function placedHatch(pattern: HatchPatternName, loops: readonly (readonly
   if (!isMaterial(pattern)) return { scale, angle };
   const mm = materialUnitScale(units);
   const loop = loops[0];
-  if (pattern === 'D2_WOOL' && loops.length === 1 && loop?.length === 4 && angle === 0 && Math.abs(scale - mm) < mm * 1e-8) {
+  // A picked boundary repeats its start, while a preselected polyline usually does not.
+  const fourCorners = loop?.length === 4 ||
+    (loop?.length === 5 && loop[0].x === loop[4].x && loop[0].y === loop[4].y);
+  if (pattern === 'D2_WOOL' && loops.length === 1 && fourCorners && angle === 0 && Math.abs(scale - mm) < mm * 1e-8) {
     const [a, b, c, d] = loop;
     const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
     const w = Math.hypot(dx, dy), h = Math.hypot(ex, ey);
