@@ -482,14 +482,43 @@ describe('xbind-visningsfelt-lag-01 · viewport & layer-name consistency', () =>
     expect((lispRes.doc.entities.find((e) => e.id === 't1') as TableEntity).worksheetBinding?.filterLayer).toBe('PlanLisp');
     expect(lispRes.doc.preIsolateLayers?.some((l) => l.name === 'PlanLisp')).toBe(true);
 
-    // 3. LAYMRG updates viewport frozen/overrides, layerStates, preIsolateLayers, dimLayer and filterLayer
-    const withTarget: CadDocument = { ...withAll, layers: [...withAll.layers, makeLayer('Target', 4)] };
+    // 3. LAYMRG keeps the target layer's own viewport/state/isolation settings and removes source entries,
+    // while moving dimLayer, worksheetBinding.filterLayer, currentLayer, attributes, blocks and entities to target
+    const withTarget: CadDocument = {
+      ...withAll,
+      layers: [...withAll.layers, makeLayer('Target', 4)],
+      layerStates: withAll.layerStates?.map((ls) => ({ ...ls, layers: [...ls.layers, makeLayer('Target', 4, { locked: true })] })),
+      preIsolateLayers: [...(withAll.preIsolateLayers ?? []), makeLayer('Target', 4, { visible: true })],
+      layouts: withAll.layouts.map((l, i) =>
+        i === 0
+          ? {
+              ...l,
+              viewports: l.viewports!.map((v, vi) =>
+                vi === 0
+                  ? {
+                      ...v,
+                      layerOverrides: {
+                        ...v.layerOverrides,
+                        Target: { color: '#112233', linetype: 'CENTER', lineweight: 0.5, transparency: 0.2 },
+                      },
+                    }
+                  : v,
+              ),
+            }
+          : l,
+      ),
+    };
     const merged = layerMerge(withTarget, 'Main', 'Target');
-    expect(merged.layouts[0].viewports![0].frozenLayers).toEqual(['Target']);
-    expect(merged.layouts[0].viewports![0].layerOverrides?.Target).toEqual({ color: '#abcdef', transparency: 0.3 });
+    expect(merged.layouts[0].viewports![0].frozenLayers).toEqual([]);
+    expect(merged.layouts[0].viewports![0].layerOverrides).toEqual({
+      Target: { color: '#112233', linetype: 'CENTER', lineweight: 0.5, transparency: 0.2 },
+    });
+    expect(merged.layerStates?.[0].layers.some((l) => l.name === 'Main')).toBe(false);
+    expect(merged.layerStates?.[0].layers.find((l) => l.name === 'Target')?.locked).toBe(true);
+    expect(merged.preIsolateLayers?.some((l) => l.name === 'Main')).toBe(false);
+    expect(merged.preIsolateLayers?.find((l) => l.name === 'Target')?.visible).toBe(true);
     expect(merged.settings.dimLayer).toBe('Target');
     expect((merged.entities.find((e) => e.id === 't1') as TableEntity).worksheetBinding?.filterLayer).toBe('Target');
-    expect(merged.preIsolateLayers?.some((l) => l.name === 'Target')).toBe(true);
 
     // 4. LAYISO captures preIsolateLayers on doc and XBIND updates x|Pipe -> x$0$Pipe inside preIsolateLayers
     const isoDoc = runCmd(base, 'LAYISO', ['h-main']).doc;
@@ -525,5 +554,163 @@ describe('xbind-visningsfelt-lag-01 · viewport & layer-name consistency', () =>
     const vp2 = reloaded.layouts[0].viewports![1];
     expect(vp2.frozenLayers).toEqual(['x|WALL']);
     expect(vp2.layerOverrides).toEqual({ 'x|WALL': { color: '#112233' } });
+  });
+
+  it('LAYMRG preserves target viewport/state/isolation settings in both directions, with multiple sources, two sheets, PDF and single Ctrl+Z', () => {
+    const vp = (id: string, x: number, frozenLayers: string[], layerOverrides?: PaperViewport['layerOverrides']): PaperViewport => ({
+      id,
+      x,
+      y: 40,
+      width: 100,
+      height: 100,
+      camera: { x: 10, y: 15, zoom: 1 },
+      scale: 1,
+      locked: false,
+      frozenLayers,
+      ...(layerOverrides ? { layerOverrides } : {}),
+    });
+
+    const buildDoc = (): CadDocument => {
+      let d = createBlankDocument('LaymrgTwoSheets', 'mm');
+      d.layers = [
+        ...d.layers.filter((l) => l.name === '0'),
+        makeLayer('SrcHidden', 1),
+        makeLayer('SrcVis', 3),
+        makeLayer('TargetVis', 5),
+        makeLayer('TargetHidden', 6),
+      ];
+      d.currentLayer = 'SrcHidden';
+      d.settings = { ...d.settings, dimLayer: 'SrcHidden' };
+      d.blocks = {
+        BLK: {
+          name: 'BLK',
+          basePoint: pt(0, 0),
+          entities: [makeLine(d, 'b-line', 'SrcHidden', 5, 10)],
+          attDefs: [{ tag: 'T', prompt: 'T', defaultValue: 'v', position: pt(0, 0), height: 2.5, layer: 'SrcHidden' }],
+        },
+      };
+      const tbl: TableEntity = {
+        ...makeBaseProps(d),
+        id: 'tbl-1',
+        type: 'table',
+        layer: '0',
+        position: pt(0, 0),
+        rows: 1,
+        cols: 1,
+        colWidths: [10],
+        rowHeights: [5],
+        cells: [['A']],
+        textHeight: 2,
+        worksheetBinding: { filterLayer: 'SrcHidden', columns: ['id'], bidirectional: false, rowEntityIds: [] },
+      };
+      d.entities = [
+        makeLine(d, 'e-sh', 'SrcHidden', 0, 20),
+        makeLine(d, 'e-sv', 'SrcVis', 10, 20),
+        makeLine(d, 'e-tv', 'TargetVis', 20, 20),
+        makeLine(d, 'e-th', 'TargetHidden', 30, 20),
+        {
+          ...makeBaseProps(d),
+          id: 'ins-1',
+          type: 'insert',
+          layer: '0',
+          blockName: 'BLK',
+          position: pt(0, 0),
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          attributeOverrides: { T: { layer: 'SrcHidden' } },
+        },
+        tbl,
+      ];
+      // Two sheets:
+      // S1 VP1: SrcHidden frozen & styled; TargetVis visible with its own override; TargetHidden frozen
+      // S2 VP1: SrcHidden frozen; SrcVis styled; TargetVis visible; TargetHidden visible
+      d.layouts = [
+        {
+          ...d.layouts[0],
+          name: 'S1',
+          viewports: [
+            vp('s1v1', 20, ['SrcHidden', 'TargetHidden'], {
+              SrcHidden: { color: '#ff0000', linetype: 'DASHED', lineweight: 0.7, transparency: 0.5 },
+              TargetVis: { color: '#0066cc', linetype: 'CENTER', lineweight: 0.35, transparency: 0.25 },
+            }),
+          ],
+        },
+        {
+          ...d.layouts[1],
+          name: 'S2',
+          viewports: [
+            vp('s2v1', 20, ['SrcHidden'], {
+              SrcVis: { color: '#22cc44', lineweight: 0.5 },
+            }),
+          ],
+        },
+      ];
+      d = saveLayerState(d, 'Snap');
+      d = { ...d, preIsolateLayers: d.layers.map((l) => ({ ...l })) };
+      return d;
+    };
+
+    // Direction A: hidden source (SrcHidden) -> visible target (TargetVis)
+    const docA = buildDoc();
+    const snapA = JSON.stringify(docA);
+    // Before merge: TargetVis (ACI 5 -> overridden #0066cc on S1, ACI 5 on S2) prints 1 line on S1 and 1 on S2
+    expect(sheetPdfText(docA, 0).split(pdfStrokeOp('#0066cc')).length - 1).toBe(1);
+    expect(countPdfColorStrokes(docA, 5, 1)).toBe(1);
+
+    const resA = runCmd(docA, 'LAYMRG', ['e-sh'], 'TargetVis', 'Y');
+    expect(resA.pushUndo).toBe(true);
+    expect(JSON.stringify(docA)).toBe(snapA); // One Ctrl+Z restores everything cleanly
+    const afterA = resA.doc;
+    // TargetVis stays visible on S1 & S2 (never frozen by SrcHidden!) and keeps its own override; SrcHidden is gone
+    expect(afterA.layouts[0].viewports![0].frozenLayers).toEqual(['TargetHidden']);
+    expect(afterA.layouts[0].viewports![0].layerOverrides).toEqual({
+      TargetVis: { color: '#0066cc', linetype: 'CENTER', lineweight: 0.35, transparency: 0.25 },
+    });
+    expect(afterA.layouts[1].viewports![0].frozenLayers).toEqual([]);
+    expect(afterA.layerStates?.[0].layers.some((l) => l.name === 'SrcHidden')).toBe(false);
+    expect(afterA.layerStates?.[0].layers.some((l) => l.name === 'TargetVis')).toBe(true);
+    expect(afterA.preIsolateLayers?.some((l) => l.name === 'SrcHidden')).toBe(false);
+    expect(afterA.preIsolateLayers?.some((l) => l.name === 'TargetVis')).toBe(true);
+    // dimLayer, filterLayer, currentLayer, block entities, attDefs and attributeOverrides follow to TargetVis
+    expect(afterA.currentLayer).toBe('TargetVis');
+    expect(afterA.settings.dimLayer).toBe('TargetVis');
+    expect((afterA.entities.find((e) => e.id === 'tbl-1') as TableEntity).worksheetBinding?.filterLayer).toBe('TargetVis');
+    expect(afterA.blocks.BLK.entities[0].layer).toBe('TargetVis');
+    expect(afterA.blocks.BLK.attDefs?.[0].layer).toBe('TargetVis');
+    expect((afterA.entities.find((e) => e.id === 'ins-1') as Extract<CadEntity, { type: 'insert' }>).attributeOverrides?.T.layer).toBe('TargetVis');
+    // PDF on S1 & S2: TargetVis keeps its existing line AND now also draws the merged line, block line & block attribute (4 strokes)
+    expect(sheetPdfText(afterA, 0).split(pdfStrokeOp('#0066cc')).length - 1).toBe(4);
+    expect(countPdfColorStrokes(afterA, 5, 1)).toBe(4);
+
+    // Direction B: visible source (SrcVis) -> hidden target (TargetHidden)
+    const docB = buildDoc();
+    const resB = runCmd(docB, 'LAYMRG', ['e-sv'], 'TargetHidden', 'Y');
+    expect(resB.pushUndo).toBe(true);
+    const afterB = resB.doc;
+    // TargetHidden stays frozen on S1 and visible on S2; SrcVis override removed on S2
+    expect(afterB.layouts[0].viewports![0].frozenLayers).toEqual(['SrcHidden', 'TargetHidden']);
+    expect(afterB.layouts[1].viewports![0].layerOverrides).toBeUndefined();
+    // PDF: TargetHidden (ACI 6) stays completely hidden on S1 (0 strokes) and prints both lines on S2 (2 strokes)
+    expect(countPdfColorStrokes(afterB, 6, 0)).toBe(0);
+    expect(countPdfColorStrokes(afterB, 6, 1)).toBe(2);
+
+    // Multiple sources at once (SrcHidden + SrcVis -> TargetVis) in one Undo step
+    const docMulti = buildDoc();
+    const snapMulti = JSON.stringify(docMulti);
+    const resMulti = runCmd(docMulti, 'LAYMRG', ['e-sh', 'e-sv'], 'TargetVis', 'Y');
+    expect(resMulti.pushUndo).toBe(true);
+    expect(JSON.stringify(docMulti)).toBe(snapMulti);
+    const afterMulti = resMulti.doc;
+    expect(afterMulti.layers.some((l) => l.name === 'SrcHidden' || l.name === 'SrcVis')).toBe(false);
+    expect(afterMulti.layouts[0].viewports![0].frozenLayers).toEqual(['TargetHidden']);
+    expect(afterMulti.layouts[0].viewports![0].layerOverrides).toEqual({
+      TargetVis: { color: '#0066cc', linetype: 'CENTER', lineweight: 0.35, transparency: 0.25 },
+    });
+    expect(afterMulti.layouts[1].viewports![0].frozenLayers).toEqual([]);
+    expect(afterMulti.layouts[1].viewports![0].layerOverrides).toBeUndefined();
+    // PDF: S1 draws TargetVis (original + e-sh + e-sv + BLK line + BLK attr = 5) in #0066cc; S2 draws 5 in ACI 5
+    expect(sheetPdfText(afterMulti, 0).split(pdfStrokeOp('#0066cc')).length - 1).toBe(5);
+    expect(countPdfColorStrokes(afterMulti, 5, 1)).toBe(5);
   });
 });

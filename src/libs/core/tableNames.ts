@@ -152,6 +152,13 @@ export interface RemapLayerReferencesOptions {
   includeLegacyXrefOverrides?: boolean;
   /** Keep the original entry alongside the mapped name in viewports, layerStates and preIsolateLayers (e.g. when another Xref insertion remains). */
   keepSource?: boolean | ((name: string) => boolean);
+  /**
+   * When true (`LAYMRG`), viewports (`frozenLayers` & `layerOverrides`), `layerStates`, `preIsolateLayers` and legacy
+   * Xref overrides keep the target layer's own settings untouched and remove matched source entries, while entities,
+   * blocks, attributes, `currentLayer`, `settings.dimLayer`, `worksheetBinding.filterLayer` and `nestCopy.left.byLayer`
+   * still move to the target layer.
+   */
+  pruneDisplayState?: boolean;
 }
 
 /** Merge two per-layer overrides onto the same key: existing target look wins per property, hidden/frozen always wins. */
@@ -345,6 +352,9 @@ export function remapLayerReferences(
   const includeLegacyXrefOverrides = options.includeLegacyXrefOverrides !== false;
   const keepSource: (name: string) => boolean =
     typeof options.keepSource === 'function' ? options.keepSource : () => options.keepSource === true;
+  const displayResolve: LayerNameResolver = options.pruneDisplayState
+    ? (name) => (resolve(name) !== undefined ? null : undefined)
+    : resolve;
 
   let changed = false;
 
@@ -392,7 +402,7 @@ export function remapLayerReferences(
     if (!l.viewports?.length) return l;
     let vpChanged = false;
     const nextVps = l.viewports.map((vp) => {
-      const nextVp = remapViewportLayerRefs(vp, resolve, keepSource);
+      const nextVp = remapViewportLayerRefs(vp, displayResolve, keepSource);
       if (nextVp !== vp) vpChanged = true;
       return nextVp;
     });
@@ -407,7 +417,7 @@ export function remapLayerReferences(
   if (doc.layerStates?.length) {
     let lsChanged = false;
     const nextStates = doc.layerStates.map((s) => {
-      const nextLsLayers = remapLayerSnapshots(s.layers, resolve, keepSource);
+      const nextLsLayers = remapLayerSnapshots(s.layers, displayResolve, keepSource);
       if (nextLsLayers === s.layers) return s;
       lsChanged = true;
       return { ...s, layers: nextLsLayers };
@@ -420,7 +430,7 @@ export function remapLayerReferences(
 
   let preIsolateLayers = doc.preIsolateLayers;
   if (doc.preIsolateLayers?.length) {
-    const nextPre = remapLayerSnapshots(doc.preIsolateLayers, resolve, keepSource);
+    const nextPre = remapLayerSnapshots(doc.preIsolateLayers, displayResolve, keepSource);
     if (nextPre !== doc.preIsolateLayers) {
       preIsolateLayers = nextPre;
       changed = true;
@@ -479,7 +489,7 @@ export function remapLayerReferences(
     }
     // An Xref with its own layer table (xbind-lagfarver-01) keeps its overrides: they name its own layers, not host ones.
     if (includeLegacyXrefOverrides && next.type === 'xref' && next.layerOverrides && !next.layers?.length) {
-      const ovRes = remapOverrideRecord(next.layerOverrides, resolve, keepSource);
+      const ovRes = remapOverrideRecord(next.layerOverrides, displayResolve, keepSource);
       if (ovRes.changed) {
         const { layerOverrides: _old, ...rest } = next;
         next = (ovRes.next ? { ...rest, layerOverrides: ovRes.next } : rest) as CadEntity;

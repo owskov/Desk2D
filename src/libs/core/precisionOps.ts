@@ -599,7 +599,7 @@ function removeLayer(doc: CadDocument, source: string, target?: string, pruneRef
   const next = remapLayerReferences(
     baseDoc,
     (name) => (layerKey(name) === source ? (pruneRefs || target === undefined ? null : target) : undefined),
-    { includeEntities: true },
+    { includeEntities: true, pruneDisplayState: !pruneRefs && target !== undefined },
   );
   return layerKey(doc.currentLayer) === source ? layerMakeCurrent(next, target ?? '0') : next;
 }
