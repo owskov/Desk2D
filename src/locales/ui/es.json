@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Se renumeraron {count} cables {first}…{last} (números del dibujo actualizados).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Se conservó 1 número de cable que usted asignó.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Se conservaron {count} números de cable que usted asignó.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Pulse Enter para conservar sus números, o escriba ALL para renumerar todos los cables (Esc = cancelar)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Pulse Enter para conservar sus números, o escriba ALL para renumerar todos los cables (Esc = cancelar).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: Los cables se colocan en la capa actual {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: La capa {current} está desactivada o inutilizada, así que los cables se colocan en la capa {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: La capa {current} está bloqueada, así que los cables se colocan en la capa {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: Los cables se colocan en la capa {layer}. Para usar una capa propia, establézcala primero como actual (Capas)."
 }

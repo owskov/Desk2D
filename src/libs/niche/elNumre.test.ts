@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandChoiceLabel, commandPrompt } from '../core/commandDisplay';
+import { commandChoiceLabel, commandHistoryLine, commandPrompt } from '../core/commandDisplay';
 import { loadAppLanguage } from '../core/i18n';
 import {
   type CadDocument,
@@ -30,7 +30,7 @@ import { parseDxf } from '@dxf/parser';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from '@export/drawingDwg';
 import { exportDocumentToPdf } from '@export/index';
-import { applyInsertAttributeValues, getInsertAttributeRows, mirrorEntity, rotateEntity } from '@core/index';
+import { applyInsertAttributeValues, createTemplateDocument, getInsertAttributeRows, mirrorEntity, rotateEntity } from '@core/index';
 import { writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { deserializeProject, serializeProject } from '@export/projectIO';
@@ -123,7 +123,7 @@ describe('el-numre-01: reproduction on udvikling', () => {
     }
   });
 
-  it.skip('fund 3: WIRECONNECT ignores the layer the user made current for wires', () => {
+  it('fund 3: WIRECONNECT ignores the layer the user made current for wires', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     doc.layers = [...doc.layers, { ...doc.layers[0], name: 'WIRES', color: '#ff0000', description: undefined }];
     doc.currentLayer = 'WIRES';
@@ -421,5 +421,69 @@ describe('4) A1 and A2 follow the coil\'s terminals when it is turned or mirrore
     doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: 'A2' }, { insertId: inserts(doc)[0].id, pinId: 'X1' }).doc;
     expect(shownTexts(doc, k)).toEqual(['K1']);
     expect(generateElectricalCrossRefReport(doc).wires[0]).toMatchObject({ fromComponent: 'K1', fromPin: 'A2' });
+  });
+});
+
+describe('5) WIRECONNECT uses the layer the user chose for wires, else E-WIRE with a message', () => {
+  const layerOf = (doc: CadDocument, i: number) => {
+    const net = doc.wireNets![i];
+    return [doc.entities.find((e) => e.id === net.entityId)?.layer, doc.entities.find((e) => e.id === net.labelEntityId)?.layer];
+  };
+  function withLayer(base: CadDocument, name: string, patch: Partial<CadDocument['layers'][number]> = {}) {
+    const doc = { ...base, layers: [...base.layers, { ...base.layers[0], name, color: '#ff0000', description: undefined, ...patch }], currentLayer: name };
+    return doc;
+  }
+  function wire(doc: CadDocument) {
+    const a = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const b = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    return connectBlockPinsWithWire(doc, { insertId: a.id, pinId: '2' }, { insertId: b.id, pinId: 'X1' }).doc;
+  }
+  const startLogs = (doc: CadDocument) => startCommand('WIRECONNECT', doc, new Set()).logs?.map(String) ?? [];
+
+  it('a layer the user made current gets the wire and its number; WIRECONNECT says so the first time', () => {
+    let doc = withLayer(createBlankDocument('Styrestrøm', 'mm'), 'WIRES');
+    expect(startLogs(doc)).toEqual(['WIRECONNECT: Wires go on the current layer WIRES.']);
+    doc = wire(doc);
+    expect(layerOf(doc, 0)).toEqual(['WIRES', 'WIRES']);
+    expect(doc.layers.some((l) => l.name === 'E-WIRE')).toBe(false);
+    expect(startLogs(doc)).toEqual([]);
+  });
+
+  it('layer 0, TEXT or a template\'s own current layer (A-WALL) is not a choice for wires: E-WIRE, with a hint once', () => {
+    for (const base of [createBlankDocument('Styrestrøm', 'mm'), { ...createBlankDocument('S', 'mm'), currentLayer: 'TEXT' }, createTemplateDocument('floorplan-empty-mm'), createTemplateDocument('workshop-part-mm')]) {
+      expect(startLogs(base)).toEqual(['WIRECONNECT: Wires go on layer E-WIRE. To use a layer of your own, make it current first (Layers).']);
+      const doc = wire(base);
+      expect(layerOf(doc, 0)).toEqual(['E-WIRE', 'E-WIRE']);
+      expect(startLogs(doc)).toEqual([]);
+    }
+  });
+
+  it('a current layer that is off, frozen or locked is not used, and the message says why', () => {
+    const cases: Array<[Partial<CadDocument['layers'][number]>, string]> = [
+      [{ visible: false }, 'WIRECONNECT: Layer WIRES is off or frozen, so wires go on layer E-WIRE.'],
+      [{ frozen: true }, 'WIRECONNECT: Layer WIRES is off or frozen, so wires go on layer E-WIRE.'],
+      [{ locked: true }, 'WIRECONNECT: Layer WIRES is locked, so wires go on layer E-WIRE.'],
+    ];
+    for (const [patch, msg] of cases) {
+      const doc = withLayer(createBlankDocument('Styrestrøm', 'mm'), 'WIRES', patch);
+      expect(startLogs(doc)).toEqual([msg]);
+      expect(layerOf(wire(doc), 0)).toEqual(['E-WIRE', 'E-WIRE']);
+    }
+  });
+
+  it('E-WIRE made current is used without a message, and old wires stay where they are', () => {
+    let doc = wire(createBlankDocument('Styrestrøm', 'mm'));
+    doc = withLayer(doc, 'WIRES');
+    doc = wire(doc);
+    expect([layerOf(doc, 0), layerOf(doc, 1)]).toEqual([['E-WIRE', 'E-WIRE'], ['WIRES', 'WIRES']]);
+    doc = { ...doc, currentLayer: 'E-WIRE' };
+    expect(startLogs(doc)).toEqual([]);
+  });
+
+  it('the message is shown in Danish', async () => {
+    await loadAppLanguage('da');
+    const doc = withLayer(createBlankDocument('Styrestrøm', 'mm'), 'LEDNINGER', { locked: true });
+    const line = startCommand('WIRECONNECT', doc, new Set()).logs![0];
+    expect(commandHistoryLine(line, 'da')).toBe('WIRECONNECT: Laget LEDNINGER er låst, så ledningerne lægges på laget E-WIRE.');
   });
 });

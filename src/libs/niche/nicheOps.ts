@@ -57,6 +57,7 @@ import {
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { jointOutlines } from '@core/wallJoints';
+import { BLANK_DRAWING_TEMPLATES, createTemplateDocument } from '@core/drawingTemplates';
 import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
 
 function csvSafeCell(v: unknown): string {
@@ -366,6 +367,33 @@ export function ensureNamedLayer(layers: readonly Layer[], name: string, color: 
 
 function resolveLayerName(layers: readonly Layer[], name: string): string {
   return layers.find((l) => l.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+}
+
+let startLayerNames: ReadonlySet<string> | undefined;
+/** Layers a new drawing or a blank template starts with (0, TEXT, A-WALL …), upper-case: being current says nothing about wires. */
+function startLayers(): ReadonlySet<string> {
+  startLayerNames ??= new Set(BLANK_DRAWING_TEMPLATES.flatMap((t) => createTemplateDocument(t.id).layers.map((l) => l.name.toUpperCase())));
+  return startLayerNames;
+}
+
+/** Why new wires go where they go: on the current layer, or on E-WIRE and why not the current one. */
+export type WireLayerReason = 'current' | 'wireLayer' | 'startLayer' | 'hidden' | 'locked';
+
+/**
+ * el-numre-01 (fund 3): the layer new wires and their numbers go on. The current layer is the user's own choice for
+ * wires when the user made it (it is not one a new drawing or template starts with, such as 0 or A-WALL) and wires
+ * drawn on it can be seen and edited. Otherwise E-WIRE, so a wire never lands on 0 by accident.
+ */
+export function wireLayerFor(doc: Pick<CadDocument, 'layers' | 'currentLayer'>): { layer: string; why: WireLayerReason; current: string } {
+  const cur = doc.layers.find((l) => l.name.toLowerCase() === (doc.currentLayer || '0').toLowerCase());
+  const current = cur?.name ?? (doc.currentLayer || '0');
+  const eWire = { layer: resolveLayerName(doc.layers, WIRE_LAYER), current };
+  if (!cur) return { ...eWire, why: 'startLayer' };
+  if (cur.name.toUpperCase() === WIRE_LAYER) return { ...eWire, why: 'wireLayer' };
+  if (startLayers().has(cur.name.toUpperCase())) return { ...eWire, why: 'startLayer' };
+  if (!cur.visible || cur.frozen) return { ...eWire, why: 'hidden' };
+  if (cur.locked) return { ...eWire, why: 'locked' };
+  return { layer: cur.name, why: 'current', current };
 }
 
 interface OpeningSpan {
@@ -2866,8 +2894,9 @@ export function connectBlockPinsWithWire(
   const rB = resolveBlockPinWorldPosition(doc, to, true);
   if (!rA || !rB) return { doc, wireNet: null };
 
-  const layers = ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8');
-  const layer = resolveLayerName(layers, WIRE_LAYER);
+  const target = wireLayerFor(doc).layer;
+  const layers = target.toUpperCase() === WIRE_LAYER ? ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8') : doc.layers;
+  const layer = resolveLayerName(layers, target);
   const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),

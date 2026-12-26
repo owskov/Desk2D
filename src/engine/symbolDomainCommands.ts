@@ -42,6 +42,7 @@ import {
   ROOM_TAG_LAYER,
   type RoomOpeningBridge,
   WIRE_LAYER,
+  wireLayerFor,
   findPinNearPoint,
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
@@ -357,6 +358,29 @@ function hiddenLayerNote(doc: CadDocument, layerName: string): HistoryText | str
     : historyPart(' Note: layer {name} is off — turn it on (Layers) to see the result.', { name: l.name });
 }
 
+/**
+ * el-numre-01 (fund 3): at the start of WIRECONNECT, say which layer the wires go on when that is not obvious: the
+ * current layer the first time it gets wires, or E-WIRE when the current layer cannot be used or E-WIRE is new.
+ */
+function wireLayerStartNote(doc: CadDocument): string | null {
+  const { layer, why, current } = wireLayerFor(doc);
+  const onLayer = (name: string) => (doc.wireNets ?? []).some((n) => doc.entities.find((e) => e.id === n.entityId)?.layer.toLowerCase() === name.toLowerCase());
+  switch (why) {
+    case 'current':
+      return onLayer(layer) ? null : historyLine('WIRECONNECT: Wires go on the current layer {layer}.', { layer });
+    case 'hidden':
+      return historyLine('WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.', { current, layer });
+    case 'locked':
+      return historyLine('WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.', { current, layer });
+    case 'startLayer':
+      return doc.layers.some((l) => l.name.toUpperCase() === WIRE_LAYER)
+        ? null
+        : historyLine('WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).', { layer });
+    default:
+      return null;
+  }
+}
+
 /** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
 function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number, useOutlineArea = false): CommandActionResult {
   const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, useOutlineArea };
@@ -623,10 +647,11 @@ export function startSymbolDomainCommand(
           selection: new Set(),
           logs: [historyLine('WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}', {
             count: selInserts.length, pins: auto, scan: scanNote, busy: busyNote,
-          })],
+          }), ...[wireLayerStartNote(doc)].filter((n): n is string => n !== null)],
         };
       }
-      return { nextState: wireState(0) };
+      const layerNote = wireLayerStartNote(doc);
+      return { nextState: wireState(0), ...(layerNote ? { logs: [layerNote] } : {}) };
     }
     case 'AUTOWIRENUM': {
       if (!doc.wireNets?.length) {
@@ -829,7 +854,7 @@ export function handleSymbolDomainPoint(
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
-          wire: check.wireNet.wireNumber, from: pinLabel(doc, idA, pinA, designators), to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+          wire: check.wireNet.wireNumber, from: pinLabel(doc, idA, pinA, designators), to: label, hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
         })],
       };
     }
@@ -924,7 +949,7 @@ export function handleSymbolDomainInput(
             from: pinLabel(doc, idA, pinA, designators),
             to: pinLabel(doc, idB, pinB, designators),
             which,
-            hidden: hiddenLayerNote(doc, WIRE_LAYER),
+            hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
           }),
         ],
       };

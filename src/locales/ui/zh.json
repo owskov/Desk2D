@@ -11020,5 +11020,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM：已重新编号 {count} 根导线 {first}…{last}（图纸上的编号已更新）。",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM：已保留 1 个您自己设置的导线编号。",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM：已保留 {count} 个您自己设置的导线编号。",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM：按 Enter 保留您自己的编号，或输入 ALL 重新编号所有导线（Esc = 取消）。"
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM：按 Enter 保留您自己的编号，或输入 ALL 重新编号所有导线（Esc = 取消）。",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT：导线放在当前图层 {layer} 上。",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT：图层 {current} 已关闭或冻结，因此导线放在图层 {layer} 上。",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT：图层 {current} 已锁定，因此导线放在图层 {layer} 上。",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT：导线放在图层 {layer} 上。要使用自己的图层，请先将其设为当前图层（图层）。"
 }

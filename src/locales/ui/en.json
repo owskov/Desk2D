@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Kept 1 wire number you set yourself.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Kept {count} wire numbers you set yourself.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: Wires go on the current layer {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers)."
 }

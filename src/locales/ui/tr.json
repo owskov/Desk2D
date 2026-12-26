@@ -11019,5 +11019,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} kablo yeniden numaralandırıldı {first}…{last} (çizimdeki numaralar güncellendi).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Kendi belirlediğiniz 1 kablo numarası korundu.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Kendi belirlediğiniz {count} kablo numarası korundu.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Kendi numaralarınızı korumak için Enter'a basın veya tüm kabloları yeniden numaralandırmak için ALL yazın (Esc = iptal)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Kendi numaralarınızı korumak için Enter'a basın veya tüm kabloları yeniden numaralandırmak için ALL yazın (Esc = iptal).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: Kablolar geçerli {layer} katmanına çizilir.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: {current} katmanı kapalı veya dondurulmuş, bu yüzden kablolar {layer} katmanına çizilir.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: {current} katmanı kilitli, bu yüzden kablolar {layer} katmanına çizilir.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: Kablolar {layer} katmanına çizilir. Kendi katmanınızı kullanmak için önce onu geçerli yapın (Katmanlar)."
 }

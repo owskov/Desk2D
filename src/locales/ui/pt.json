@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} fios renumerados {first}…{last} (números no desenho atualizados).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: 1 número de fio definido por você foi mantido.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: {count} números de fio definidos por você foram mantidos.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: prima Enter para manter os seus números, ou escreva ALL para renumerar todos os fios (Esc = cancelar)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: prima Enter para manter os seus números, ou escreva ALL para renumerar todos os fios (Esc = cancelar).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: os fios vão para a camada atual {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: a camada {current} está desativada ou congelada, então os fios vão para a camada {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: a camada {current} está bloqueada, então os fios vão para a camada {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: os fios vão para a camada {layer}. Para usar uma camada sua, torne-a atual primeiro (Camadas)."
 }

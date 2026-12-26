@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} draden hernummerd {first}…{last} (nummers op de tekening bijgewerkt).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: 1 zelf ingesteld draadnummer behouden.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: {count} zelf ingestelde draadnummers behouden.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: druk op Enter om je eigen nummers te behouden, of typ ALL om alle draden te hernummeren (Esc = annuleren)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: druk op Enter om je eigen nummers te behouden, of typ ALL om alle draden te hernummeren (Esc = annuleren).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: draden komen op de huidige laag {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: laag {current} staat uit of is bevroren, dus draden komen op laag {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: laag {current} is vergrendeld, dus draden komen op laag {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: draden komen op laag {layer}. Wil je een eigen laag gebruiken, maak die dan eerst huidig (Lagen)."
 }

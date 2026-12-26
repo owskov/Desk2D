@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: rinumerati {count} fili {first}…{last} (numeri nel disegno aggiornati).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: mantenuto 1 numero di filo impostato da te.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: mantenuti {count} numeri di filo impostati da te.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: premi Enter per mantenere i tuoi numeri, oppure digita ALL per rinumerare tutti i fili (Esc = annulla)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: premi Enter per mantenere i tuoi numeri, oppure digita ALL per rinumerare tutti i fili (Esc = annulla).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: i fili vanno sul layer corrente {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: il layer {current} è spento o congelato, quindi i fili vanno sul layer {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: il layer {current} è bloccato, quindi i fili vanno sul layer {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: i fili vanno sul layer {layer}. Per usare un tuo layer, rendilo prima corrente (Layer)."
 }

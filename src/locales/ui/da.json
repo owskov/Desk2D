@@ -11011,5 +11011,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Omnummererede {count} ledninger {first}…{last} (numrene på tegningen er opdateret).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Bevarede 1 ledningsnummer, du selv har sat.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Bevarede {count} ledningsnumre, du selv har sat.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Tryk Enter for at bevare dine egne numre, eller skriv ALL for at omnummerere alle ledninger (Esc = annullér)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Tryk Enter for at bevare dine egne numre, eller skriv ALL for at omnummerere alle ledninger (Esc = annullér).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT: Ledningerne lægges på det aktuelle lag {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT: Laget {current} er slået fra eller frosset, så ledningerne lægges på laget {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT: Laget {current} er låst, så ledningerne lægges på laget {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT: Ledningerne lægges på laget {layer}. Vil du bruge dit eget lag, så gør det aktuelt først (Lag)."
 }

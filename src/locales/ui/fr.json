@@ -10952,5 +10952,9 @@
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM : {count} fils renumérotés {first}…{last} (numéros du dessin mis à jour).",
   "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM : 1 numéro de fil que vous avez défini a été conservé.",
   "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM : {count} numéros de fil que vous avez définis ont été conservés.",
-  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM : appuyez sur Enter pour garder vos numéros, ou tapez ALL pour renuméroter tous les fils (Esc = annuler)."
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM : appuyez sur Enter pour garder vos numéros, ou tapez ALL pour renuméroter tous les fils (Esc = annuler).",
+  "cmd.history::WIRECONNECT: Wires go on the current layer {layer}.": "WIRECONNECT : les fils vont sur le calque courant {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.": "WIRECONNECT : le calque {current} est désactivé ou gelé, les fils vont donc sur le calque {layer}.",
+  "cmd.history::WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.": "WIRECONNECT : le calque {current} est verrouillé, les fils vont donc sur le calque {layer}.",
+  "cmd.history::WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).": "WIRECONNECT : les fils vont sur le calque {layer}. Pour utiliser votre propre calque, rendez-le d’abord courant (Calques)."
 }
