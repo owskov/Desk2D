@@ -51,8 +51,10 @@ import {
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
@@ -2170,14 +2172,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
+          const spColor = sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
