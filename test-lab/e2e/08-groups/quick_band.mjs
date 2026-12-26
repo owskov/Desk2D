@@ -69,6 +69,9 @@ export default {
             return Math.round(m.left - r.right);
           });
           assert(gap <= 12, `Most used must follow Recently used directly: gap ${gap} px`);
+          // An even height keeps the drawing's default origin on a whole pixel (academy_mode moves a line exactly 40).
+          const bandH = layout.b.bottom - layout.b.top;
+          assert(Number.isInteger(bandH) && bandH % 2 === 0, `Band height must be a whole, even number of pixels: ${bandH}`);
           mostLeftAtStart = await page.evaluate(() => Math.round(document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect().left));
           return `Band ${Math.round(layout.b.bottom - layout.b.top)} px high, headings ${HEADINGS.join(' · ')}`;
         });

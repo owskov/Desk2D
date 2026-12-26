@@ -960,6 +960,10 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  /* An even height (48 px, 56 px for touch): the drawing below keeps its default origin on a whole pixel, so a click
+     lands on the same whole coordinates as without the bar. */
+  box-sizing: border-box;
+  height: calc(var(--quick-band-btn) + 10px);
   padding: 3px 8px;
   background: var(--bg-chrome);
   border-bottom: 1px solid var(--border);
