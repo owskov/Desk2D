@@ -102,6 +102,18 @@ export const FACIT: Case[] = [
     ],
   },
   {
+    name: 'radius on arc, text outside the arc span (extension arc)',
+    dim: dim('rad-arc-ext', {
+      dimType: 'radius', p1: C, p2: { x: -28.284271, y: -28.284271 }, textPos: { x: 60, y: 45 },
+      arcExtent: { start: Math.PI, end: Math.PI * 1.5 },
+    }),
+    label: 'R40.00',
+    ink: [
+      { what: 'radius line', seg: [C, { x: 32, y: 24 }] },
+      { what: 'leader from the arrow to the text', seg: [{ x: 32, y: 24 }, toward({ x: 32, y: 24 }, { x: 60, y: 45 }, 0.8)] },
+    ],
+  },
+  {
     name: 'diameter, text inside the circle',
     dim: dim('dia-in', { dimType: 'diameter', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'Ø80.00',
@@ -378,10 +390,28 @@ function svgInk(doc: CadDocument, color: string): Ink {
     if (tag.startsWith('<line') && stroked) out.strokes.push([W(attr('x1')!, attr('y1')!), W(attr('x2')!, attr('y2')!)]);
     else if (tag.startsWith('<path') && (stroked || filled)) {
       const parts: Point2D[][] = [];
-      for (const [, cmd, xs, ys] of attr('d')!.matchAll(/([MLZ])\s*(-?[\d.e-]+)?\s*,?\s*(-?[\d.e-]+)?/gi)) {
-        if (/m/i.test(cmd)) parts.push([W(xs, ys)]);
-        else if (/l/i.test(cmd)) parts[parts.length - 1].push(W(xs, ys));
+      let cur = { x: 0, y: 0 };
+      for (const [, cmd, args] of attr('d')!.matchAll(/([MLZA])([^MLZA]*)/gi)) {
+        const n = (args.match(/-?[\d.]+(?:e-?\d+)?/gi) ?? []).map(Number);
+        if (/m/i.test(cmd)) { cur = { x: n[0], y: n[1] }; parts.push([W(`${n[0]}`, `${n[1]}`)]); }
+        else if (/l/i.test(cmd)) { cur = { x: n[0], y: n[1] }; parts[parts.length - 1].push(W(`${n[0]}`, `${n[1]}`)); }
         else if (/z/i.test(cmd)) parts[parts.length - 1].push(parts[parts.length - 1][0]);
+        else {
+          // A circular arc (rx = ry, no rotation), sampled as the SVG spec's endpoint-to-centre conversion.
+          const [r, , , large, sweep, x2, y2] = n;
+          const hx = (cur.x - x2) / 2, hy = (cur.y - y2) / 2;
+          const k = (large !== sweep ? 1 : -1) * Math.sqrt(Math.max(0, (r * r - hx * hx - hy * hy) / (hx * hx + hy * hy)));
+          const cx = k * hy + (cur.x + x2) / 2, cy = -k * hx + (cur.y + y2) / 2;
+          const t1 = Math.atan2(cur.y - cy, cur.x - cx);
+          let dt = Math.atan2(y2 - cy, x2 - cx) - t1;
+          if (sweep && dt < 0) dt += 2 * Math.PI;
+          if (!sweep && dt > 0) dt -= 2 * Math.PI;
+          for (let i = 1; i <= 32; i++) {
+            const t = t1 + (dt * i) / 32;
+            parts[parts.length - 1].push(W(`${cx + r * Math.cos(t)}`, `${cy + r * Math.sin(t)}`));
+          }
+          cur = { x: x2, y: y2 };
+        }
       }
       (stroked ? out.strokes : out.fills).push(...parts);
     } else if (tag.startsWith('<polygon') && filled) {

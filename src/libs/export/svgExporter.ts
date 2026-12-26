@@ -43,6 +43,7 @@ import {
   isAdaptiveColor7,
   isEntityVisible,
   toGrayscaleHex,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseRichMText,
   parseToleranceCellTokens,
@@ -68,16 +69,16 @@ import {
   wrapDimLabel,
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
 } from '@core/index';
 import {
+  leaderTextOrigin,
   ARIAL_CAP_EM,
   CJK_SVG_FACE_EM,
   CJK_TEXT_RE,
-  leaderTextOrigin,
   MTEXT_STACK_BOTTOM,
   MTEXT_STACK_CAP,
   MTEXT_STACK_TOP,
@@ -276,13 +277,17 @@ function svgTextWithArcSymbol(
     ({ run, advance: (run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM : helveticaAdvanceEm(run.text)) * em }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let cursor = x - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   const parts: string[] = [];
   for (const { run, advance } of runs) {
     if (run.kind === 'text') {
       parts.push(`<text x="${fmt(cursor)}" y="${fmt(ySvg)}" fill="${color}" ${fontAttrs} font-size="${fmt(em)}">${escXml(run.text)}</text>`);
     } else {
-      const d = `M ${fmt(cursor + start.x * em)} ${fmt(ySvg - start.y * em)} Q ${fmt(cursor + control.x * em)} ${fmt(ySvg - control.y * em)} ${fmt(cursor + end.x * em)} ${fmt(ySvg - end.y * em)}`;
+      const r = radius * em;
+      const x0 = cursor + (cx - radius) * em;
+      const x1 = cursor + (cx + radius) * em;
+      const yBase = ySvg - cy * em;
+      const d = `M ${fmt(x0)} ${fmt(yBase)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x1)} ${fmt(yBase)}`;
       parts.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(ARC_SYMBOL_STROKE_EM * em)}" fill="none" stroke-linecap="round" data-glyph="arc-length"/>`);
     }
     cursor += advance;
@@ -716,8 +721,9 @@ function renderEntitySvg(
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        const d = `M ${fmt(g.jogPath[0].x)} ${Y(g.jogPath[0].y)} ` + g.jogPath.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
-        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+        for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+          parts.push(`<path d="M ${fmt(a.x)} ${Y(a.y)} L ${fmt(b.x)} ${Y(b.y)}" ${strokeAttrs}/>`);
+        }
       } else if (g.arc) {
         const pts = sampleArc(g.arc, undefined, 24);
         const commands: string[] = [];
@@ -829,12 +835,15 @@ function renderEntitySvg(
         const last = entity.points[entity.points.length - 1];
         const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
         // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
+        // A leader pointing left ends its text at the landing (radiusmaal-fri-luft-01).
         const placed = leaderTextPlacement(entity);
         const at = placed?.position ?? leaderTextOrigin(last, entity.textHeight);
         const rot = placed?.rotation ?? 0;
         const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
+        const anchorAttr = placed?.align === 'right' ? ' text-anchor="end"' : '';
         out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
+          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}"${anchorAttr}>${svgTextBody(lText, entity.textHeight)}</text>`,
+
         );
       }
       break;

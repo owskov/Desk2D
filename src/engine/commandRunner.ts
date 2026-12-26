@@ -86,6 +86,7 @@ import {
   defaultTextHeightForUnits,
   createCenterMark,
   createId,
+  createJoggedRadiusDim,
   detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
@@ -401,6 +402,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** DIMRADIUS / DIMDIAMETER: the picked arc's extent (radians, counter-clockwise) for the extension arc (maal-hjaelpebue). */
+  arcExtent?: { start: number; end: number };
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -7673,6 +7676,7 @@ function handleCommandPointInner(
             step: 1,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            arcExtent: hit.arcExtent,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -7689,6 +7693,8 @@ function handleCommandPointInner(
         p2: state.points[1],
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        // The picked arc's extent: an arc in a block gives no binding, so the dimension keeps it (maal-hjaelpebue-02).
+        ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
       };
       const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
@@ -11279,6 +11285,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
+          ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
         });
       }
       break;
@@ -11348,6 +11355,22 @@ export function computeCommandPreview(
           p2: state.points[1],
           p3: state.points[2],
           textPos: cursor,
+        });
+      }
+      break;
+
+    case 'DIMJOGGED':
+      if (state.points.length >= 2) {
+        const [center, rim] = state.points;
+        const jogCenter = state.points.length >= 3 ? state.points[2] : cursor;
+        const textPos =
+          state.points.length >= 3
+            ? cursor
+            : { x: (rim.x + cursor.x) * 0.5, y: (rim.y + cursor.y) * 0.5 };
+        const previewDim = createJoggedRadiusDim(doc, center, rim, jogCenter, textPos);
+        entities.push({
+          ...base(),
+          ...previewDim,
         });
       }
       break;

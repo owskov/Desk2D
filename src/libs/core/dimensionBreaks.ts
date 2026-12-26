@@ -1,21 +1,23 @@
 import { angleBetweenPoints, arcSweepCCW, closestPointOnArc, closestPointOnSegment, dist, intersectPrimitives, normalizeAngle, polarPoint, type CurvePrimitive, type Point2D } from '@geom/index';
-import { computeDimensionGeometry, entityToPrimitives, resolveDimStyle } from './entityOps';
+import { computeDimensionGeometry, entityToPrimitives, joggedDimensionSegments, resolveDimStyle } from './entityOps';
 import { isEntityLocked, isEntityVisible } from './colors';
 import type { CadDocument, DimensionEntity } from './types';
 
 type Geometry = ReturnType<typeof computeDimensionGeometry>;
 type Stroke = Extract<CurvePrimitive, { kind: 'segment' | 'arc' }>;
 
-function mainStrokes(g: Geometry): Stroke[] {
+function mainStrokes(entity: DimensionEntity, g: Geometry, doc: CadDocument): Stroke[] {
   if (g.arc) return [{ kind: 'arc', ...g.arc }];
-  if (!g.jogPath && g.dimLineHidden) return [];
-  const points = g.jogPath ?? [g.dimLineStart, g.dimLineEnd];
-  return points.slice(1).map((p2, i) => ({ kind: 'segment', p1: points[i], p2 }));
+  if (g.jogPath && g.jogPath.length >= 2) {
+    return joggedDimensionSegments(entity, g, doc).map(([p1, p2]) => ({ kind: 'segment', p1, p2 }));
+  }
+  if (g.dimLineHidden) return [];
+  return [{ kind: 'segment', p1: g.dimLineStart, p2: g.dimLineEnd }];
 }
 
-function dimensionStrokes(g: Geometry): Stroke[] {
+function dimensionStrokes(entity: DimensionEntity, g: Geometry, doc: CadDocument): Stroke[] {
   return [
-    ...mainStrokes(g),
+    ...mainStrokes(entity, g, doc),
     ...(g.ext1Start && g.ext1End ? [{ kind: 'segment' as const, p1: g.ext1Start, p2: g.ext1End }] : []),
     ...(g.ext2Start && g.ext2End ? [{ kind: 'segment' as const, p1: g.ext2Start, p2: g.ext2End }] : []),
     // The dimension line continued to its value, arrow tails and leaders (maal-tekst-udenfor-01).
@@ -56,7 +58,7 @@ function strokeParameter(stroke: Stroke, point: Point2D): number {
 
 /** One projection and gap-width definition for both crossing detection and all renderers. */
 export function dimensionStrokeBreaks(entity: DimensionEntity, g: Geometry, doc: CadDocument): StrokeBreaks[] {
-  const strokes = dimensionStrokes(g);
+  const strokes = dimensionStrokes(entity, g, doc);
   const centers = strokes.map(() => [] as number[]);
   for (const point of entity.breaks ?? []) {
     const hits = strokes.map((s, i) => ({ i, ...s.kind === 'segment' ? closestPointOnSegment(point, s.p1, s.p2) : closestPointOnArc(point, s) }));
@@ -86,7 +88,7 @@ export function breakDimensionsAtCrossings(doc: CadDocument, onlyIds?: ReadonlyS
   const obstacles = visible.map((entity) => {
     const geometry = entity.type === 'dimension' ? computeDimensionGeometry(entity, doc) : undefined;
     const cuts = geometry && entity.type === 'dimension' ? dimensionStrokeBreaks(entity, geometry, doc) : undefined;
-    return { entity, geometry, cuts, mainCount: geometry ? mainStrokes(geometry).length : 0,
+    return { entity, geometry, cuts, mainCount: geometry && entity.type === 'dimension' ? mainStrokes(entity, geometry, doc).length : 0,
       curves: cuts ? cuts.map((cut) => cut.stroke) : entityToPrimitives(entity, doc) };
   });
   const eligible = new Set(visible.filter((e) => e.type === 'dimension' && !isEntityLocked(e, doc) && (!onlyIds || onlyIds.has(e.id))).map((e) => e.id));

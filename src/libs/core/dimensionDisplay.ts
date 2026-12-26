@@ -1,7 +1,6 @@
 import { closestPointOnSegment, dist, type Point2D } from '@geom/index';
-import { computeDimensionGeometry, resolveDimStyle, type ComputedDimension } from './entityOps';
+import { buildInspectionFrameLayout, computeDimensionGeometry, resolveDimStyle, type ComputedDimension } from './entityOps';
 import type { CadDocument, DimensionEntity } from './types';
-import { estimateTextWidth } from './textMetrics';
 
 // What a dimension looks like, drawn once for every output: the canvas, the plot preview, the PDF
 // (plot, print and tiled print) and the SVG all take their strokes from here, so a sheet shows
@@ -100,11 +99,6 @@ export interface DimensionInspectionFrame {
   angle: number;
 }
 
-/** Width of dimension lettering for layout, the same estimate as wrapDimLabel (TEXT_CHAR_WIDTH × height per character). */
-function letteringWidth(text: string, fontHeight: number): number {
-  return estimateTextWidth(text, fontHeight);
-}
-
 /**
  * DIMINSPECT: the inspection frame [ label | value | rate ] around the dimension value, in the
  * dimension text's own frame. One width estimate for every output, so the frame is the same on
@@ -114,56 +108,10 @@ export function dimensionInspectionFrame(
   dim: DimensionEntity,
   g: ComputedDimension,
   doc: CadDocument,
+  measureWidth?: (text: string, height: number) => number,
 ): DimensionInspectionFrame | null {
-  const measure = letteringWidth;
   if (!dim.inspection) return null;
   // Capitals of the label and rate are the dimension text height, as the value's.
   const f = dimensionTextHeight(dim, doc);
-  const o = g.textPoint;
-  if (!(f > 1e-9) || !Number.isFinite(o.x) || !Number.isFinite(o.y)) return null;
-  const { shape, label, rate } = dim.inspection;
-  const pad = f * 0.4;
-  const valueHalf = measure(g.label, f) / 2 + pad;
-  const labelW = label ? measure(label, f) + pad * 2 : 0;
-  const rateW = rate ? measure(rate, f) + pad * 2 : 0;
-  // Local frame: x along the text, y up. The frame stands just above the dimension line; the value's baseline is
-  // 0.35 × height above it (computeDimensionTextPos), and the frame leaves the same space above its capitals.
-  const bottom = f * 0.03;
-  const textBottom = f * 0.35;
-  const top = textBottom + f + (textBottom - bottom);
-  const h = top - bottom;
-  const cy = (top + bottom) / 2;
-  const left = -valueHalf - labelW;
-  const right = valueHalf + rateW;
-  const c = Math.cos(g.textAngle);
-  const s = Math.sin(g.textAngle);
-  const W = (x: number, y: number): Point2D => ({ x: o.x + x * c - y * s, y: o.y + x * s + y * c });
-  const outline: Point2D[] = [W(left, top), W(right, top)];
-  if (shape === 'round') {
-    const steps = 12;
-    for (let i = 1; i <= steps; i++) {
-      const a = Math.PI / 2 - (Math.PI * i) / steps;
-      outline.push(W(right + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
-    }
-    outline.push(W(left, bottom));
-    for (let i = 1; i <= steps; i++) {
-      const a = -Math.PI / 2 - (Math.PI * i) / steps;
-      outline.push(W(left + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
-    }
-  } else {
-    outline.push(W(right + h / 2, cy), W(right, bottom), W(left, bottom), W(left - h / 2, cy), W(left, top));
-  }
-  const strokes: Point2D[][] = [outline];
-  const texts: DimensionInspectionFrame['texts'] = [];
-  // Baseline of label and rate: their lettering stands on `textBottom` like the value's.
-  const baseline = textBottom;
-  if (label) {
-    strokes.push([W(-valueHalf, top), W(-valueHalf, bottom)]);
-    texts.push({ text: label, pos: W(-valueHalf - labelW / 2, baseline) });
-  }
-  if (rate) {
-    strokes.push([W(valueHalf, top), W(valueHalf, bottom)]);
-    texts.push({ text: rate, pos: W(valueHalf + rateW / 2, baseline) });
-  }
-  return { strokes, texts, fontHeight: f, angle: g.textAngle };
+  return buildInspectionFrameLayout(dim.inspection, g.label, g.textPoint, g.textAngle, f, measureWidth);
 }

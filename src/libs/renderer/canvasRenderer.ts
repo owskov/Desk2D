@@ -99,7 +99,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -2550,13 +2550,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';
@@ -3347,24 +3347,27 @@ function drawEntity(
         for (const branch of entity.extraLeaders) drawBranch(branch);
       }
       if (entity.text && entity.points.length > 0) {
-        // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
+        // Capitals of the text height, centred on the last point, 0.4 × height clear of the leader (as PDF, SVG and DXF).
         // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+        // A leader pointing left ends its text at the landing (radiusmaal-fri-luft-01).
         const placed = leaderTextPlacement(entity);
         const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
         const rot = placed?.rotation ?? 0;
+        const align = placed?.align ?? 'left';
         const capPx = entity.textHeight * zoom;
         const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
         const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rot === 0) {
-          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', align);
         } else {
           ctx.save();
           ctx.translate(at.x, at.y);
           ctx.rotate(-rot);
-          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', align);
           ctx.restore();
         }
+
       }
       break;
     }

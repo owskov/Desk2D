@@ -31,6 +31,7 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   dimensionLinePieces,
   getToleranceDisplayRows,
@@ -653,7 +654,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     if (dimArc) {
       for (const arc of dimArc.arcs) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     } else if (g.jogPath && g.jogPath.length >= 2) {
-      writePolyline(layerIdx, g.jogPath, false);
+      for (const [a, z] of joggedDimensionSegments(e, g, doc)) writeLine(layerIdx, a, z);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
       for (const [a, b] of g.extraLines ?? []) writeLine(layerIdx, a, b);
@@ -919,7 +920,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         if (e.text && e.points.length > 0) {
           const leaderText = leaderTextPlacement(e);
-          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation, leaderText.align);
+
         }
         break;
       }
@@ -1248,7 +1250,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     curColorAci = ad.colorAci;
     curLtypeIdx = ad.ltypeIdx;
     try {
-      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc));
+      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc, true));
     } finally {
       curColorAci = savedColor;
       curLtypeIdx = savedLtype;

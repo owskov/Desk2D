@@ -60,6 +60,7 @@ import {
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   plotPointMarkSizeMm,
@@ -101,6 +102,7 @@ import {
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import { truncateTextByWidth } from '@cam/nestSheetTitle';
 import {
+  leaderTextOrigin,
   CJK_PDF_FACE_EM,
   HELVETICA_CAP_EM,
   MTEXT_STACK_BAR,
@@ -111,7 +113,6 @@ import {
   TABLE_TITLE_ROW,
   TABLE_TITLE_SCALE,
   TEXT_LINE_PITCH,
-  leaderTextOrigin,
   mtextLinePitch,
   tableTextBaseline,
 } from '@core/textMetrics';
@@ -2303,7 +2304,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        stroke(g.jogPath);
+        for (const seg of joggedDimensionSegments(entity, g, doc)) stroke(seg);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
         for (const segment of g.extraLines ?? []) stroke(segment);
@@ -2426,7 +2427,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (entity.text && entity.points.length > 0) {
         const leaderText = leaderTextPlacement(entity);
-        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
+        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation, leaderText.align);
+
       }
       break;
     }

@@ -144,6 +144,7 @@ import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   estimateTextWidth,
+  leaderPointsLeft,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
   mtextLinePitch,
@@ -324,6 +325,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...(entity.assocRef1 ? { assocRef1: { ...entity.assocRef1 } } : {}),
         ...(entity.assocRef2 ? { assocRef2: { ...entity.assocRef2 } } : {}),
         ...(entity.assocRef3 ? { assocRef3: { ...entity.assocRef3 } } : {}),
+        ...(entity.arcExtent ? { arcExtent: { ...entity.arcExtent } } : {}),
       };
     case 'arctext':
       return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
@@ -1199,7 +1201,7 @@ export function clipEntitiesToPolygon(
         }
         const leaderText = e.text ? leaderTextPlacement(e) : null;
         if (leaderText) {
-          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, 'left');
+          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, leaderText.align);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1209,7 +1211,7 @@ export function clipEntitiesToPolygon(
               text: clipped.text,
               height: e.textHeight,
               rotation: leaderText.rotation,
-              align: 'left',
+              align: clipped.trimmed ? 'left' : leaderText.align,
             });
           }
         }
@@ -2479,19 +2481,86 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   const tj = along(jog);
   const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
   const span = r - tj;
+  const absSpan = Math.abs(span);
+  if (!(absSpan > 1e-9)) return undefined;
   const dir = span < 0 ? -1 : 1;
   const inline = Math.abs(vj) < arrowWorld * 0.5;
-  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
-  const lo = Math.min(tj, r) + half;
-  const hi = Math.max(tj, r) - half;
-  const tm = Math.max(lo, Math.min(hi, along(textPos)));
+  // Always keep a non-zero radial stub at both rim and override-center ends so the arrowhead leg never collapses.
+  const minStub = Math.min(absSpan * 0.2, Math.max(arrowWorld * 1.5, 1e-3));
+  const maxHalf = Math.max(0, absSpan * 0.5 - minStub);
+  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, maxHalf);
+  const lo = Math.min(tj, r) + half + minStub;
+  const hi = Math.max(tj, r) - half - minStub;
+  const tm = lo <= hi ? Math.max(lo, Math.min(hi, along(textPos))) : (tj + r) * 0.5;
 
   const path = [at(r, 0), at(tm + dir * half, 0)];
-  if (inline) {
+  if (inline && half > 1e-6) {
     path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
   }
   path.push(at(tm - dir * half, vj), { x: jog.x, y: jog.y });
   return path;
+}
+
+/** Axis-aligned clearance box (polygon + bounds) around a horizontal radial/jogged dimension label. */
+function joggedLabelClearanceBox(
+  label: string,
+  textPos: Point2D,
+  ds: DimStyle,
+  sc: number,
+): { minX: number; minY: number; maxX: number; maxY: number; poly: Point2D[]; center: Point2D } {
+  const th = Math.max(1e-6, ds.textHeight * sc);
+  const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+  const rows = wrapDimLabel(label, wrapW, th);
+  const maxW = Math.max(th, ...rows.map((row) => estimateTextWidth(row, th)));
+  const halfW = maxW * 0.5;
+  const pad = th * 0.35;
+  const baseY = textPos.y + th * 0.35;
+  const minX = textPos.x - halfW - pad;
+  const maxX = textPos.x + halfW + pad;
+  const minY = baseY - th * TEXT_DESCENT - pad;
+  const maxY = baseY + (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT + pad;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    poly: [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ],
+    center: { x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 },
+  };
+}
+
+/**
+ * Visible segments of a DIMJOGGED path, clipped cleanly outside the label clearance box so
+ * the jogged line never draws through the radius text (shared by Canvas, PDF, SVG, DXF, DWG).
+ */
+export function joggedDimensionSegments(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  doc: CadDocument,
+): Array<[Point2D, Point2D]> {
+  if (!g.jogPath || g.jogPath.length < 2) return [];
+  const ds = resolveDimStyle(dim, doc);
+  const sc = dim.dimScale ?? ds.scale ?? 1;
+  const box = joggedLabelClearanceBox(g.label, g.textPoint, ds, sc);
+  const out: Array<[Point2D, Point2D]> = [];
+  for (let i = 1; i < g.jogPath.length; i++) {
+    const a = g.jogPath[i - 1];
+    const b = g.jogPath[i];
+    if (dist(a, b) <= 1e-9) continue;
+    const [inside] = clipSegmentToPolygons(a, b, [box.poly]);
+    if (!inside) {
+      out.push([a, b]);
+    } else {
+      if (dist(a, inside.p1) > 1e-6) out.push([a, inside.p1]);
+      if (dist(inside.p2, b) > 1e-6) out.push([inside.p2, b]);
+    }
+  }
+  return out;
 }
 
 function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
@@ -3138,12 +3207,13 @@ export function computeDimensionGeometry(
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
+    const textOutside = dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r;
     // The label sits above textPos. A downward leader must stop above the
     // lettering, otherwise it runs through its own diameter value.
     let leaderEnd: Point2D | undefined;
     // Manual radial and diametric annotations also need a visible path from
     // the arrow to an external label. No change to measured points or file flags.
-    if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
+    if ((showRadialLeader || dim.diameterLeader) && textOutside) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
       // Capitals reach 0.35 + 1.0 h above textPos; rows stack upward at the multiline pitch.
@@ -3157,6 +3227,49 @@ export function computeDimensionGeometry(
       { angle: ang, off: ds.suppressExt1 },
       ...(dim.dimType === 'diameter' ? [{ angle: ang + Math.PI, off: ds.suppressExt2 }] : []),
     ]);
+    // When DIMJOGGED text is placed outside the rim, beyond the override center, or off to the side,
+    // connect it cleanly to the jogged path and stop at the outer edge of the label clearance box.
+    let jogLeaderStart: Point2D | undefined;
+    let jogLeaderEnd: Point2D | undefined;
+    if (showRadialLeader && dim.dimType === 'jogged' && jogPath && jogPath.length >= 2 && dim.jogPoint && r > 1e-6) {
+      const box = joggedLabelClearanceBox(label, dim.textPos, ds, sc);
+      const th = ds.textHeight * sc;
+      let intersectsBox = false;
+      let nearestPt = jogPath[0];
+      let nearestDist = Infinity;
+      for (let i = 1; i < jogPath.length; i++) {
+        if (segmentIntersectsRect(jogPath[i - 1], jogPath[i], box.minX, box.minY, box.maxX, box.maxY)) {
+          intersectsBox = true;
+          break;
+        }
+        const proj = closestPointOnSegment(box.center, jogPath[i - 1], jogPath[i]);
+        if (proj.dist < nearestDist) {
+          nearestDist = proj.dist;
+          nearestPt = proj.point;
+        }
+      }
+      if (!intersectsBox) {
+        const u = unitDir(dim.p1, dim.p2);
+        const alongText = (dim.textPos.x - dim.p1.x) * u.x + (dim.textPos.y - dim.p1.y) * u.y;
+        const alongJog = (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y;
+        const loAlong = Math.min(r, alongJog);
+        const hiAlong = Math.max(r, alongJog);
+        const anchor =
+          alongText > hiAlong
+            ? (r >= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+            : alongText < loAlong
+              ? (r <= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+              : nearestPt;
+        const [inside] = clipSegmentToPolygons(anchor, box.center, [box.poly]);
+        const endPt = inside ? inside.p1 : undefined;
+        // Connect whenever detached outside the clearance box by at least 0.35 × textHeight (or beyond either end).
+        const farEnough = endPt && (dist(anchor, endPt) > th * 0.35 || alongText > hiAlong || alongText < loAlong);
+        if (farEnough && dist(anchor, endPt) > 1e-4) {
+          jogLeaderStart = anchor;
+          jogLeaderEnd = endPt;
+        }
+      }
+    }
     return {
       value: val,
       label,
@@ -3164,7 +3277,11 @@ export function computeDimensionGeometry(
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
-      ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
+      ...(jogLeaderStart && jogLeaderEnd
+        ? { ext1Start: jogLeaderStart, ext1End: jogLeaderEnd }
+        : leaderEnd
+          ? { ext1Start: dEnd, ext1End: leaderEnd }
+          : {}),
       ...(jogPath ? { jogPath } : {}),
       ...(arcExtensions ? { arcExtensions } : {}),
     };
@@ -3231,6 +3348,19 @@ export function computeDimensionGeometry(
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
+    const th = ds.textHeight * sc;
+    const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+    const rows = wrapDimLabel(label, wrapW, th);
+    const halfW = Math.max(th * 0.5, ...rows.map((row) => estimateTextWidth(row, th) * 0.5));
+    const asc = (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT;
+    const desc = th * TEXT_DESCENT;
+    const pad = th * 0.35;
+    // Convex support offset of the horizontal label box along outward radial unit vector at midA:
+    // equals 0.65 * th on top arcs (midA = 90°) and pushes side/bottom labels strictly clear of dimR.
+    const radialOffset = Math.max(
+      th * 0.65,
+      halfW * 1.15 * Math.abs(Math.cos(midA)) + (Math.sin(midA) >= 0 ? desc : asc) * Math.abs(Math.sin(midA)) + pad,
+    );
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -3241,7 +3371,7 @@ export function computeDimensionGeometry(
       ext1End: polarPoint(dim.p1, dimR + extExt, a1),
       ext2Start: dim.p3,
       ext2End: polarPoint(dim.p1, dimR + extExt, a2),
-      textPoint: moved?.textPoint ?? polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
+      textPoint: moved?.textPoint ?? polarPoint(dim.p1, dimR + radialOffset, midA),
       textAngle: 0,
       arc: { center: dim.p1, radius: dimR, startAngle: a1, endAngle: a2 },
       ...(moved?.extraLines ? { extraLines: moved.extraLines } : {}),
@@ -3290,9 +3420,16 @@ export function computeDimensionArrowheads(
   if (dim.dimType === 'radius' || dim.dimType === 'jogged') {
     // Radius & jogged dimensions place ONE arrowhead on the circle rim (never at the circle center!)
     if (g.jogPath && g.jogPath.length >= 2) {
-      const span = Math.abs(dist(dim.p1, dim.p2) - ((dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * unitDir(dim.p1, dim.p2).x + (dim.jogPoint.y - dim.p1.y) * unitDir(dim.p1, dim.p2).y : 0)));
-      const sz = Math.min(arrSize, Math.max(1e-3, span * 0.4));
-      return [make(g.jogPath[0], angleBetweenPoints(g.jogPath[0], g.jogPath[1]), sz)];
+      const r = dist(dim.p1, dim.p2);
+      if (r <= 1e-9) return [];
+      const u = unitDir(dim.p1, dim.p2);
+      const tj = dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y : 0;
+      const span = r - tj;
+      const rimAng = angleBetweenPoints(dim.p1, dim.p2);
+      // Always align arrowhead along the true radial axis (never degenerate when jogPath[0]≈jogPath[1]).
+      const dir = span >= 0 ? rimAng + Math.PI : rimAng;
+      const sz = Math.min(arrSize, Math.max(1e-3, Math.abs(span) * 0.45));
+      return [make(g.jogPath[0], dir, sz)];
     }
     if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
     return [make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart))];
@@ -3388,23 +3525,113 @@ export function computeDimensionTicks(
  * Compute world-space dimension text baseline offset perpendicular to the dimension line (`th * 0.35`),
  * so exported & exploded dimension text sits cleanly above the line without being struck through.
  */
+export interface InspectionFrameLayout {
+  strokes: Point2D[][];
+  texts: Array<{ text: string; pos: Point2D }>;
+  fontHeight: number;
+  angle: number;
+}
+
+/**
+ * Conservative proportional width in drawing units (in multiples of cap height) matching Helvetica/Arial/Segoe UI
+ * so DIMINSPECT compartments stay identical across screen, PDF, SVG, and BBox while keeping dividers clear of
+ * wide glyphs like `%`, `M`, `W`, `Ø`, and uppercase labels.
+ */
+function inspectionLetteringWidth(text: string, fontHeight: number): number {
+  let w = 0;
+  for (const ch of text) {
+    if (ch === '%' || ch === 'W' || ch === 'M' || ch === '@' || ch === 'Ø' || ch === '⌀') w += 1.32;
+    else if (ch >= 'A' && ch <= 'Z') w += 0.96;
+    else if (ch >= '0' && ch <= '9') w += 0.8;
+    else if (ch === '.' || ch === ',' || ch === ':' || ch === ';' || ch === '!' || ch === 'i' || ch === 'l' || ch === 'I' || ch === ' ') w += 0.44;
+    else w += 0.85;
+  }
+  return Math.max(estimateTextWidth(text, fontHeight), w * fontHeight);
+}
+
+/**
+ * Shared DIMINSPECT frame geometry `[ label | value | rate ]` in the dimension text's own frame.
+ * Used by both `dimensionInspectionFrame` (screen/PDF/SVG) and `entityBBox` so extents match drawn strokes.
+ */
+export function buildInspectionFrameLayout(
+  inspection: NonNullable<DimensionEntity['inspection']>,
+  valueLabel: string,
+  textPoint: Point2D,
+  textAngle: number,
+  fontHeight: number,
+  measureWidth: (text: string, height: number) => number = inspectionLetteringWidth,
+): InspectionFrameLayout | null {
+  const f = fontHeight;
+  if (!(f > 1e-9) || !Number.isFinite(textPoint.x) || !Number.isFinite(textPoint.y)) return null;
+  const { shape, label, rate } = inspection;
+  const pad = f * 0.4;
+  const valueHalf = measureWidth(valueLabel, f) / 2 + pad;
+  const labelW = label ? measureWidth(label, f) + pad * 2 : 0;
+  const rateW = rate ? measureWidth(rate, f) + pad * 2 : 0;
+  const bottom = f * 0.03;
+  const textBottom = f * 0.35;
+  const top = textBottom + f + (textBottom - bottom);
+  const h = top - bottom;
+  const cy = (top + bottom) / 2;
+  const left = -valueHalf - labelW;
+  const right = valueHalf + rateW;
+  const c = Math.cos(textAngle);
+  const s = Math.sin(textAngle);
+  const W = (x: number, y: number): Point2D => ({
+    x: textPoint.x + x * c - y * s,
+    y: textPoint.y + x * s + y * c,
+  });
+  const outline: Point2D[] = [W(left, top), W(right, top)];
+  if (shape === 'round') {
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const a = Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(right + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+    outline.push(W(left, bottom));
+    for (let i = 1; i <= steps; i++) {
+      const a = -Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(left + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+  } else {
+    outline.push(W(right + h / 2, cy), W(right, bottom), W(left, bottom), W(left - h / 2, cy), W(left, top));
+  }
+  const strokes: Point2D[][] = [outline];
+  const texts: InspectionFrameLayout['texts'] = [];
+  const baseline = textBottom;
+  if (label) {
+    strokes.push([W(-valueHalf, top), W(-valueHalf, bottom)]);
+    texts.push({ text: label, pos: W(-valueHalf - labelW / 2, baseline) });
+  }
+  if (rate) {
+    strokes.push([W(valueHalf, top), W(valueHalf, bottom)]);
+    texts.push({ text: rate, pos: W(valueHalf + rateW / 2, baseline) });
+  }
+  return { strokes, texts, fontHeight: f, angle: textAngle };
+}
+
 export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
   if (g.arc) return g.textPoint;
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
 }
 
 /**
- * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
- * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
+ * Where a leader's text starts, how it is turned (tekst-i-drejet-ucs-01) and to which side it is aligned: a little
+ * after the last point along the text direction, or right-aligned a little before it when the leader points left
+ * (radiusmaal-fri-luft-02 C). A leader without a text direction gives exactly the horizontal placement used before.
  */
-export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>): { position: Point2D; rotation: number } | null {
+export function leaderTextPlacement(
+  e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>,
+): { position: Point2D; rotation: number; align: 'left' | 'right' } | null {
   const last = e.points[e.points.length - 1];
   if (!last) return null;
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  const left = leaderPointsLeft(e.points, rot);
+  const align = left ? 'right' : 'left';
   // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
-  const origin = leaderTextOrigin(last, e.textHeight);
-  if (rot === 0) return { position: origin, rotation: 0 };
-  return { position: rotatePoint(origin, last, rot), rotation: rot };
+  const origin = leaderTextOrigin(last, e.textHeight, left);
+  if (rot === 0) return { position: origin, rotation: 0, align };
+  return { position: rotatePoint(origin, last, rot), rotation: rot, align };
 }
 
 /**
@@ -3414,15 +3641,18 @@ export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight
 export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number): Point2D[] | null {
   const last = e.points[e.points.length - 1];
   if (!e.text || !last) return null;
-  const at = leaderTextOrigin(last, th);
-  const w = Math.max(th, estimateTextWidth(e.text, th));
-  const box = [
-    { x: last.x, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-    { x: last.x, y: at.y + th * TEXT_ASCENT },
-  ];
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  const left = leaderPointsLeft(e.points, rot);
+  const at = leaderTextOrigin(last, th, left);
+  const w = Math.max(th, estimateTextWidth(e.text, th));
+  // From the last point to the far end of the text, on the side the text is aligned to.
+  const [x0, x1] = left ? [at.x - w, last.x] : [last.x, at.x + w];
+  const box = [
+    { x: x0, y: at.y - th * TEXT_DESCENT },
+    { x: x1, y: at.y - th * TEXT_DESCENT },
+    { x: x1, y: at.y + th * TEXT_ASCENT },
+    { x: x0, y: at.y + th * TEXT_ASCENT },
+  ];
   return rot === 0 ? box : box.map((p) => rotatePoint(p, last, rot));
 }
 
@@ -4500,21 +4730,22 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const ds = resolveDimStyle(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = Math.max(0.1, ds.textHeight * sc);
-      const g = computeDimensionGeometry(entity, doc);
+      const g = computeDimensionGeometry(entity, doc, true);
       const tpos = computeDimensionTextPos(g, th);
       const tw = Math.max(th, estimateTextWidth(g.label, th));
       const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
-      const pts: Point2D[] = [
-        entity.p1,
-        entity.p2,
-        entity.textPos,
-        g.dimLineStart,
-        g.dimLineEnd,
-        g.textPoint,
-        ...textCorners,
-      ];
-      if (entity.p3) pts.push(entity.p3);
-      if (g.jogPath) pts.push(...g.jogPath);
+      // Follow only drawn geometry — never raw construction centers (p1 on DIMJOGGED/DIMARC) or undrawn ray tips (p2/p3 on angular).
+      const pts: Point2D[] = [g.textPoint, ...textCorners];
+      if (g.jogPath && g.jogPath.length >= 2) {
+        pts.push(...g.jogPath);
+      } else if (g.arc) {
+        const ab = bboxFromArc({ ...g.arc, clockwise: false });
+        if (isBBoxValid(ab)) {
+          pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      } else {
+        pts.push(g.dimLineStart, g.dimLineEnd);
+      }
       for (const [a, b] of g.extraLines ?? []) pts.push(a, b);
       if (g.ext1Start) pts.push(g.ext1Start);
       if (g.ext1End) pts.push(g.ext1End);
@@ -4522,12 +4753,14 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (g.ext2End) pts.push(g.ext2End);
       for (const arc of g.arcExtensions ?? []) {
         const ab = bboxFromArc({ ...arc, clockwise: false });
-        if (isBBoxValid(ab)) pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
-      }
-      if (g.arc) {
-        const ab = bboxFromArc({ ...g.arc, clockwise: false });
         if (isBBoxValid(ab)) {
           pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      }
+      if (entity.inspection) {
+        const insp = buildInspectionFrameLayout(entity.inspection, g.label, g.textPoint, g.textAngle, th);
+        if (insp) {
+          for (const stroke of insp.strokes) pts.push(...stroke);
         }
       }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -4550,17 +4783,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th));
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the same box, turned about the last point.
-        if (turned) pts.push(...turned);
-        else pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
-        );
+        // The text box as it is drawn (leaderTextCorners): beside the last point, turned with a rotated UCS.
+        pts.push(...(leaderTextCorners(entity, th) ?? []));
       }
       return bboxFromPoints(pts);
     }
@@ -4902,6 +5127,15 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
         for (let i = 0; i < branch.length - 1; i++) {
           best = Math.min(best, distPointToSegment(p, branch[i], branch[i + 1]));
+        }
+      }
+      if (entity.text && entity.points.length > 0) {
+        const th = Math.max(0.1, entity.textHeight || 2.5);
+        // The text box as it is drawn, on its side of the last point and turned with a rotated UCS.
+        const corners = leaderTextCorners(entity, th);
+        if (corners) {
+          if (pointInPolygon(p, corners)) best = 0;
+          for (let i = 0; i < 4; i++) best = Math.min(best, distPointToSegment(p, corners[i], corners[(i + 1) % 4]));
         }
       }
       return best;
@@ -5703,14 +5937,9 @@ export function entityMatchesBox(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const tip = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th));
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the turned box, as it is drawn.
-        if (turned ? loopsIntersectRect([turned], box) : bboxIntersects(box, tb)) return true;
+        const corners = leaderTextCorners(entity, th);
+        if (corners && loopsIntersectRect([corners], box)) return true;
       }
       return false;
     }
@@ -8031,18 +8260,14 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
 
   if (entity.type === 'dimension') {
     const ds = resolveDimStyle(entity, doc);
-    const g = computeDimensionGeometry(entity, doc);
+    const g = computeDimensionGeometry(entity, doc, true);
     const sc = entity.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
     const out: CadEntity[] = [];
     if (g.jogPath && g.jogPath.length >= 2) {
-      out.push({
-        ...style,
-        id: createId(),
-        type: 'polyline',
-        vertices: g.jogPath.map((p) => ({ x: p.x, y: p.y })),
-        closed: false,
-      } as PolylineEntity);
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        out.push({ ...style, id: createId(), type: 'line', p1: a, p2: b });
+      }
     } else if (g.arc) {
       out.push({
         ...style,
@@ -8143,7 +8368,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         text: entity.text,
         height: entity.textHeight,
         rotation: leaderText.rotation,
-        align: 'left',
+        align: leaderText.align,
       });
     }
     return out;

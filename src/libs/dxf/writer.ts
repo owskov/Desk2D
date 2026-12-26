@@ -64,6 +64,7 @@ import {
   collectModelOnlyBlockNames,
   blockDimensionMeasurement,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
@@ -1417,20 +1418,13 @@ function emitDimensionPrimitives(
 ): void {
   const isClipped = activeClips.length > 0;
   const ds = resolveDimStyle(e, doc);
-  const g = computeDimensionGeometry(e, doc);
+  const g = computeDimensionGeometry(e, doc, true);
   const sc = e.dimScale ?? ds.scale ?? 1;
   const th = ds.textHeight * sc;
   const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc) : undefined;
   if (g.jogPath && g.jogPath.length >= 2) {
-    if (isClipped) {
-      emitClippedPath(b, e, g.jogPath, false, activeClips, ownerHandle, inPaperSpace);
-    } else {
-      b.pair(0, 'LWPOLYLINE');
-      writeCommonProps(b, e, ownerHandle, inPaperSpace);
-      b.pair(100, 'AcDbPolyline');
-      b.pair(90, g.jogPath.length);
-      b.pair(70, 0);
-      for (const p of g.jogPath) { b.pair(10, p.x); b.pair(20, p.y); }
+    for (const [a, z] of joggedDimensionSegments(e, g, doc)) {
+      emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
     }
   } else if (g.arc) {
     if (isClipped && !dimArc) {
@@ -2382,7 +2376,8 @@ function* writeEntity(
       }
       const leaderText = e.text ? leaderTextPlacement(e) : null;
       if (leaderText) {
-        emitDxfText(b, e, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), leaderText.rotation, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), leaderText.rotation, activeClips, ownerHandle, leaderText.align, inPaperSpace);
+
       }
       break;
     }
