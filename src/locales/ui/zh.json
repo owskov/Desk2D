@@ -10995,5 +10995,9 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
   "1 marking object on layer {v1} is left out": "已忽略图层 {v1} 上的 1 个标记对象",
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
-  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。"
+  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
+  "Sketch dimensions not in export": "草图尺寸未包含在导出中",
+  "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "每个草图尺寸都是图纸标注，因此 PDF、DXF 和 DWG 都会显示。",
+  "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 个草图尺寸只在屏幕上显示，不会包含在 PDF、DXF 和 DWG 中。",
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} 个草图尺寸只在屏幕上显示，不会包含在 PDF、DXF 和 DWG 中。"
 }

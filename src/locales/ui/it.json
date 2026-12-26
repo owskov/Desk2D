@@ -10927,5 +10927,9 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocchi non possono essere tagliati direttamente — esplodili (EXPLODE) o seleziona contorni sciolti.",
   "1 marking object on layer {v1} is left out": "1 oggetto di marcatura sul layer {v1} viene escluso",
   "{v0} marking objects on layer {v1} are left out": "{v0} oggetti di marcatura sul layer {v1} vengono esclusi",
-  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla)."
+  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
+  "Sketch dimensions not in export": "Quote di schizzo escluse dall'esportazione",
+  "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Ogni quota di schizzo è una quota del disegno, quindi PDF, DXF e DWG la mostrano.",
+  "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 quota di schizzo appare solo a schermo ed è esclusa da PDF, DXF e DWG.",
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} quote di schizzo appaiono solo a schermo e sono escluse da PDF, DXF e DWG."
 }

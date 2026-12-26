@@ -10927,5 +10927,9 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocs ne peuvent pas être découpés directement — décomposez-les (EXPLODE) ou sélectionnez des contours libres.",
   "1 marking object on layer {v1} is left out": "1 objet de marquage sur le calque {v1} est exclu",
   "{v0} marking objects on layer {v1} are left out": "{v0} objets de marquage sur le calque {v1} sont exclus",
-  "{v0} (select only marking to cut it).": "{v0} (sélectionnez uniquement le marquage pour le découper)."
+  "{v0} (select only marking to cut it).": "{v0} (sélectionnez uniquement le marquage pour le découper).",
+  "Sketch dimensions not in export": "Cotes d'esquisse absentes de l'export",
+  "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Chaque cote d'esquisse est une cote du dessin : PDF, DXF et DWG l'affichent.",
+  "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 cote d'esquisse n'apparaît qu'à l'écran et manque dans PDF, DXF et DWG.",
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} cotes d'esquisse n'apparaissent qu'à l'écran et manquent dans PDF, DXF et DWG."
 }

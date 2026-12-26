@@ -10927,5 +10927,9 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.",
   "1 marking object on layer {v1} is left out": "1 marking object on layer {v1} is left out",
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
-  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it)."
+  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
+  "Sketch dimensions not in export": "Sketch dimensions not in export",
+  "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.",
+  "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.",
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG."
 }

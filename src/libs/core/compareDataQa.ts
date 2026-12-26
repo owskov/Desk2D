@@ -6,7 +6,7 @@
  * compared objects, and picking the most likely revision to compare against.
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
+import type { CadDocument, CadEntity, InsertEntity, ParametricConstraint, TableEntity } from './types';
 import { createBlockTally, type NestedBlockCopy } from './blockTally';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
 import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
@@ -197,7 +197,7 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks' | 'sheetViewports';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims';
 export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
@@ -294,6 +294,17 @@ export function findZDriftEntityIds(doc: CadDocument): string[] {
 export function openEndsMatter(doc: CadDocument): boolean {
   const cutLayers = new Set(doc.layers.filter((l) => hasCutWord(l.name)).map((l) => l.name.toLowerCase()));
   return doc.entities.some((e) => e.nestCopy?.role === 'part' || (cutLayers.size > 0 && cutLayers.has(e.layer.toLowerCase())));
+}
+
+/**
+ * The dimensional constraints that only show on screen: no dimension of the drawing shows them, so PDF, DXF and DWG
+ * leave them out. A sketch dimension (SKETCHDIM) links its constraint to a real dimension by `dimensionId`.
+ */
+export function unexportedSketchDimensions(doc: CadDocument): ParametricConstraint[] {
+  const list = doc.constraints ?? [];
+  if (!list.some((c) => c.category === 'dimensional')) return [];
+  const dims = new Set(doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id));
+  return list.filter((c) => c.category === 'dimensional' && !(c.dimensionId && dims.has(c.dimensionId)));
 }
 
 /**
@@ -449,6 +460,24 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       entityIds: hiddenIds,
       points: [],
     },
+    (() => {
+      // Dimensional constraints (DCHORIZ, DCVERT, DCDISTANCE, DCRADIUS, DCANGLE, Auto-Dim) only show as badges on
+      // screen. Without a linked dimension (as SKETCHDIM makes) PDF, DXF and DWG leave them out (skitsemaal-eksport-01).
+      const lost = unexportedSketchDimensions(doc);
+      const ids = [...new Set(lost.flatMap((c) => c.entityIds))].filter((id) => doc.entities.some((e) => e.id === id));
+      return {
+        key: 'unexportedSketchDims' as const,
+        title: trUi('Sketch dimensions not in export', lang),
+        explanation: lost.length === 0
+          ? trUi('Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.', lang)
+          : lost.length === 1
+            ? trUi('1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.', lang)
+            : trFmt('{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.', { count: lost.length }, lang),
+        count: lost.length,
+        entityIds: ids,
+        points: [],
+      };
+    })(),
     (() => {
       const badSheets: string[] = [];
       let badCount = 0;
