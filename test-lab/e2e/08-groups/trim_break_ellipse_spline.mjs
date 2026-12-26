@@ -289,7 +289,7 @@ export default {
       // 3c. STRETCH an arc end whose next wall is locked: the hatch cannot follow, keeps its shape and says so
       await recordStep(
         'STRETCH rounded-corner arc end next to a locked wall keeps the HATCH and reports it (mouse)',
-        'Open plate with rounded corner (right wall on a locked layer), HATCH (50,30) by mouse, STRETCH window around arc end (100,50), move (+10,0)',
+        'Open plate with rounded corner (right wall on a locked layer), HATCH (50,30) by mouse, STRETCH mouse window around arc end (100,50), typed move (100,50) to (110,50)',
         'Arc end moves to (110,50), locked wall and HATCH stay exactly as before, history says the hatch kept its shape, Undo/Redo exact',
         async () => {
           const lockedLayer = { name: 'LOCKED_WALL', color: '#888888', colorAci: 8, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: true, frozen: false, printable: true };
@@ -315,8 +315,9 @@ export default {
           await submitCli(page, 'STRETCH');
           await click(95, 45);
           await click(105, 55);
-          await click(100, 50);
-          await click(110, 50);
+          // Typed points: (110,50) is empty space, so a mouse click there would not snap exactly
+          await submitCli(page, '100,50');
+          await submitCli(page, '110,50');
           const after = (await getActiveDoc(page)).entities;
           const a = after.find((e) => e.id === 'pa');
           assert(dist(arcEnds(a).start, { x: 110, y: 50 }) < 1e-2, `Arc end must move to (110,50), got ${JSON.stringify(arcEnds(a).start)}`);
