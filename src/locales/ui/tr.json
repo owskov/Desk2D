@@ -28,6 +28,7 @@
   "Import SVG": "SVG içe aktar",
   "In this drawing: {width} × {height} {unit}": "Bu çizimde: {width} × {height} {unit}",
   "Links to other files (not loaded)": "Diğer dosyalara bağlantılar (yüklenmez)",
+  "Objects with unreadable lengths": "Ölçüleri okunamayan nesneler",
   "Masks": "Maskeler",
   "Not imported: {list}.": "İçe aktarılmayanlar: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label}, {type} üzerinde kullanılamaz; bu yüzden hiçbir şey değişmedi. Bir çizgiye, çoklu çizgi kenarına, daire kenarına, yaya veya noktaya tıklayın (Esc iptal eder).",
