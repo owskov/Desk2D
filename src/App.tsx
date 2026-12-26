@@ -6198,6 +6198,10 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([ent.id]));
           recordUsageFileOpen('image');
           appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
+          // K1: a picture has no size of its own; one click to Calibrate Scale gives it its true size.
+          const notice = trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+          calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [ent.id] };
+          setFileNotice(notice);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6206,7 +6210,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
+    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture, uiLang],
   );
 
   const handleExportSvg = useCallback(
@@ -7641,18 +7645,31 @@ export const App: React.FC = () => {
           });
           attachedId = res.entity.id;
           return res.doc;
-        }, true);
-        if (attachedId) setSelectedIds(new Set([attachedId]));
+        }, true, {
+          // The patch runs when React applies the change, so the new underlay's id is known only here.
+          onOutcome: (applied) => {
+            if (!applied || !attachedId) return;
+            setSelectedIds(new Set([attachedId]));
+            // K1 (finde-ux-20261224-2242): say where the calibration is, with one click to it (pdf-import-side-01).
+            const notice = trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+            calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [attachedId] };
+            setFileNotice(notice);
+          },
+        });
         recordUsageFileOpen('pdf');
         appendLogs([
           `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
+          'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
         ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
+        if (/password|encrypted/i.test((err as Error).message)) {
+          setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+        }
       }
     },
-    [appendLogs, commitDocChange],
+    [appendLogs, commitDocChange, uiLang],
   );
 
   const handleSelectLanguage = useCallback(

@@ -40,6 +40,8 @@ const LINES: ReadonlySet<string> = new Set([
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
+  // pdf-import-side-01: where the calibration of an underlay is.
+  'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
   // App: AI agent, Trace, symbols, settings, blocks, paste, imports, autosave, layers.
   'AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.',
   'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.',

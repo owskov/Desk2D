@@ -1063,8 +1063,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
-                <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />
+              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
+                <ToolBtn cmd="CALIBRATE" label="Calibrate Scale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (CALIBRATE)" />
               </RibbonSlideOut>
             </div>
 
