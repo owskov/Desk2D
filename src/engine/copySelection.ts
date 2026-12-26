@@ -1,7 +1,7 @@
 import type { Point2D } from '@geom/index';
 import {
   type CadDocument, type CadEntity, type DimensionEntity,
-  cloneEntitySetWithRemap, insertFillInDrawOrder, mirrorEntity, rotateEntity, scaleEntity,
+  cloneEntitySetWithRemap, hasOverlappingContainerFillInDocument, insertFillInDrawOrder, mirrorEntity, rotateEntity, scaleEntity,
 } from '@core/index';
 import { sheetTranslation } from '@cam/nestSheetCut';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
@@ -46,25 +46,27 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
   return {
     copies,
     apply(d: CadDocument): CadDocument {
-      let hasFills = false;
-      for (const c of copies) {
-        if (c.type === 'hatch' || c.type === 'gradient') {
-          hasFills = true;
-          break;
-        }
-      }
+      const copyIds = new Set(copies.map((c) => c.id));
+      const fillNeedsDrawOrder = (c: CadEntity): boolean => {
+        if (c.type !== 'hatch' && c.type !== 'gradient') return false;
+        if (hasOverlappingContainerFillInDocument(d, c)) return true;
+        // A copied fill that brings its own associative boundary along in the same selection (and does not land
+        // over an XREF/block fill) keeps the source selection's relative order (e.g. DRAWORDER).
+        const hasAssocInCopy = Boolean(
+          c.associativeIds?.some((id) => id !== null && copyIds.has(id)) ||
+          c.associativeLoopGroups?.some((grp) => grp?.some((id) => copyIds.has(id))),
+        );
+        return !hasAssocInCopy;
+      };
+      const reorderFills = copies.filter(fillNeedsDrawOrder);
       let next: CadDocument;
-      if (!hasFills) {
+      if (reorderFills.length === 0) {
         next = { ...d, entities: [...d.entities, ...copies] };
       } else {
-        const nonFills: CadEntity[] = [];
-        const fills: CadEntity[] = [];
-        for (const c of copies) {
-          if (c.type === 'hatch' || c.type === 'gradient') fills.push(c);
-          else nonFills.push(c);
-        }
-        next = { ...d, entities: [...d.entities, ...nonFills] };
-        for (const fill of fills) {
+        const reorderSet = new Set(reorderFills.map((c) => c.id));
+        const direct = copies.filter((c) => !reorderSet.has(c.id));
+        next = { ...d, entities: [...d.entities, ...direct] };
+        for (const fill of reorderFills) {
           next = { ...next, entities: insertFillInDrawOrder(next, fill) };
         }
       }

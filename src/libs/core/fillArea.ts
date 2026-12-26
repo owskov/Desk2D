@@ -863,6 +863,31 @@ function foregroundOverlapsFillBox(
 }
 
 /**
+ * True when `fill` overlaps any existing visible fill (`hatch` or `gradient`) inside a visible `xref` or block
+ * `insert` in `doc`.
+ */
+export function hasOverlappingContainerFillInDocument(doc: CadDocument, fill: CadEntity): boolean {
+  const entities = doc.entities;
+  if (entities.length === 0) return false;
+  const fillBox = entityBBox(fill, doc);
+  if (!isBBoxValid(fillBox)) return false;
+  const diag = Math.hypot(fillBox.maxX - fillBox.minX, fillBox.maxY - fillBox.minY);
+  const eps = Math.max(1e-6, diag * 1e-6);
+  const fillLoops = fillEntityLoops(fill);
+  for (let i = entities.length - 1; i >= 0; i--) {
+    const e = entities[i];
+    if (e.type !== 'xref' && e.type !== 'insert') continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'xref' && !e.loaded) continue;
+    if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
+    const eb = entityBBox(e, doc);
+    if (!isBBoxValid(eb) || !boxesStrictOverlap(eb, fillBox, eps)) continue;
+    if (containerHasOverlappingFill(e, doc, fillLoops, fillBox, eps)) return true;
+  }
+  return false;
+}
+
+/**
  * Insert a newly created hatch or gradient fill into `doc.entities` in CAD draw order:
  * - Above any older overlapping fill (`hatch` or `gradient`), including fills inside visible `xref`s and block
  *   `insert`s, so a new hatch over an XREF/block floor plan with filled rooms is always immediately visible.
