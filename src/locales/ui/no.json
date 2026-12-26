@@ -3397,6 +3397,8 @@
   "wires.removedWithSymbol.many": "{n} ledninger er fjernet fordi symbolet i enden av dem ble slettet eller erstattet (f.eks. med Opprett blokk eller Oppløs). Angre henter dem tilbake.",
   "dims.regionLinkDetached.one": "1 mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
   "dims.regionLinkDetached.many": "{n} mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
+  "hatch.arcStretchKept.one": "1 skravering beholdt formen sin: kanten langs den endrede buen lukker seg ikke lenger til ett område.",
+  "hatch.arcStretchKept.many": "{n} skraveringer beholdt formen sin: kanten langs den endrede buen lukker seg ikke lenger til ett område.",
   "dwgForeign.intro": "Den nye DWG-filen har det du ser i Desk2D. Noen DWG-spesifikke data kommer ikke med, for eksempel navngitte visninger og stiler.",
   "dwgForeign.leftOut": "Utelatt da originalen ble åpnet: {list}.",
   "dwgForeign.image.one": "1 bilde",

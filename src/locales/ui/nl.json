@@ -3397,6 +3397,8 @@
   "wires.removedWithSymbol.many": "{n} draden zijn verwijderd, omdat het symbool aan het uiteinde is verwijderd of vervangen (bijvoorbeeld met Blok maken of Exploderen). Ongedaan maken zet ze terug.",
   "dims.regionLinkDetached.one": "1 maatlijn heeft zijn waarde en positie behouden en is niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
   "dims.regionLinkDetached.many": "{n} maatlijnen hebben hun waarde en positie behouden en zijn niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
+  "hatch.arcStretchKept.one": "1 arcering heeft haar vorm behouden: de rand langs de gewijzigde boog sluit niet meer tot één vlak.",
+  "hatch.arcStretchKept.many": "{n} arceringen hebben hun vorm behouden: de rand langs de gewijzigde boog sluit niet meer tot één vlak.",
   "dwgForeign.intro": "De nieuwe DWG bevat wat je in Desk2D ziet. Sommige CAD-gegevens zijn niet opgenomen, zoals benoemde aanzichten en stijlen.",
   "dwgForeign.leftOut": "Weggelaten bij het openen van het origineel: {list}.",
   "dwgForeign.image.one": "1 afbeelding",

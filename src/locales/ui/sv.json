@@ -3397,6 +3397,8 @@
   "wires.removedWithSymbol.many": "{n} ledningar togs bort eftersom symbolen i deras ände raderades eller ersattes (till exempel med Skapa block eller Explodera). Ångra tar tillbaka dem.",
   "dims.regionLinkDetached.one": "1 mått behöll sitt värde och sin plats och är inte längre kopplat eftersom kurvan eller hålet ändrade form.",
   "dims.regionLinkDetached.many": "{n} mått behöll sitt värde och sin plats och är inte längre kopplade eftersom kurvan eller hålet ändrade form.",
+  "hatch.arcStretchKept.one": "1 skraffering behöll sin form: kanten längs den ändrade bågen sluter inte längre ett enda område.",
+  "hatch.arcStretchKept.many": "{n} skrafferingar behöll sin form: kanten längs den ändrade bågen sluter inte längre ett enda område.",
   "dwgForeign.intro": "Den nya DWG-filen har det du ser i Desk2D. Viss DWG-specifik data kommer inte med, till exempel namngivna vyer och stilar.",
   "dwgForeign.leftOut": "Utelämnat när originalet öppnades: {list}.",
   "dwgForeign.image.one": "1 bild",

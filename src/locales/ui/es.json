@@ -3397,6 +3397,8 @@
   "wires.removedWithSymbol.many": "Se eliminaron {n} cables porque el símbolo de su extremo se borró o se sustituyó (por ejemplo, con Crear bloque o Descomponer). Deshacer los recupera.",
   "dims.regionLinkDetached.one": "1 cota conservó su valor y posición y ya no está vinculada porque la curva o el agujero cambió de forma.",
   "dims.regionLinkDetached.many": "{n} cotas conservaron su valor y posición y ya no están vinculadas porque la curva o el agujero cambió de forma.",
+  "hatch.arcStretchKept.one": "1 sombreado conservó su forma porque su contorno a lo largo del arco modificado ya no cierra un área única.",
+  "hatch.arcStretchKept.many": "{n} sombreados conservaron su forma porque su contorno a lo largo del arco modificado ya no cierra un área única.",
   "dwgForeign.intro": "El nuevo DWG tiene lo que ve en Desk2D. Algunos datos específicos de DWG no se incluyen, como vistas guardadas y estilos.",
   "dwgForeign.leftOut": "Omitido al abrir el original: {list}.",
   "dwgForeign.image.one": "1 imagen",

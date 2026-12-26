@@ -3671,6 +3671,16 @@ export const App: React.FC = () => {
           detachedLine = `HATCH: ${++detachedFills} hatch(es) kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).`;
           warningSet.add(detachedLine);
         };
+        // A hatch on an arc that STRETCH reshaped kept its shape because its new outline does not close (counted once each).
+        const keptFillIds = new Set<string>();
+        let keptLine = '';
+        const countKept = (entity: CadEntity) => {
+          keptFillIds.add(entity.id);
+          warningSet.delete(keptLine);
+          const n = keptFillIds.size;
+          keptLine = formatUi(tUi(n === 1 ? 'hatch.arcStretchKept.one' : 'hatch.arcStretchKept.many', editLangRef.current), { n });
+          warningSet.add(keptLine);
+        };
         let detachedRegionDims = 0;
         const countDetachedRegionDim = () => {
           detachedRegionDims++;
@@ -3702,7 +3712,7 @@ export const App: React.FC = () => {
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
           const pushedBedit = pushUndo
@@ -3820,7 +3830,7 @@ export const App: React.FC = () => {
             if (!isTraceActive && !opts?.skipConstraintSolve && (nextDoc.constraints?.length ?? 0) > 0) {
               // The solver re-syncs associative hatches without the previous document: detach the hatches the user
               // moved away from a boundary that stayed first, or the solver would pull them back onto it.
-              nextDoc = syncAssociativeHatches(nextDoc, tab.doc, countDetached);
+              nextDoc = syncAssociativeHatches(nextDoc, tab.doc, countDetached, countKept);
               const solveScope = computeSolveScope(tab.doc, nextDoc, opts?.priorityEntityIds);
               if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
                 const solved = solveConstraintsSafe(
@@ -3926,7 +3936,7 @@ export const App: React.FC = () => {
                 }
               }
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
