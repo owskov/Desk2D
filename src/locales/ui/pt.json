@@ -11249,8 +11249,8 @@
   "Leave them out": "Deixá-los de fora",
   "Save without them": "Salvar sem eles",
   "Saved {v0} without dimensions and sheets.": "{v0} salvo sem cotas e folhas.",
-  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "O ficheiro inclui também cotas ({v0}) e folhas com conteúdo ({v1}).",
-  "Also in the file: sheets with content ({v0}).": "O ficheiro inclui também folhas com conteúdo ({v0}).",
-  "Also in the file: dimensions ({v0}).": "O ficheiro inclui também cotas ({v0}).",
+  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "O arquivo também inclui cotas ({v0}) e folhas com conteúdo ({v1}).",
+  "Also in the file: sheets with content ({v0}).": "O arquivo também inclui folhas com conteúdo ({v0}).",
+  "Also in the file: dimensions ({v0}).": "O arquivo também inclui cotas ({v0}).",
   "A laser may cut them as lines. Your drawing stays as it is.": "O laser pode cortá-las como linhas. O desenho não muda."
 }

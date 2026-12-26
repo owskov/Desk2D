@@ -96,7 +96,7 @@
         "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
         "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
-        "Lazer dosyası (DXF), ölçüleri ve kendi notlarınızı veya nesnelerinizi içeren paftaları sorar. Enter bunları dışarıda bırakır. Her şeyi de tutabilirsiniz. Yalnızca otomatik paftalar varsa sorulmadan çıkarılır. Çiziminiz değişmez.",
+        "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. Lazer dosyası (DXF), ölçüleri ve kendi notlarınızı veya nesnelerinizi içeren paftaları sorar. Enter bunları dışarıda bırakır. Her şeyi de tutabilirsiniz. Yalnızca otomatik paftalar varsa sorulmadan çıkarılır. Çiziminiz değişmez.",
         "İlk seferde Hızlı kurulum'da Boş, metrik (mm) seçilidir, böylece boş bir paftada başlarsınız. Örnek kat planı, Örnek çizimler altında bir tık uzaktadır: Mimari kat planı (mm). Daha önce seçtiğiniz başlangıç çizimi olduğu gibi kalır."
       ]
     },

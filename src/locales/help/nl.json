@@ -101,7 +101,7 @@
         "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
-        "Laserbestand (DXF) vraagt naar maten en bladen met eigen notities of objecten. Met Enter laat je deze weg. Je kunt ook alles behouden. Alleen automatische bladen worden zonder vraag weggelaten. De tekening blijft ongewijzigd.",
+        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Laserbestand (DXF) vraagt naar maten en bladen met eigen notities of objecten. Met Enter laat je deze weg. Je kunt ook alles behouden. Alleen automatische bladen worden zonder vraag weggelaten. De tekening blijft ongewijzigd.",
         "De eerste keer is in Snelle configuratie Leeg Metrisch (mm) gekozen, zodat je op een leeg blad begint. De voorbeeldplattegrond is één klik verder onder Voorbeeldtekeningen: Bouwkundige plattegrond (mm). Een starttekening die je eerder koos, blijft zoals ze is."
       ]
     },
