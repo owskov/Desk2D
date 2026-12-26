@@ -106,9 +106,10 @@ export default {
       await recordStep('Choices kept through the Pre-Export Check, Cancel, Esc and ✕', 'Output › Plot PDF › A4 portrait 1:50 › item / Pre-Export Check → / Cancel / Esc / ✕ › Plot PDF', 'Dialog → panel / canvas → dialog', async () => {
         await openPlot();
         // nybegynder-emne-01: a drawing without sheets starts on the smallest A sheet at a common scale (5 m plate: A4, 1:20).
+        // The scale field shows 20 or, with the 1:N field of pdf-ark-filnavn-01, 1:20.
         assert.equal(await paper().inputValue(), 'A4', 'A drawing without sheets should start on A4 for the 5 m plate');
         assert.equal(await orientation().inputValue(), 'landscape', 'The 5 m plate should start on a landscape sheet');
-        assert.equal(await scaleBox().inputValue(), '20', 'The 5 m plate should start at 1:20');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'The 5 m plate should start at 1:20');
         await paper().selectOption('A4');
         await orientation().selectOption('portrait');
         await scaleBox().fill('1:50');
@@ -185,17 +186,17 @@ export default {
         await page.getByTestId('plot-choices-defaults').click();
         assert.equal(await paper().inputValue(), 'A4', 'Use the defaults did not go back to the suggested A4');
         assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults did not go back to landscape');
-        assert.equal(await scaleBox().inputValue(), '20', 'Use the defaults did not go back to the suggested 1:20');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults did not go back to the suggested 1:20');
         assert.equal(await note.count(), 0, 'The note stays after Use the defaults');
         await page.keyboard.press('Escape');
         await openPlot();
         assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults was not kept');
-        assert.equal(await scaleBox().inputValue(), '20', 'Use the defaults was not kept');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults was not kept');
         await page.keyboard.press('Escape');
         await openFile('Other plate.dxf', PLATE, 'Other plate');
         await openPlot();
         assert.equal(await orientation().inputValue(), 'landscape', 'Another drawing inherited the orientation');
-        assert.equal(await scaleBox().inputValue(), '20', 'Another drawing inherited the scale');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Another drawing inherited the scale');
         assert.equal(await page.getByTestId('plot-choices-recalled').count(), 0, 'Another drawing was told about old choices');
         await page.keyboard.press('Escape');
         assert.deepEqual(guards.telemetry.pageErrors, []);
