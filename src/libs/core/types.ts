@@ -784,6 +784,8 @@ export interface DimensionAssocRef {
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
+  blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
@@ -1726,7 +1728,6 @@ export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
     lineColor: 'BYLAYER',
   };
 }
-
 export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'in') {
     return {

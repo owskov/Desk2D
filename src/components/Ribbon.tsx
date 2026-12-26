@@ -13,6 +13,7 @@ import {
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
+  getActiveAnnotationScale,
   getRibbonTabLabel,
   getLayer,
   getRibbonTabSummary,
@@ -743,7 +744,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
-            title={trFmt('New Blank {fmt} Drawing (Ctrl+N in App · Alt+N in Web)', { fmt: props.defaultDrawingFormat.toUpperCase() })}
+            title={`${trFmt('New blank {format} drawing', { format: props.defaultDrawingFormat.toUpperCase() })} (${tr('Ctrl+N in the app · Alt+N in the browser')})`}
           >
             <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
@@ -764,7 +765,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
-            title={trFmt('Save .{fmt} drawing (Ctrl+S)', { fmt: props.activeSaveFormat })}
+            title={trFmt('Save .{format} drawing (Ctrl+S)', { format: props.activeSaveFormat })}
           >
             <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
@@ -893,14 +894,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </option>
             <optgroup label={tr("Blank Templates")}>
               {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
             </optgroup>
             <optgroup label={tr("Sample Drawings")}>
               {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
@@ -1405,7 +1406,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={`1:${getActiveAnnotationScale(doc)}`} icon="SCALE" />
                   )}
                 </div>
               </div>

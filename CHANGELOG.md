@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Export filenames include the material name when multiple materials exist, never overwrite consecutive exports, and produce valid Windows filenames across all 13 languages.
   - Drawing text like `ST-01 x2`, `2 x ST-01`, `ST-03 ×3`, and `2 stk.` suggests editable part quantities (ignoring dimensions like `40x20` and hole callouts), and round discs pick up their names from text just like other parts.
   - Bend and engraving layer banners clearly highlight the active choice, fold answered questions down to a compact single line with a **Change** button, update their counters live as quantities change, and preserve dashed linetypes in exported DXF files.
+- **Templates show their unit, scale, and use, add a 1:1 workshop template, and keep the status bar scale in sync.** Every template in Quick setup, under `+ ▾`, and in `File › New from Template` shows a short line with its unit, scale, and purpose, and a new blank `Parts & Workshop (mm, 1:1)` template joins the list. Quick setup fits without scrolling on 1366×768 and 1280×720 screens (also at 125% scaling), and clicking a template tile opens that template right away while keeping your choices. After you pick a template, Desk2D briefly states the scale and active layer it set. The scale shown in the status bar (`1:50`, `1:1`, …) now always matches the scale used by dimensions and text — on templates, when changing scale, and when reopening saved drawings.
 
 ### Changed
 
@@ -360,6 +361,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Table formulas show `#VALUE!` when multiplying or dividing different units of the same kind, such as mm and cm. They also distinguish MPa from mPa and MW from mW. No units are converted.
 - **2D Nesting** keeps holes with their parts when the drawing already has cutter paths. Run `KERFCOMP` again on the packed parts before exporting G-code.
 - MIRROR, COPY and ROTATE with Copy now tell you how many copies landed exactly on existing objects on the same layer. Press Ctrl+Z to undo the placement.
+- Dimensions in blocks now keep their original values when a measurement factor applies only to sheets.
+- Properties shows the full selection count and custom colors. The dimension layer notice follows the latest dimension. New and Save tooltips and paper space instructions use the selected language.
+- SVG import reports one object correctly and skips an unused default layer. DGN files get a short conversion tip. `DWGUNITS` opens the same settings as `UNITS`.
+- **PDF and cleanup from a sheet.** Downloading a PDF leaves the drawing unchanged. Publish and Export All use the saved sheet settings. If the PDF differs, click Update Layout Sheet in the download notice to apply its settings. Ctrl+Z undoes the change. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

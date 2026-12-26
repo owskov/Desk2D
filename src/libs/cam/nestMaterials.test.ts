@@ -471,9 +471,9 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
       expect(trUi('from text', lang, 'nestMat').length, lang).toBeLessThanOrEqual(14);
       expect(trUi('Change', lang, 'nestMat'), lang).not.toBe('Change');
       expect(trUi('Change', lang, 'nestLayers'), lang).not.toBe('Change');
-      expect(trFmt('New Blank {fmt} Tab (Ctrl+N in App · Alt+N in Web)', { fmt: 'F2D' }, lang), lang).not.toContain('New Blank');
+      expect(trFmt('New blank {format} tab', { format: 'F2D' }, lang), lang).not.toContain('New blank');
       expect(trFmt('2D Nesting Preview: {placed} parts on {sheets} sheets', { placed: 5, sheets: 2 }, lang), lang).not.toContain('2D Nesting Preview:');
-      expect(trFmt('Save .{fmt} drawing (Ctrl+S)', { fmt: 'f2d' }, lang), lang).not.toContain('Save .f2d');
+      expect(trFmt('Save .{format} drawing (Ctrl+S)', { format: 'f2d' }, lang), lang).not.toContain('Save .f2d');
       expect(trUi('More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral', lang), lang).not.toContain('More curves:');
       expect(trUi('Placed 1 copy', lang), lang).not.toBe('Placed 1 copy');
     }

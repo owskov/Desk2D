@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileOpenNotice, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
+import { FileOpenNotice, refusedFileHint, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
 import { commandHistoryLine, drawingCounts } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
 import { classifyOpenFile, refusedFileKind, withOpenProblem } from './openFileType';
@@ -211,4 +211,16 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
     expect(markup).not.toMatch(/overflow/);
     expect(markup).toContain('tabindex="-1"');
   });
+});
+
+it('gives DGN a short conversion step in the notice and history', () => {
+  const file = { name: 'plan.DgN', zip: false };
+  for (const lang of SUPPORTED_APP_LANGUAGES) {
+    const hint = refusedFileHint(file, lang);
+    expect(hint, lang).toMatch(/DXF.*DWG/);
+    expect(hint, lang).not.toMatch(/PDF|SVG/);
+    expect(unsupportedOpenLog(file, lang)).toContain(hint);
+    if (lang !== 'en') expect(hint).not.toBe(refusedFileHint(file, 'en'));
+  }
+  expect(refusedFileHint({ ...file, zip: true }, 'da')).toContain('ZIP');
 });

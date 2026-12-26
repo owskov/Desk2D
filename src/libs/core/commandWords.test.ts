@@ -27,11 +27,20 @@ const NEW_ALIASES: Record<string, string> = {
   BH: 'HATCH', SU: 'SUBTRACT', IN: 'INTERSECT', QLEADER: 'LEADER', MLD: 'LEADER', CHPROP: 'PROPERTIES', PROPS: 'PROPERTIES',
   PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
-  DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
+  DWGUNITS: 'UNITS', DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
   RENAME: 'RENAME', REN: 'RENAME',
 };
 
 describe('command words CAD users type', () => {
+  it('opens the current drawing units with DWGUNITS, preserving custom commands', () => {
+    const doc = createBlankDocument();
+    expect(startCommand(resolveCommandName('dwgunits')!, doc, new Set())).toMatchObject({
+      openDialog: 'units', dialogTab: 'drawingUnits',
+    });
+    expect(resolveCommandName('DWGUNITS', { DWGUNITS: 'LINE' })).toBe('LINE');
+    expect(isEarlierBuiltinWord('DWGUNITS')).toBe(false);
+  });
+
   it('starts the matching command for every new alias, also with the _ and . prefixes', () => {
     for (const [word, cmd] of Object.entries(NEW_ALIASES)) {
       expect(resolveCommandName(word), word).toBe(cmd);

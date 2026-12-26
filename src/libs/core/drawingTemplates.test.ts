@@ -3,23 +3,39 @@ import {
   APP_LANGUAGES,
   BLANK_DRAWING_TEMPLATES,
   DRAWING_TEMPLATES,
+  METRIC_DIM_STYLE_DEFAULTS,
   SAMPLE_DRAWING_TEMPLATES,
+  applyAnnotationScale,
   createEmptyFloorPlanSheetMm,
+  createFloorPlanSample,
+  createMechanicalFlangeSample,
   createTemplateDocument,
+  createWorkshopPartMm,
+  formatTemplateSetupNotice,
+  getActiveAnnotationScale,
+  getAnnotativeScaleFactor,
   loadAppLanguage,
   makeBaseProps,
+  setCurrentDimStyle,
   trUi,
   type CadEntity,
 } from '@core/index';
 import { checkDimLegibility } from '@core/dimLegibility';
+import { commandOptionLabel } from '@core/commandDisplay';
 import {
+  createStartupDocument,
   isStartupBlankDrawing,
   isStartupSampleDrawing,
   normalizeStartupDrawing,
   readStartupPreferences,
   saveStartupPreferences,
 } from '@core/startupPreferences';
-import { checkSheetFit, exportDocumentToPdf } from '@export/index';
+import { handleCommandInput, startCommand } from '../../engine/commandRunner';
+import { writeDwgR2000 } from '../dwg/r2000Writer';
+import { parseDwg } from '../dwg/reader';
+import { parseDxf } from '../dxf/parser';
+import { writeDxf } from '../dxf/writer';
+import { checkSheetFit, deserializeProject, exportDocumentToPdf, serializeProject } from '@export/index';
 
 const PT_PER_MM = 72 / 25.4;
 
@@ -29,24 +45,34 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       'blank-mm',
       'blank-in',
       'floorplan-empty-mm',
+      'workshop-part-mm',
     ]);
     expect(SAMPLE_DRAWING_TEMPLATES.map((t) => t.id)).toEqual([
       'floorplan',
       'flange',
     ]);
-    expect(DRAWING_TEMPLATES.length).toBe(5);
+    expect(DRAWING_TEMPLATES.length).toBe(6);
     expect(BLANK_DRAWING_TEMPLATES.every((t) => t.group === 'blank')).toBe(true);
     expect(SAMPLE_DRAWING_TEMPLATES.every((t) => t.group === 'sample')).toBe(true);
+
+    // Every template carries a short description mentioning its unit, scale, and purpose
+    for (const tpl of DRAWING_TEMPLATES) {
+      expect(tpl.description.trim().length, tpl.id).toBeGreaterThan(8);
+      expect(tpl.description, tpl.id).toContain(tpl.units);
+      expect(tpl.description, tpl.id).toContain(`1:${tpl.scale}`);
+    }
 
     // Every blank template produces a genuinely empty drawing (0 entities)
     for (const tpl of BLANK_DRAWING_TEMPLATES) {
       const doc = createTemplateDocument(tpl.id, 'TestDoc');
       expect(doc.entities).toHaveLength(0);
+      expect(getActiveAnnotationScale(doc)).toBe(tpl.scale);
     }
-    // Every sample drawing contains demo geometry
+    // Every sample drawing contains demo geometry and reports its matching scale
     for (const tpl of SAMPLE_DRAWING_TEMPLATES) {
       const doc = createTemplateDocument(tpl.id);
       expect(doc.entities.length).toBeGreaterThan(0);
+      expect(getActiveAnnotationScale(doc)).toBe(tpl.scale);
     }
   });
 
@@ -66,8 +92,11 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
 
     expect(doc.dimStyle.name).toBe('ARCH-TICK');
     expect(doc.dimStyle.scale).toBe(50);
-    expect(doc.dimStyle.textHeight).toBe(3.2);
-    expect(doc.dimStyle.arrowSize).toBe(2.0);
+    expect(doc.dimStyle.textHeight).toBe(METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.textHeight);
+    expect(doc.dimStyle.arrowSize).toBe(METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.arrowSize);
+    expect(doc.dimStyle.textHeight * doc.dimStyle.scale).toBeCloseTo(160, 6);
+    expect(doc.settings.annotativeScale).toBe(50);
+    expect(getActiveAnnotationScale(doc)).toBe(50);
     expect(doc.dimStyle.precision).toBe(0);
     expect(doc.dimStyle.tickStyle).toBe('archtick');
     const archInList = doc.dimStyles?.find((s) => s.name === 'ARCH-TICK');
@@ -194,9 +223,12 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       'Sample Drawings',
       'New from Template',
       'Empty Floor Plan Sheet (mm, 1:50)',
+      'Parts & Workshop (mm, 1:1)',
       'Open Template File (.dwt / .f2dt)…',
       'New drawing or choose template',
+      '{template}: scale 1:{scale}, active layer {layer}.',
       ...DRAWING_TEMPLATES.map((t) => t.label),
+      ...DRAWING_TEMPLATES.map((t) => t.description),
     ];
     for (const entry of APP_LANGUAGES) {
       await loadAppLanguage(entry.code);
@@ -206,6 +238,14 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
         if (entry.code !== 'en') {
           expect(translated, `${entry.code}:${key} should not stay English`).not.toBe(key);
         }
+      }
+      const pickAnno = commandOptionLabel('Select Text to Make Annotative', 'CANNOSCALE', entry.code);
+      const makeAnno = commandOptionLabel('Make 2 selected annotative', 'CANNOSCALE', entry.code);
+      expect(pickAnno.trim().length, `${entry.code}:MAKEANNO-pick`).toBeGreaterThan(0);
+      expect(makeAnno, `${entry.code}:MAKEANNO-count`).toContain('2');
+      if (entry.code !== 'en') {
+        expect(pickAnno, `${entry.code}:MAKEANNO-pick should not stay English`).not.toBe('Select Text to Make Annotative');
+        expect(makeAnno, `${entry.code}:MAKEANNO-count should not stay English`).not.toBe('Make 2 selected annotative');
       }
     }
   });
@@ -252,8 +292,258 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       const updated = readStartupPreferences();
       expect(updated.drawing).toBe('floorplan-empty-mm');
       expect(updated.units).toBe('mm');
+
+      saveStartupPreferences({ ...legacy, drawing: 'workshop-part-mm', units: 'mm' });
+      const workshopPref = readStartupPreferences();
+      expect(workshopPref.drawing).toBe('workshop-part-mm');
+      expect(workshopPref.units).toBe('mm');
+      expect(normalizeStartupDrawing('workshop-part-mm')).toBe('workshop-part-mm');
+      expect(isStartupBlankDrawing('workshop-part-mm')).toBe(true);
+      const startedWorkshop = createStartupDocument('workshop-part-mm', 'mm', 'Plate1');
+      expect(startedWorkshop.example).toBe(false);
+      expect(startedWorkshop.doc.entities).toHaveLength(0);
+      expect(getActiveAnnotationScale(startedWorkshop.doc)).toBe(1);
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevStorage });
+    }
+  });
+
+  it('creates an empty 1:1 mm Parts & Workshop template sharing METRIC_DIM_STYLE_DEFAULTS', () => {
+    const doc = createWorkshopPartMm('Plate1');
+    expect(doc.entities).toHaveLength(0);
+    expect(doc.settings.units).toBe('mm');
+    expect(doc.currentLayer).toBe('0');
+    expect(doc.dimStyle.scale).toBe(1);
+    expect(doc.dimStyle.textHeight).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.textHeight);
+    expect(doc.dimStyle.arrowSize).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.arrowSize);
+    expect(doc.dimStyle.extOffset).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.extOffset);
+    expect(doc.dimStyle.extExtend).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.extExtend);
+    expect(getActiveAnnotationScale(doc)).toBe(1);
+    expect(doc.layouts[0].scale).toBe(1);
+    expect(doc.layouts[1].scale).toBe(1);
+
+    // 180 × 100 mm plate with linear dimensions fits cleanly on the 1:1 sheet with zero warnings
+    const base = makeBaseProps(doc);
+    doc.entities = [
+      {
+        ...base,
+        id: 'plate',
+        type: 'polyline',
+        vertices: [{ x: 0, y: 0 }, { x: 180, y: 0 }, { x: 180, y: 100 }, { x: 0, y: 100 }],
+        closed: true,
+      },
+      {
+        ...base,
+        id: 'dim-w',
+        layer: 'DIMENSIONS',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: 100 },
+        p2: { x: 180, y: 100 },
+        textPos: { x: 90, y: 120 },
+        linearDir: 'horizontal',
+      },
+    ];
+    expect(checkDimLegibility(doc, doc.layouts[0])).toBeNull();
+    expect(checkSheetFit(doc, doc.layouts[0])).toBeNull();
+  });
+
+  it('keeps displayed scale, dimension scale, and text height synchronized across templates, scale changes, and saved files', async () => {
+    // 1. Floor plan sample and empty floor plan sheet both report 1:50 with 160 mm model dim text
+    const sample = createFloorPlanSample();
+    expect(getActiveAnnotationScale(sample)).toBe(50);
+    expect(sample.dimStyle.scale).toBe(50);
+    expect(sample.dimStyle.textHeight * sample.dimStyle.scale).toBeCloseTo(160, 6);
+    expect(getActiveAnnotationScale(createMechanicalFlangeSample())).toBe(1);
+
+    // 2. Switching scale via applyAnnotationScale updates annotativeScale, dimStyle.scale, and textHeight together
+    const floor = createEmptyFloorPlanSheetMm('Plan');
+    const to1 = applyAnnotationScale(floor, 1);
+    expect(getActiveAnnotationScale(to1)).toBe(1);
+    expect(to1.settings.annotativeScale).toBe(1);
+    expect(to1.dimStyle.scale).toBe(1);
+    expect(to1.dimStyles?.find((s) => s.name === to1.dimStyle.name)?.scale).toBe(1);
+    expect(to1.settings.textHeight).toBeCloseTo(3.6, 4);
+
+    const back50 = applyAnnotationScale(to1, 50);
+    expect(getActiveAnnotationScale(back50)).toBe(50);
+    expect(back50.dimStyle.scale).toBe(50);
+    expect(back50.settings.textHeight).toBeCloseTo(180, 4);
+
+    // 3. CANNOSCALE command starts at 1:50 on the 1:50 template and keeps dimStyle.scale & textHeight in sync
+    const st = startCommand('CANNOSCALE', floor, new Set()).nextState!;
+    expect(st.prompt).toContain('1:50');
+    const res = handleCommandInput(st, '1:10', floor, null, 1);
+    const scaled = res.docPatch!(floor);
+    expect(getActiveAnnotationScale(scaled)).toBe(10);
+    expect(scaled.settings.annotativeScale).toBe(10);
+    expect(scaled.dimStyle.scale).toBe(10);
+    expect(scaled.settings.textHeight).toBeCloseTo(36, 4);
+
+    // 4. Changing dimStyle.scale via setCurrentDimStyle keeps status scale in sync
+    const viaDimStyle = setCurrentDimStyle(floor, { ...floor.dimStyle, scale: 20 });
+    expect(getActiveAnnotationScale(viaDimStyle)).toBe(20);
+    expect(viaDimStyle.settings.annotativeScale).toBe(20);
+
+    // 5. Reopening saved .f2d (both current and legacy without annotativeScale), .dxf, and .dwg preserves 1:50
+    const reopenedF2d = deserializeProject(serializeProject(floor));
+    expect(getActiveAnnotationScale(reopenedF2d)).toBe(50);
+    expect(reopenedF2d.dimStyle.scale).toBe(50);
+
+    const legacyJson = JSON.parse(serializeProject(floor));
+    delete legacyJson.document.settings.annotativeScale;
+    const reopenedLegacy = deserializeProject(JSON.stringify(legacyJson));
+    expect(getActiveAnnotationScale(reopenedLegacy)).toBe(50);
+    const annoText: CadEntity = {
+      ...makeBaseProps(reopenedLegacy),
+      id: 't-anno',
+      type: 'text',
+      position: { x: 0, y: 0 },
+      text: 'NOTE',
+      height: 3.6,
+      rotation: 0,
+      align: 'left',
+      annotative: true,
+    };
+    expect(getAnnotativeScaleFactor(reopenedLegacy, annoText)).toBe(50);
+
+    const reopenedDxf = parseDxf(writeDxf(floor), 'Plan.dxf');
+    expect(getActiveAnnotationScale(reopenedDxf)).toBe(50);
+    expect(reopenedDxf.dimStyle.scale).toBe(50);
+
+    const reopenedDwg = (await parseDwg(writeDwgR2000(floor), 'Plan.dwg')).doc;
+    expect(getActiveAnnotationScale(reopenedDwg)).toBe(50);
+    expect(reopenedDwg.dimStyle.scale).toBe(50);
+
+    // 6. Post-selection notice states both scale and active layer in English and Danish
+    await loadAppLanguage('da');
+    expect(formatTemplateSetupNotice('Empty Floor Plan Sheet (mm, 1:50)', floor, 'en')).toBe(
+      'Empty Floor Plan Sheet (mm, 1:50): scale 1:50, active layer A-WALL.',
+    );
+    expect(formatTemplateSetupNotice('Empty Floor Plan Sheet (mm, 1:50)', floor, 'da')).toBe(
+      'Tomt plantegningsark (mm, 1:50): målestok 1:50, aktivt lag A-WALL.',
+    );
+  });
+
+  it('converts model text height to paper height when making 1:50 text annotative so visual size stays identical until scale changes (R2-F1)', () => {
+    const floor = createEmptyFloorPlanSheetMm('Plan');
+    const base = makeBaseProps(floor);
+    floor.entities = [
+      {
+        ...base,
+        id: 'room-txt',
+        type: 'text',
+        position: { x: 2000, y: 1500 },
+        text: 'STUE',
+        height: floor.settings.textHeight, // 180 mm in model (= 3.6 mm on 1:50 paper)
+        rotation: 0,
+        align: 'center',
+      },
+      {
+        ...base,
+        id: 'room-mtxt',
+        type: 'mtext',
+        position: { x: 2000, y: 1000 },
+        text: 'NOTE',
+        height: 180,
+        width: 1000,
+        rotation: 0,
+        lineSpacing: 1.35,
+      },
+    ];
+    const st = startCommand('CANNOSCALE', floor, new Set(['room-txt', 'room-mtxt'])).nextState!;
+    const res = handleCommandInput(st, 'MAKEANNO', floor, null, 1);
+    const marked = res.docPatch!(floor);
+    const txt = marked.entities.find((e) => e.id === 'room-txt');
+    const mtxt = marked.entities.find((e) => e.id === 'room-mtxt');
+    expect(txt?.type === 'text' && txt.annotative).toBe(true);
+    expect(txt?.type === 'text' && txt.height).toBeCloseTo(3.6, 4);
+    expect(mtxt?.type === 'mtext' && mtxt.annotative).toBe(true);
+    expect(mtxt?.type === 'mtext' && mtxt.height).toBeCloseTo(3.6, 4);
+    expect(mtxt?.type === 'mtext' && mtxt.width).toBeCloseTo(20, 4);
+
+    // Effective visual height at 1:50 stays 180 mm (not 9000 mm!), and at 1:100 scales cleanly to 360 mm
+    expect(txt?.type === 'text' ? txt.height * getAnnotativeScaleFactor(marked, txt) : 0).toBeCloseTo(180, 4);
+    const at100 = applyAnnotationScale(marked, 100);
+    const txt100 = at100.entities.find((e) => e.id === 'room-txt')!;
+    expect(txt100.type === 'text' ? txt100.height * getAnnotativeScaleFactor(at100, txt100) : 0).toBeCloseTo(360, 4);
+
+    // Running MAKEANNO again on already-annotative text must NOT divide a second time
+    const st2 = startCommand('CANNOSCALE', marked, new Set(['room-txt'])).nextState!;
+    const markedAgain = handleCommandInput(st2, 'MAKEANNO', marked, null, 1).docPatch!(marked);
+    const txtAgain = markedAgain.entities.find((e) => e.id === 'room-txt');
+    expect(txtAgain?.type === 'text' && txtAgain.height).toBeCloseTo(3.6, 4);
+  });
+
+  it('verifies unit, active scale, active layer and PDF dimension height for every template', () => {
+    const cases: Array<{
+      id: (typeof DRAWING_TEMPLATES)[number]['id'];
+      units: 'mm' | 'in';
+      scale: number;
+      layer: string;
+      expectedPaperDimMm: number;
+      dimSpan: number;
+      dimOffset: number;
+    }> = [
+      { id: 'blank-mm', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 2.5, dimSpan: 100, dimOffset: 20 },
+      { id: 'blank-in', units: 'in', scale: 1, layer: '0', expectedPaperDimMm: 0.125 * 25.4, dimSpan: 4, dimOffset: 0.8 },
+      { id: 'floorplan-empty-mm', units: 'mm', scale: 50, layer: 'A-WALL', expectedPaperDimMm: 3.2, dimSpan: 5000, dimOffset: 700 },
+      { id: 'workshop-part-mm', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 2.5, dimSpan: 180, dimOffset: 20 },
+      { id: 'floorplan', units: 'mm', scale: 50, layer: 'A-WALL', expectedPaperDimMm: 3.2, dimSpan: 5000, dimOffset: 700 },
+      { id: 'flange', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 6, dimSpan: 100, dimOffset: 20 },
+    ];
+
+    for (const c of cases) {
+      const doc = createTemplateDocument(c.id, 'CheckTpl');
+      expect(doc.settings.units, c.id).toBe(c.units);
+      expect(getActiveAnnotationScale(doc), c.id).toBe(c.scale);
+      expect(doc.currentLayer, c.id).toBe(c.layer);
+      const unitToMm = c.units === 'in' ? 25.4 : 1;
+      const modelDimHeight = doc.dimStyle.textHeight * (doc.dimStyle.scale ?? 1);
+      const layoutScale = doc.layouts[0].scale || 1;
+      const paperDimHeightMm = (modelDimHeight * unitToMm) / layoutScale;
+      if (c.id === 'flange') {
+        expect(paperDimHeightMm, c.id).toBeGreaterThanOrEqual(2.5);
+      } else {
+        expect(paperDimHeightMm, c.id).toBeCloseTo(c.expectedPaperDimMm, 2);
+      }
+
+      // Export a real PDF with a linear dimension and verify the dimension text appears at legible printed cap-height
+      const base = makeBaseProps(doc);
+      const probe = {
+        ...doc,
+        entities: [
+          ...doc.entities,
+          {
+            ...base,
+            id: `probe-line-${c.id}`,
+            type: 'line' as const,
+            p1: { x: 0, y: 0 },
+            p2: { x: c.dimSpan, y: 0 },
+          },
+          {
+            ...base,
+            id: `probe-dim-${c.id}`,
+            layer: 'DIMENSIONS',
+            type: 'dimension' as const,
+            dimType: 'linear' as const,
+            p1: { x: 0, y: 0 },
+            p2: { x: c.dimSpan, y: 0 },
+            textPos: { x: c.dimSpan / 2, y: c.dimOffset },
+            linearDir: 'horizontal' as const,
+          },
+        ],
+      };
+      const pdfBytes = exportDocumentToPdf(probe, { ...probe.layouts[0], scale: c.scale });
+      const pdfText = new TextDecoder('latin1').decode(pdfBytes);
+      const fontSizesMm = [...pdfText.matchAll(/\/F\d+\s+([\d.]+)\s+Tf/g)].map((m) => Number(m[1]) / PT_PER_MM);
+      expect(fontSizesMm.length, c.id).toBeGreaterThan(0);
+      // PDF cap-height scaling (Helvetica cap ratio ~0.718 -> Tf = capHeight / 0.718)
+      const capHeightsMm = fontSizesMm.map((f) => f * 0.718);
+      expect(
+        capHeightsMm.some((h) => Math.abs(h - c.expectedPaperDimMm) < 0.35),
+        `${c.id}: expected ~${c.expectedPaperDimMm} mm cap height in PDF, got ${capHeightsMm.map((h) => h.toFixed(2)).join(', ')}`,
+      ).toBe(true);
     }
   });
 });
