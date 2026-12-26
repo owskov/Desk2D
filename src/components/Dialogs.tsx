@@ -2010,7 +2010,17 @@ const PlotModal: React.FC<{
           </label>
           <label>
             {tr("Revision")}
-            <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+            <input type="text" placeholder={tr("e.g. A")} value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+          </label>
+          <label>
+            {tr("Material")}
+            <input
+              type="text"
+              data-testid="plot-material"
+              placeholder={tr("e.g. S235JR, 3 mm")}
+              value={cfg.material ?? ''}
+              onChange={(e) => setCfg({ ...cfg, material: e.target.value || undefined })}
+            />
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">

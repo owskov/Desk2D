@@ -7407,7 +7407,7 @@ export const App: React.FC = () => {
   ]);
 
   const handleEnterBedit = useCallback(
-    (blockName: string) => {
+    (blockName: string, focusId?: string) => {
       if (doc.activeTraceId) {
         appendLogs(['TRACE mode active: exit Trace before editing block definitions (BEDIT).']);
         return;
@@ -7432,10 +7432,11 @@ export const App: React.FC = () => {
       const h = canvas ? canvas.clientHeight || 600 : 600;
       editingDoc.camera = fitCameraForDoc(editingDoc, w, h);
 
+      const focus = focusId && editingDoc.entities.some((e) => e.id === focusId) ? focusId : null;
       mutateTab((tab) => ({
         ...tab,
         doc: editingDoc,
-        selectedIds: new Set(),
+        selectedIds: focus ? new Set([focus]) : new Set(),
         beditSession: {
           historyId: Symbol(),
           blockName,
@@ -7454,6 +7455,11 @@ export const App: React.FC = () => {
       }));
       clearAllCommands();
       appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${describeBlockContents(doc.blocks[blockName])}). Type or click BSAVE when done.`]);
+      if (focus) {
+        // Opened by a double-click on a text of the block: that text is selected with its contents ready in Properties.
+        setShowPropsPanel(true);
+        setPropsEditFocus({ id: focus, edit: { kind: 'field', field: 'content' }, nonce: Date.now() });
+      }
     },
     [currentTab.beditSession, doc, mutateTab, clearAllCommands, appendLogs],
   );
@@ -10412,7 +10418,13 @@ export const App: React.FC = () => {
       const entity = space.find((e) => e.id === id);
       const edit = entity ? doubleClickEditFor(entity, doc, at, tol) : null;
       if (!edit) return false;
+      if (edit.kind === 'blockText' && !currentTab.beditSession && !doc.activeTraceId) {
+        // A text of the block itself (a customer's title block): the Block Editor on that block, with that text to edit.
+        handleEnterBedit(edit.blockName, edit.entityId);
+        return true;
+      }
       setSelectedIds(new Set([id]));
+      if (edit.kind === 'blockText') return true;
       if (edit.kind === 'locked') {
         if (entity) showLockedRefusal('', splitLocked(doc, [entity]));
         return true;
@@ -10425,8 +10437,14 @@ export const App: React.FC = () => {
       setPropsEditFocus({ id, edit, nonce: Date.now() });
       return true;
     },
-    [doc, setSelectedIds, appendLogs, openModal, showLockedRefusal],
+    [doc, currentTab.beditSession, setSelectedIds, appendLogs, openModal, showLockedRefusal, handleEnterBedit],
   );
+
+  // A double-click on Desk2D's own title block on a sheet: Page Setup (PAGESETUP) with the title ready to type.
+  const handleEditTitleBlock = useCallback(() => {
+    appendLogs(['> PAGESETUP']);
+    applyActionResult({ ...startCommand('PAGESETUP', doc, new Set()), dialogTab: 'page:title' });
+  }, [doc, appendLogs, applyActionResult]);
 
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
@@ -14002,6 +14020,7 @@ export const App: React.FC = () => {
           onDeleteConstraint={handleDeleteConstraint}
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           onDoubleClickEdit={handleDoubleClickEdit}
+          onEditTitleBlock={handleEditTitleBlock}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}

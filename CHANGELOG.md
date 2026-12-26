@@ -69,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser-Heal (LASERHEAL, Preview, off by default): Output › Laser-Heal opens Illustrator → Laser Studio with an action plan for the cut width (kerf) you give. It finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners and micro-notches, over-detailed curves, thin slits and loose islands, and shows how many it found for each rule, with a recommended value you can change. Click a count to zoom to the spot. Apply plan to drawing repairs what is ticked in one Undo step.
 - Illustrator → Laser Studio: after Apply with other files still open, the studio steps aside so you see the result. The island and size columns stay visible at 1280 px, and Previous/Next are greyed out when there is only one file.
 - **English 2D Nesting landing page (`desk2d.com/nesting/`).** Added an English-only landing page explaining the Core `NEST` workflow (DXF in, DXF out), steps, tutorial videos, and FAQ, linked from the English homepage and `/trades/` CNC tab, with top-bar and footer language links pointing to the other languages' homepages and English pointing to `/nesting/`.
+- **Change the text in a title block from another program where you see it.** Double-click a text in a block: a field opens its value, any other text opens the Block Editor with that text selected and ready to edit in Properties; BSAVE saves it as one undo step. Find & Replace now says how many matches are inside blocks, and Include text in blocks finds and replaces them too, in one undo step.
+- **Double-click the title block on a sheet to fill it in.** A double-click on Desk2D's own title block opens Page Setup with the title selected, so you can type it right away.
+- **Material in the title block.** Page Setup and Plot have a Material field (for example S235JR, 3 mm). It is shown in its own cell of the title block on the sheet and in the PDF, also on A4 portrait, where a long material wraps onto more lines inside its cell, and goes with the sheet in F2D, DXF and DWG, never into Model or a cutting file. A sheet without a material looks and is saved as before. The revision is shown once: Rev A prints as REV A.
 
 ### Fixed
 
@@ -197,6 +200,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - STRETCH with a crossing window over one end of an arc now moves that end. The other end and the height of the arc stay where they were, also for rotated, mirrored and large arcs.
 - Dimensions on an arc that STRETCH changes follow it, also on a rounded polyline corner: radius, diameter and arc length show the new values, the radius and diameter arrows stay on the arc, and linear dimensions on the arc end or center move with them. Other dimensions stay as they were.
 - A hatch whose edge is an arc that STRETCH changes follows the arc. Its new edge is made from the same lines and arcs as before, so it never spills into a room next to it, and holes stay as they were. If the new edge does not close as one area, the hatch keeps its shape and the command line says so.
+- The combined PDF of a sheet set (SHEETSET) no longer deletes or overwrites each drawing's Drawn by. Author / studio is used only on sheets that have none.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
