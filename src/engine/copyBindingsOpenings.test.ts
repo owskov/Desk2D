@@ -28,6 +28,7 @@ import {
   pasteCopiedLinks,
   prepareSelectionCopy,
 } from './copySelection';
+import { cpuNow } from '../test-support/cpuTime';
 
 function makeRichDoc(): CadDocument {
   const doc = createBlankDocument('CopyLinksTest', 'mm');
@@ -394,13 +395,13 @@ describe('copy-bindinger-aabninger-01: openings, constraints, and wireNets acros
     // Warm up
     prepareSelectionCopy(smallDoc, smallDoc.entities, { action: 'move', ids: smallIds, dx: 500, dy: 0 }).apply(smallDoc);
 
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const resSmall = prepareSelectionCopy(smallDoc, smallDoc.entities, { action: 'rotate', center: { x: 0, y: 0 }, radians: Math.PI / 2 }).apply(smallDoc);
-    const dtSmall = performance.now() - t0;
+    const dtSmall = cpuNow() - t0;
 
-    const t1 = performance.now();
+    const t1 = cpuNow();
     const resLarge = prepareSelectionCopy(largeDoc, largeDoc.entities, { action: 'rotate', center: { x: 0, y: 0 }, radians: Math.PI / 2 }).apply(largeDoc);
-    const dtLarge = performance.now() - t1;
+    const dtLarge = cpuNow() - t1;
 
     expect(resSmall.entities).toHaveLength(2000);
     expect(resLarge.entities).toHaveLength(10000);

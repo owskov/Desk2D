@@ -29,6 +29,7 @@ import {
   FACIT_DOMAIN_EXCLUSIONS,
   FACIT_ENGLISH_TYPOS,
 } from './spellFacit';
+import { cpuNow } from '../../test-support/cpuTime';
 
 const ALL_LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const;
 const LOCALE_DICTS: Record<(typeof ALL_LANGS)[number], Record<string, string>> = {
@@ -338,9 +339,9 @@ describe('SPELL language detection, CAD entity types, locked layers & scale (D)'
         align: 'left',
       });
     }
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const report = spellCheckDocumentReport(doc);
-    const elapsedMs = performance.now() - t0;
+    const elapsedMs = cpuNow() - t0;
     expect(report.checkedTextCount).toBe(2000);
     expect(report.skippedNonEnglishCount).toBe(0);
     // 8 entities (0, 250, 500, ..., 1750) * 2 typos each = 16 issues

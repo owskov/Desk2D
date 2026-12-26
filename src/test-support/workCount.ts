@@ -254,3 +254,21 @@ export function expectWorkCheaperThan<A, B>(check: WorkCheaperCheck<A, B>): { ra
   expect(ratio, `work cheaper ${detail}`).toBeLessThan(check.maxRatio);
   return { ratio, cheap, costly };
 }
+
+/**
+ * Wraps each record (for example one text piece of a PDF) in a Proxy that adds one to `tally.reads` on every property
+ * read, whatever its name. Code that looks at the records once each reads them a fixed number of times per record;
+ * code that compares every record with every other reads them a number of times that grows with the square. The
+ * nested values are returned unwrapped, and writes, spreads and identity checks work as on the records themselves.
+ * Use it with `expectWorkGrowth({ skipInputProxy: true, readExtraSteps: () => tally.reads, ... })`, resetting
+ * `tally.reads` at the start of `measure`.
+ */
+export function countRecordReads<T extends object>(records: readonly T[], tally: { reads: number }): T[] {
+  const handler: ProxyHandler<T> = {
+    get(target, prop) {
+      tally.reads++;
+      return Reflect.get(target, prop, target);
+    },
+  };
+  return records.map((r) => new Proxy(r, handler));
+}
