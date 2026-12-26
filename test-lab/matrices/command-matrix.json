@@ -170,7 +170,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T23:30:14.800Z",
+  "generatedAt": "2026-12-26T00:23:54.391Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -191,9 +191,9 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 248,
+      "L1": 247,
       "L2": 33,
-      "L3": 24
+      "L3": 25
     }
   },
   "commands": [
@@ -7926,10 +7926,10 @@
       ],
       "oracleFamily": "express",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
