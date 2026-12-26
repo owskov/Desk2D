@@ -198,7 +198,12 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // ---------------------------------------------------------------------------------------------
 
 export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims';
-export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
+export type PreflightFix = CorePreflightFix | 'showSketchDims';
+/**
+ * The fixes `applyPreflightFix` applies. `showSketchDims` needs the parametric code, which core does not import: the
+ * Pre-Export Check runs `convertSketchDimsToDimensions` (libs/parametric/sketchDimExport.ts) for it.
+ */
+export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -476,6 +481,7 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
         count: lost.length,
         entityIds: ids,
         points: [],
+        ...(lost.length > 0 ? { fix: 'showSketchDims' as const, fixLabel: trUi('Show sketch dimensions as dimensions', lang) } : {}),
       };
     })(),
     (() => {
@@ -520,7 +526,7 @@ export function getPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): r
 }
 
 /** Apply one PREEXPORTAUDIT fix. Returns the new document and a plain-language log line. */
-export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: AuditPlan): { doc: CadDocument; log: string; changed: number } {
+export function applyPreflightFix(doc: CadDocument, fix: CorePreflightFix, plan?: AuditPlan): { doc: CadDocument; log: string; changed: number } {
   switch (fix) {
     case 'audit': {
       const res = applyAuditPlan(plan ?? planAudit(doc));

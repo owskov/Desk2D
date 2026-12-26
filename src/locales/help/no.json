@@ -900,7 +900,8 @@
       "tips": [
         "Geometri med betingelser er fargekodet etter frihetsgrader: lyseblå = kan fortsatt beveges, grønn = fullt bestemt, rød = overbestemt/konflikt (slås av/på med Merker).",
         "Nye målsettinger holder det først valgte objektet på plass, slik at endring av bredden ikke flytter motsatt side eller høyden.",
-        "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid."
+        "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid.",
+        "Mål laget med Målbetingelse, DCHORIZ, DCVERT, DCDISTANCE eller Auto-mål vises bare på skjermen. Klikk på Vis skissemål som mål i Parametere og betingelser eller i Kontroller tegning før eksport for å få dem med i utskrift og eksport: hvert blir et ekte mål som fortsatt styrer formen, og ett Ctrl+Z angrer det."
       ]
     },
     "sketch-dimensions": {

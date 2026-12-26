@@ -10931,5 +10931,16 @@
   "Sketch dimensions not in export": "Skissemål kommer ikke med i eksport",
   "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Alle skissemål er ekte mål, så PDF, DXF og DWG viser dem.",
   "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 skissemål vises bare på skjermen og kommer ikke med i PDF, DXF og DWG.",
-  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} skissemål vises bare på skjermen og kommer ikke med i PDF, DXF og DWG."
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} skissemål vises bare på skjermen og kommer ikke med i PDF, DXF og DWG.",
+  "Show sketch dimensions as dimensions": "Vis skissemål som mål",
+  "Save DXF without them": "Lagre DXF uten dem",
+  "Save DWG without them": "Lagre DWG uten dem",
+  "Showed 1 sketch dimension as a drawing dimension. It still drives the shape. Ctrl+Z undoes.": "1 skissemål vises nå som et ekte mål. Det styrer fortsatt formen. Ctrl+Z angrer.",
+  "Showed {count} sketch dimensions as drawing dimensions. They still drive the shape. Ctrl+Z undoes.": "{count} skissemål vises nå som ekte mål. De styrer fortsatt formen. Ctrl+Z angrer.",
+  "1 cannot be shown as one dimension ({why}) and stays on screen only.": "1 kan ikke vises som ett mål ({why}) og blir bare på skjermen.",
+  "{count} cannot be shown as one dimension ({why}) and stay on screen only.": "{count} kan ikke vises som ett mål ({why}) og blir bare på skjermen.",
+  "between two objects": "mellom to objekter",
+  "angle of one object to the X axis": "et objekts vinkel mot X-aksen",
+  "its object is missing": "objektet mangler",
+  "no single dimension can show it": "ingen enkelt mål kan vise det"
 }

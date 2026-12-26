@@ -10998,5 +10998,16 @@
   "Sketch dimensions not in export": "Dışa aktarımda olmayan taslak ölçüleri",
   "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Her taslak ölçüsü bir çizim ölçüsüdür, bu yüzden PDF, DXF ve DWG onu gösterir.",
   "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 taslak ölçüsü yalnızca ekranda görünür; PDF, DXF ve DWG'ye girmez.",
-  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} taslak ölçüsü yalnızca ekranda görünür; PDF, DXF ve DWG'ye girmez."
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} taslak ölçüsü yalnızca ekranda görünür; PDF, DXF ve DWG'ye girmez.",
+  "Show sketch dimensions as dimensions": "Taslak ölçülerini ölçü olarak göster",
+  "Save DXF without them": "DXF'yi onlarsız kaydet",
+  "Save DWG without them": "DWG'yi onlarsız kaydet",
+  "Showed 1 sketch dimension as a drawing dimension. It still drives the shape. Ctrl+Z undoes.": "1 taslak ölçüsü artık çizim ölçüsü olarak görünüyor. Şekli yine yönlendiriyor. Ctrl+Z geri alır.",
+  "Showed {count} sketch dimensions as drawing dimensions. They still drive the shape. Ctrl+Z undoes.": "{count} taslak ölçüsü artık çizim ölçüsü olarak görünüyor. Şekli yine yönlendiriyorlar. Ctrl+Z geri alır.",
+  "1 cannot be shown as one dimension ({why}) and stays on screen only.": "1 tanesi tek ölçü olarak gösterilemez ({why}) ve yalnızca ekranda kalır.",
+  "{count} cannot be shown as one dimension ({why}) and stay on screen only.": "{count} tanesi tek ölçü olarak gösterilemez ({why}) ve yalnızca ekranda kalır.",
+  "between two objects": "iki nesne arasında",
+  "angle of one object to the X axis": "bir nesnenin X eksenine açısı",
+  "its object is missing": "nesnesi eksik",
+  "no single dimension can show it": "tek bir ölçü bunu gösteremez"
 }

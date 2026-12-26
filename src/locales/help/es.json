@@ -880,7 +880,8 @@
       "tips": [
         "La geometría restringida se colorea según sus grados de libertad: azul claro = aún puede moverse, verde = totalmente definida, rojo = sobrerrestringida/conflicto (alterna con Insignias).",
         "Las cotas nuevas mantienen fijo el primer objeto designado, de modo que cambiar un ancho no mueve el lado opuesto ni la altura.",
-        "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real."
+        "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real.",
+        "Las cotas creadas con Restricción de cota, DCHORIZ, DCVERT, DCDISTANCE o Autocota solo se ven en pantalla. Para imprimirlas y exportarlas, haga clic en Mostrar cotas de croquis como cotas en Parámetros y restricciones o en Comprobar dibujo antes de exportar: cada una pasa a ser una cota del dibujo que sigue controlando la forma, y un solo Ctrl+Z lo deshace."
       ]
     },
     "sketch-dimensions": {

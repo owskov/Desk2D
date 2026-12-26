@@ -10931,5 +10931,16 @@
   "Sketch dimensions not in export": "Cotas de esboço fora da exportação",
   "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Cada cota de esboço é uma cota do desenho, por isso PDF, DXF e DWG mostram-na.",
   "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 cota de esboço só aparece no ecrã e fica fora de PDF, DXF e DWG.",
-  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} cotas de esboço só aparecem no ecrã e ficam fora de PDF, DXF e DWG."
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} cotas de esboço só aparecem no ecrã e ficam fora de PDF, DXF e DWG.",
+  "Show sketch dimensions as dimensions": "Mostrar cotas de esboço como cotas",
+  "Save DXF without them": "Guardar DXF sem elas",
+  "Save DWG without them": "Guardar DWG sem elas",
+  "Showed 1 sketch dimension as a drawing dimension. It still drives the shape. Ctrl+Z undoes.": "1 cota de esboço é agora uma cota do desenho. Continua a controlar a forma. Ctrl+Z anula.",
+  "Showed {count} sketch dimensions as drawing dimensions. They still drive the shape. Ctrl+Z undoes.": "{count} cotas de esboço são agora cotas do desenho. Continuam a controlar a forma. Ctrl+Z anula.",
+  "1 cannot be shown as one dimension ({why}) and stays on screen only.": "1 não pode ser mostrada como uma só cota ({why}) e fica só no ecrã.",
+  "{count} cannot be shown as one dimension ({why}) and stay on screen only.": "{count} não podem ser mostradas como uma só cota ({why}) e ficam só no ecrã.",
+  "between two objects": "entre dois objetos",
+  "angle of one object to the X axis": "ângulo de um objeto em relação ao eixo X",
+  "its object is missing": "falta o seu objeto",
+  "no single dimension can show it": "nenhuma cota sozinha o pode mostrar"
 }

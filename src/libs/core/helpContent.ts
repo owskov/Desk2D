@@ -632,6 +632,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Constrained geometry is color-coded by degrees of freedom: light blue = can still move, green = fully defined, red = over-defined/conflict (toggle with Badges).',
       'New dimensions keep the first picked object in place, so changing a width does not move the opposite side or the height.',
       'Drag grips on constrained shapes to watch connected lines and arcs flex in real time.',
+      'Dimensions made with Dim Constraint, DCHORIZ, DCVERT, DCDISTANCE or Auto-Dim only show on screen. To print and export them, click Show sketch dimensions as dimensions in Parameters & constraints or in Check Drawing Before Export: each one becomes a drawing dimension that still drives the shape, and one Ctrl+Z undoes it.',
     ],
     relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK'],
   },

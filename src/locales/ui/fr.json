@@ -10931,5 +10931,16 @@
   "Sketch dimensions not in export": "Cotes d'esquisse absentes de l'export",
   "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Chaque cote d'esquisse est une cote du dessin : PDF, DXF et DWG l'affichent.",
   "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 cote d'esquisse n'apparaît qu'à l'écran et manque dans PDF, DXF et DWG.",
-  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} cotes d'esquisse n'apparaissent qu'à l'écran et manquent dans PDF, DXF et DWG."
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} cotes d'esquisse n'apparaissent qu'à l'écran et manquent dans PDF, DXF et DWG.",
+  "Show sketch dimensions as dimensions": "Afficher les cotes d'esquisse comme cotes",
+  "Save DXF without them": "Enregistrer le DXF sans elles",
+  "Save DWG without them": "Enregistrer le DWG sans elles",
+  "Showed 1 sketch dimension as a drawing dimension. It still drives the shape. Ctrl+Z undoes.": "1 cote d'esquisse est maintenant une cote du dessin. Elle pilote toujours la forme. Ctrl+Z annule.",
+  "Showed {count} sketch dimensions as drawing dimensions. They still drive the shape. Ctrl+Z undoes.": "{count} cotes d'esquisse sont maintenant des cotes du dessin. Elles pilotent toujours la forme. Ctrl+Z annule.",
+  "1 cannot be shown as one dimension ({why}) and stays on screen only.": "1 ne peut pas devenir une seule cote ({why}) et reste à l'écran seulement.",
+  "{count} cannot be shown as one dimension ({why}) and stay on screen only.": "{count} ne peuvent pas devenir une seule cote ({why}) et restent à l'écran seulement.",
+  "between two objects": "entre deux objets",
+  "angle of one object to the X axis": "angle d'un objet par rapport à l'axe X",
+  "its object is missing": "son objet manque",
+  "no single dimension can show it": "aucune cote seule ne peut l'afficher"
 }

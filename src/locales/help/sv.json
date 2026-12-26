@@ -907,7 +907,8 @@
       "tips": [
         "Villkorsstyrd geometri färgkodas efter frihetsgrader: ljusblå = kan fortfarande röra sig, grön = fullt bestämd, röd = överbestämd/konflikt (växla med Märken).",
         "Nya måttsättningar håller det först valda objektet stilla, så ändring av en bredd flyttar inte motsatt sida eller höjden.",
-        "Dra i grepp på villkorsstyrda former för att se anslutna linjer och bågar följa med i realtid."
+        "Dra i grepp på villkorsstyrda former för att se anslutna linjer och bågar följa med i realtid.",
+        "Mått som görs med Måttvillkor, DCHORIZ, DCVERT, DCDISTANCE eller Auto-mått visas bara på skärmen. Klicka på Visa skissmått som mått i Parametrar & villkor eller i Kontrollera ritning före export för att få med dem i utskrift och export: vart och ett blir ett riktigt mått som fortfarande styr formen, och ett Ctrl+Z ångrar det."
       ]
     },
     "sketch-dimensions": {

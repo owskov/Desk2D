@@ -922,7 +922,8 @@
       "tips": [
         "Bundet geometri farvekodes efter frihedsgrader: lyseblå = kan stadig bevæge sig, grøn = fuldt bestemt, rød = overbestemt/konflikt (slås til/fra med Mærker).",
         "Nye målsætninger fastholder det først valgte objekt, så ændring af en bredde ikke flytter den modsatte side eller højden.",
-        "Træk i greb på bundne former for at se sammenhængende linjer og buer følge med i realtid."
+        "Træk i greb på bundne former for at se sammenhængende linjer og buer følge med i realtid.",
+        "Mål lavet med DIMCONSTRAINT, DCHORIZ, DCVERT, DCDISTANCE eller Auto-mål vises kun på skærmen. Klik på Vis skitsemål som mål i Parametre og bindinger eller i Tjek tegning før eksport for at få dem med i udskrift og eksport: hvert bliver et rigtigt mål, der stadig styrer formen, og ét Ctrl+Z fortryder det."
       ]
     },
     "sketch-dimensions": {

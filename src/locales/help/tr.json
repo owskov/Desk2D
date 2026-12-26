@@ -869,7 +869,8 @@
       "tips": [
         "Kısıtlanmış geometri serbestlik derecesine göre renk kodludur: açık mavi = hâlâ hareket edebilir, yeşil = tamamen tanımlı, kırmızı = aşırı tanımlı/çakışma (Rozetler ile açıp kapatın).",
         "Yeni ölçüler ilk seçilen nesneyi yerinde tutar; böylece bir genişliği değiştirmek karşı kenarı veya yüksekliği taşımaz.",
-        "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin."
+        "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin.",
+        "Ölçü kısıtlaması, DCHORIZ, DCVERT, DCDISTANCE veya Otomatik ölçü ile yapılan ölçüler yalnızca ekranda görünür. Yazdırmak ve dışa aktarmak için Parametreler ve kısıtlamalar ya da Dışa aktarmadan önce çizimi denetle içinde Taslak ölçülerini ölçü olarak göster'e tıklayın: her biri şekli yönlendirmeye devam eden bir çizim ölçüsü olur ve tek bir Ctrl+Z bunu geri alır."
       ]
     },
     "sketch-dimensions": {

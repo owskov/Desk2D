@@ -10931,5 +10931,16 @@
   "Sketch dimensions not in export": "Skissmått kommer inte med i export",
   "Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.": "Alla skissmått är riktiga mått, så PDF, DXF och DWG visar dem.",
   "1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.": "1 skissmått visas bara på skärmen och kommer inte med i PDF, DXF och DWG.",
-  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} skissmått visas bara på skärmen och kommer inte med i PDF, DXF och DWG."
+  "{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.": "{count} skissmått visas bara på skärmen och kommer inte med i PDF, DXF och DWG.",
+  "Show sketch dimensions as dimensions": "Visa skissmått som mått",
+  "Save DXF without them": "Spara DXF utan dem",
+  "Save DWG without them": "Spara DWG utan dem",
+  "Showed 1 sketch dimension as a drawing dimension. It still drives the shape. Ctrl+Z undoes.": "1 skissmått visas nu som ett riktigt mått. Det styr fortfarande formen. Ctrl+Z ångrar.",
+  "Showed {count} sketch dimensions as drawing dimensions. They still drive the shape. Ctrl+Z undoes.": "{count} skissmått visas nu som riktiga mått. De styr fortfarande formen. Ctrl+Z ångrar.",
+  "1 cannot be shown as one dimension ({why}) and stays on screen only.": "1 kan inte visas som ett mått ({why}) och stannar bara på skärmen.",
+  "{count} cannot be shown as one dimension ({why}) and stay on screen only.": "{count} kan inte visas som ett mått ({why}) och stannar bara på skärmen.",
+  "between two objects": "mellan två objekt",
+  "angle of one object to the X axis": "ett objekts vinkel mot X-axeln",
+  "its object is missing": "dess objekt saknas",
+  "no single dimension can show it": "inget enskilt mått kan visa det"
 }
