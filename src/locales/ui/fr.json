@@ -10744,7 +10744,7 @@
   "Close without saving": "Fermer sans enregistrer",
   "Save All": "Tout enregistrer",
   "nestOverview::Area ({unit})": "Surface ({unit})",
-  "nestOverview::Click or press Enter to view sheet": "Cliquez ou appuyez sur Entrée pour afficher la tôle",
+  "nestOverview::Click or press Enter to view sheet": "Cliquez ou appuyez sur Enter pour afficher la tôle",
   "nestOverview::Click to view first sheet of this material": "Cliquez pour afficher la première tôle de ce matériau",
   "nestOverview::Could not find a valid placement on the sheet": "Aucun placement valide trouvé sur la tôle",
   "nestOverview::Default": "Par défaut",

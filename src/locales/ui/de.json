@@ -10744,7 +10744,7 @@
   "Close without saving": "Ohne Speichern schließen",
   "Save All": "Alle speichern",
   "nestOverview::Area ({unit})": "Fläche ({unit})",
-  "nestOverview::Click or press Enter to view sheet": "Klicken Sie oder drücken Sie die Eingabetaste, um die Platte anzuzeigen",
+  "nestOverview::Click or press Enter to view sheet": "Klicken Sie oder drücken Sie Enter, um die Platte anzuzeigen",
   "nestOverview::Click to view first sheet of this material": "Klicken Sie, um die erste Platte dieses Materials anzuzeigen",
   "nestOverview::Could not find a valid placement on the sheet": "Keine gültige Platzierung auf der Platte gefunden",
   "nestOverview::Default": "Standard",

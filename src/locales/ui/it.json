@@ -10744,7 +10744,7 @@
   "Close without saving": "Chiudi senza salvare",
   "Save All": "Salva tutto",
   "nestOverview::Area ({unit})": "Area ({unit})",
-  "nestOverview::Click or press Enter to view sheet": "Fai clic o premi Invio per visualizzare il foglio",
+  "nestOverview::Click or press Enter to view sheet": "Fai clic o premi Enter per visualizzare il foglio",
   "nestOverview::Click to view first sheet of this material": "Fai clic per visualizzare il primo foglio di questo materiale",
   "nestOverview::Could not find a valid placement on the sheet": "Impossibile trovare un posizionamento valido sul foglio",
   "nestOverview::Default": "Predefinito",

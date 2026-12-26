@@ -10744,7 +10744,7 @@
   "Close without saving": "Cerrar sin guardar",
   "Save All": "Guardar todo",
   "nestOverview::Area ({unit})": "Área ({unit})",
-  "nestOverview::Click or press Enter to view sheet": "Haga clic o pulse Intro para ver la chapa",
+  "nestOverview::Click or press Enter to view sheet": "Haga clic o pulse Enter para ver la chapa",
   "nestOverview::Click to view first sheet of this material": "Haga clic para ver la primera chapa de este material",
   "nestOverview::Could not find a valid placement on the sheet": "No se encontró una ubicación válida en la chapa",
   "nestOverview::Default": "Estándar",
