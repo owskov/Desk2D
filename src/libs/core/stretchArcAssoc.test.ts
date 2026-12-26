@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  arcEndpoints,
   dist,
   type Point2D,
 } from '@geom/index';
@@ -203,7 +204,7 @@ describe('Dimension anchor binding & beta.38-safe STRETCH/HATCH invariants', () 
     expect(dimTyped.assocRef2).toEqual({ entityId: bottomId, pointRole: 'p2' });
   });
 
-  it('keeps quarter-circle DIMLINEAR at 60.00 on STRETCH without shifting the arc center (beta.38 parity)', () => {
+  it('keeps quarter-circle DIMLINEAR at 60.00 on STRETCH while the arc end follows the line end', () => {
     const { doc: baseDoc, arcId, bottomId } = makeQuarterCircleDoc();
     const { doc: withDim } = addDimLinear(baseDoc, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
     const { doc: withHatch } = addHatch(withDim, { x: 15, y: 15 });
@@ -215,8 +216,10 @@ describe('Dimension anchor binding & beta.38-safe STRETCH/HATCH invariants', () 
 
     expect(bottom.p1).toEqual({ x: 0, y: 0 });
     expect(bottom.p2).toEqual({ x: 60, y: 0 });
-    expect(arc.center).toEqual({ x: 0, y: 0 });
-    expect(arc.radius).toBeCloseTo(40, 6);
+    // The arc's stretched end stays on the line end; its other end stays where it was.
+    const ends = arcEndpoints(arc);
+    expect(dist(ends.start, { x: 60, y: 0 })).toBeLessThan(1e-6);
+    expect(dist(ends.end, { x: 0, y: 40 })).toBeLessThan(1e-6);
     expect(dist(dim.p1, { x: 0, y: 0 })).toBeLessThan(1e-4);
     expect(dist(dim.p2, { x: 60, y: 0 })).toBeLessThan(1e-4);
     expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(60, 4);

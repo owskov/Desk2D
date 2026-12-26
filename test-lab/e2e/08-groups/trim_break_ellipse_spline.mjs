@@ -4,7 +4,7 @@
 export default {
   id: 'trim_break_ellipse_spline',
   title: 'TRIM/BREAK on ellipses & splines, JOIN lines/arcs, LENGTHEN open polylines (mouse)',
-  commands: ['TRIM', 'BREAK', 'JOIN', 'LENGTHEN'],
+  commands: ['TRIM', 'BREAK', 'STRETCH', 'JOIN', 'LENGTHEN'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc, worldToPagePoint } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -187,6 +187,36 @@ export default {
           assert(sps.every((s) => s.layer === 'CURVES' && s.color === '#ff6600'), 'Style must follow broken splines');
           await undoRedoCheck(beforeSp, afterSp, d2);
           return 'BREAK on ellipse (arc) and spline (2 pieces) + Undo/Redo verified';
+        },
+      );
+
+      // 3. STRETCH on an arc with one endpoint in window
+      await recordStep(
+        'STRETCH arc endpoint by mouse crossing window',
+        'STRETCH crossing window around right end (20,0) of semicircle (0,0)-(10,10)-(20,0), move by (10,0)',
+        'Right end moves to (30,0), left end stays (0,0), sagitta=10 preserved, Undo/Redo exact',
+        async () => {
+          await open(
+            'stretch-arc.f2d',
+            [{ id: 'a1', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 10, y: 0 }, radius: 10, startAngle: 0, endAngle: Math.PI, clockwise: false }],
+            ['-15,-15', '45,25'],
+            [styleLayer],
+          );
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          await submitCli(page, 'STRETCH');
+          await click(15, -5);
+          await click(25, 5);
+          await submitCli(page, '0,0');
+          await submitCli(page, '10,0');
+          const after = (await getActiveDoc(page)).entities;
+          const a = after.find((e) => e.id === 'a1');
+          const ends = arcEnds(a);
+          assert(dist(ends.start, { x: 30, y: 0 }) < 1e-2, `Right end must be (30,0), got ${JSON.stringify(ends.start)}`);
+          assert(dist(ends.end, { x: 0, y: 0 }) < 1e-2, `Left end must stay (0,0), got ${JSON.stringify(ends.end)}`);
+          assert(Math.abs(arcSagitta(a) - 10) < 1e-2, `Sagitta must stay 10, got ${arcSagitta(a)}`);
+          await undoRedoCheck(before, after, depth);
+          return `Arc stretched to (30,0), sagitta=${arcSagitta(a).toFixed(3)}, R=${a.radius.toFixed(3)}`;
         },
       );
 
