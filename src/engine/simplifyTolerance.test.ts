@@ -139,6 +139,8 @@ describe('SIMPLIFYCURVES with a tolerance (simplify-tolerance-01)', () => {
     add<PolylineEntity>(doc, { id: 'z', type: 'polyline', vertices: v, closed: false });
     const st = startCommand('SIMPLIFYCURVES', doc, new Set(['z']));
     expect(st.nextState?.prompt).toMatch(/within 0\.002 in/);
+    // Preset buttons are round inch values, not converted millimetres (User Test r1: 0.0039 in).
+    expect(st.nextState!.options.map((o) => o.label)).toEqual(expect.arrayContaining(['0.002 in', '0.004 in', '0.01 in', '0.02 in']));
     const prev = input(st, '0.03', doc);
     expect(prev.nextState?.prompt).toMatch(/41 → 2 points within 0\.03 in/);
     const after = apply(input(prev, '', doc), doc);

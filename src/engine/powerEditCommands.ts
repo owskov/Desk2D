@@ -697,7 +697,8 @@ function tolText(v: number): string {
 function simplifyChips(doc: CadDocument, current: number, extra?: number): ActiveCommandState['options'] {
   const unit = doc.settings.units ?? 'mm';
   const mm = UNIT_IN_MM[unit] ?? 1;
-  const values = SIMPLIFY_PRESETS_MM.map((v) => Number((v / mm).toPrecision(2)));
+  // Other units get round values of their own (0.004 in, not 0.0039 in).
+  const values = SIMPLIFY_PRESETS_MM.map((v) => (mm === 1 ? v : Number((v / mm).toPrecision(1))));
   if (extra !== undefined && !values.includes(extra)) values.unshift(extra);
   return values.map((v) => ({ label: `${tolText(v)} ${unit}`, keyword: tolText(v), pressed: Math.abs(v - current) <= current * 1e-9 }));
 }
