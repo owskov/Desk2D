@@ -2180,13 +2180,29 @@ export interface KerfToolpathPlan {
   issues: CamContourIssue[];
   /** Closed contours held back because an unclosed / branched / duplicate contour surrounds them. */
   blockedContourIds: string[];
+  /**
+   * Outlines that already are the cut path (`cutListMeta.kerf`, Box Maker plates): never offset a second time.
+   * `alreadyKerf` is that kerf when they all share one.
+   */
+  alreadyKerfIds: string[];
+  alreadyKerf?: number;
 }
 
 export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
   const analysis = analyzeCamContours(doc);
-  const sourceIds = requestedIds
+  const allSourceIds = requestedIds
     ? resolveCamContourIds(doc, requestedIds)
     : analysis.contours.map((c) => c.id);
+  // A Box Maker plate is drawn as the cut path already (outline + kerf / 2): offsetting it again cuts the kerf twice.
+  const entById = new Map(doc.entities.map((e) => [e.id, e]));
+  const kerfOf = (id: string): number | undefined => {
+    const ids = analysis.contourById.get(id)?.sourceEntityIds ?? [id];
+    const ks = ids.map((eid) => entById.get(eid)?.cutListMeta?.kerf);
+    return ks.length > 0 && ks.every((k) => typeof k === 'number' && k > 0) ? ks[0] : undefined;
+  };
+  const alreadyKerfIds = allSourceIds.filter((id) => kerfOf(id) !== undefined);
+  const alreadyKerfs = new Set(alreadyKerfIds.map(kerfOf));
+  const sourceIds = alreadyKerfIds.length > 0 ? allSourceIds.filter((id) => kerfOf(id) === undefined) : allSourceIds;
   const reqSet = requestedIds ? new Set(requestedIds) : null;
   const issues = reqSet
     ? analysis.issues.filter(
@@ -2236,7 +2252,10 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
         outer: contour.depth % 2 === 0,
       };
   });
-  return { result, sourceIds, replacedKerfIds, exactFitIds, issues, blockedContourIds };
+  return {
+    result, sourceIds, replacedKerfIds, exactFitIds, issues, blockedContourIds, alreadyKerfIds,
+    ...(alreadyKerfs.size === 1 ? { alreadyKerf: [...alreadyKerfs][0] } : {}),
+  };
 }
 
 /** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */

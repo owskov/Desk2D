@@ -5730,6 +5730,20 @@ body {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.nest-part-sub.nest-part-sub-wrap {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+}
+.nest-part-finished-cut {
+  white-space: normal;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.nest-part-size-line {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .nest-tag {
   font-family: var(--font-sans);
   font-size: 9.5px;
@@ -5829,8 +5843,12 @@ body {
   font-size: 10px;
   font-weight: 700;
   padding: 2px 6px;
-  border-radius: 99px;
-  white-space: nowrap;
+  border-radius: 9px;
+  /* A longer word ("Ikke placeret") wraps inside the NEST column instead of being cut off (User Test r3). */
+  white-space: normal;
+  max-width: 100%;
+  line-height: 1.25;
+  text-align: center;
 }
 .nest-status-pill.ok {
   background: rgba(139, 209, 165, 0.16);
@@ -6013,7 +6031,8 @@ body {
   min-width: 0;
 }
 .nest-overview-table-scroll {
-  max-height: clamp(92px, 21vh, 240px);
+  /* Room for two sheets with a few lines of parts each (User Test r3: the second sheet hid under the totals). */
+  max-height: clamp(120px, 28vh, 280px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -6093,7 +6112,8 @@ body {
 }
 .nest-overview-row td {
   padding: 4px 7px;
-  vertical-align: middle;
+  /* Top: a row that is partly scrolled out of view still shows its sheet, material, size and yield on its first line. */
+  vertical-align: top;
   color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6796,7 +6816,7 @@ body {
     padding: 4px 10px;
   }
   .nest-overview-table-scroll {
-    max-height: 118px;
+    max-height: clamp(118px, 27vh, 220px);
   }
   .nest-overview-row td {
     padding: 3px 6px;

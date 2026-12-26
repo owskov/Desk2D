@@ -28,7 +28,7 @@ const NOT_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   'example values the user types or sees': ['FURNITURE', 'WALLS', 'STOOL', 'UPPERCASE', 'NAME', 'HUL', 'HULLER', 'CIRCEL', 'W001', 'F1', 'S1', 'H1', 'C2', 'C4', 'SUM', 'VALUE', 'M8', 'R32', 'R60', 'DN100', 'XY', 'VALVE', 'SENSOR'],
   'G-code words': ['G02', 'G03', 'G2', 'G3', 'G4', 'G20', 'G21', 'GRBL', 'X0', 'Y0', 'Z0'],
   'function keys (checked as shortcuts below)': ['F2', 'F3', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
-  'other technical words': ['CAD', 'CNC', 'CLI', 'API', 'JS', 'UI', 'HUD', 'BOM', 'BVH', 'RDS', 'PC', 'IP', 'LM', 'CS', 'CV', 'CSK', 'CO2', 'EDM', 'PV', 'CCTV'],
+  'other technical words': ['CAD', 'CNC', 'CLI', 'API', 'JS', 'UI', 'HUD', 'BOM', 'BVH', 'RDS', 'PC', 'IP', 'LM', 'CS', 'CV', 'CSK', 'CO2', 'EDM', 'PV', 'CCTV', 'MDF'],
 };
 
 /**

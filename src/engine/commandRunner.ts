@@ -414,6 +414,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
+  /** CUTLIST: the format of the last saved CSV (';' + decimal commas, or ',' + points); the other is one click away. */
+  cutListCsvFormat?: 'semicolon' | 'comma';
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /**
@@ -1456,6 +1458,8 @@ export interface CommandActionResult {
   zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
+  /** Save this text file for the user (CUTLIST › Save CSV), through the same save / download path as other exports. */
+  downloadFile?: { name: string; mime: string; text: string };
   exportAction?:
     | 'new'
     | 'dwg'
