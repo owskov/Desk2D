@@ -3324,6 +3324,8 @@
   "arrayExchange.dwgAsk.many": "{n} matriser sparas som separata objekt. När filen öppnas igen kan deras objekt bara redigeras ett och ett.",
   "arrayExchange.part.one": "1 matris som separata objekt",
   "arrayExchange.part.many": "{n} matriser som separata objekt",
+  "productionExchange.save": "Vissa uppgifter om skivor, material eller fräsbanor kan inte sparas i den här filen. Spara även ritningen som .f2d för att behålla dem.",
+  "productionExchange.open": "Uppgifter om skivor, material eller fräsbanor stämde inte längre med ritningen och har tagits bort. Kontrollera skivor och material och beräkna banorna på nytt innan du skär.",
   "arrayExchange.dxf.one": "DXF sparar 1 matris som separata objekt. När filen öppnas igen kan dess objekt bara redigeras ett och ett. Spara som .f2d för att matrisen ska förbli redigerbar.",
   "arrayExchange.dxf.many": "DXF sparar {n} matriser som separata objekt. När filen öppnas igen kan deras objekt bara redigeras ett och ett. Spara som .f2d för att matriserna ska förbli redigerbara.",
   "arrayExchange.log.one": "1 matris sparad som separata objekt",

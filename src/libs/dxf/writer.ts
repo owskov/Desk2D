@@ -9,6 +9,7 @@ import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
 import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
+import { planProductionExchange } from '@cam/productionExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
@@ -2741,6 +2742,16 @@ function dxfArrayPlan(doc: CadDocument): ArrayExchangePlan {
   return plan;
 }
 
+function dxfProductionPlan(doc: CadDocument) {
+  const arrays = dxfArrayPlan(doc).tags;
+  return planProductionExchange(doc, e => !arrays.has(e.id) && writtenAsOneRecord(doc, withoutStrokeTag(e)));
+}
+
+// The single DESK2D record carries the engraving flag together with the other production data.
+function withoutStrokeTag(e: CadEntity): CadEntity {
+  return e.type === 'polyline' && e.engravingStroke ? { ...e, engravingStroke: undefined } : e;
+}
+
 export function annotativeObjectCount(doc: CadDocument): number {
   let n = 0;
   for (const e of doc.entities) if (e.annotative) n++;
@@ -2766,7 +2777,7 @@ function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>, ke
 export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, version: DxfExportVersion,
   owner: string, handle: string): string | undefined {
   if (!['line', 'circle', 'arc', 'polyline'].includes(entity.type) || entity.groupId || entity.arrayMeta ||
-      entity.url || entity.importedZ || entity.annotative || entity.camKerf || entity.sectionStyleId ||
+      entity.url || entity.importedZ || entity.annotative || entity.nestCopy || entity.camKerf || entity.sectionStyleId ||
       entity.plotStyleName || entity.cutListMeta || (entity.type === 'polyline' && (entity.engravingStroke || entity.slotMeta)) ||
       // A wire carries DESK2D XDATA, which the source file may not have registered.
       (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
@@ -3024,10 +3035,11 @@ function* buildDxfSteps(
   const entitiesBuilder = new DxfBuilder(handleSeq);
   // Associative arrays (dwg-moenster-advarsel-01): kept as XDATA on their own objects.
   const arrayTags = dxfArrayPlan(doc).tags;
+  const production = dxfProductionPlan(doc).tags;
   for (const e of doc.entities) {
     const records = entitiesBuilder.records;
-    yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
-    const tag = arrayTags.get(e.id);
+    yield* writeEntity(entitiesBuilder, production.has(e.id) ? withoutStrokeTag(e) : e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
+    const tag = arrayTags.get(e.id) ?? production.get(e.id);
     // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
     if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
       entitiesBuilder.pair(1001, DESK2D_APPID);
@@ -4139,7 +4151,8 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
     images.lostCount ? formatUi(tUi(images.lostCount === 1 ? 'imageLink.dxfLost.one' : 'imageLink.dxfLost.many', lang),
       { n: images.lostCount, names: images.lost.join(', ') }) : '',
   ].filter(Boolean).join(' ') || undefined;
-  const losses = [underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
+  const productionText = dxfProductionPlan(withFileTitleBlocks(doc)).lost ? tUi('productionExchange.save', lang) : undefined;
+  const losses = [productionText, underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));

@@ -3324,6 +3324,8 @@
   "arrayExchange.dwgAsk.many": "{n} reeksen worden opgeslagen als afzonderlijke objecten. Als je het bestand opnieuw opent, kun je de objecten alleen nog afzonderlijk bewerken.",
   "arrayExchange.part.one": "1 reeks als afzonderlijke objecten",
   "arrayExchange.part.many": "{n} reeksen als afzonderlijke objecten",
+  "productionExchange.save": "Sommige gegevens over platen, materialen of freesbanen kunnen niet in dit bestand worden opgeslagen. Sla de tekening ook op als .f2d om ze te behouden.",
+  "productionExchange.open": "Gegevens over platen, materialen of freesbanen kwamen niet meer overeen met de tekening en zijn verwijderd. Controleer de platen en materialen en bereken de freesbanen opnieuw voordat u gaat snijden.",
   "arrayExchange.dxf.one": "DXF slaat 1 reeks op als afzonderlijke objecten. Als je het bestand opnieuw opent, kun je de objecten alleen nog afzonderlijk bewerken. Sla op als .f2d om de reeks bewerkbaar te houden.",
   "arrayExchange.dxf.many": "DXF slaat {n} reeksen op als afzonderlijke objecten. Als je het bestand opnieuw opent, kun je de objecten alleen nog afzonderlijk bewerken. Sla op als .f2d om de reeksen bewerkbaar te houden.",
   "arrayExchange.log.one": "1 reeks opgeslagen als afzonderlijke objecten",

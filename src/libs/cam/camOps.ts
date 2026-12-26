@@ -979,7 +979,7 @@ export function camGeometrySignature(ent: CadEntity): string {
 }
 
 /** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
-function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
+export function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
   if (!contour.chained || contour.sourceEntityIds.length === 1) {
     const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
     if (src) return camGeometrySignature(src);

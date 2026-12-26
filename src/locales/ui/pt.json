@@ -3324,6 +3324,8 @@
   "arrayExchange.dwgAsk.many": "{n} matrizes são salvas como objetos separados. Quando o arquivo for aberto de novo, você só poderá editar os objetos delas um por um.",
   "arrayExchange.part.one": "1 matriz como objetos separados",
   "arrayExchange.part.many": "{n} matrizes como objetos separados",
+  "productionExchange.save": "Alguns dados sobre chapas, materiais ou percursos de fresagem não podem ser guardados neste ficheiro. Guarde também o desenho como .f2d para os manter.",
+  "productionExchange.open": "Foram removidos dados sobre chapas, materiais ou percursos de fresagem que já não correspondiam ao desenho. Antes de cortar, verifique as chapas e os materiais e recalcule os percursos.",
   "arrayExchange.dxf.one": "O DXF salva 1 matriz como objetos separados. Quando o arquivo for aberto de novo, você só poderá editar os objetos dela um por um. Salve como .f2d para manter a matriz editável.",
   "arrayExchange.dxf.many": "O DXF salva {n} matrizes como objetos separados. Quando o arquivo for aberto de novo, você só poderá editar os objetos delas um por um. Salve como .f2d para manter as matrizes editáveis.",
   "arrayExchange.log.one": "1 matriz salva como objetos separados",

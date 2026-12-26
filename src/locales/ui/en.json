@@ -3324,6 +3324,8 @@
   "arrayExchange.dwgAsk.many": "{n} arrays are saved as separate objects. After the file is opened again, their objects can only be edited one by one.",
   "arrayExchange.part.one": "1 array as separate objects",
   "arrayExchange.part.many": "{n} arrays as separate objects",
+  "productionExchange.save": "Some sheet, material or toolpath data cannot be saved in this file. Also save the drawing as .f2d to keep it.",
+  "productionExchange.open": "Sheet, material or toolpath data no longer matched the drawing and was removed. Check sheets and materials and recalculate toolpaths before cutting.",
   "arrayExchange.dxf.one": "DXF saves 1 array as separate objects. After the file is opened again, its objects can only be edited one by one. Save as .f2d to keep the array editable.",
   "arrayExchange.dxf.many": "DXF saves {n} arrays as separate objects. After the file is opened again, their objects can only be edited one by one. Save as .f2d to keep the arrays editable.",
   "arrayExchange.log.one": "1 array saved as separate objects",

@@ -338,6 +338,7 @@ import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit'
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { productionDataDropped } from './libs/cam/productionExchange';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
 import { arrayEditLogs } from '@core/arrayEditLog';
 import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
@@ -10430,6 +10431,7 @@ export const App: React.FC = () => {
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
+        const productionNote = productionDataDropped(opened) ? tUi('productionExchange.open', uiLang) : '';
         opened = await fillFromBatchPictures(opened, pictures);
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
@@ -10478,11 +10480,12 @@ export const App: React.FC = () => {
             : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
               file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
             });
-        const openNotice = [releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
+        const openNotice = [productionNote, releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
+          ...(productionNote ? [productionNote] : []),
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
           ...(clipNote ? [clipNote] : []),

@@ -2739,6 +2739,8 @@
   "arrayExchange.dwgAsk.many": "{n} mønstre gemmes som separate objekter. Når filen åbnes igen, kan objekterne kun redigeres enkeltvis.",
   "arrayExchange.part.one": "1 mønster som separate objekter",
   "arrayExchange.part.many": "{n} mønstre som separate objekter",
+  "productionExchange.save": "Nogle oplysninger om plader, materialer eller fræsebaner kan ikke gemmes i denne fil. Gem også tegningen som .f2d for at beholde dem.",
+  "productionExchange.open": "Oplysninger om plader, materialer eller fræsebaner passer ikke længere til tegningen og er fjernet. Kontrollér plader og materialer, og beregn banerne igen, før du skærer.",
   "arrayExchange.dxf.one": "DXF gemmer 1 mønster som separate objekter. Når filen åbnes igen, kan objekterne kun redigeres enkeltvis. Gem som .f2d for at kunne redigere mønstret samlet.",
   "arrayExchange.dxf.many": "DXF gemmer {n} mønstre som separate objekter. Når filen åbnes igen, kan objekterne kun redigeres enkeltvis. Gem som .f2d for at kunne redigere mønstrene samlet.",
   "arrayExchange.log.one": "1 mønster gemt som separate objekter",

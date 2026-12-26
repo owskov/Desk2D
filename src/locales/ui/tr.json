@@ -3287,6 +3287,8 @@
   "arrayExchange.dwgAsk.many": "{n} dizi ayrı nesneler olarak kaydedilir. Dosya yeniden açıldığında nesneleri yalnızca tek tek düzenlenebilir.",
   "arrayExchange.part.one": "ayrı nesneler olarak 1 dizi",
   "arrayExchange.part.many": "ayrı nesneler olarak {n} dizi",
+  "productionExchange.save": "Bazı levha, malzeme veya freze yolu bilgileri bu dosyaya kaydedilemiyor. Bilgileri korumak için çizimi .f2d olarak da kaydedin.",
+  "productionExchange.open": "Çizimle artık eşleşmeyen levha, malzeme veya freze yolu bilgileri kaldırıldı. Kesmeden önce levhaları ve malzemeleri kontrol edin ve yolları yeniden hesaplayın.",
   "arrayExchange.dxf.one": "DXF, 1 diziyi ayrı nesneler olarak kaydeder. Dosya yeniden açıldığında nesneleri yalnızca tek tek düzenlenebilir. Diziyi düzenlenebilir tutmak için .f2d olarak kaydedin.",
   "arrayExchange.dxf.many": "DXF, {n} diziyi ayrı nesneler olarak kaydeder. Dosya yeniden açıldığında nesneleri yalnızca tek tek düzenlenebilir. Dizileri düzenlenebilir tutmak için .f2d olarak kaydedin.",
   "arrayExchange.log.one": "1 dizi ayrı nesneler olarak kaydedildi",

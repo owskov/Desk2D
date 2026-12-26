@@ -3287,6 +3287,8 @@
   "arrayExchange.dwgAsk.many": "{n} 个阵列将保存为独立对象。再次打开文件后，其对象只能逐个编辑。",
   "arrayExchange.part.one": "1 个阵列（独立对象）",
   "arrayExchange.part.many": "{n} 个阵列（独立对象）",
+  "productionExchange.save": "此文件无法保存部分板材、材料或铣削路径信息。请同时将图纸另存为 .f2d 以保留这些信息。",
+  "productionExchange.open": "与图纸不再匹配的板材、材料或铣削路径信息已移除。切割前，请检查板材和材料，并重新计算路径。",
   "arrayExchange.dxf.one": "DXF 会将 1 个阵列保存为独立对象。再次打开文件后，其对象只能逐个编辑。另存为 .f2d 可保持阵列可编辑。",
   "arrayExchange.dxf.many": "DXF 会将 {n} 个阵列保存为独立对象。再次打开文件后，其对象只能逐个编辑。另存为 .f2d 可保持阵列可编辑。",
   "arrayExchange.log.one": "1 个阵列已保存为独立对象",

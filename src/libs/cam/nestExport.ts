@@ -5,6 +5,7 @@ import { entityBBox, translateEntity, type CadDocument, type CadEntity } from '@
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
 import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { sheetOffsetRecorder } from './productionExchange';
 import { splitCutByNestSheet } from './nestSheetCut';
 import { nestSheetsSummary } from './nestSheetFiles';
 
@@ -51,6 +52,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   let untagged = false;
   const leftByRun = new Map<string, NestLeftOut>();
   for (const e of doc.entities) {
+    if (e.camKerf) continue;
     const tag = e.nestCopy;
     if (tag?.role === 'sheet') {
       sheetMarks++;
@@ -83,7 +85,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   };
 }
 
-const isPackedPart = (e: CadEntity) => e.nestCopy?.role === 'part';
+const isPackedPart = (e: CadEntity) => !e.camKerf && e.nestCopy?.role === 'part';
 
 /** True when the drawing holds parts packed by NEST (their originals may be gone). */
 export function hasNestedParts(doc: Pick<CadDocument, 'entities'>): boolean {
@@ -127,6 +129,7 @@ export function nestSheetsOnlyDoc(
     };
   }
 
+  const recordOffset = sheetOffsetRecorder(doc);
   const byId = new Map(packed.map((e) => [e.id, e]));
   const split = splitCutByNestSheet(doc, packed.map((e) => e.id));
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM_EXPORT[doc.settings.units] ?? 1);
@@ -149,9 +152,12 @@ export function nestSheetsOnlyDoc(
   for (const sh of split.sheets) {
     const shEnts = sh.ids.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
     if (shEnts.length === 0) continue;
-    const rawBox = entityListBBox(shEnts, doc);
-    const origin = sh.origin ?? (rawBox ? { x: rawBox.minX, y: rawBox.minY } : { x: 0, y: 0 });
-    const size = sh.size ?? (rawBox ? { w: rawBox.maxX - rawBox.minX, h: rawBox.maxY - rawBox.minY } : { w: 0, h: 0 });
+    // A legacy nest without a corner cannot tell us the edge allowance. Keep its coordinates.
+    if (!sh.origin || !sh.size) {
+      outEntities.push(...shEnts);
+      continue;
+    }
+    const { origin, size } = sh;
 
     let dx: number;
     let dy: number;
@@ -185,7 +191,9 @@ export function nestSheetsOnlyDoc(
     const sheetBox = { x: targetBox.minX, y: targetBox.minY, ...size };
     for (const e of shiftList(shEnts, dx, dy)) {
       const { remnantIds: _stock, ...tag } = e.nestCopy!;
-      outEntities.push({ ...e, nestCopy: { ...tag, sheetBox } });
+      const copy = { ...e, nestCopy: { ...tag, sheetBox } };
+      recordOffset?.(copy, dx, dy);
+      outEntities.push(copy);
     }
   }
 
