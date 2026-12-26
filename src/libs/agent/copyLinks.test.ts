@@ -190,7 +190,13 @@ it('drops external links, including targets omitted by a layer lock', async () =
   const mgr = new AgentSessionManager(doc);
   const result = await executeAgentTool(mgr, 'cad_modify_entities', { ...transforms[0], copy: true,
     ids: ['fill', 'dim', 'plate', 'wall', 'wire', 'a', 'unknown', 'fill'] });
-  const [fill, dim, wall, wire, a] = mgr.getDocument().entities.slice(doc.entities.length);
+  // The copies come in the order of the ids asked for; a copied fill takes its own place in the draw order
+  // (behind only what it overlaps), so they are found by id, not by their place in the drawing.
+  const created = (result.data as { createdIds: string[] }).createdIds;
+  const added = mgr.getDocument().entities.slice(doc.entities.length);
+  expect(added.map((e) => e.id).sort()).toEqual([...created].sort());
+  const [fill, dim, wall, wire, a] = created.map((id) => added.find((e) => e.id === id)!);
+  expect([fill, dim, wall, wire, a].map((e) => e.type)).toEqual(['hatch', 'dimension', 'mline', 'polyline', 'insert']);
   expect(result.data).toMatchObject({ skippedLockedIds: ['plate'], missingIds: ['unknown'],
     createdIds: [fill.id, dim.id, wall.id, wire.id, a.id] });
   expect.soft((dim as DimensionEntity).assocRef1).toBeUndefined();
