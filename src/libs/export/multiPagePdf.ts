@@ -3079,6 +3079,11 @@ export interface PdfExportOptions {
   lang?: AppLanguage;
   /** Transient plot area choice (Whole drawing, Selection, or mouse-picked Window). Ignored on layouts with viewports. */
   plotArea?: PlotAreaChoice;
+  /**
+   * What the title block's footer line and the bookmark call the printed sheet, instead of the layout's name. Plot from
+   * Model borrows a sheet's paper settings and prints "Model" here (mtext-lagfarve-01).
+   */
+  sheetName?: string;
 }
 
 interface OcgLayerEntry {
@@ -3546,7 +3551,7 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
