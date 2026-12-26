@@ -4747,6 +4747,9 @@ function* parseDxfCore(
   // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
   const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  // Match the style table's implicit defaults. A header repeating them must not pin automatic precision.
+  if (doc.dimStyle.angularPrecision === Math.min(doc.dimStyle.precision, 2)) delete doc.dimStyle.angularPrecision;
+  if (doc.dimStyle.tolerancePrecision === doc.dimStyle.precision) delete doc.dimStyle.tolerancePrecision;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;

@@ -3321,10 +3321,8 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.toleranceUpper ?? 0);
   b.pair(9, '$DIMTM');
   b.pair(40, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
-  if (doc.dimStyle.tolerancePrecision !== undefined) {
-    b.pair(9, '$DIMTDEC');
-    b.pair(70, doc.dimStyle.tolerancePrecision);
-  }
+  b.pair(9, '$DIMTDEC');
+  b.pair(70, doc.dimStyle.tolerancePrecision ?? doc.dimStyle.precision);
   b.pair(9, '$DIMALT');
   b.pair(70, doc.dimStyle.altUnits ? 1 : 0);
   b.pair(9, '$DIMALTF');
@@ -3344,10 +3342,8 @@ function* buildDxfSteps(
     b.pair(9, '$DIMAUNIT');
     b.pair(70, doc.dimStyle.angularUnitFormat);
   }
-  if (doc.dimStyle.angularPrecision !== undefined) {
-    b.pair(9, '$DIMADEC');
-    b.pair(70, doc.dimStyle.angularPrecision);
-  }
+  b.pair(9, '$DIMADEC');
+  b.pair(70, doc.dimStyle.angularPrecision ?? Math.min(doc.dimStyle.precision, 2));
   if (doc.dimStyle.angularZeroSuppression) {
     b.pair(9, '$DIMAZIN');
     b.pair(70, doc.dimStyle.angularZeroSuppression);

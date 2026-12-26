@@ -516,6 +516,21 @@ describe('Tolerance in Properties', () => {
     expect(editDimTolerance(dim, saved, 'tolerancePrecision', 9)).toBe(dim);
   });
 
+  it('writes angular and tolerance digits in the header and styles and preserves received angular precision', () => {
+    const source = suiteDxf([angDim(1, 45.125, 0), angDim(2, 45.125, 40, { dstyle: [[179, 1070, 4]] })]);
+    const fresh = writeDxf(parseDxf(source, 'default.dxf'));
+    expect(fresh).toMatch(/\$DIMADEC\s+70\s+2\s/);
+    expect(fresh).toMatch(/\$DIMTDEC\s+70\s+2\s/);
+    const received = source.replace('$DIMDEC', '$DIMADEC\n70\n3\n9\n$DIMDEC')
+      .replace('BASE\n70\n0', 'BASE\n179\n3\n70\n0');
+    const opened = parseDxf(received, 'received.dxf');
+    expect(dimLabels(opened)).toEqual(['45,125°', '45,1250°']);
+    const written = writeDxf(opened);
+    expect(written).toMatch(/\$DIMADEC\s+70\s+3\s/);
+    expect(written).toMatch(/\b179\s+3\s/);
+    expect(dimLabels(parseDxf(written, 'reopened.dxf'))).toEqual(dimLabels(opened));
+  });
+
   it('exports the precision actually used on angles and small automatic tolerances for native regeneration', async () => {
     const doc = parseDxf(suiteDxf([angDim(1, 45, 0), linDim(2, 20, 40)]), 'degrees.dxf');
     const [angle, linear] = dimEntities(doc);
