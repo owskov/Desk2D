@@ -149,10 +149,10 @@ export default {
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await panel.locator('button', { hasText: /^Export CSV$/ }).click();
         const csv = await readDownload(await dlP);
-        // Same separator as Excel on this computer expects (';' where decimals use a comma).
-        const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
+        // The app language's separator, as the other lists (sammenlign-panel-01): ',' in English, ';' where decimals use a comma.
+        const cs = ',';
         const row = (...cells) => cells.join(cs);
-        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('text MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('Text: MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         const copyAdded = panel.locator('button', { hasText: /^Copy 6 added objects from “#\d+ MeetingRoom_revB” into “#\d+ MeetingRoom_revA” \(this drawing\)/ });
         const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
@@ -1183,12 +1183,13 @@ export default {
           assert(Number(await panel.getByTestId(`compare-list-count-${key}`).innerText()) === value, `List count for ${key} is not ${value}`);
         }
         const changedGroup = panel.getByTestId('compare-list-changed');
-        assert(/Radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
+        assert(/Diameter \/ radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
         // Colour is not the only cue: each group and legend line has its own sign.
         const glyphs = await panel.locator('.compare-legend .compare-glyph, .compare-change-group-head .compare-glyph').allInnerTexts();
         assert(['−', '+', '→', 'Δ'].every((glyph) => glyphs.filter((g) => g.trim() === glyph).length >= 2), `Legend and list signs are missing: ${glyphs.join(' ')}`);
         // Click the changed radius: zoom to it, select it, and mark it.
-        const radiusRow = changedGroup.getByRole('button', { name: /4 → 4\.5/ });
+        // sammenlign-panel-01: a circle by its diameter, in the drawing's unit.
+        const radiusRow = changedGroup.getByRole('button', { name: /Ø8 → Ø9 mm/ });
         await radiusRow.click();
         await waitRaf(page);
         const doc = await getActiveDoc(page);

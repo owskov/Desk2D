@@ -73,6 +73,61 @@ export default {
       }
     }
 
+    // ------------------------------------------------------------------ 2) the list and CSV say what changed
+    {
+      const { page, context, guards } = await ctx.openWorkflowPage();
+      try {
+        await openFile(page, files.rev1, /flange-rev1/);
+        await openFile(page, files.rev2, /flange-rev2/);
+        await recordStep('DWG Compare list of changes', 'Result card > List of changes', 'Values before → after', async () => {
+          await compare(page);
+          const rows = await page.locator('.compare-change-row').allInnerTexts();
+          const has = (re) => rows.some((r) => re.test(r));
+          assert(!has(/Dimension[^·]*\(0, 0\)$/), `A dimension is still listed without its value: ${rows.join(' | ')}`);
+          for (const re of [/Changed: Dimension .*Value: 200\.00 → 220\.00/, /Changed: Circle \(100, 60\) · Diameter: Ø40 → Ø50 mm/,
+            /Changed: Arc \(40, 90\) · Radius: R15 → R20 mm/, /Text: “FLANGE PLATE REV 1 STEEL S235 t=8” → “FLANGE PLATE REV 2 STEEL S355 t=8”/]) {
+            assert(has(re), `List is missing ${re}: ${rows.join(' | ')}`);
+          }
+          // A click on the dimension row zooms to it.
+          const before = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).camera;
+          await page.locator('.compare-change-row', { hasText: /Dimension/ }).click();
+          await page.waitForFunction((z) => window.__DESK2D_TEST__.getStateSummary().camera.zoom > z * 1.2, before.zoom, { timeout: 3000 });
+          await waitRaf(page);
+          const inView = await page.evaluate(() => {
+            const vp = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+            const p = window.__DESK2D_TEST__.worldToScreen(110, -25, 0);
+            return p && p.x > 0 && p.y > 0 && p.x < vp.width && p.y < vp.height;
+          });
+          assert(inView, 'The click on the dimension row did not bring the dimension into view');
+          return `${rows.length} rows with values; click zooms ${before.zoom.toFixed(3)} → dimension in view`;
+        });
+        await recordStep('DWG Compare CSV', 'Result card > Export CSV', 'App language Danish', async () => {
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-da').click();
+          await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 5000 });
+          const panel = page.getByTestId('compare-results-panel');
+          const download = page.waitForEvent('download', { timeout: 5000 });
+          await panel.getByRole('button', { name: 'Eksportér CSV' }).click();
+          const file = path.join(tmpDir, 'compare-da.csv');
+          await (await download).saveAs(file);
+          const csv = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+          const lines = csv.split(/\r?\n/);
+          assert(lines[0] === 'Status;Type;Blok / tekst;Lag;X;Y;Handle;Detaljer', `CSV header is not Danish with ';': ${lines[0]}`);
+          for (const want of ['Ændret;Mål;;DIM;0;0;;Værdi: 200,00 → 220,00', 'Ændret;Cirkel;;PART;100;60;;Diameter: Ø40 → Ø50 mm', 'Flyttet;Linje;;PART;220;0;;flyttet X 20 / Y 0']) {
+            assert(lines.includes(want), `CSV is missing "${want}": ${lines.slice(0, 10).join(' | ')}`);
+          }
+          assert(!/\b(REMOVED|ADDED|MOVED|CHANGED|UNCHANGED|only in)\b/.test(csv), 'CSV still has English words');
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-en').click();
+          await page.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 5000 });
+          return 'Danish header, statuses, types and decimal commas with ";"';
+        });
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in compare list/CSV');
+      } finally {
+        await context.close();
+      }
+    }
+
     fs.rmSync(tmpDir, { recursive: true, force: true });
     return { ok: true };
   },

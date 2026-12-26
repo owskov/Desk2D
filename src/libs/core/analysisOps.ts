@@ -1,6 +1,6 @@
 import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@geom/index';
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
+import { computeDimensionGeometry, createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
 import { countBlocksWithNested } from './blockTally';
@@ -8,10 +8,10 @@ import { findTableName } from './tableNames';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 /** What changed on an object that is surely the same object in both drawings. */
-export type DwgCompareChangeKind = 'radius' | 'length' | 'text' | 'layer';
+export type DwgCompareChangeKind = 'radius' | 'length' | 'text' | 'layer' | 'dimension';
 /**
  * One object changed in place (opt-in via `detectChanges`): `from` lives in A, `to` in B, and `valueA` / `valueB`
- * are the radius, line length, text or layer name in each drawing.
+ * are the radius, line length, text or layer name in each drawing, or a dimension's value as it is shown (its label).
  */
 export interface DwgCompareChangedPair { from: CadEntity; to: CadEntity; kind: DwgCompareChangeKind; valueA: number | string; valueB: number | string }
 export interface DwgCompareResult {
@@ -537,13 +537,15 @@ function findGeometricMoveMatches(
  * Objects that are surely the same object, changed in one property (sammenlign-retning-01). The rule for "the same":
  *  - same object type, and everything the comparison looks at is equal except exactly one property:
  *    the radius of a circle or arc (same centre and angles), the text of a text, the layer of an object (not a
- *    block), or one end of a line that keeps its other end and its direction (the length changed);
+ *    block), or one end of a line that keeps its other end and its direction (the length changed), or a dimension
+ *    that keeps one of its two measured points and shows another value (sammenlign-panel-01: 200 → 220);
  *  - and that pair is the only candidate on BOTH sides: one removed and one added object, nothing else that fits.
  * Anything in doubt (two candidates, a block, two properties changed at once, a change and a move together) stays
  * removed + added: a wrong pair would be worse than an unexplained one.
  */
 function findChangedPairs(
   onlyInA: readonly CadEntity[], onlyInB: readonly CadEntity[], sigOf: (e: CadEntity) => unknown, tol: number,
+  docA: CadDocument, docB: CadDocument,
 ): DwgCompareChangedPair[] {
   if (!onlyInA.length || !onlyInB.length) return [];
   const step = Math.max(tol, 1e-9);
@@ -615,10 +617,30 @@ function findChangedPairs(
   };
   rule('length', ['p2'], (e) => e.type === 'line', lengthPair('p1'));
   rule('length', ['p1'], (e) => e.type === 'line', lengthPair('p2'), () => '\0end');
+  // A dimension that keeps one measured point and shows another value: the same dimension, measuring something
+  // else now. Everything but its points (and an override text) must match; the shown values must differ.
+  const dimLabel = (e: CadEntity, d: CadDocument) => {
+    if (e.type !== 'dimension') return '';
+    try { return computeDimensionGeometry(e, d).label; } catch { return ''; }
+  };
+  const dimPoints = ['p1', 'p2', 'p3', 'textPos', 'userTextPos', 'jogPoint', 'breaks', 'textOverride'];
+  const keepsPoint = (k: 'p1' | 'p2') => (e: CadEntity) => {
+    const p = e.type === 'dimension' ? e[k] : undefined;
+    return p ? `\0${k}:${Math.round(p.x / step)},${Math.round(p.y / step)}` : '';
+  };
+  const dimensionPair = (a: CadEntity, b: CadEntity): Candidate | undefined => {
+    const la = dimLabel(a, docA), lb = dimLabel(b, docB);
+    return la && lb && la !== lb ? { from: a, to: b, kind: 'dimension', valueA: la, valueB: lb } : undefined;
+  };
+  rule('dimension', dimPoints, (e) => e.type === 'dimension', dimensionPair, keepsPoint('p1'));
+  rule('dimension', dimPoints, (e) => e.type === 'dimension', dimensionPair, keepsPoint('p2'));
+  // The same pair found by two rules (a dimension that keeps both points) is one change.
+  const unique = new Map<string, Candidate>();
+  for (const c of candidates) unique.set(`${c.from.id}\0${c.to.id}\0${c.kind}`, c);
   // An object that two rules pair with different partners (or twice) is in doubt: keep it out.
   const uses = new Map<CadEntity, number>();
-  for (const c of candidates) for (const e of [c.from, c.to]) uses.set(e, (uses.get(e) ?? 0) + 1);
-  return candidates.filter((c) => uses.get(c.from) === 1 && uses.get(c.to) === 1);
+  for (const c of unique.values()) for (const e of [c.from, c.to]) uses.set(e, (uses.get(e) ?? 0) + 1);
+  return [...unique.values()].filter((c) => uses.get(c.from) === 1 && uses.get(c.to) === 1);
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -753,7 +775,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   if (opts.detectChanges && !moveMatchingIncomplete && !needsDxfIdentityChoice) {
     const indexA = new Map(entsA.map((e, i) => [e, i])), indexB = new Map(entsB.map((e, i) => [e, i]));
     const sigOf = (e: CadEntity) => { const i = indexA.get(e); return i !== undefined ? sigA[i] : sigB[indexB.get(e)!]; };
-    changed = findChangedPairs(removed, onlyInB, sigOf, Math.max(0, tol));
+    changed = findChangedPairs(removed, onlyInB, sigOf, Math.max(0, tol), cmpA, cmpB);
     const fromA = new Set(changed.map((c) => c.from)), toB = new Set(changed.map((c) => c.to));
     removed = removed.filter((e) => !fromA.has(e));
     onlyInB = onlyInB.filter((e) => !toB.has(e));
@@ -807,7 +829,7 @@ export interface DwgCompareCounts {
   changedByKind: Record<DwgCompareChangeKind, number>;
 }
 export function compareResultCounts(res: DwgCompareResult, currentIsNewer: boolean): DwgCompareCounts {
-  const changedByKind: Record<DwgCompareChangeKind, number> = { radius: 0, length: 0, text: 0, layer: 0 };
+  const changedByKind: Record<DwgCompareChangeKind, number> = { radius: 0, length: 0, text: 0, layer: 0, dimension: 0 };
   for (const c of res.changed ?? []) changedByKind[c.kind]++;
   return {
     removed: currentIsNewer ? res.onlyInB.length : res.onlyInA.length,
