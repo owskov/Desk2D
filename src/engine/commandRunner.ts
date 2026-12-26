@@ -8412,7 +8412,7 @@ const hatchPickPrompt = (state: ActiveCommandState): string => state.hatchPickPr
 const fmtHatch = (n: number): string => String(Number(n.toFixed(4)));
 
 function hatchScaleState(state: ActiveCommandState, doc: CadDocument): ActiveCommandState {
-  return { ...state, mode: HATCH_PAT_SCALE, hatchPickPrompt: state.prompt, prompt: `HATCH Specify a scale for the pattern <${fmtHatch(doc.settings.hatchScale)}>:` };
+  return { ...state, mode: HATCH_PAT_SCALE, hatchPickPrompt: state.prompt, prompt: `HATCH Specify a scale for the pattern <${String(Number(doc.settings.hatchScale.toFixed(4)))}>:` };
 }
 
 /** The scale or angle typed after -HATCH P <pattern>; null when the input is not a number (a point, an option). */
@@ -8420,7 +8420,7 @@ function hatchPatternSizeInput(state: ActiveCommandState, rawInput: string, doc:
   const raw = rawInput.trim();
   const pick: ActiveCommandState = { ...state, mode: undefined, hatchPickPrompt: undefined, prompt: hatchPickPrompt(state) };
   if (state.mode === HATCH_PAT_SCALE) {
-    const toAngle: ActiveCommandState = { ...state, mode: HATCH_PAT_ANGLE, prompt: `HATCH Specify an angle for the pattern <${fmtHatch(doc.settings.hatchAngle)}>:` };
+    const toAngle: ActiveCommandState = { ...state, mode: HATCH_PAT_ANGLE, prompt: `HATCH Specify an angle for the pattern <${String(Number(doc.settings.hatchAngle.toFixed(4)))}>:` };
     if (!raw) return { nextState: toAngle };
     const parsed = parseCadInput(raw, null, cursorWorld, doc.ucs);
     if (parsed.kind !== 'number') return null;

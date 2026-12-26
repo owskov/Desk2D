@@ -6332,6 +6332,8 @@
   "prompt.hatch.islandPickInternal": "(Ada={t0}) İç nokta seçin:",
   "prompt.hatch.enterCustomPat": "Özel .PAT desen adını girin:",
   "prompt.hatch.patternPickInternal": "(Desen={t0}) İç nokta seçin:",
+  "prompt.hatch.patternScale": "Desenin ölçeğini belirtin <{v0}>:",
+  "prompt.hatch.patternAngle": "Desenin açısını belirtin <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "İlk pah mesafesini girin:",
   "prompt.divide.blockEnterNumber": "(Blok={v0}) Eşit parça sayısını girin:",
   "prompt.measure.blockEnterSegment": "(Blok={v0}) Parça uzunluğu aralığını girin:",

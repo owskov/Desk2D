@@ -5746,6 +5746,8 @@
   "prompt.hatch.islandPickInternal": "(Øer={t0}) Vælg et indvendigt punkt:",
   "prompt.hatch.enterCustomPat": "Angiv navn på brugerdefineret .PAT-mønster:",
   "prompt.hatch.patternPickInternal": "(Mønster={t0}) Vælg et indvendigt punkt:",
+  "prompt.hatch.patternScale": "Angiv mønstrets skala <{v0}>:",
+  "prompt.hatch.patternAngle": "Angiv mønstrets vinkel <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "Angiv første affasningsafstand:",
   "prompt.divide.blockEnterNumber": "(Blok={v0}) Angiv antal lige store segmenter:",
   "prompt.measure.blockEnterSegment": "(Blok={v0}) Angiv segmentlængde:",

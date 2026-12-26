@@ -6342,6 +6342,8 @@
   "prompt.hatch.islandPickInternal": "(Wyspy={t0}) Wskaż punkt wewnętrzny:",
   "prompt.hatch.enterCustomPat": "Podaj nazwę własnego wzoru .PAT:",
   "prompt.hatch.patternPickInternal": "(Wzór={t0}) Wskaż punkt wewnętrzny:",
+  "prompt.hatch.patternScale": "Podaj skalę wzoru <{v0}>:",
+  "prompt.hatch.patternAngle": "Podaj kąt wzoru <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "Podaj pierwszą odległość fazowania:",
   "prompt.divide.blockEnterNumber": "(Blok={v0}) Podaj liczbę równych odcinków:",
   "prompt.measure.blockEnterSegment": "(Blok={v0}) Podaj długość odcinka:",

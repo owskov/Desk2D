@@ -285,6 +285,8 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'ARC SER radius', build: () => walkToState(createBlankDocument(), 'ARC', [{ text: 'SER' }, { pt: { x: 0, y: 0 } }, { pt: { x: 10, y: 0 } }]) },
       { name: 'ARC SCA angle', build: () => walkToState(createBlankDocument(), 'ARC', [{ text: 'SCA' }, { pt: { x: 0, y: 0 } }, { pt: { x: 50, y: 0 } }]) },
       { name: 'SPIRAL inner radius', build: () => walkToState(createBlankDocument(), 'SPIRAL', [{ pt: { x: 100, y: 100 } }]) },
+      { name: 'HATCH P scale', build: () => walkToState(createBlankDocument(), 'HATCH', [{ text: 'P' }, { text: 'ANSI31' }]) },
+      { name: 'HATCH P angle', build: () => walkToState(createBlankDocument(), 'HATCH', [{ text: 'P' }, { text: 'ANSI31' }, { text: '2' }]) },
       { name: 'SPIRAL outer radius', build: () => walkToState(createBlankDocument(), 'SPIRAL', [{ pt: { x: 100, y: 100 } }, { text: '10' }]) },
     ];
 
@@ -326,6 +328,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       'DIVIDE', 'MEASURE', 'PEDIT', 'PLACEBLOCK', 'XATTACH', 'SPIRAL', 'CETRANSPARENCY', 'SKETCH', 'SYMOFFSET',
       'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE',
       'DCHORIZ', 'DCVERT', 'DCALIGNED', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
+      'HATCH',
     ]);
     // Prompt snippets that are NOT single-number steps (e.g. comma-list prompts or literal text prompts).
     const KNOWN_NON_SINGLE_NUMBER = /TCOUNT|WORKSHEET|VPLAYER|ARRAYEDIT|CUTLIST|MLEADERALIGN|DIMINSPECT/;

@@ -6342,6 +6342,8 @@
   "prompt.hatch.islandPickInternal": "(Isla={t0}) Elija un punto interior:",
   "prompt.hatch.enterCustomPat": "Nombre del patrón .PAT personalizado:",
   "prompt.hatch.patternPickInternal": "(Patrón={t0}) Elija un punto interior:",
+  "prompt.hatch.patternScale": "Indique la escala del patrón <{v0}>:",
+  "prompt.hatch.patternAngle": "Indique el ángulo del patrón <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "Introduzca la 1.ª distancia de chaflán:",
   "prompt.divide.blockEnterNumber": "(Bloque={v0}) Introduzca el número de segmentos iguales:",
   "prompt.measure.blockEnterSegment": "(Bloque={v0}) Introduzca la longitud de cada segmento:",

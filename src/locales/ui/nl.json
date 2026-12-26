@@ -6342,6 +6342,8 @@
   "prompt.hatch.islandPickInternal": "(Eilanden={t0}) Kies een intern punt:",
   "prompt.hatch.enterCustomPat": "Voer de naam van het eigen .PAT-patroon in:",
   "prompt.hatch.patternPickInternal": "(Patroon={t0}) Kies een intern punt:",
+  "prompt.hatch.patternScale": "Geef de schaal van het patroon op <{v0}>:",
+  "prompt.hatch.patternAngle": "Geef de hoek van het patroon op <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "Voer de eerste afschuinafstand in:",
   "prompt.divide.blockEnterNumber": "(Blok={v0}) Voer het aantal gelijke segmenten in:",
   "prompt.measure.blockEnterSegment": "(Blok={v0}) Voer de segmentlengte in:",

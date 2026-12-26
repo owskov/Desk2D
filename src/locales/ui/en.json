@@ -6354,6 +6354,8 @@
   "prompt.hatch.islandPickInternal": "(Island={t0}) Pick internal point:",
   "prompt.hatch.enterCustomPat": "Enter custom .PAT pattern name:",
   "prompt.hatch.patternPickInternal": "(Pattern={t0}) Pick internal point:",
+  "prompt.hatch.patternScale": "Specify a scale for the pattern <{v0}>:",
+  "prompt.hatch.patternAngle": "Specify an angle for the pattern <{v0}>:",
   "prompt.chamfer.enterFirstChamfer": "Enter first chamfer distance:",
   "prompt.divide.blockEnterNumber": "(Block={v0}) Enter number of equal segments:",
   "prompt.measure.blockEnterSegment": "(Block={v0}) Enter segment length interval:",
