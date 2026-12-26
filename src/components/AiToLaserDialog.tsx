@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
  * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
@@ -479,7 +480,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const { doc, selectedIds, uiLang, onApplyDoc, onDownload, onLog, onClose } = props;
   const da = uiLang === 'da';
 
-  const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
+  const [options, setOptions] = usePanelState<AiLaserOptions>(() => getAiLaserPreset('auto'));
   const [fit, setFitState] = useState<PreviewFit>('full');
   // Bumped on every Fit click so "Fit full" also resets zoom when it is already the active mode.
   const [fitNonce, setFitNonce] = useState(0);
@@ -488,7 +489,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
   // Smoothed paths start hidden — except on a file where smoothing is the ONLY geometry change (else After looks
   // unchanged, the original complaint), until the user toggles that chip on this file.
-  const [smoothedTouched, setSmoothedTouched] = useState(false);
+  const [smoothedTouched, setSmoothedTouched] = usePanelState(false);
   const hiddenNoSmoothed = useMemo<ReadonlySet<AiLaserChangeKind>>(() => {
     const next = new Set(hiddenKinds);
     next.delete('smoothed');

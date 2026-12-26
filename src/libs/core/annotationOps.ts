@@ -248,6 +248,8 @@ export interface DimStyleFormValues {
   toleranceLower: number;
   altUnits: boolean;
   textMove?: 0 | 1 | 2;
+  /** The style's own decimal mark (DIMDSEP); undefined leaves it as it is. */
+  decimalSeparator?: DimStyle['decimalSeparator'];
 }
 
 export function findDimStyleByName(
@@ -274,6 +276,7 @@ export function dimStyleFormValues(ds: DimStyle): DimStyleFormValues {
     toleranceLower: ds.toleranceLower ?? 0.05,
     altUnits: Boolean(ds.altUnits),
     textMove: ds.textMove ?? 0,
+    decimalSeparator: ds.decimalSeparator ?? '.',
   };
 }
 
@@ -335,6 +338,53 @@ export function buildEditedDimStyle(
   if (values.textMove !== undefined && values.textMove !== loaded.textMove) {
     next.textMove = values.textMove;
   }
+  // '.' is the default: a style that never chose a comma keeps no value of its own.
+  if (values.decimalSeparator !== undefined && values.decimalSeparator !== loaded.decimalSeparator) {
+    if (values.decimalSeparator === ',') next.decimalSeparator = ',';
+    else delete next.decimalSeparator;
+  }
+  return next;
+}
+
+/**
+ * Update or clear a single numeric override (`textHeight` or `precision`) on a dimension from the Properties panel.
+ * Setting the value back to the dimension's base style value removes the per-dimension override so it inherits again.
+ */
+export function setDimPropertyOverride(
+  dim: DimensionEntity,
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  key: 'textHeight' | 'precision',
+  value: number,
+): DimensionEntity {
+  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const current = dim.styleOverrides?.[key] ?? base[key];
+  if (Math.abs(current - value) <= 1e-9) return dim;
+  if (Math.abs(base[key] - value) <= 1e-9) {
+    if (!dim.styleOverrides || dim.styleOverrides[key] === undefined) return dim;
+    const { [key]: _removed, ...rest } = dim.styleOverrides;
+    const next: DimensionEntity = { ...dim };
+    if (Object.keys(rest).length > 0) next.styleOverrides = rest;
+    else delete next.styleOverrides;
+    return next;
+  }
+  return { ...dim, styleOverrides: { ...(dim.styleOverrides ?? {}), [key]: value } };
+}
+
+/**
+ * Update or clear a dimension's own `dimScale` override from the Properties panel.
+ * Setting it back to the base style's scale removes `dimScale`.
+ */
+export function setDimScaleOverride(
+  dim: DimensionEntity,
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  value: number,
+): DimensionEntity {
+  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const current = dim.dimScale ?? base.scale;
+  if (Math.abs(current - value) <= 1e-9) return dim;
+  const next: DimensionEntity = { ...dim };
+  if (Math.abs(base.scale - value) <= 1e-9) delete next.dimScale;
+  else next.dimScale = value;
   return next;
 }
 

@@ -17,7 +17,7 @@
  */
 import type { Point2D, CurvePrimitive } from '@geom/index';
 import type { CadDocument, CadEntity } from '@core/types';
-import { entityToPrimitives, resolveInsertEntities } from '@core/entityOps';
+import { clipEntitiesToPolygon, entityToPrimitives, resolveInsertEntities } from '@core/entityOps';
 import { getLayer, isEntityVisible } from '@core/colors';
 import { hasCenterPattern } from '@core/partCenters';
 import { mmPerUnit } from '@core/v4SymbolLibrary';
@@ -167,7 +167,10 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
     if (scopeIds && !scopeIds.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'insert') {
-      for (const c of resolveInsertEntities(e, doc)) if (c.type !== 'insert') add(c, e.id);
+      // A clipped copy is cut where its clip leaves it visible (blok-beskaering-01).
+      const children = resolveInsertEntities(e, doc);
+      const shown = e.clipPolygon && e.clipPolygon.length >= 3 ? clipEntitiesToPolygon(children, e.clipPolygon, doc) : children;
+      for (const c of shown) if (c.type !== 'insert') add(c, e.id);
     } else add(e, e.id);
   }
   return out;

@@ -2,7 +2,7 @@ import { bboxExpand, DEG2RAD, isBBoxValid, matApply, matBlockTransform, Point2D 
 import {
   addAttributeDefToBlock,
   addDynamicBlockParam,
-  bindXrefIntoDocument,
+  bindXrefGroup,
   BlockAttributeDef,
   CadDocument,
   CadEntity,
@@ -26,12 +26,14 @@ import {
   syncBlockAttributes,
   worldToAttributeLocal,
   worldToBlockLocal,
+  xbindViewportConflictLines,
   XrefEntity,
   xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { spaceEntities } from '@core/spaceEntities';
+import { insertClipIsOff, insertHasClip } from '@core/blockClip';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -69,7 +71,7 @@ export type BlockXrefPayload =
 
 const PICK_PROMPTS: Record<string, string> = {
   ATTEDIT: 'ATTEDIT: Click the block whose values you want to edit:',
-  XCLIP: 'XCLIP: Click the Xref (or image) to clip:',
+  XCLIP: 'XCLIP: Click the block, Xref or image to clip:',
   IMAGECLIP: 'IMAGECLIP: Click the image (or Xref) to clip:',
   XBIND: 'XBIND: Click the Xref to bind into this drawing:',
   WBLOCK: 'WBLOCK: Click the block on the sheet to save as a file (Esc = cancel):',
@@ -126,13 +128,14 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
   return {
     nextState: null,
-    docPatch: (d) => bindXrefIntoDocument(d, xrefId, mode),
+    docPatch: (d) => bindXrefGroup(d, xrefId, mode),
     pushUndo: true,
     selection: new Set(),
     logs: [
       mode === 'insert'
         ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindViewportConflictLines(doc, xrefId, mode),
       ...xbindWithoutLayersLines(xr),
     ],
   };
@@ -197,18 +200,50 @@ function pickContaining(
 }
 
 const isXrefOrImage = (e: CadEntity) => e.type === 'xref' || e.type === 'image';
+/** What XCLIP clips (blok-beskaering-01): an ordinary block too, as well as an Xref or an image. */
+const isClipTarget = (e: CadEntity) => e.type === 'insert' || isXrefOrImage(e);
 
 function startClip(name: 'XCLIP' | 'IMAGECLIP', target: CadEntity): CommandActionResult {
-  return { nextState: createClipState(name, target.id), selection: new Set([target.id]) };
+  return { nextState: createClipState(name, target.id, target), selection: new Set([target.id]) };
 }
 
-/** XCLIP on a known Xref/image (used by the Xref Manager's "Clip" button). */
-export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string): ActiveCommandState {
+/** XCLIP that asks which insertion to clip (the Xref Manager's "Clip" for an Xref inserted more than once). */
+export function createClipPickState(): ActiveCommandState {
+  return pickState('XCLIP');
+}
+
+/**
+ * XCLIP on a known block, Xref or image (also the Xref Manager's "Clip" button). A block offers a rectangle or a
+ * polygon, Delete, Off (the whole block shows, the boundary is kept), On and Frame; an Xref or image a rectangle or a
+ * polygon, Off (removes the clip) and Frame.
+ */
+export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string, target?: CadEntity): ActiveCommandState {
+  if (target?.type === 'insert') {
+    const options = [
+      { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
+      ...(insertHasClip(target) ? [{ label: 'Delete', labelDa: 'Slet', keyword: 'D' }] : []),
+      ...(target.clipPolygon && target.clipPolygon.length >= 3 ? [{ label: 'Off', labelDa: 'Fra', keyword: 'OFF' }] : []),
+      ...(insertClipIsOff(target) ? [{ label: 'On', labelDa: 'Til', keyword: 'ON' }] : []),
+      { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
+    ];
+    return {
+      name,
+      step: 0,
+      prompt: `${name}: Pick first corner of a rectangular clip boundary, or [${options.map((o) => o.label).join('/')}]:`,
+      options,
+      points: [],
+      entityIds: [targetId],
+    };
+  }
   return {
     name,
     step: 0,
-    prompt: `${name}: Pick first corner of clip boundary (or [Off] to remove clip):`,
-    options: [{ label: 'Off (Unclip)', keyword: 'OFF' }],
+    prompt: `${name}: Pick first corner of clip boundary, or [Polygonal/Frame] (or [Off] to remove clip):`,
+    options: [
+      { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
+      { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
+      { label: 'Off (Unclip)', labelDa: 'Fra (fjern afskæring)', keyword: 'OFF' },
+    ],
     points: [],
     entityIds: [targetId],
   };
@@ -374,9 +409,14 @@ export function tryStartBlockXrefCommand(
       // Prefer what the command is named after (an Xref for XCLIP, an image for IMAGECLIP) when both are selected.
       const want = cmd === 'IMAGECLIP' ? 'image' : 'xref';
       const target =
-        doc.entities.find((e) => selectedIds.has(e.id) && e.type === want) ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
+        doc.entities.find((e) => selectedIds.has(e.id) && e.type === want)
+        ?? (cmd === 'XCLIP' ? doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert') : undefined)
+        ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
-      if (!doc.entities.some(isXrefOrImage)) {
+      if (cmd === 'XCLIP' && !doc.entities.some(isClipTarget)) {
+        return { nextState: null, outcome:{cmd,summary:'Insert a block or attach an Xref or image first (INSERT / XATTACH / IMAGEATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no block, Xref or image in this drawing — insert or attach one first (INSERT / XATTACH / IMAGEATTACH).', { cmd })] };
+      }
+      if (cmd === 'IMAGECLIP' && !doc.entities.some(isXrefOrImage)) {
         return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).', { cmd })] };
       }
       return { nextState: pickState(cmd) };
@@ -485,8 +525,14 @@ export function tryHandleBlockXrefPoint(
         return { nextState: xbindChoiceState(hit), selection: new Set([hit.id]) };
       }
       const preferType = payload.target === 'IMAGECLIP' ? 'image' : 'xref';
-      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType) ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
-      if (!hit) return { nextState: state, logs: [historyLine('{cmd}: No Xref or image there — click on or inside it.', { cmd: payload.target })] };
+      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType)
+        ?? (payload.target === 'XCLIP' ? pickContaining(doc, pt, pickTol, (e) => e.type === 'insert') : null)
+        ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
+      if (!hit) {
+        return { nextState: state, logs: [payload.target === 'XCLIP'
+          ? historyLine('{cmd}: No block, Xref or image there — click on or inside it.', { cmd: payload.target })
+          : historyLine('{cmd}: No Xref or image there — click on or inside it.', { cmd: payload.target })] };
+      }
       return startClip(payload.target, hit);
     }
     case 'xbind':

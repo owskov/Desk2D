@@ -82,8 +82,8 @@ import {
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
   xrefChildDoc,
+  viewportDocument,
   resolveEntityColor,
   screenInkColor,
   getPdfUnderlayFrameCorners,
@@ -113,12 +113,13 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextOrigin,
+  leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
 const TITLE_BLOCK_FONT = 'Arial, Helvetica, sans-serif';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import {
   applyClipPolygon,
   drawPdfClipBoundary,
@@ -1603,6 +1604,7 @@ function renderCadPass(
             hovered: false,
             ghost: false,
             paperSpaceEntity: true,
+            fieldSpace: activeLayout,
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1617,12 +1619,13 @@ function renderCadPass(
           hovered: false,
           ghost: true,
           paperSpaceEntity: true,
+          fieldSpace: activeLayout,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
       }
       if (sheetUx) {
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
-        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
       }
     }
     return;
@@ -1760,6 +1763,7 @@ function renderModelPaneScene(
     overlay.selectedIds,
     includeHoverInScene && isActivePane ? overlay.hoveredId : null,
   );
+  if (doc.settings.clipFrame) drawClipFrames(ctx, doc, toScreen, isDark);
 
   // Parametric Constraint Badges (conflict-aware, layout-cached), DWG Compare, Trace Overlays & UCS Icon
   if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
@@ -2380,6 +2384,29 @@ function drawUcsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, isDark
   ctx.restore();
 }
 
+/**
+ * XCLIP › Frame (blok-beskaering-01): the clip boundary of each clipped block, Xref and image in model space, dashed,
+ * on screen only (plot, PDF and SVG never draw it).
+ */
+function drawClipFrames(ctx: CanvasRenderingContext2D, doc: CadDocument, toScreen: (p: Point2D) => Point2D, isDark: boolean): void {
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = isDark ? 'rgba(125, 211, 252, 0.9)' : 'rgba(2, 132, 199, 0.9)';
+  for (const e of doc.entities) {
+    if ((e.type !== 'insert' && e.type !== 'xref' && e.type !== 'image') || !e.clipPolygon || e.clipPolygon.length < 3) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    ctx.beginPath();
+    e.clipPolygon.forEach((p, i) => {
+      const q = toScreen(p);
+      if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 interface DrawCtx {
   toScreen: (p: Point2D) => Point2D;
   zoom: number;
@@ -2406,6 +2433,8 @@ interface DrawCtx {
   isPaperSpace?: boolean;
   /** True only for entities placed directly on a paper layout (`layout.paperEntities`), never enlarged by model `annotativeScale`. */
   paperSpaceEntity?: boolean;
+  /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
+  fieldSpace?: FieldEvalContext['space'];
   /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
   linetypeSpace?: LinetypeSpace;
   /**
@@ -2874,7 +2903,7 @@ function drawEntity(
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
       const obl = ((entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0) * Math.PI) / 180;
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           textStr,
@@ -2950,7 +2979,7 @@ function drawEntity(
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       const isRich = hasRichMTextCodes(textStr);
       const lines = textStr.split('\n');
       const lh = mtextLinePitch(capPx, entity.lineSpacing);
@@ -3303,11 +3332,23 @@ function drawEntity(
       }
       if (entity.text && entity.points.length > 0) {
         // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+        const placed = leaderTextPlacement(entity);
+        const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        const rot = placed?.rotation ?? 0;
         const capPx = entity.textHeight * zoom;
         const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
+        if (rot === 0) {
+          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        } else {
+          ctx.save();
+          ctx.translate(at.x, at.y);
+          ctx.rotate(-rot);
+          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          ctx.restore();
+        }
       }
       break;
     }
@@ -3361,7 +3402,7 @@ function drawEntity(
     }
 
     case 'arctext': {
-      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity) }, toScreen, zoom, color);
+      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' }) }, toScreen, zoom, color);
       break;
     }
 
@@ -3472,7 +3513,7 @@ function drawEntity(
           ctx.textAlign = 'center';
           ctx.textBaseline = 'alphabetic';
           const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
-          ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
+          ctx.fillText(evaluateFieldText(entity.title, doc, entity, { space: dc.fieldSpace ?? 'model' }), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
         }
         cy -= titleH;
       }
@@ -3502,7 +3543,7 @@ function drawEntity(
             const maxCellW = Math.max(4, xR - xL);
             const val = entity.cells[r]?.[c] ?? '';
             if (val) {
-              ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
+              ctx.fillText(evaluateFieldText(val, doc, entity, { space: dc.fieldSpace ?? 'model' }), xL, cellBase, maxCellW);
             }
             cx += cw;
           }
@@ -3887,38 +3928,59 @@ function drawDynamicInputHud(
 
 /**
  * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
- * PDF plot's FIT rule. Cached per entity list + frozen set + the drawing's layer state (on, frozen, plot), so the
- * render loop does not re-measure and turning a layer off or on refits at once (zoom-xref-skjult-02). The layers of
- * an XREF live in the XREF object itself: a change there gives a new entity list.
+ * PDF plot's FIT rule. Cached per entity list + block table + styles/scale + frozen set + live layer state (on,
+ * frozen, plot), so the render loop does not re-measure and editing a block (BSAVE) or toggling a layer refits at
+ * once. The layers of an XREF live in the XREF object itself: a change there gives a new entity list.
  */
-const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
-const viewportFitLayerKeys = new WeakMap<CadDocument['layers'], string>();
+interface ViewportFitCacheEntry {
+  textStyles: CadDocument['textStyles'];
+  dimStyle: CadDocument['dimStyle'];
+  dimStyles: CadDocument['dimStyles'];
+  annotativeScale: number;
+  byKey: Map<string, { size: { width: number; height: number }; center: Point2D }>;
+}
+const viewportFitCache = new WeakMap<readonly CadEntity[], WeakMap<CadDocument['blocks'], ViewportFitCacheEntry>>();
 function viewportFitLayerKey(layers: CadDocument['layers']): string {
-  let key = viewportFitLayerKeys.get(layers);
-  if (key === undefined) {
-    key = '';
-    for (const l of layers) {
-      if (!l.visible || l.frozen || l.printable === false) {
-        key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
-      }
+  let key = '';
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l.visible || l.frozen || l.printable === false) {
+      key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
     }
-    viewportFitLayerKeys.set(layers, key);
   }
   return key;
 }
 export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
   const key = `${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
-  let perDoc = viewportFitCache.get(doc.entities);
-  if (!perDoc) {
-    perDoc = new Map();
-    viewportFitCache.set(doc.entities, perDoc);
+  const annotativeScale = doc.settings.annotativeScale ?? 1;
+  let byBlocks = viewportFitCache.get(doc.entities);
+  if (!byBlocks) {
+    byBlocks = new WeakMap();
+    viewportFitCache.set(doc.entities, byBlocks);
   }
-  const hit = perDoc.get(key);
+  let entry = byBlocks.get(doc.blocks);
+  if (
+    !entry ||
+    entry.textStyles !== doc.textStyles ||
+    entry.dimStyle !== doc.dimStyle ||
+    entry.dimStyles !== doc.dimStyles ||
+    entry.annotativeScale !== annotativeScale
+  ) {
+    entry = {
+      textStyles: doc.textStyles,
+      dimStyle: doc.dimStyle,
+      dimStyles: doc.dimStyles,
+      annotativeScale,
+      byKey: new Map(),
+    };
+    byBlocks.set(doc.blocks, entry);
+  }
+  const hit = entry.byKey.get(key);
   if (hit) return hit;
   // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
   const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
-  perDoc.set(key, out);
+  entry.byKey.set(key, out);
   return out;
 }
 
@@ -4027,7 +4089,9 @@ export function renderPaperSpaceLayout(
     for (const source of layout.viewports) {
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
-      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
+      // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
+      const vpDoc = viewportDocument(doc, vp);
+      const fit = vp.scale > 0 ? null : viewportFitBox(vpDoc, vp.frozenLayers);
       const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
@@ -4061,13 +4125,6 @@ export function renderPaperSpaceLayout(
         ctx.translate(-vcx, -vcy);
       }
       const cull = viewportModelCullBounds(vp, vpt);
-      const vpDoc =
-        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
-          ? {
-              ...doc,
-              layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)),
-            }
-          : doc;
       drawDocumentEntitiesFast(
         ctx,
         vpDoc,
@@ -4177,6 +4234,7 @@ export function renderPaperSpaceLayout(
         plotCtx: sheetPlotCtx,
         paperPxPerMm: pxPerMm,
         paperSpaceEntity: true,
+        fieldSpace: layout,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });
@@ -4217,7 +4275,7 @@ export function renderPaperSpaceLayout(
     ctx.clip();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D', canvasLabelLang)) {
+    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D - ' + layout.name, canvasLabelLang)) {
       const capPx = item.sizePt * HELVETICA_CAP_EM * ptToPx;
       if (!item.text) continue;
       ctx.fillStyle = item.role === 'label' ? '#475569' : item.role === 'footer' ? '#64748b' : '#0f172a';
@@ -4242,6 +4300,7 @@ function drawUxCanvasOverlay(
   viewDiagWorld: number,
   width: number,
   height: number,
+  fieldSpace: FieldEvalContext['space'] = 'model',
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -4296,6 +4355,7 @@ function drawUxCanvasOverlay(
         hovered: isActive,
         ghost: false,
         viewDiagWorld,
+        fieldSpace,
         parentColor: isActive ? accentAmber : accentCyan,
         forceColor: isActive ? accentAmber : accentCyan,
       });
@@ -4323,6 +4383,7 @@ function drawUxCanvasOverlay(
         hovered: false,
         ghost: true,
         viewDiagWorld,
+        fieldSpace,
         parentColor: accentCyan,
         forceColor: accentCyan,
       });

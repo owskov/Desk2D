@@ -117,7 +117,7 @@ export function convertTextsToStrokes(
   const missingChars = new Set<string>();
   for (const e of d.entities) {
     if (!idSet.has(e.id) || e.type !== 'text') continue;
-    const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
+    const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e, { space: 'model' });
     const groupId = createId('stroke');
     const missing = missingStrokeFontGlyphs(resolved, family);
     const strokes = missing.length > 0 ? [] : explodeStrokeTextToPolylines(e, family, resolved);
@@ -205,7 +205,7 @@ export function computeStrokeFontPreview(state: ActiveCommandState, doc: CadDocu
   const entities: CadEntity[] = [];
   for (const e of doc.entities) {
     if (!ids.has(e.id) || e.type !== 'text') continue;
-    const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+    const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: 'model' });
     // Same rule as Convert: a text the font cannot fully draw stays text, so it gets no ghost.
     if (missingStrokeFontGlyphs(resolved, family).length > 0) continue;
     entities.push(...explodeStrokeTextToPolylines(e, family, resolved));

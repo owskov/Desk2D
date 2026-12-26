@@ -11,11 +11,13 @@ import {
   type StartupDrawingOption,
   type StartupPreferences,
 } from '@core/startupPreferences';
-import { APP_LANGUAGES, normalizeAppLanguage, trUi } from '@core/i18n';
+import { APP_LANGUAGES, normalizeAppLanguage, trUi, type AppLanguage } from '@core/i18n';
 
 interface Props {
   value: StartupPreferences;
   onChange: (p: StartupPreferences) => void;
+  /** A language picked in the list whose texts are still loading: the list shows it, the texts follow once loaded. */
+  languageChoice?: AppLanguage | null;
 }
 
 function templateToStartupDrawing(id: DrawingTemplateId): StartupDrawingOption {
@@ -41,26 +43,61 @@ function applyDrawingChoice(value: StartupPreferences, next: StartupDrawingOptio
   return { ...value, drawing: next };
 }
 
-function applyUnitsChoice(value: StartupPreferences, nextUnits: StartupPreferences['units']): StartupPreferences {
+function applyUnitsChoice(
+  value: StartupPreferences,
+  nextUnits: StartupPreferences['units'],
+  compact?: boolean,
+): StartupPreferences {
   if (value.drawing === 'blank-mm' && nextUnits === 'in') {
     return { ...value, drawing: 'blank-in', units: nextUnits };
   }
   if (value.drawing === 'blank-in' && nextUnits === 'mm') {
     return { ...value, drawing: 'blank-mm', units: nextUnits };
   }
+  if (value.drawing === 'blank' && nextUnits === 'mm') {
+    return { ...value, drawing: 'blank-mm', units: nextUnits };
+  }
+  if (value.drawing === 'blank' && nextUnits === 'in') {
+    return { ...value, drawing: 'blank-in', units: nextUnits };
+  }
   if ((value.drawing === 'blank-mm' || value.drawing === 'blank-in') && nextUnits !== 'mm' && nextUnits !== 'in') {
     return { ...value, drawing: 'blank', units: nextUnits };
+  }
+  // In Quick setup (compact), picking a non-mm unit (cm, m, in, ft) while an mm sample/template is selected
+  // switches to a blank drawing in that unit so "Start drawing" opens directly in the chosen unit.
+  if (compact && nextUnits !== 'mm' && (value.drawing === 'sample' || value.drawing === 'flange' || value.drawing === 'floorplan-empty-mm' || value.drawing === 'workshop-part-mm')) {
+    return { ...value, drawing: nextUnits === 'in' ? 'blank-in' : 'blank', units: nextUnits };
   }
   return { ...value, units: nextUnits };
 }
 
+function startupUnitOptionLabel(u: StartupPreferences['units']): string {
+  switch (u) {
+    case 'mm':
+      return 'mm · A3 / A4';
+    case 'cm':
+      return 'cm · A3 / A4';
+    case 'm':
+      return 'm · A3 / A4';
+    case 'in':
+      return 'in · Letter / Arch D';
+    case 'ft':
+      return 'ft · Letter / Arch D';
+    default:
+      return u;
+  }
+}
+
 export function StartupFields({
-  value,
+  value: shown,
   onChange,
   compact,
+  languageChoice,
   onQuickPickTemplate,
 }: Props & { compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void }) {
-  const lang = value.language;
+  // Texts stay in the loaded language; every change carries the language picked in the list.
+  const lang = shown.language;
+  const value = languageChoice ? { ...shown, language: languageChoice } : shown;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
   const selectedDrawing = startupDrawingToOptionValue(value);
   const hasCustomBlank = selectedDrawing === 'blank';
@@ -87,8 +124,14 @@ export function StartupFields({
         </select>
       </label>
       <label>{tr('New drawing units')}
-        <select value={value.units} onChange={e => onChange(applyUnitsChoice(value, e.target.value as StartupPreferences['units']))}>
-          {startupUnits.filter(u => !compact || u === 'mm' || u === 'in' || u === value.units).map(u => <option key={u} value={u}>{u === 'mm' ? 'mm · A3 / A4' : u === 'in' ? 'in · Letter / Arch D' : u}</option>)}
+        <select
+          data-testid="startup-units-select"
+          value={value.units}
+          onChange={e => onChange(applyUnitsChoice(value, e.target.value as StartupPreferences['units'], compact))}
+        >
+          {startupUnits
+            .filter(u => !compact || u === 'mm' || u === 'cm' || u === 'm' || u === 'in' || u === value.units)
+            .map(u => <option key={u} value={u}>{startupUnitOptionLabel(u)}</option>)}
         </select>
       </label>
     </>
@@ -189,7 +232,7 @@ export function StartupFields({
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
   recovery?: React.ReactNode;
@@ -239,6 +282,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         compact
         value={value}
         onChange={onChange}
+        languageChoice={languageChoice}
         onQuickPickTemplate={manual ? undefined : (next) => onAccept(next)}
       />
       {usageCounterEnabled

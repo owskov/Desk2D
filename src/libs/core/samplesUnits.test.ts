@@ -290,7 +290,7 @@ describe('built-in templates and examples have real-world sizes (K1 skabelon-kon
     expect(doc.dimStyles?.length).toBe(3);
     for (const ds of doc.dimStyles ?? []) {
       expect(ds.scale, ds.name).toBe(50);
-      expect(ds.textHeight * ds.scale, ds.name).toBeCloseTo(160, 6);
+      expect(ds.textHeight * (ds.scale ?? 1), ds.name).toBeCloseTo(160, 6);
     }
   });
 });

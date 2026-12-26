@@ -39,8 +39,7 @@ export default {
       await setup.waitFor({ timeout: 6000 });
       if (lang !== 'en') await setup.getByTestId('settings-language-select').selectOption(lang);
       if (how === 'blank') {
-        await setup.locator('.startup-fields select').first().selectOption('blank');
-        await setup.locator('.btn-primary').click();
+        await setup.getByTestId('welcome-template-blank-mm').click();
       } else {
         await setup.locator('.btn-secondary').click();
       }

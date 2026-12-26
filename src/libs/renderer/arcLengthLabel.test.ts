@@ -11,6 +11,9 @@ function render(
   options: Pick<DimensionEntity, 'breaks' | 'textOverride'> = {},
 ) {
   const doc = createBlankDocument();
+  // Explicit 10 mm / 6 mm fixture style matching the 10 mm mock font & geometry assertions below.
+  doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
+  doc.dimStyles = [{ ...doc.dimStyle }];
   const p1 = { x: -25, y: -10 };
   const dim: DimensionEntity = {
     id: 'arc-dim', type: 'dimension', dimType: kind,

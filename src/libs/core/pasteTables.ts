@@ -1,7 +1,32 @@
 import { allocateUniqueTableHandle, LAYER_HANDLE_PREFIX } from './colors';
 import type { IncomingTables } from './tableNames';
 import { tableNameKey } from './tableNames';
-import type { CadDocument } from './types';
+import type { CadDocument, CadEntity } from './types';
+
+/** COPYCLIP: visit each definition once, including its styles, even for shared or cyclic block references. */
+export function collectCopyTables(doc: CadDocument, selection: readonly CadEntity[]): Omit<IncomingTables, 'entities'> {
+  const blocks = new Map<string, CadDocument['blocks'][string]>();
+  const layers = new Set<string>();
+  const textStyles = new Set<string>();
+  const dimStyles = new Set<string>();
+  const pending = [...selection].reverse();
+  while (pending.length) {
+    const e = pending.pop()!;
+    layers.add(e.layer);
+    if ((e.type === 'text' || e.type === 'mtext') && e.styleName) textStyles.add(e.styleName.toLowerCase());
+    if (e.type === 'dimension' && e.styleName) dimStyles.add(e.styleName.toLowerCase());
+    if (e.type !== 'insert' || blocks.has(e.blockName) || !Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName)) continue;
+    const def = doc.blocks[e.blockName];
+    blocks.set(e.blockName, structuredClone(def));
+    for (let i = def.entities.length - 1; i >= 0; i--) pending.push(def.entities[i]);
+  }
+  return {
+    blocks: Object.fromEntries(blocks),
+    layers: doc.layers.filter((l) => layers.has(l.name)).map((l) => ({ ...l })),
+    textStyles: (doc.textStyles ?? []).filter((s) => textStyles.has(s.name.toLowerCase())).map((s) => ({ ...s })),
+    dimStyles: (doc.dimStyles ?? []).filter((s) => dimStyles.has(s.name.toLowerCase())).map((s) => ({ ...s })),
+  };
+}
 
 /**
  * The tables Paste adds to the drawing: only the layers, blocks and styles it does not have yet. A name the drawing

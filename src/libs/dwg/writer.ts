@@ -47,6 +47,7 @@ import {
   exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
+  ordinateMeasurement,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -54,8 +55,9 @@ import {
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
+  leaderTextPlacement,
 } from '@core/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 
 /**
  * Growable little-endian binary writer for AutoCAD DWG (AC1004 / R9-R12 compatible).
@@ -632,6 +634,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     zeroSuppression: 0,
   };
   let inPaperBlock = false;
+  let currentFieldSpace: FieldEvalContext['space'] = 'model';
   const ac1004HeaderSimDoc: CadDocument = {
     ...doc,
     dimStyle: ac1004HeaderStyle,
@@ -726,14 +729,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       p14 = e.p3;
       p15 = e.p1;
     } else if (e.dimType === 'ordinate') {
-      const isY =
-        e.ordinateAxis === 'y'
-          ? true
-          : e.ordinateAxis === 'x'
-            ? false
-            : Math.abs(e.textPos.x - e.p1.x) > Math.abs(e.textPos.y - e.p1.y);
+      const { isY } = ordinateMeasurement(e);
       flag1 = 6 | (isY ? 0 : 64);
-      defPt = { x: 0, y: 0 };
+      defPt = e.ordinateOrigin ?? { x: 0, y: 0 };
       textMid = e.textPos;
       p13 = e.p1;
       p14 = e.textPos;
@@ -756,7 +754,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
     // Preserve exact formatted label when reopening under AC1004 header defaults would otherwise alter it
     const simWithOverride = computeDimensionGeometry(
-      { ...e, styleName: undefined, textOverride: e.textOverride },
+      { ...e, styleName: undefined, ...(e.dimType === 'ordinate' ? { ordinatePlain: true } : {}), textOverride: e.textOverride },
       ac1004HeaderSimDoc,
     ).label;
     let rawTxt = '';
@@ -868,7 +866,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           li,
           e.position,
           effectiveTextHeight(doc, e, inPaperBlock),
-          evaluateFieldText(e.fieldExpr || e.text, doc, e),
+          evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: currentFieldSpace }),
           e.rotation,
           e.align,
           e.widthFactor ?? tStyle?.widthFactor ?? 1,
@@ -878,7 +876,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         break;
       }
       case 'mtext': {
-        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: currentFieldSpace });
         const effH = effectiveTextHeight(doc, e, inPaperBlock);
         const mStyle = e.styleName
           ? doc.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
@@ -919,8 +917,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           }
         }
         if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          writeText(li, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0);
+          const leaderText = leaderTextPlacement(e);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation);
         }
         break;
       }
@@ -996,7 +994,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0);
+          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, { space: currentFieldSpace }), 0);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -1006,7 +1004,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0);
+            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, { space: currentFieldSpace }), 0);
             cx += cw;
           }
           cy -= rh;
@@ -1097,7 +1095,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         break;
       }
       case 'arctext': {
-        for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e))) {
+        for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }))) {
           writeText(li, glyph.pos, e.height, glyph.char, glyph.rotation, 'center');
         }
         break;
@@ -1134,11 +1132,11 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const entEnd = w.pos;
 
   // Collect per-layout Paper Space blocks (`*P{idx}`) and custom layout sheet metadata (`*F2D_LYT`)
-  const paperBlocks: Array<{ name: string; entities: readonly CadEntity[] }> = [];
+  const paperBlocks: Array<{ name: string; entities: readonly CadEntity[]; layout: CadDocument['layouts'][number] }> = [];
   for (let li = 0; li < (doc.layouts?.length ?? 0); li++) {
     const pEnts = doc.layouts[li]?.paperEntities ?? [];
     if (pEnts.length > 0) {
-      paperBlocks.push({ name: `*P${li}`, entities: pEnts });
+      paperBlocks.push({ name: `*P${li}`, entities: pEnts, layout: doc.layouts[li] });
     }
   }
   const layoutMetaPayload =
@@ -1265,6 +1263,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     w.f64(0);
     w.patchU16(bStart + 2, w.pos - bStart);
     inPaperBlock = true;
+    currentFieldSpace = pb.layout;
     try {
       for (const pe of pb.entities) {
         if (pe.visible === false) continue;
@@ -1272,6 +1271,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
     } finally {
       inPaperBlock = false;
+      currentFieldSpace = 'model';
     }
     const ebStart = writeEntHeader(13, 0, 0, false); // ENDBLK
     w.patchU16(ebStart + 2, w.pos - ebStart);

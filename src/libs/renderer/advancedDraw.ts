@@ -9,6 +9,7 @@
  * fading set by the caller keep working.
  */
 import { cadFontPx } from './cadText';
+import { resolveParameters } from '../parametric/expressions';
 import {
   arcSweepCCW,
   BBox,
@@ -648,18 +649,20 @@ function getFallbackDoc(): CadDocument {
   return fallbackDoc;
 }
 
-// Reference content is an immutable snapshot, so its local extents are cached by array identity.
-const xrefExtentsCache = new WeakMap<CadEntity[], BBox>();
+// Reference content is cached by entity-array identity and host block table (so BSAVE updates unloaded XREF frames).
+const xrefExtentsCache = new WeakMap<CadEntity[], { blocks: CadDocument['blocks']; bbox: BBox }>();
 
-function xrefLocalExtents(entities: CadEntity[]): BBox {
+function xrefLocalExtents(entities: CadEntity[], doc?: CadDocument): BBox {
+  const d = doc ?? getFallbackDoc();
   const cached = xrefExtentsCache.get(entities);
-  if (cached) return cached;
+  if (cached && cached.blocks === d.blocks) return cached.bbox;
   let bb = emptyBBox();
   for (const child of entities) {
-    const cb = entityBBox(child, getFallbackDoc());
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    const cb = entityBBox(child, d, 0, true, false, true);
     if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
   }
-  xrefExtentsCache.set(entities, bb);
+  xrefExtentsCache.set(entities, { blocks: d.blocks, bbox: bb });
   return bb;
 }
 
@@ -676,7 +679,7 @@ function xrefOutline(entity: XrefEntity, doc?: CadDocument): Point2D[] {
       if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
     }
   } else {
-    bb = xrefLocalExtents(entity.entities);
+    bb = xrefLocalExtents(entity.entities, doc ? xrefChildDoc(doc, entity) : undefined);
   }
   if (!isBBoxValid(bb)) return [];
   const c = Math.cos(entity.rotation);
@@ -909,13 +912,23 @@ const DIMENSIONAL_PREFIX: Record<DimensionalConstraintKind, string> = {
   angle: '∠',
 };
 
-function constraintLabel(c: ParametricConstraint, precision: number): string {
+function constraintLabel(c: ParametricConstraint, precision: number, paramValues?: Record<string, number>): string {
   if (c.category === 'geometric') return GEOMETRIC_GLYPHS[c.kind as GeometricConstraintKind] ?? '?';
   const name = c.parameterName?.trim() || DIMENSIONAL_PREFIX[c.kind as DimensionalConstraintKind] || 'd';
   const expr = c.expression?.trim();
   // Show a formula verbatim, but plain numbers with the drawing's precision.
   if (expr && !Number.isFinite(Number(expr))) return `${name}=${expr}`;
-  const value = c.targetValue ?? (expr ? Number(expr) : undefined);
+  // Same precedence as the solver: numeric expression -> live parameter value -> stored targetValue (never stale!).
+  const exprNum = expr ? Number(expr) : NaN;
+  const paramVal =
+    c.parameterName && paramValues && Object.hasOwn(paramValues, c.parameterName)
+      ? paramValues[c.parameterName]
+      : undefined;
+  const value = Number.isFinite(exprNum)
+    ? exprNum
+    : paramVal !== undefined && Number.isFinite(paramVal)
+      ? paramVal
+      : c.targetValue;
   return value !== undefined && Number.isFinite(value) ? `${name}=${formatNumber(value, precision)}${c.kind === 'angle' ? '°' : ''}` : name;
 }
 
@@ -1025,6 +1038,7 @@ interface CachedBadgeEntry {
   entities: CadDocument['entities'];
   layers: CadDocument['layers'];
   constraints: CadDocument['constraints'];
+  parameters: CadDocument['parameters'];
   showConstraints: boolean | undefined;
   precision: number;
   camX: number;
@@ -1059,6 +1073,7 @@ export function getCachedConstraintBadges(
       entry.entities === doc.entities &&
       entry.layers === doc.layers &&
       entry.constraints === doc.constraints &&
+      entry.parameters === doc.parameters &&
       entry.showConstraints === doc.settings.showConstraints &&
       entry.precision === doc.settings.precision &&
       entry.camX === camera.x &&
@@ -1076,6 +1091,7 @@ export function getCachedConstraintBadges(
     entities: doc.entities,
     layers: doc.layers,
     constraints: doc.constraints,
+    parameters: doc.parameters,
     showConstraints: doc.settings.showConstraints,
     precision: doc.settings.precision,
     camX: camera.x,
@@ -1307,9 +1323,10 @@ export function layoutConstraintBadges(
     addBox(hits.length - 1);
   };
 
+  const paramValues = (doc.parameters?.length ?? 0) > 0 ? resolveParameters(doc.parameters ?? []).values : undefined;
   for (const c of constraints) {
     if (c.dimensionId && shownInDimension?.has(c.dimensionId)) continue;
-    const text = constraintLabel(c, doc.settings.precision);
+    const text = constraintLabel(c, doc.settings.precision, paramValues);
     const anchors: Point2D[] = [];
     c.entityIds.forEach((id, i) => {
       const e = entities.get(id);

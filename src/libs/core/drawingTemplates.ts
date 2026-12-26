@@ -148,7 +148,9 @@ export function createEmptyFloorPlanSheetMm(name = 'Drawing1'): CadDocument {
   doc.dimStyle = { ...archDimStyle };
   doc.dimStyles = [
     { ...archDimStyle },
-    ...(doc.dimStyles ?? []).filter((style) => style.name !== 'ARCH-TICK'),
+    ...(doc.dimStyles ?? [])
+      .filter((style) => style.name !== 'ARCH-TICK')
+      .map((style) => ({ ...style, scale: 50 })),
   ];
 
   doc.layouts[0].paperSize = 'A3';

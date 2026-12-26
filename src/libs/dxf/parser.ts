@@ -3,7 +3,7 @@ import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
-import { restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -52,8 +52,8 @@ import {
   CadUnit,
   createBlankDocument,
   withoutUnusedStarterLayers,
-  createDefaultDimStyle,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   entityBBox,
   isEntityVisible,
   withLayerTableSpelling,
@@ -61,10 +61,12 @@ import {
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
+  dimDecimalSeparatorFromFile,
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
   GdtSymbol,
+  keepStyleDecimalSeparator,
   MTextEntity,
   TableEntity,
   TextEntity,
@@ -76,6 +78,7 @@ import {
   PaperViewport,
   attributeKey,
   TextStyle,
+  ucsFromFileAxes,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
@@ -85,6 +88,7 @@ import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tabl
 import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileSpatialFilter } from '@core/blockClip';
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
@@ -1197,21 +1201,33 @@ function extractDxfDimPostSuffix(raw: string): string {
   return trimmed;
 }
 
+/** Numeric/boolean DimStyle fields a DSTYLE entry can override (DIMDSEP, DIMTOL/DIMLIM, DIMPOST/DIMAPOST are read on their own). */
+type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator' | 'toleranceMode' | 'dimPost' | 'altPost'>;
+
 /** DSTYLE dimvar code → DimStyle field Desk2D applies per dimension. */
-const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
+const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   140: 'textHeight', // DIMTXT
   41: 'arrowSize', // DIMASZ
   42: 'extOffset', // DIMEXO
   44: 'extExtend', // DIMEXE
-  271: 'precision', // DIMDEC
-  144: 'linearFactor', // DIMLFAC
   45: 'roundOff', // DIMRND
-  277: 'unitFormat', // DIMLUNIT
+  47: 'toleranceUpper', // DIMTP
+  48: 'toleranceLower', // DIMTM
   78: 'zeroSuppression', // DIMZIN
+  79: 'angularZeroSuppression', // DIMAZIN
+  143: 'altScale', // DIMALTF
+  144: 'linearFactor', // DIMLFAC
+  170: 'altUnits', // DIMALT
+  171: 'altPrecision', // DIMALTD
+  172: 'lineInside', // DIMTOFL
+  174: 'textInside', // DIMTIX
+  179: 'angularPrecision', // DIMADEC
+  271: 'precision', // DIMDEC
+  272: 'tolerancePrecision', // DIMTDEC
+  275: 'angularUnitFormat', // DIMAUNIT
+  277: 'unitFormat', // DIMLUNIT
   279: 'textMove', // DIMTMOVE
   289: 'fit', // DIMATFIT
-  174: 'textInside', // DIMTIX
-  172: 'lineInside', // DIMTOFL
 };
 
 /** DIMTMOVE, DIMATFIT, DIMTIX and DIMTOFL as Desk2D keeps them (maal-tekst-udenfor-01); undefined when not valid. */
@@ -1223,22 +1239,36 @@ export function dimFitStyleValue(field: 'textMove' | 'fit' | 'textInside' | 'lin
   return v === 0 ? false : v === 1 ? true : undefined;
 }
 
-function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): DimStyleOverrides[keyof DimStyleOverrides] | undefined {
+function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOverrides[NumericDimOverride] | undefined {
   if (field === 'textMove' || field === 'fit' || field === 'textInside' || field === 'lineInside') return dimFitStyleValue(field, raw);
   const v = Number(raw);
   if (!Number.isFinite(v)) return undefined;
   switch (field) {
     case 'textHeight':
     case 'arrowSize':
+    case 'altScale':
       return v > 0 ? v : undefined;
     case 'extOffset':
     case 'extExtend':
     case 'roundOff':
       return v >= 0 ? v : undefined;
+    case 'toleranceUpper':
+    case 'toleranceLower':
+      return v;
     case 'linearFactor':
       return Math.abs(v) > 1e-9 ? v : undefined;
+    case 'altUnits':
+      return v === 0 ? false : v === 1 ? true : undefined;
     case 'precision':
+    case 'tolerancePrecision':
+    case 'altPrecision':
       return Number.isInteger(v) && v >= 0 && v <= 8 ? v : undefined;
+    case 'angularPrecision':
+      return Number.isInteger(v) && v >= -1 && v <= 8 ? v : undefined;
+    case 'angularUnitFormat':
+      return v === 0 || v === 1 || v === 2 || v === 3 ? v : undefined;
+    case 'angularZeroSuppression':
+      return Number.isInteger(v) && v >= 0 && v <= 3 ? v : undefined;
     case 'unitFormat':
       return Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined;
     case 'zeroSuppression':
@@ -1261,6 +1291,8 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
   }
   if (start < 0) return {};
   const out: Pick<DimensionEntity, 'dimScale' | 'styleOverrides' | 'dstyleUnmapped'> = {};
+  let dimTol: number | undefined;
+  let dimLim: number | undefined;
   let depth = 0;
   for (let i = start + 1; i < pairs.length; i++) {
     const p = pairs[i];
@@ -1281,6 +1313,25 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
       if (Number.isFinite(sc) && sc > 0 && out.dimScale === undefined) out.dimScale = sc;
       continue;
     }
+    if (dimvar === 71 || dimvar === 72) {
+      const flag = parseInt(next.value, 10);
+      if (flag === 0 || flag === 1) {
+        if (dimvar === 71) dimTol = flag;
+        else dimLim = flag;
+        continue;
+      }
+    }
+    if ((dimvar === 3 || dimvar === 4) && next.code === 1000) {
+      const decoded = decodeAutoCadText(next.value);
+      const norm = decoded.trim() === '.' ? '' : decoded;
+      (out.styleOverrides ??= {})[dimvar === 3 ? 'dimPost' : 'altPost'] = norm;
+      continue;
+    }
+    const sep = dimvar === 278 ? dimDecimalSeparatorFromFile(next.value) : undefined;
+    if (sep) {
+      (out.styleOverrides ??= {}).decimalSeparator = sep; // DIMDSEP
+      continue;
+    }
     const field = DSTYLE_OVERRIDE_FIELDS[dimvar];
     const value = field ? dstyleOverrideValue(field, next.value) : undefined;
     if (field && value !== undefined) {
@@ -1288,6 +1339,16 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     } else if (next.code !== 1005) {
       (out.dstyleUnmapped ??= []).push([dimvar, next.code, next.value]);
     }
+  }
+  if (dimLim === 1) {
+    (out.styleOverrides ??= {}).toleranceMode = 'limits';
+  } else if (dimTol === 1) {
+    const up = out.styleOverrides?.toleranceUpper;
+    const lo = out.styleOverrides?.toleranceLower;
+    (out.styleOverrides ??= {}).toleranceMode =
+      up !== undefined && lo !== undefined && Math.abs(up - lo) >= 1e-9 ? 'deviation' : 'symmetrical';
+  } else if (dimTol === 0 || dimLim === 0) {
+    (out.styleOverrides ??= {}).toleranceMode = 'none';
   }
   return out;
 }
@@ -2428,12 +2489,14 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       }
       if (dimKind === 6) {
         // AutoCAD DXF kind 6 (Ordinate): bit 64 = X-type ordinate; 10 = origin (UCS origin when made),
-        // 13 = feature, 14 = leader endpoint, 51 = minus the angle of the UCS X axis (degrees)
+        // 13 = feature, 14 = leader endpoint, 51 = minus the angle of the UCS X axis (degrees).
+        // Desk2D-authored ordinates carry DESK2D ORD_PREFIX XDATA; received CAD files show plain values as AutoCAD does.
         const isXType = (rawFlags & 64) !== 0;
         const feat = { x: num(13), y: num(23) };
         const leaderEnd = hasCode(14) ? { x: num(14), y: num(24) } : { x: num(11, feat.x), y: num(21, feat.y) };
         const origin = { x: num(10, 0), y: num(20, 0) };
         const axisRot = normalizeAngle((-num(51, 0) * Math.PI) / 180);
+        const keepDesk2dPrefix = desk2dXdata(pairs)?.tag === 'ORD_PREFIX';
         return {
           ...base,
           ...dimExtra,
@@ -2445,6 +2508,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ordinateAxis: isXType ? 'x' : 'y',
           ...(origin.x !== 0 || origin.y !== 0 ? { ordinateOrigin: origin } : {}),
           ...(Number.isFinite(axisRot) && axisRot > 1e-12 && Math.PI * 2 - axisRot > 1e-12 ? { ordinateRotation: axisRot } : {}),
+          ...(!keepDesk2dPrefix ? { ordinatePlain: true } : {}),
           textOverride,
         };
       }
@@ -3532,6 +3596,9 @@ function* parseDxfCore(
   let headerMsltscale: number | undefined;
   let headerCannoscale: number | undefined;
   let headerClayer = '';
+  // tekst-i-drejet-ucs-01: the current UCS (origin, X axis) of the file.
+  let headerUcsOrg: { x?: number; y?: number } | undefined;
+  let headerUcsXDir: { x?: number; y?: number } | undefined;
   let headerSavedAt: string | undefined;
   let headerUserI4: number | undefined;
   let headerUserI5: number | undefined;
@@ -3562,6 +3629,10 @@ function* parseDxfCore(
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
+  // blok-beskaering-01: block clips (ACAD_FILTER → SPATIAL → SPATIAL_FILTER), the owners of dictionaries and the
+  // XRECORDs of inverted clips, to find each clip's INSERT.
+  const clipObjects = { filters: [] as FileSpatialFilter[], dicts: new Map<string, { owner: string; entries: Array<[string, string]> }>(),
+    xrecords: new Map<string, { owner: string; data: Array<{ code: number; value: unknown }> }>() };
   // maal-paa-valgt-lag-01: drawing variables kept as DICTIONARYVAR objects (DIMLAYER), by handle.
   const objectDictVars = new Map<string, string>();
   // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
@@ -3735,6 +3806,15 @@ function* parseDxfCore(
           } else if (varName === '$CLAYER') {
             const ln = decodeDxfSymbolName(valStr.trim());
             if (ln) headerClayer = ln;
+          } else if (varName === '$UCSORG' || varName === '$UCSXDIR') {
+            const pt: { x?: number; y?: number } = {};
+            for (let q = valIdx; q < secPairs.length && secPairs[q].code !== 9; q++) {
+              const n = parseFloat(secPairs[q].value);
+              if (secPairs[q].code === 10 && Number.isFinite(n)) pt.x = n;
+              else if (secPairs[q].code === 20 && Number.isFinite(n)) pt.y = n;
+            }
+            if (varName === '$UCSORG') headerUcsOrg = pt;
+            else headerUcsXDir = pt;
           } else if (varName === '$PDMODE') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v)) headerSettingsPatch.pdmode = Math.max(0, Math.min(100, v));
@@ -3821,6 +3901,9 @@ function* parseDxfCore(
           } else if (varName === '$DIMZIN') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.zeroSuppression = v;
+          } else if (varName === '$DIMDSEP') {
+            const sep = dimDecimalSeparatorFromFile(valStr);
+            if (sep) headerDimPatch.decimalSeparator = sep;
           } else if (varName === '$DIMTSZ') {
             const v = parseFloat(valStr);
             if (v > 0) headerDimPatch.tickStyle = 'archtick';
@@ -3849,6 +3932,21 @@ function* parseDxfCore(
           } else if (varName === '$DIMAPOST') {
             const suf = extractDxfDimPostSuffix(valStr);
             if (suf) headerDimPatch.altSuffix = suf;
+          } else if (varName === '$DIMTDEC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.tolerancePrecision = v;
+          } else if (varName === '$DIMALTD') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.altPrecision = v;
+          } else if (varName === '$DIMAUNIT') {
+            const v = parseInt(valStr, 10);
+            if (v === 1 || v === 2 || v === 3) headerDimPatch.angularUnitFormat = v;
+          } else if (varName === '$DIMADEC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= -1 && v <= 8) headerDimPatch.angularPrecision = v;
+          } else if (varName === '$DIMAZIN') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 1 && v <= 3) headerDimPatch.angularZeroSuppression = v;
           } else if (varName === '$CUSTOMPROPERTYTAG') {
             if (valCode === 1 || valCode === 3) {
               const tag = decodeDxfSymbolName(valStr).trim().slice(0, 256);
@@ -3956,21 +4054,32 @@ function* parseDxfCore(
             if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
-            const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
+            const ds: DimStyle = createLegacyImportDimStyle(resolvedUnitsNow);
             let dsName = '';
             let dsTol = 0;
             let dsLim = 0;
             let dsTp: number | undefined;
             let dsTm: number | undefined;
+            let dsTdec: number | undefined;
+            let dsAltd: number | undefined;
+            let dsAdec: number | undefined;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) dsName = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 3) {
-                const suf = extractDxfDimPostSuffix(p.value);
-                if (suf) ds.unitSuffix = suf;
+                const rawPost = decodeAutoCadText(p.value);
+                const trimmedPost = rawPost.trim();
+                if (trimmedPost && trimmedPost !== '.') {
+                  if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
+                  else ds.dimPost = rawPost;
+                }
               } else if (p.code === 4) {
-                const suf = extractDxfDimPostSuffix(p.value);
-                if (suf) ds.altSuffix = suf;
+                const rawAlt = decodeAutoCadText(p.value);
+                const trimmedAlt = rawAlt.trim();
+                if (trimmedAlt && trimmedAlt !== '.') {
+                  if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDxfDimPostSuffix(p.value);
+                  else ds.altPost = rawAlt;
+                }
               } else if (p.code === 5) {
                 const blk = p.value.toUpperCase();
                 if (blk.includes('DOT')) ds.tickStyle = 'dot';
@@ -4006,6 +4115,9 @@ function* parseDxfCore(
               } else if (p.code === 78) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 0) ds.zeroSuppression = v;
+              } else if (p.code === 79) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 1 && v <= 3) ds.angularZeroSuppression = v;
               } else if (p.code === 140) {
                 const v = parseFloat(p.value);
                 if (v > 0) ds.textHeight = v;
@@ -4020,16 +4132,32 @@ function* parseDxfCore(
                 if (Number.isFinite(v) && Math.abs(v) > 1e-9) ds.linearFactor = v;
               } else if (p.code === 170) {
                 ds.altUnits = parseInt(p.value, 10) === 1;
+              } else if (p.code === 171) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0 && v <= 8) dsAltd = v;
               } else if (p.code === 172 || p.code === 174 || p.code === 279 || p.code === 289) {
                 const field = ({ 172: 'lineInside', 174: 'textInside', 279: 'textMove', 289: 'fit' } as const)[p.code];
                 const v = dimFitStyleValue(field, p.value.trim());
                 if (v !== undefined) (ds as unknown as Record<string, unknown>)[field] = v;
+              } else if (p.code === 179) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= -1 && v <= 8) dsAdec = v;
               } else if (p.code === 271) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 0 && v <= 8) ds.precision = v;
+              } else if (p.code === 272) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0 && v <= 8) dsTdec = v;
+              } else if (p.code === 275) {
+                const v = parseInt(p.value, 10);
+                if (v === 1 || v === 2 || v === 3) ds.angularUnitFormat = v;
               } else if (p.code === 277) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
+              } else if (p.code === 278) {
+                const sep = dimDecimalSeparatorFromFile(p.value);
+                // '.' is the default and is kept as no value of its own, as Desk2D writes it.
+                if (sep === ',') ds.decimalSeparator = ',';
               }
             }
             if (dsName) {
@@ -4042,6 +4170,9 @@ function* parseDxfCore(
               }
               if (dsTp !== undefined) ds.toleranceUpper = dsTp;
               if (dsTm !== undefined) ds.toleranceLower = dsTm;
+              if (dsTdec !== undefined && dsTdec !== ds.precision) ds.tolerancePrecision = dsTdec;
+              if (dsAltd !== undefined && dsAltd !== ds.precision) ds.altPrecision = dsAltd;
+              if (dsAdec !== undefined && dsAdec !== -1 && dsAdec !== Math.min(ds.precision, 2)) ds.angularPrecision = dsAdec;
               putTableRecord(dimStylesMap, ds);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
@@ -4261,6 +4392,12 @@ function* parseDxfCore(
             while (k < secPairs.length && secPairs[k].code !== 0) k++;
             const read = readDxfDimAssoc(secPairs.slice(start, k));
             if (read) objectDimAssocs.push(read);
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'SPATIAL_FILTER') {
+            k++;
+            const start = k;
+            while (k < secPairs.length && secPairs[k].code !== 0) k++;
+            const read = readDxfSpatialFilter(secPairs.slice(start, k));
+            if (read) clipObjects.filters.push(read);
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DICTIONARYVAR') {
             k++;
             let handle = '';
@@ -4274,6 +4411,8 @@ function* parseDxfCore(
           } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
             const kind = secPairs[k++].value.toUpperCase();
             let handle = '';
+            let owner = '';
+            const clipData: Array<{ code: number; value: unknown }> = [];
             let subclass = '';
             const entries: Array<[string, string]> = [];
             const group = { description: '', unnamed: false, selectable: true, handles: [] as string[] };
@@ -4282,8 +4421,11 @@ function* parseDxfCore(
             let inGroup = false;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
+              // An inverted clip's XRECORD marks its point lists with 102 ACAD_INVERTEDCLIP_ROUNDTRIP(_COMPARE).
+              if (kind === 'XRECORD' && subclass === 'AcDbXrecord' && !inGroup) clipData.push(dxfClipDatum(p));
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
               else if (p.code === 102) inGroup = p.value.trim().startsWith('{');
+              else if (p.code === 330 && !inGroup && !owner && !subclass) owner = normalizeObjectHandle(p.value);
               else if (p.code === 100) subclass = p.value.trim();
               else if (inGroup) continue;
               else if (kind === 'XRECORD' && subclass === 'AcDbXrecord') data.push(p);
@@ -4299,6 +4441,8 @@ function* parseDxfCore(
               }
             }
             if (handle) {
+              if (kind === 'DICTIONARY') clipObjects.dicts.set(handle, { owner, entries });
+              else if (kind === 'XRECORD' && clipData.some((d) => d.code === 102)) clipObjects.xrecords.set(handle, { owner, data: clipData });
               if (kind === 'DICTIONARY') objectDicts.set(handle, entries);
               else if (kind === 'GROUP') objectGroups.set(handle, group);
               else objectXrecords.set(handle, data);
@@ -4338,7 +4482,7 @@ function* parseDxfCore(
   const unitMm =
     finalUnits === 'in' ? 25.4 : finalUnits === 'ft' ? 304.8 : finalUnits === 'cm' ? 10 : finalUnits === 'm' ? 1000 : 1;
   doc.settings = {
-    ...createDefaultSettings(finalUnits),
+    ...createLegacyImportSettings(finalUnits),
     ...headerSettingsPatch,
     units: finalUnits,
     // Patterns of a DXF are drawing units (linetypeScale.ts).
@@ -4420,20 +4564,26 @@ function* parseDxfCore(
 
   const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
-    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
-      ...l,
-      id: l.id || `layout-${idx + 1}`,
-      paperEntities: [],
-      ...(l.viewports
-        ? {
-            viewports: l.viewports.map((vp) => {
-              const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
-              const { viewTwistAngle: _t, ...restVp } = vp;
-              return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
-            }),
-          }
-        : {}),
-    }));
+    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => {
+      const keepDefault = (l.title ?? '').trim() === 'UNTITLED DRAWING';
+      const hasUserTitle = isStoredUserSheetTitle(l.title, l.autoTitle);
+      return {
+        ...l,
+        id: l.id || `layout-${idx + 1}`,
+        title: keepDefault || hasUserTitle ? l.title : doc.name,
+        ...(keepDefault || hasUserTitle ? { autoTitle: undefined } : { autoTitle: doc.name }),
+        paperEntities: [],
+        ...(l.viewports
+          ? {
+              viewports: l.viewports.map((vp) => {
+                const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+                const { viewTwistAngle: _t, ...restVp } = vp;
+                return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
+              }),
+            }
+          : {}),
+      };
+    });
     const reqPrimary =
       storedLayoutMeta.primaryLayoutIdx !== undefined &&
       storedLayoutMeta.primaryLayoutIdx >= 0 &&
@@ -4589,12 +4739,15 @@ function* parseDxfCore(
   }
   if (dimStylesMap.size === 0) Object.assign(headerDimPatch, headerFitPatch);
   const hasDimStyles = dimStylesMap.size > 0;
-  const defaultUnitDim = createDefaultDimStyle(finalUnits);
+  const defaultUnitDim = createLegacyImportDimStyle(finalUnits);
   const baseActive =
     getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
     defaultUnitDim;
+  // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
+  const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
   doc.dimStyles = Array.from(dimStylesMap.values());
@@ -4627,6 +4780,10 @@ function* parseDxfCore(
   }
 
   doc.layers = Array.from(layersMap.values());
+  if (headerUcsOrg || headerUcsXDir) {
+    const fileUcs = ucsFromFileAxes(headerUcsOrg, headerUcsXDir);
+    if (fileUcs) doc.ucs = fileUcs;
+  }
   if (headerSavedAt) doc.sourceSavedAt = headerSavedAt;
   if (headerClayer) {
     const matchedLayer = getTableRecord(layersMap, headerClayer);
@@ -4653,6 +4810,7 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimPatch.decimalSeparator);
   if (registeredApps.has('DESK2D') && !registeredApps.has(DESK2D_TEXT_CAP_APPID)) {
     restoreLegacyDesk2dMTextSpacing([
       entities,
@@ -4664,6 +4822,11 @@ function* parseDxfCore(
   const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  // blok-beskaering-01: XCLIP of a block or XREF, before the XREFs Desk2D wrote are made XREFs again.
+  if (clipObjects.filters.length || clipObjects.dicts.size) {
+    const clips = applyFileClipFilters(doc, fileClipFilters(clipObjects), (e) => (e.dxfHandle ? normalizeObjectHandle(e.dxfHandle) : undefined));
+    if (hasBlockClipReadNote(clips)) replaced.blockClips = clips;
+  }
   resolveImageFiles(doc, objectImageDefs);
   // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
   restoreXrefsFromBlocks(doc, (ins) => dxfXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
@@ -4733,6 +4896,64 @@ function dxfObjectsByHandle(doc: CadDocument): Map<string, CadEntity[]> {
     }
   }
   return byHandle;
+}
+
+/** One XRECORD pair for the clip records: a point (10/20/30 follow each other) is joined later. */
+function dxfClipDatum(p: DxfPair): { code: number; value: unknown } {
+  const n = parseFloat(p.value);
+  return { code: p.code, value: p.code === 102 ? p.value.trim() : Number.isFinite(n) && p.code >= 10 && p.code < 60 ? n : p.value };
+}
+
+/**
+ * blok-beskaering-01: one SPATIAL_FILTER object (the pairs after its 0 record): owner, boundary, flags, clip planes and
+ * the two matrices (12 × 40 each, after the 40 of the front plane when 72 = 1).
+ */
+function readDxfSpatialFilter(pairs: readonly DxfPair[]): FileSpatialFilter | null {
+  let handle = '';
+  let owner = '';
+  let inGroup = false;
+  let sub = '';
+  const points: Point2D[] = [];
+  const origin = { x: 0, y: 0, z: 0 };
+  const normal = { x: 0, y: 0, z: 1 };
+  let shown = true;
+  let frontOn = false;
+  let backOn = false;
+  let front: number | undefined;
+  let back: number | undefined;
+  const reals: number[] = [];
+  const num = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? n : NaN; };
+  for (const p of pairs) {
+    if (p.code === 102) { inGroup = p.value.trim().startsWith('{'); continue; }
+    if (inGroup) continue;
+    if (p.code === 5 && !handle) { handle = normalizeObjectHandle(p.value); continue; }
+    if (p.code === 330 && !owner && !sub) { owner = normalizeObjectHandle(p.value); continue; }
+    if (p.code === 100) { sub = p.value.trim(); continue; }
+    if (sub !== 'AcDbSpatialFilter') continue;
+    if (p.code === 10) points.push({ x: num(p.value), y: 0 });
+    else if (p.code === 20 && points.length) points[points.length - 1].y = num(p.value);
+    else if (p.code === 210) normal.x = num(p.value);
+    else if (p.code === 220) normal.y = num(p.value);
+    else if (p.code === 230) normal.z = num(p.value);
+    else if (p.code === 11) origin.x = num(p.value);
+    else if (p.code === 21) origin.y = num(p.value);
+    else if (p.code === 31) origin.z = num(p.value);
+    else if (p.code === 71) shown = parseInt(p.value, 10) !== 0;
+    else if (p.code === 72) frontOn = parseInt(p.value, 10) === 1;
+    else if (p.code === 73) backOn = parseInt(p.value, 10) === 1;
+    else if (p.code === 41 && backOn) back = num(p.value);
+    // The front plane's 40 comes right after 72 = 1, before 73; every other 40 belongs to the matrices.
+    else if (p.code === 40) {
+      if (frontOn && front === undefined && !reals.length) front = num(p.value);
+      else reals.push(num(p.value));
+    }
+  }
+  if (!handle || !owner) return null;
+  return {
+    handle, owner, points, shown, origin, normal,
+    inverse: reals.slice(0, 12), transform: reals.slice(12, 24),
+    ...(front !== undefined ? { front } : {}), ...(back !== undefined ? { back } : {}),
+  };
 }
 
 /**

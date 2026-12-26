@@ -24,7 +24,7 @@ export default {
   title: 'Paste on the cursor: ghost + OSNAP, click or x,y places, Esc leaves nothing, units shown, one Undo, PASTEORIG',
   commands: ['COPYCLIP', 'PASTECLIP', 'PASTEORIG'],
   async run(ctx) {
-    const { assert, submitCli, recordStep, worldToPagePoint } = ctx;
+    const { assert, submitCli, recordStep, worldToPagePoint, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-paste-place-'));
     try {
@@ -179,9 +179,22 @@ export default {
         await waitCount(6);
         const p = await plate();
         assert(close(p.minX, 50000) && close(p.minY, 30000) && close(p.maxX, 50100), `PASTEORIG must keep (5000, 3000) cm = (50000, 30000) mm, got (${p.minX}, ${p.minY})`);
-        const pt = await worldToPagePoint(page, 50050, 30025);
+        // The view moves in the render after the paste (the zoom runs in an effect), so wait for it instead of reading
+        // the first frame. Under load that frame can still show the old view (paste_place, startup-cleanup-sprog-02).
         const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-        assert(pt.x > box.x && pt.x < box.x + box.width && pt.y > box.y && pt.y < box.y + box.height, 'The view must move to the plate pasted outside it');
+        const plateInView = async () => {
+          const pt = await worldToPagePoint(page, 50050, 30025);
+          return pt.x > box.x && pt.x < box.x + box.width && pt.y > box.y && pt.y < box.y + box.height;
+        };
+        const atOnce = await plateInView();
+        if (process.env.PASTE_PLACE_SHOTS) {
+          await page.screenshot({ path: path.join(process.env.PASTE_PLACE_SHOTS, 'pasteorig-at-once.png') });
+          console.log(`[paste_place] PASTEORIG plate in view at once: ${atOnce}`);
+        }
+        let inView = atOnce;
+        for (let i = 0; !inView && i < 40; i++) { await waitRaf(page); await page.waitForTimeout(50); inView = await plateInView(); }
+        if (process.env.PASTE_PLACE_SHOTS) await page.screenshot({ path: path.join(process.env.PASTE_PLACE_SHOTS, 'pasteorig-after.png') });
+        assert(inView, 'The view must move to the plate pasted outside it');
         await page.getByTestId('ribbon-undo').click();
         await waitCount(1);
         await submitCli(page, 'ZOOM');

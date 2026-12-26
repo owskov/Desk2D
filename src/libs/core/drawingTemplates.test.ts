@@ -474,4 +474,76 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
     const txtAgain = markedAgain.entities.find((e) => e.id === 'room-txt');
     expect(txtAgain?.type === 'text' && txtAgain.height).toBeCloseTo(3.6, 4);
   });
+
+  it('verifies unit, active scale, active layer and PDF dimension height for every template', () => {
+    const cases: Array<{
+      id: (typeof DRAWING_TEMPLATES)[number]['id'];
+      units: 'mm' | 'in';
+      scale: number;
+      layer: string;
+      expectedPaperDimMm: number;
+      dimSpan: number;
+      dimOffset: number;
+    }> = [
+      { id: 'blank-mm', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 2.5, dimSpan: 100, dimOffset: 20 },
+      { id: 'blank-in', units: 'in', scale: 1, layer: '0', expectedPaperDimMm: 0.125 * 25.4, dimSpan: 4, dimOffset: 0.8 },
+      { id: 'floorplan-empty-mm', units: 'mm', scale: 50, layer: 'A-WALL', expectedPaperDimMm: 3.2, dimSpan: 5000, dimOffset: 700 },
+      { id: 'workshop-part-mm', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 2.5, dimSpan: 180, dimOffset: 20 },
+      { id: 'floorplan', units: 'mm', scale: 50, layer: 'A-WALL', expectedPaperDimMm: 3.2, dimSpan: 5000, dimOffset: 700 },
+      { id: 'flange', units: 'mm', scale: 1, layer: '0', expectedPaperDimMm: 6, dimSpan: 100, dimOffset: 20 },
+    ];
+
+    for (const c of cases) {
+      const doc = createTemplateDocument(c.id, 'CheckTpl');
+      expect(doc.settings.units, c.id).toBe(c.units);
+      expect(getActiveAnnotationScale(doc), c.id).toBe(c.scale);
+      expect(doc.currentLayer, c.id).toBe(c.layer);
+      const unitToMm = c.units === 'in' ? 25.4 : 1;
+      const modelDimHeight = doc.dimStyle.textHeight * (doc.dimStyle.scale ?? 1);
+      const layoutScale = doc.layouts[0].scale || 1;
+      const paperDimHeightMm = (modelDimHeight * unitToMm) / layoutScale;
+      if (c.id === 'flange') {
+        expect(paperDimHeightMm, c.id).toBeGreaterThanOrEqual(2.5);
+      } else {
+        expect(paperDimHeightMm, c.id).toBeCloseTo(c.expectedPaperDimMm, 2);
+      }
+
+      // Export a real PDF with a linear dimension and verify the dimension text appears at legible printed cap-height
+      const base = makeBaseProps(doc);
+      const probe = {
+        ...doc,
+        entities: [
+          ...doc.entities,
+          {
+            ...base,
+            id: `probe-line-${c.id}`,
+            type: 'line' as const,
+            p1: { x: 0, y: 0 },
+            p2: { x: c.dimSpan, y: 0 },
+          },
+          {
+            ...base,
+            id: `probe-dim-${c.id}`,
+            layer: 'DIMENSIONS',
+            type: 'dimension' as const,
+            dimType: 'linear' as const,
+            p1: { x: 0, y: 0 },
+            p2: { x: c.dimSpan, y: 0 },
+            textPos: { x: c.dimSpan / 2, y: c.dimOffset },
+            linearDir: 'horizontal' as const,
+          },
+        ],
+      };
+      const pdfBytes = exportDocumentToPdf(probe, { ...probe.layouts[0], scale: c.scale });
+      const pdfText = new TextDecoder('latin1').decode(pdfBytes);
+      const fontSizesMm = [...pdfText.matchAll(/\/F\d+\s+([\d.]+)\s+Tf/g)].map((m) => Number(m[1]) / PT_PER_MM);
+      expect(fontSizesMm.length, c.id).toBeGreaterThan(0);
+      // PDF cap-height scaling (Helvetica cap ratio ~0.718 -> Tf = capHeight / 0.718)
+      const capHeightsMm = fontSizesMm.map((f) => f * 0.718);
+      expect(
+        capHeightsMm.some((h) => Math.abs(h - c.expectedPaperDimMm) < 0.35),
+        `${c.id}: expected ~${c.expectedPaperDimMm} mm cap height in PDF, got ${capHeightsMm.map((h) => h.toFixed(2)).join(', ')}`,
+      ).toBe(true);
+    }
+  });
 });

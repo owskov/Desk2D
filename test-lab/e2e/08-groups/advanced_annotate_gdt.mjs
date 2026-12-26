@@ -459,6 +459,9 @@ async function runWorkflow(ctx, page) {
     const entBefore = (await ents()).length;
     await clickRibbonTool(page, /^Field$/i);
     await page.waitForSelector('.modal-card', { timeout: 3000 });
+    const field = page.locator('.modal-card');
+    await field.getByRole('button', { name: 'Sheet name', exact: true }).click();
+    assert(await field.locator('input[type=text]').first().inputValue() === '%<\\AcVar Layout>%', 'Sheet name must use the live layout field');
     await placeFromDialog(/Place on Canvas/i);
     await clickWorld(210, 100);
     await waitForNoCommand(page);

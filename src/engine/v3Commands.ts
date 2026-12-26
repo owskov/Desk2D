@@ -53,6 +53,7 @@ import {
   cloneEntity,
   createArcTextEntity,
   createId,
+  defaultTextHeightForUnits,
   createJoggedRadiusDim,
   createQuickDimensions,
   computeSuperHatch,
@@ -97,6 +98,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerDeleteForce,
   XREF_LAYER_UNCHANGED_NOTE,
   xrefHasLayer,
@@ -121,6 +123,7 @@ import {
   spaceDimensionsEvenly,
   transformEntityByMatrix,
   sampleSplineEntity,
+  upsertDimStyle,
 } from '@core/index';
 import {
   analyzeParametricDof,
@@ -129,6 +132,7 @@ import {
   constraintKindName,
   dimensionTargetLabel,
   describeConstraint,
+  entityTypeName,
   paramLang,
   planMinimalAutoConstraints,
   paramMsg,
@@ -161,6 +165,7 @@ import type { ActiveCommandState, CommandActionResult, CommandPreview } from './
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -1708,10 +1713,12 @@ function makeGradient(
   associativeIds: (string | null)[],
   style: GradientEntity['gradientStyle'],
   fromRegion = false,
+  associativeLoopGroups?: (string[] | null)[],
 ): CommandActionResult {
   const g = gradientSettings(doc);
   const target = fillTargetLayer(doc);
   const hasAssoc = associativeIds.some((id) => !!id);
+  const hasGroupAssoc = Boolean(associativeLoopGroups?.some((grp) => grp !== null && grp.length > 0));
   const ent: GradientEntity = {
     ...makeBaseProps(doc),
     layer: target.layer,
@@ -1723,6 +1730,7 @@ function makeGradient(
     angle: g.angle,
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
+    ...(hasGroupAssoc ? { associativeLoopGroups } : {}),
   };
   // Exact loop areas from the source curves (area-polylinjebuer-01).
   const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
@@ -2515,6 +2523,21 @@ export function tryStartV3Command(
         ],
       };
     }
+    case 'DIMSCALE': {
+      const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+      return {
+        nextState: {
+          name: 'DIMSCALE',
+          step: 0,
+          prompt: `DIMSCALE: Enter overall dimension scale factor (current ${cur}):`,
+          options: [1, 2, 5, 10, 20, 50, 100].map((n) => ({
+            label: `${Math.abs(n - cur) < 1e-9 ? '● ' : ''}${n}`,
+            keyword: String(n),
+          })),
+          points: [],
+        },
+      };
+    }
     case 'CANNOSCALE': {
       // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
       const cur = getActiveAnnotationScale(doc);
@@ -2644,7 +2667,7 @@ export function tryStartV3Command(
     case 'LAYTHW':
       return {
         nextState: null,
-        docPatch: (d) => layerThawAll(d),
+        docPatch: (d) => setAllXrefLayers(layerThawAll(d), { frozen: false }),
         pushUndo: true,
         logs: ['LAYTHW: All frozen layers thawed.'],
       };
@@ -2873,7 +2896,7 @@ export function tryStartV3Command(
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t, { space: 'model' }) } : t;
         const { lines, stackedFractions } = shownEngravingLines(shownText);
         if (stackedFractions) {
           stacked++;
@@ -3280,6 +3303,45 @@ export function tryStartV3Command(
   }
 }
 
+/** XCLIP polygon: the next corner (blok-beskaering-01). Enter or Close applies it from 3 corners. */
+function clipPolygonState(state: ActiveCommandState, points: Point2D[]): ActiveCommandState {
+  const options = [
+    ...(points.length ? [{ label: 'Undo', labelDa: 'Fortryd', keyword: 'U' }] : []),
+    ...(points.length >= 3 ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
+  ];
+  return {
+    ...state,
+    mode: 'POLY',
+    points,
+    basePoint: points[points.length - 1] ?? null,
+    options,
+    prompt: points.length === 0
+      ? `${state.name}: Click the first corner of the clip polygon:`
+      : `${state.name}: Click the next corner of the clip polygon (${points.length} so far), or [${options.map((o) => o.label).join('/')}]:`,
+  };
+}
+
+/** XCLIP: the new boundary on the block, Xref or image, as one Undo step. */
+function applyClipBoundary(state: ActiveCommandState, poly: readonly Point2D[], log: string): CommandActionResult {
+  const targetId = state.entityIds?.[0];
+  const boundary = poly.map((p) => ({ x: p.x, y: p.y }));
+  return {
+    nextState: null,
+    docPatch: (d) => ({
+      ...d,
+      entities: d.entities.map((e) => {
+        if (e.id !== targetId) return e;
+        if (e.type === 'xref') return clipXrefEntity(e, boundary);
+        if (e.type === 'image') return clipImageEntity(e, boundary);
+        if (e.type === 'insert') return withInsertClip(e, boundary);
+        return e;
+      }),
+    }),
+    pushUndo: true,
+    logs: [log],
+  };
+}
+
 export function tryHandleV3CommandPoint(
   state: ActiveCommandState,
   pt: Point2D,
@@ -3343,7 +3405,7 @@ export function tryHandleV3CommandPoint(
         };
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
-      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
+      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion, area.associativeLoopGroups);
       return { ...res, nextState: state };
     }
 
@@ -3583,9 +3645,11 @@ export function tryHandleV3CommandPoint(
 
     case 'XCLIP':
     case 'IMAGECLIP': {
+      // Polygonal boundary (blok-beskaering-01): one click per corner, Enter or Close applies it.
+      if (state.mode === 'POLY') return { nextState: clipPolygonState(state, [...state.points, pt]) };
       if (state.step === 0) {
         return {
-          nextState: { ...state, step: 1, points: [pt], basePoint: pt, prompt: `${state.name}: Pick opposite corner of rectangular clip boundary:` },
+          nextState: { ...state, step: 1, points: [pt], basePoint: pt, options: [], prompt: `${state.name}: Pick opposite corner of rectangular clip boundary:` },
         };
       }
       const p1 = state.points[0];
@@ -3595,21 +3659,7 @@ export function tryHandleV3CommandPoint(
         { x: Math.max(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
         { x: Math.min(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
       ];
-      const targetId = state.entityIds?.[0];
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => {
-            if (e.id !== targetId) return e;
-            if (e.type === 'xref') return clipXrefEntity(e, poly);
-            if (e.type === 'image') return clipImageEntity(e, poly);
-            return e;
-          }),
-        }),
-        pushUndo: true,
-        logs: [historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name })],
-      };
+      return applyClipBoundary(state, poly, historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name }));
     }
 
     default: {
@@ -3767,13 +3817,63 @@ export function tryHandleV3CommandPoint(
             },
           };
         }
+        // After a rejected 2nd pick, leave PICK_OR_VALUE -> PICK so typing a value next cannot silently apply to only the 1st edge (K1).
+        const isLinearDist =
+          dcSpec.kind === 'distance' || dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist';
+        const rejectedState: ActiveCommandState =
+          prevIds.length === 1 && state.mode === 'PICK_OR_VALUE'
+            ? {
+                ...state,
+                mode: 'PICK',
+                numbers: [],
+                options: [],
+                prompt: paramMsg('dcSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+              }
+            : state;
         if (!hit) {
+          const lockedHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && isEntityLocked(e, doc));
+          if (lockedHit) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('dcPickLocked', { cmd: state.name, layer: lockedHit.layer })],
+            };
+          }
+          if (ellipseUnderCursor(doc, pt, pickTol)) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('gcEllipseClicked', { cmd: state.name })],
+            };
+          }
+          if (isLinearDist) {
+            const otherHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
+            if (otherHit) {
+              return {
+                nextState: rejectedState,
+                logs: [paramMsg('dcPickUnsupported', { cmd: state.name, label: constraintKindName(dcSpec.kind), type: entityTypeName(otherHit.type) })],
+              };
+            }
+            const insideCircle = doc.entities.some(
+              (e) =>
+                e.type === 'circle' &&
+                isEntityVisible(e, doc) &&
+                !isEntityLocked(e, doc) &&
+                Math.hypot(pt.x - e.center.x, pt.y - e.center.y) < e.radius,
+            );
+            if (insideCircle) {
+              return {
+                nextState: rejectedState,
+                logs: [paramMsg('dcPickCircleRim', { cmd: state.name })],
+              };
+            }
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg(prevIds.length === 1 ? 'dcPickNothingSecond' : 'dcPickNothingFirst', { cmd: state.name })],
+            };
+          }
           return {
-            nextState: state,
+            nextState: rejectedState,
             logs: [
-              ellipseUnderCursor(doc, pt, pickTol)
-                ? paramMsg('gcEllipseClicked', { cmd: state.name })
-                : dcSpec.allowTwo
+              dcSpec.allowTwo
                 ? paramMsg('dcCompatible', { cmd: state.name, label: constraintKindName(dcSpec.kind) })
                 : paramMsg('dcCircle', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             ],
@@ -3844,7 +3944,7 @@ export function tryHandleV3CommandPoint(
           const otherEdge = dcSpec.kind === 'angle' && hit.type === 'polyline' && firstClick &&
             closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
           if (prevIds[0] === hit.id && !otherEdge) {
-            return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
+            return { nextState: rejectedState, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
           if (!e1) return { nextState: null };
@@ -4222,7 +4322,7 @@ export function tryHandleV3CommandInput(
         startAngle: arc.startAngle,
         endAngle: arc.endAngle,
         text,
-        height: doc.settings.textHeight || 10,
+        height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
         side: 'convex',
         offsetFromArc: 4,
       });
@@ -4232,6 +4332,27 @@ export function tryHandleV3CommandInput(
         pushUndo: true,
         selection: new Set([ent.id]),
         logs: [historyLine('ARCTEXT: Placed "{text}" along arc.', { text })],
+      };
+    }
+
+    case 'DIMSCALE': {
+      const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+      const raw = rawInput.trim();
+      if (!raw) return { nextState: null, logs: [historyLine('DIMSCALE: Kept {scale}.', { scale: cur })] };
+      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
+      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
+      if (!(n > 0) || !Number.isFinite(n)) {
+        return { nextState: state, logs: ['DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.'] };
+      }
+      if (n > 1e6) return { nextState: state, logs: ['DIMSCALE: The largest scale is 1000000 — type a smaller one.'] };
+      if (Math.abs(n - cur) < 1e-9) {
+        return { nextState: null, logs: [historyLine('DIMSCALE: Kept {scale}.', { scale: cur })] };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => upsertDimStyle(d, { ...d.dimStyle, scale: n }, true),
+        pushUndo: true,
+        logs: [historyLine('DIMSCALE: Dimension scale set to {scale}.', { scale: n })],
       };
     }
 
@@ -4268,9 +4389,63 @@ export function tryHandleV3CommandInput(
     }
 
     case 'XCLIP':
-    case 'IMAGECLIP':
-      if (kw === 'OFF') {
-        const targetId = state.entityIds?.[0];
+    case 'IMAGECLIP': {
+      const targetId = state.entityIds?.[0];
+      const target = doc.entities.find((e) => e.id === targetId);
+      if (state.mode === 'POLY') {
+        if (kw === 'U' || kw === 'UNDO') return { nextState: clipPolygonState(state, state.points.slice(0, -1)) };
+        if (kw === '' || kw === 'C' || kw === 'CLOSE') {
+          if (state.points.length < 3) {
+            return { nextState: state, logs: [historyLine('{cmd}: A clip polygon needs at least 3 corners — click more corners, or press Esc.', { cmd: state.name })] };
+          }
+          return applyClipBoundary(state, state.points, historyLine('{cmd}: Applied clip polygon with {count} corners.', { cmd: state.name, count: state.points.length }));
+        }
+        return null;
+      }
+      if (state.step !== 0) return null;
+      if (kw === 'P' || kw === 'POLYGONAL') return { nextState: clipPolygonState({ ...state, mode: 'POLY' }, []) };
+      if (kw === 'F' || kw === 'FRAME') {
+        const show = !doc.settings.clipFrame;
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, clipFrame: show } }),
+          pushUndo: true,
+          logs: [show
+            ? historyLine('{cmd}: Clip frames are shown on screen (not printed).', { cmd: state.name })
+            : historyLine('{cmd}: Clip frames are hidden.', { cmd: state.name })],
+        };
+      }
+      if (target?.type === 'insert') {
+        if (kw === 'D' || kw === 'DELETE') {
+          return {
+            nextState: null,
+            docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClip(e, undefined) : e)) }),
+            pushUndo: true,
+            logs: [historyLine('{cmd}: Removed clip boundary.', { cmd: state.name })],
+          };
+        }
+        if (kw === 'OFF' || kw === 'ON') {
+          const off = kw === 'OFF';
+          if (!withInsertClipOff(target, off, doc)) {
+            return { nextState: state, logs: [off
+              ? historyLine('{cmd}: This block has no clip that is on.', { cmd: state.name })
+              : historyLine('{cmd}: This block has no clip that is off.', { cmd: state.name })] };
+          }
+          return {
+            nextState: null,
+            docPatch: (d) => ({
+              ...d,
+              entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClipOff(e, off, d) ?? e : e)),
+            }),
+            pushUndo: true,
+            logs: [off
+              ? historyLine('{cmd}: Clip turned off — the whole block shows and the boundary is kept (On turns it on again).', { cmd: state.name })
+              : historyLine('{cmd}: Clip turned on again.', { cmd: state.name })],
+          };
+        }
+        return null;
+      }
+      if (kw === 'OFF' || kw === 'D' || kw === 'DELETE') {
         return {
           nextState: null,
           docPatch: (d) => ({
@@ -4287,6 +4462,7 @@ export function tryHandleV3CommandInput(
         };
       }
       return null;
+    }
 
     case 'SKETCH':
       if (state.mode === 'TOL') {
@@ -4730,6 +4906,12 @@ export function tryComputeV3Preview(
     return {
       entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed: false }],
       rubberBands: [{ p1: state.points[0], p2: cursor, dashed: true }],
+    };
+  }
+  if ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.mode === 'POLY' && state.points.length >= 1) {
+    return {
+      entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: [...state.points, cursor].map((p) => ({ x: p.x, y: p.y })), closed: true }],
+      rubberBands: [],
     };
   }
   if ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1 && state.points.length === 1) {

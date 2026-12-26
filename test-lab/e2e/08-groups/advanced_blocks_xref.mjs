@@ -185,7 +185,7 @@ export default {
       // 1. Ribbon reachability + verb-first with 0 selection (no dead ends, actionable messages).
       await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > block, field and Xref tools', 'Verb-First (0 selection)', async () => {
         await clickRibbonTab(page, 'Insert');
-        const labels = ['Block Editor', 'Add Field', 'Edit Values', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref', 'Bind Xref'];
+        const labels = ['Block Editor', 'Add Field', 'Edit Values', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Block / Xref', 'Bind Xref'];
         for (const l of labels) {
           const button = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') });
           assert(await button.count() === 1 && await button.isVisible(), `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
@@ -238,11 +238,13 @@ export default {
         assert(/SKRIVEBORD/.test(syncText) && /1 of 4/.test(syncText) && /PLADS/.test(syncText), `ATTSYNC must preview "1 of 4 copies lack PLADS" (got "${syncText.slice(0, 160)}")`);
         await page.keyboard.press('Escape');
         await waitNoModal();
-        // Clip Xref with no Xref in the drawing → clear message, no command left running.
-        await clickRibbonTool(page, /^Clip Xref$/i);
-        assert(/attach one first/i.test(await logText()), 'Clip Xref without an Xref must say how to fix it (attach one first)');
-        assert((await activeName()) === null, 'Clip Xref without an Xref must not leave a command running');
-        return `Opened: ${opened.join(' | ')}; ATTSYNC preview + XCLIP guidance verified`;
+        // Clip Block / Xref with blocks but no Xref (blok-beskaering-01): it asks for the block, Xref or image to clip.
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        assert(/Click the block, Xref or image to clip/i.test((await summary()).activeCommand?.prompt ?? ''), 'Clip Block / Xref must ask for the block to clip');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        return `Opened: ${opened.join(' | ')}; ATTSYNC preview + XCLIP pick verified`;
       });
 
       // 2. Table 4 (no ATTRIB) gets a seat number — Properties (noun-first, 2 clicks) and ATTEDIT (verb-first pick).
@@ -765,6 +767,88 @@ export default {
         return 'SKRIVEBORD.dwg = AC1015 with PLADS + notice; picked objects → two-tables.dwg; Esc writes nothing';
       });
 
+      // 8b. XCLIP on an ordinary block (blok-beskaering-01): click the block and two corners; Off keeps the boundary and
+      // one Ctrl+Z turns it back; CLIP > Polygonal from the command line; Frame; Delete.
+      await recordStep('Clip a block (XCLIP / CLIP)', 'Insert > Clip Block / Xref > click block > 2 corners; Off / Frame / Delete; CLIP > P > corners > Enter', 'Verb-First + Noun-First + Command Line', async () => {
+        await escAll();
+        const shelf = async () => inserts(await getActiveDoc(page)).find((e) => Math.abs(e.position.x) < 1e-6 && Math.abs(e.position.y + 2000) < 1e-6);
+        assert(await shelf(), 'The shelf block (*U7, 500 × 500 at 0,-2000) must be in the drawing');
+        // Zoom to the shelf so its edges are several pixels wide (window corners typed on the command line).
+        for (const t of ['ZOOM', '-100,-2150', '600,-1350']) await submitCli(page, t);
+        await waitNoCmd();
+        await waitRaf(page);
+        const before = { visible: await canvasPatch(20, -2015, 200, -1985), hidden: await canvasPatch(300, -2015, 480, -1985) };
+        assert(before.visible > 0 && before.hidden > 0, `The whole bottom edge of the shelf must be drawn first (${JSON.stringify(before)})`);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        await clickWorld(250, -2000);
+        assert((await page.locator('.cli-opt-chip', { hasText: /^Polygonal$/ }).count()) === 1, 'The block clip must offer Polygonal');
+        await clickWorld(-50, -2050);
+        await clickWorld(250, -1700);
+        await waitNoCmd();
+        let s = await shelf();
+        // The corner may snap a little; the right half of the shelf (x 300–500) must be outside the clip.
+        assert(s?.clipPolygon?.length === 4 && Math.max(...s.clipPolygon.map((p) => p.x)) > 200 && Math.max(...s.clipPolygon.map((p) => p.x)) < 300,
+          `XCLIP must clip the block to the rectangle (got ${JSON.stringify(s?.clipPolygon)})`);
+        // Unselected, so the shelf is drawn in its own colour, not the selection colour.
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        const after = { visible: await canvasPatch(20, -2015, 200, -1985), hidden: await canvasPatch(300, -2015, 480, -1985) };
+        assert(after.visible > 0 && after.hidden === 0, `Only the clipped part of the shelf may be drawn (${JSON.stringify(after)})`);
+        await capture('xclip-block');
+        // Noun-first: the block selected → Off shows it whole and keeps the boundary; one Ctrl+Z clips it again.
+        await escAll();
+        await clickWorld(100, -2000);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        await page.locator('.cli-opt-chip', { hasText: /^Off$/ }).first().click();
+        await waitNoCmd();
+        s = await shelf();
+        assert(!s?.clipPolygon && s?.clipFilter?.off === true, 'XCLIP › Off must show the whole block and keep the boundary');
+        await undo();
+        s = await shelf();
+        assert(s?.clipPolygon?.length === 4, 'One Ctrl+Z must clip the block again');
+        // Command line: CLIP, click the block, P, three corners, Enter.
+        await escAll();
+        await submitCli(page, 'CLIP');
+        await waitCmd('XCLIP');
+        await clickWorld(100, -2000);
+        for (const t of ['P', '0,-2100', '300,-2100', '150,-1600']) await submitCli(page, t);
+        await page.keyboard.press('Enter');
+        await waitNoCmd();
+        s = await shelf();
+        assert(s?.clipPolygon?.length === 3, `CLIP › Polygonal must clip the block to a triangle (got ${JSON.stringify(s?.clipPolygon)})`);
+        // The history line is written after the command ends, so wait for it (slow machines).
+        const applied = await page.waitForFunction(() => Array.from(document.querySelectorAll('.cli-log-line'))
+          .some((n) => /Applied clip polygon with 3 corners/.test(n.textContent || '')), null, { timeout: 5000 }).then(() => true, () => false);
+        assert(applied, 'The history must say the polygon was applied');
+        await undo();
+        assert((await shelf())?.clipPolygon?.length === 4, 'One Ctrl+Z must give back the rectangle');
+        // Frame on and off; Delete removes the clip.
+        for (const want of [true, false]) {
+          await escAll();
+          await clickWorld(100, -2000);
+          await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+          await waitCmd('XCLIP');
+          await page.locator('.cli-opt-chip', { hasText: /^Frame$/ }).first().click();
+          await waitNoCmd();
+          assert(Boolean((await getActiveDoc(page)).settings.clipFrame) === want, `XCLIP › Frame must turn the frames ${want ? 'on' : 'off'}`);
+        }
+        await escAll();
+        await clickWorld(100, -2000);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        await page.locator('.cli-opt-chip', { hasText: /^Delete$/ }).first().click();
+        await waitNoCmd();
+        s = await shelf();
+        assert(!s?.clipPolygon && !s?.clipFilter, 'XCLIP › Delete must remove the clip');
+        await page.keyboard.press('Escape');
+        await submitCli(page, 'ZE');
+        await waitRaf(page);
+        await escAll();
+        return 'Verb-first rectangle (screen shows only the clipped part); noun-first Off + one Ctrl+Z; CLIP polygon from the command line + one Ctrl+Z; Frame on/off; Delete';
+      });
+
       // 9. XATTACH: ghost placement, Enter = 0,0; scale chip + click; Esc; undo.
       await recordStep("Attach the architect's plan (XATTACH)", 'Insert > Attach Xref > file > Enter', 'Canvas Placement (ghost, Enter = 0,0)', async () => {
         await escAll();
@@ -833,9 +917,9 @@ export default {
       });
 
       // 10. XCLIP: verb-first pick + two corners; noun-first; Off.
-      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Xref > click Xref > 2 corners', 'Verb-First + Noun-First', async () => {
+      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Block / Xref > click Xref > 2 corners', 'Verb-First + Noun-First', async () => {
         await escAll();
-        await clickRibbonTool(page, /^Clip Xref$/i);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
         await clickWorld(3000, -200); // on the wall line of the Xref
         await clickWorld(-500, -500);
@@ -848,7 +932,7 @@ export default {
         // Noun-first: Xref selected → corners straight away; Off removes the clip.
         await escAll();
         await clickWorld(3000, -200);
-        await clickRibbonTool(page, /^Clip Xref$/i);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
         await page.locator('.cli-opt-chip', { hasText: /Off/ }).first().click();
         await waitRaf(page);

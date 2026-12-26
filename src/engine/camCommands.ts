@@ -7,9 +7,11 @@
  * - CUTLIST asks for material/thickness and is placed on the canvas with a live ghost + OSNAP,
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
-import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { pruneOrphanedConstraints } from '@parametric/index';
+import { cross, dist, dot, len, midpoint, perp, Point2D, sampleArc, samplePolyline, scale, sub } from '@geom/index';
+import { CadDocument, entityBBox, isEntityLocked, joinedEntityStyle, type PolylineEntity, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
+  analyzeCamContours,
   applyDogBoneFillets,
   applyKerfToolpathPlan,
   bitMmToDocUnits,
@@ -20,11 +22,12 @@ import {
   getCamCutterPresets,
   getKerfPaths,
   getRememberedCamBit,
-  isCamPartCandidate,
+  resolveCamContourIds,
   isContourInsideAnother,
   parseCamBitDiameter,
   planKerfToolpaths,
   rememberCamBitDiameter,
+  type CamContourIssue,
 } from '@cam/index';
 import {
   cutListToTableEntity,
@@ -169,7 +172,7 @@ function startGeometryDoctor(
       name: 'GEOMDOCTOR',
       step: 0,
       mode: 'CONFIRM',
-      prompt: `GEOMDOCTOR (${where}) will fix: ${historyWordText(doctorPlan(report))} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply/Cancel] <Apply>:`,
+      prompt: `GEOMDOCTOR (${where}) will fix: ${historyWordText(doctorPlan(report))} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply fixes/Cancel] <Apply fixes>:`,
       options: [
         { label: 'Apply fixes', keyword: 'APPLY' },
         { label: 'Cancel', keyword: 'CANCEL' },
@@ -470,11 +473,6 @@ const DOGBONE_CORNER_LABEL: Record<DogboneCorners, HistoryText> = {
   all: historyPart('every corner'),
 };
 
-function isClosedPolyline(doc: CadDocument, id: string): boolean {
-  const e = doc.entities.find((x) => x.id === id);
-  return Boolean(e && e.type === 'polyline' && e.vertices.length >= 3 && e.closed && isEntityVisible(e, doc) && isCamPartCandidate(doc, e));
-}
-
 function rememberedBitDoc(u: CadDocument['settings']['units']): number | null {
   const mem = getRememberedCamBit();
   if (!mem || mem.docUnits !== u) return null;
@@ -505,30 +503,134 @@ function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle
   ];
 }
 
-function isLockedId(doc: CadDocument, id: string): boolean {
-  const e = doc.entities.find((x) => x.id === id);
-  return Boolean(e && isEntityLocked(e, doc));
+function fmtIssuePointList(issues: readonly CamContourIssue[]): string {
+  const uniq: Point2D[] = [];
+  for (const iss of issues) {
+    for (const p of iss.points) {
+      if (!uniq.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1e-3)) uniq.push(p);
+    }
+  }
+  const fmt = (v: number) => String(Number(v.toFixed(2)));
+  const shown = uniq.slice(0, 3).map((p) => `(${fmt(p.x)}, ${fmt(p.y)})`);
+  if (uniq.length > 3) shown.push(`+${uniq.length - 3}`);
+  return shown.join(', ');
+}
+
+function camContourIssuesParts(issues: readonly CamContourIssue[]): { summary: HistoryText; held: HistoryText | '' } | null {
+  if (issues.length === 0) return null;
+  const byKind = {
+    open: issues.filter((i) => i.kind === 'open'),
+    branched: issues.filter((i) => i.kind === 'branched'),
+    duplicate: issues.filter((i) => i.kind === 'duplicate'),
+    'self-intersecting': issues.filter((i) => i.kind === 'self-intersecting'),
+  };
+  const parts: HistoryText[] = [];
+  if (byKind.open.length > 0) {
+    parts.push(historyCount(byKind.open.length,
+      '1 unclosed contour at {at}',
+      '{count} unclosed contours at {at}',
+      { at: fmtIssuePointList(byKind.open) }));
+  }
+  if (byKind.branched.length > 0) {
+    parts.push(historyCount(byKind.branched.length,
+      '1 branched contour at {at} (not guessed)',
+      '{count} branched contours at {at} (not guessed)',
+      { at: fmtIssuePointList(byKind.branched) }));
+  }
+  if (byKind.duplicate.length > 0) {
+    parts.push(historyCount(byKind.duplicate.length,
+      '1 contour with duplicate lines at {at} (not guessed)',
+      '{count} contours with duplicate lines at {at} (not guessed)',
+      { at: fmtIssuePointList(byKind.duplicate) }));
+  }
+  if (byKind['self-intersecting'].length > 0) {
+    parts.push(historyCount(byKind['self-intersecting'].length,
+      '1 self-intersecting contour at {at}',
+      '{count} self-intersecting contours at {at}',
+      { at: fmtIssuePointList(byKind['self-intersecting']) }));
+  }
+  const blockedCount = new Set(issues.flatMap((i) => i.blockedContourIds)).size;
+  const held: HistoryText | '' = blockedCount > 0
+    ? historyCount(blockedCount,
+      '; held back 1 enclosed contour so it is not cut as an outer outline',
+      '; held back {count} enclosed contours so they are not cut as outer outlines')
+    : '';
+  return { summary: historyJoin(parts), held };
+}
+
+// Exchange files keep the arc, but can lose camDogbone. At a dog-bone the
+// extended walls meet at the arc midpoint (beyond the two tangents for
+// acute corners). A T-bone is a semicircle along one of the walls.
+function hasCornerRelief(outline: PolylineEntity): boolean {
+  if (outline.camDogbone) return true;
+  const vs = outline.vertices;
+  if (vs.length < 5) return false;
+  const at = (i: number) => vs[(i + vs.length) % vs.length];
+  const aligned = (a: Point2D, b: Point2D) => Math.abs(cross(a, b)) <= 1e-6 * len(a) * len(b);
+  return vs.some((a, i) => {
+    const bulge = a.bulge ?? 0;
+    const b = at(i + 1);
+    if (!bulge || at(i - 1).bulge || b.bulge) return false;
+    const chord = sub(b, a);
+    const incoming = sub(a, at(i - 1));
+    const outgoing = sub(at(i + 2), b);
+    if (Math.abs(Math.abs(bulge) - 1) < 1e-6 &&
+        (aligned(incoming, chord) || aligned(outgoing, chord)) && !aligned(incoming, outgoing)) return true;
+
+    const corner = sub(midpoint(a, b), scale(perp(chord), bulge / 2));
+    const wallsMeet = (offset: number) => {
+      const left = at(i - offset);
+      const right = at(i + 1 + offset);
+      const toward = sub(corner, left);
+      const away = sub(right, corner);
+      const wall1 = sub(left, at(i - offset - 1));
+      const wall2 = sub(at(i + 2 + offset), right);
+      return aligned(wall1, toward) && aligned(wall2, away) &&
+        dot(wall1, toward) > 0 && dot(wall2, away) > 0 &&
+        Math.abs(dist(left, corner) - dist(right, corner)) < 1e-6 * len(chord);
+    };
+    return wallsMeet(0) || (vs.length >= 6 && !at(i - 2).bulge && !at(i + 2).bulge && wallsMeet(1));
+  });
 }
 
 function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
-  const closedIds = [...selectedIds].filter((id) => isClosedPolyline(doc, id));
-  // Dog-bones EDIT the outline: a locked layer is protected (it can still be cut as it is)
-  const lockedIds = closedIds.filter((id) => isLockedId(doc, id));
-  const ids = closedIds.filter((id) => !lockedIds.includes(id));
+  const analysis = analyzeCamContours(doc);
+  const closedIds = resolveCamContourIds(doc, [...selectedIds]).filter(id => analysis.contourById.get(id)?.entity.type === 'polyline');
+  const relevantIssues = analysis.issues.filter(
+    (iss) =>
+      iss.entityIds.some((eid) => selectedIds.has(eid)) ||
+      iss.blockedContourIds.some((cid) => selectedIds.has(cid)),
+  );
+  const issueInfo = camContourIssuesParts(relevantIssues);
+  const byId = new Map(doc.entities.map(e => [e.id, e]));
+  const members = (id: string) => analysis.contourById.get(id)!.sourceEntityIds;
+  const lockedIds = closedIds.filter(id => members(id).some(sid => isEntityLocked(byId.get(sid)!, doc)));
+  const locked = new Set(lockedIds);
+  const ids = closedIds.filter(id => {
+    const outline = analysis.contourById.get(id)!.entity;
+    return !locked.has(id) && outline.type === 'polyline' && !hasCornerRelief(outline);
+  });
+  const alreadyRelieved = ids.length + locked.size < closedIds.length
+    ? historyLine('DOGBONE: Skipped outlines that already have reliefs. Use Ctrl+Z to undo the previous reliefs before changing the bit or style.')
+    : '';
   const lockedNote = lockedIds.length > 0
     ? historyLineCount(lockedIds.length,
       'DOGBONE: 1 outline on a locked layer was left unchanged — unlock the layer to add dog-bones to it.',
       'DOGBONE: {count} outlines on a locked layer were left unchanged — unlock the layer to add dog-bones to them.')
     : '';
-  if (ids.length === 0 && lockedIds.length > 0) {
-    return { nextState: null, selection: new Set(lockedIds), logs: [lockedNote] };
+  const issueNote = issueInfo
+    ? historyLine('DOGBONE: Skipped {issues}{held}. Close or clean them with GEOMDOCTOR first.', {
+      issues: issueInfo.summary,
+      held: issueInfo.held,
+    })
+    : '';
+  const startLogs = [lockedNote, alreadyRelieved, issueNote].filter(Boolean);
+  if (ids.length === 0 && closedIds.length > 0) {
+    return { nextState: null, selection: new Set(closedIds.flatMap(members)), logs: startLogs };
   }
   if (ids.length === 0) {
-    const openIds = [...selectedIds].filter((id) => {
-      const e = doc.entities.find((x) => x.id === id);
-      return e && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed));
-    });
-    const openSel = openIds.length;
+    const openIds = [...new Set(relevantIssues.flatMap(issue => issue.entityIds).filter(id => selectedIds.has(id)))];
+    const openSel = relevantIssues.filter(issue => issue.entityIds.some(id => selectedIds.has(id))).length;
     return {
       nextState: {
         name: 'DOGBONE',
@@ -537,7 +639,7 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
         prompt: 'DOGBONE Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):',
         options: [
           { label: 'Done', keyword: 'DONE' },
-          ...(openSel > 0 ? [{ label: 'Close the selected outlines first (Geometry Doctor)', keyword: 'GEOMDOCTOR' }] : []),
+          ...(openSel > 0 ? [{ label: 'Close the selected outlines first', keyword: 'GEOMDOCTOR' }] : []),
         ],
         points: [],
         entityIds: [],
@@ -547,6 +649,7 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       logs:
         selectedIds.size > 0
           ? [
+              ...(issueNote ? [issueNote] : []),
               historyLine('DOGBONE: The selection has no closed outlines{open}. Select closed outlines.', {
                 open: openSel > 0 ? historyCount(openSel,
                   ' (1 open outline — click "Close the selected outlines first" to repair it)',
@@ -568,8 +671,8 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       entityIds: ids,
       mode: 'dogbone:auto',
     },
-    selection: new Set(ids),
-    ...(lockedNote ? { logs: [lockedNote] } : {}),
+    selection: new Set(ids.flatMap(members)),
+    ...(startLogs.length > 0 ? { logs: startLogs } : {}),
   };
 }
 
@@ -599,38 +702,67 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   const dia = parsed?.diaDoc ?? NaN;
   if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [historyLine('DOGBONE: Enter a positive router bit diameter ({units}).', { units: u })] };
   rememberCamBitDiameter(dia, u, parsed?.explicitUnit ?? undefined);
-  const idSet = new Set(ids);
-  const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
-    const e = doc.entities.find((x) => x.id === id);
-    return e ? isContourInsideAnother(doc, e) : false;
-  }) : []);
-  const applyToDoc = (d: CadDocument) => {
-    let totalCorners = 0;
-    const entities = d.entities.map((e) => {
-      if (e.type === 'polyline' && idSet.has(e.id) && !isEntityLocked(e, d)) {
-        const corners = curCorner === 'auto' ? (holeIds.has(e.id) ? 'convex' : 'concave') : curCorner;
-        const r = applyDogBoneFillets(e, dia, curStyle, corners);
-        totalCorners += r.cornersModified;
-        return r.entity;
-      }
-      return e;
-    });
-    return { doc: { ...d, entities }, totalCorners };
-  };
-  const check = applyToDoc(doc);
+  const analysis = analyzeCamContours(doc);
+  const holeIds = new Set(ids.filter(id => (analysis.contourById.get(id)?.depth ?? 0) % 2 === 1));
+  const byId = new Map(doc.entities.map(e => [e.id, e]));
+  const created = new Map<string, PolylineEntity>();
+  const joinedIds = new Map<string, string>();
+  const selection = new Set<string>();
+  let totalCorners = 0;
+  for (const id of ids) {
+    const contour = analysis.contourById.get(id);
+    if (!contour || contour.entity.camDogbone || contour.sourceEntityIds.some(sid => isEntityLocked(byId.get(sid)!, doc))) continue;
+    const source = contour.entity;
+    if (source.type !== 'polyline') continue;
+    const corners = curCorner === 'auto' ? (holeIds.has(id) ? 'convex' : 'concave') : curCorner;
+    const result = applyDogBoneFillets(source, dia, curStyle, corners);
+    if (!result.cornersModified) {
+      for (const sid of contour.sourceEntityIds) selection.add(sid);
+      continue;
+    }
+    // Keep the contour id so existing kerf paths become stale and can be replaced.
+    if (contour.chained) for (const sid of contour.sourceEntityIds) joinedIds.set(sid, id);
+    totalCorners += result.cornersModified;
+    created.set(id, result.entity);
+    selection.add(id);
+  }
   const kerf = getKerfPaths(doc);
-  const staleKerf = check.totalCorners > 0 ? ids.filter((id) => kerf.has(id)).length : 0;
+  const staleKerf = [...created.keys()].filter(id => kerf.has(id)).length;
   return {
     nextState: null,
-    docPatch: check.totalCorners > 0 ? (d) => applyToDoc(d).doc : undefined,
-    pushUndo: check.totalCorners > 0,
-    selection: new Set(ids),
+    joinedIds,
+    docPatch: totalCorners > 0 ? (d) => {
+      const entities: CadDocument['entities'] = [];
+      const emitted = new Map<string, PolylineEntity>();
+      for (const e of d.entities) {
+        const joined = joinedIds.get(e.id);
+        if (!joined) {
+          entities.push(created.get(e.id) ?? e);
+          continue;
+        }
+        let outline = emitted.get(joined);
+        if (!outline) {
+          // Strict chaining starts at the first member in drawing order, as in nesting.
+          outline = { ...created.get(joined)!, ...joinedEntityStyle(e) };
+          entities.push(outline);
+          emitted.set(joined, outline);
+        }
+        // A part label or link may be attached to a different edge.
+        if (e.cutListMeta) outline.cutListMeta ??= e.cutListMeta;
+        if (e.url) outline.url ??= e.url;
+        if (e.groupId) outline.groupId ??= e.groupId;
+      }
+      const next = { ...d, entities };
+      return joinedIds.size ? pruneOrphanedConstraints(next) : next;
+    } : undefined,
+    pushUndo: totalCorners > 0,
+    selection,
     logs: [
-      check.totalCorners > 0
+      totalCorners > 0
         ? historyLine('DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}', {
           reliefs: curStyle === 'tbone'
-            ? historyCount(check.totalCorners, '1 T-bone relief', '{count} T-bone reliefs')
-            : historyCount(check.totalCorners, '1 dog-bone relief', '{count} dog-bone reliefs'),
+            ? historyCount(totalCorners, '1 T-bone relief', '{count} T-bone reliefs')
+            : historyCount(totalCorners, '1 dog-bone relief', '{count} dog-bone reliefs'),
           dia,
           units: u,
           split: curCorner === 'auto' ? historyPart(' ({holes}, {outlines})', {
@@ -644,6 +776,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
         : curCorner === 'auto' || curCorner === 'concave'
           ? historyLine('DOGBONE: Nothing to relieve — these outlines have no inside corners a Ø{dia} {units} bit cannot reach. Dog-bones are for pockets, slots, notches and holes; a plain part outline needs none.', { dia, units: u })
           : historyLine('DOGBONE: No corners were relieved for a Ø{dia} {units} bit ({corners}) — the edges may be too short for the bit.', { dia, units: u, corners: DOGBONE_CORNER_LABEL[curCorner] }),
+      ...(joinedIds.size > 1 ? [historyLine('DOGBONE: Joined {count} loose pieces into closed outlines.', { count: joinedIds.size })] : []),
     ],
   };
 }
@@ -653,8 +786,21 @@ function resolveKerfSelection(doc: CadDocument, ids: ReadonlySet<string>): Set<s
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Set<string>();
   for (const id of ids) {
-    const src = byId.get(id)?.camKerf?.sourceId;
-    out.add(src && byId.has(src) ? src : id);
+    const k = byId.get(id)?.camKerf;
+    if (k?.sourceIds && k.sourceIds.length > 0) {
+      let any = false;
+      for (const sid of k.sourceIds) {
+        if (byId.has(sid)) {
+          out.add(sid);
+          any = true;
+        }
+      }
+      if (!any) out.add(id);
+    } else if (k?.sourceId && byId.has(k.sourceId)) {
+      out.add(k.sourceId);
+    } else {
+      out.add(id);
+    }
   }
   return out;
 }
@@ -706,16 +852,28 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
   const plan = planKerfToolpaths(doc, scopeIds, val);
   const res = plan.result;
+  const issueInfo = camContourIssuesParts(plan.issues);
   if (!kerfPlanChangesDoc(plan)) {
     return {
       nextState: null,
       logs: [
         plan.sourceIds.length === 0
-          ? 'KERFCOMP: No closed part outlines found. Close open outlines with GEOMDOCTOR first.'
+          ? issueInfo
+            ? historyLine('KERFCOMP: No kerf toolpaths made — {issues}{held}. Fix them with GEOMDOCTOR first.', {
+              issues: issueInfo.summary,
+              held: issueInfo.held,
+            })
+            : 'KERFCOMP: No closed part outlines found. Close open outlines with GEOMDOCTOR first.'
           : historyLineCount(res.collapsedIds.length,
             'KERFCOMP: Nothing offset — 1 outline narrower than a {width} {units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen it.',
             'KERFCOMP: Nothing offset — {count} outlines narrower than a {width} {units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen them.',
             { width: val, units: doc.settings.units }),
+        ...(plan.sourceIds.length > 0 && issueInfo
+          ? [historyLine('KERFCOMP: Skipped {issues}{held}. Fix them with GEOMDOCTOR first.', {
+            issues: issueInfo.summary,
+            held: issueInfo.held,
+          })]
+          : []),
       ],
     };
   }
@@ -755,6 +913,12 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
             '; 1 outline with an inside corner, step or curve the cutter cannot follow exactly: it comes out at the cutter radius (DOGBONE for square inside corners)',
             '; {count} outlines with an inside corner, step or curve the cutter cannot follow exactly: they come out at the cutter radius (DOGBONE for square inside corners)') : '',
         }),
+      ...(issueInfo
+        ? [historyLine('KERFCOMP: Skipped {issues}{held}. Fix them with GEOMDOCTOR first.', {
+          issues: issueInfo.summary,
+          held: issueInfo.held,
+        })]
+        : []),
     ],
   };
 }

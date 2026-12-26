@@ -1,7 +1,9 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
 import { historyLine, historyLineCount } from '@core/historyMessage';
+import { trFmt } from '@core/i18n';
 import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
@@ -17,11 +19,16 @@ import {
   AppLanguage,
   trBi,
   applyTextStyleToDoc,
+  bindXrefGroup,
+  xbindViewportConflictLines,
   buildEditedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
-  bindXrefIntoDocument,
   BlockDefinition,
+  detachXrefGroup,
+  setXrefGroupLoaded,
+  xrefLayerGroups,
+  type XrefEntity,
   CadDocument,
   CadEntity,
   createId,
@@ -54,7 +61,7 @@ import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
-import { createClipState, xbindWithoutLayersLines, type WBlockRequest } from '../engine/blockXrefCommands';
+import { createClipPickState, createClipState, xbindWithoutLayersLines, type WBlockRequest } from '../engine/blockXrefCommands';
 import { SheetsDialog } from './SheetsDialog';
 import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
@@ -103,6 +110,8 @@ export interface V3DialogsProps {
   onSelectIds: (ids: Set<string>) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile?: (xrefId: string) => void;
+  /** xref-lag-i-laglisten-01: »Reload all« — one file dialog for every Xref. */
+  onReloadAllXrefs?: () => void;
   lispEnv?: Map<string, unknown>;
   undoStack?: CadDocument[];
   redoStack?: CadDocument[];
@@ -261,13 +270,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
   const [ctbOut, setCtbOut] = useState('#000000');
-  const [ctbLw, setCtbLw] = useState(0.35);
-  const [ctbScreen, setCtbScreen] = useState(100);
+  const [ctbLw, setCtbLw] = usePanelState(0.35);
+  const [ctbScreen, setCtbScreen] = usePanelState(100);
   const [stbName, setStbName] = useState('Heavy_Black');
   const [stbOut, setStbOut] = useState('#000000');
-  const [stbLw, setStbLw] = useState(0.5);
-  const [stbScreen, setStbScreen] = useState(100);
-  const [stbGrayscale, setStbGrayscale] = useState(false);
+  const [stbLw, setStbLw] = usePanelState(0.5);
+  const [stbScreen, setStbScreen] = usePanelState(100);
+  const [stbGrayscale, setStbGrayscale] = usePanelState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -777,9 +786,12 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   );
 };
 
-const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onStartCommandState, onSelectIds, onZoomWindow, onUxOverlayChange }) => {
-  const { tr } = useUiI18n();
-  const xrefs = doc.entities.filter((e) => e.type === 'xref');
+const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onReloadAllXrefs, onStartCommandState, onSelectIds, onZoomWindow, onUxOverlayChange }) => {
+  const { tr, lang } = useUiI18n();
+  // xref-lag-i-laglisten-01: one row per Xref, however often it is inserted (facit: the same file attached twice,
+  // COPY and ARRAY are insertions of one Xref). Reload, Unload, Bind and Detach act on every insertion.
+  const groups = xrefLayerGroups(doc);
+  const byId = new Map(doc.entities.filter((e): e is XrefEntity => e.type === 'xref').map((e) => [e.id, e]));
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   return (
     <>
@@ -788,23 +800,45 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body">
-        <button type="button" className="btn-primary" style={{ marginBottom: 10 }} onClick={() => { onClose(); onAttachXrefFile(); }}>
-          {tr("+ Attach Drawing as Xref (XATTACH)…")}
-        </button>
-        {xrefs.length === 0 ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <button type="button" className="btn-primary" onClick={() => { onClose(); onAttachXrefFile(); }}>
+            {tr("+ Attach Drawing as Xref (XATTACH)…")}
+          </button>
+          {groups.length > 0 && onReloadAllXrefs && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="xref-reload-all-btn"
+              title={tr("Choose the updated files (several at once): each one reloads the Xref of that file name")}
+              onClick={() => { onClose(); onReloadAllXrefs(); }}
+            >
+              {tr("Reload All…")}
+            </button>
+          )}
+        </div>
+        {groups.length === 0 ? (
           <p className="prop-hint">{tr("No External References attached yet.")}</p>
         ) : (
-          xrefs.map((xr) =>
-            xr.type === 'xref' ? (
+          groups.map((g) => {
+            const xr = byId.get(g.ids[0]);
+            if (!xr) return null;
+            const ids = new Set(g.ids);
+            const insertions = g.ids.length;
+            return (
               <div
-                key={xr.id}
+                key={g.name}
                 className="layer-card xref-manager-row"
-                onMouseEnter={() => onUxOverlayChange?.({ highlightIds: new Set([xr.id]) })}
+                data-testid="xref-manager-row"
+                data-xref={g.name}
+                onMouseEnter={() => onUxOverlayChange?.({ highlightIds: ids })}
                 onMouseLeave={() => onUxOverlayChange?.(null)}
               >
                 <div>
-                  <strong>{xr.name}</strong> ({xr.entities.length} {tr("objects)")}
-                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} · {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
+                  <strong>{g.name}</strong> ({xr.entities.length} {tr("objects)")}
+                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                    {g.fileName} · {g.loaded ? tr('Loaded') : tr('Unloaded')}
+                    {insertions > 1 ? ` · ${trFmt('{count} insertions', { count: insertions }, lang)}` : ''}
+                  </div>
                 </div>
                 <div className="xref-manager-actions">
                   <button
@@ -813,9 +847,15 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     data-testid="xref-locate-btn"
                     title={tr("Select and zoom to this Xref on the canvas")}
                     onClick={() => {
-                      onSelectIds(new Set([xr.id]));
-                      onUxOverlayChange?.({ highlightIds: new Set([xr.id]) });
-                      const bb = entityBBox(xr, doc);
+                      onSelectIds(new Set(ids));
+                      onUxOverlayChange?.({ highlightIds: ids });
+                      let bb: ReturnType<typeof entityBBox> | null = null;
+                      for (const id of g.ids) {
+                        const e = byId.get(id);
+                        const b = e ? entityBBox(e, doc) : null;
+                        if (!b) continue;
+                        bb = bb ? { minX: Math.min(bb.minX, b.minX), minY: Math.min(bb.minY, b.minY), maxX: Math.max(bb.maxX, b.maxX), maxY: Math.max(bb.maxY, b.maxY) } : b;
+                      }
                       if (bb && onZoomWindow) {
                         const pad = Math.max((bb.maxX - bb.minX) * 0.2, (bb.maxY - bb.minY) * 0.2, 10);
                         onZoomWindow({ x: bb.minX - pad, y: bb.minY - pad }, { x: bb.maxX + pad, y: bb.maxY + pad });
@@ -840,27 +880,30 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn"
-                    onClick={() =>
-                      onCommitDoc((d) => ({
-                        ...d,
-                        entities: d.entities.map((e) => (e.id === xr.id && e.type === 'xref' ? { ...e, loaded: !e.loaded } : e)),
-                      }), true)
-                    }
+                    data-testid="xref-unload-btn"
+                    onClick={() => onCommitDoc((d) => setXrefGroupLoaded(d, xr.id, !g.loaded), true)}
                   >
-                    {xr.loaded ? 'Unload' : 'Show'}
+                    {g.loaded ? tr('Unload') : tr('Show')}
                   </button>
                   {onStartCommandState && (
                     <button
                       type="button"
                       className="mini-btn"
-                      title={tr("Crop the Xref to a rectangle you drag on the canvas (XCLIP)")}
+                      title={insertions > 1
+                        ? tr("Crop one insertion of the Xref: click it, then drag a rectangle (XCLIP)")
+                        : tr("Crop the Xref to a rectangle you drag on the canvas (XCLIP)")}
                       onClick={() => {
-                        onSelectIds(new Set([xr.id]));
-                        onStartCommandState(createClipState('XCLIP', xr.id));
+                        if (insertions > 1) {
+                          onSelectIds(new Set());
+                          onStartCommandState(createClipPickState());
+                        } else {
+                          onSelectIds(new Set([xr.id]));
+                          onStartCommandState(createClipState('XCLIP', xr.id));
+                        }
                         onClose();
                       }}
                     >
-                      {xr.clipPolygon ? 'Re-clip' : 'Clip'}
+                      {xr.clipPolygon && insertions === 1 ? tr('Re-clip') : tr('Clip')}
                     </button>
                   )}
                   <button
@@ -868,8 +911,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
-                      onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
+                      onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -879,8 +923,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
-                      onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
+                      onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}
@@ -888,14 +933,14 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn"
-                    onClick={() => onCommitDoc((d) => ({ ...d, entities: d.entities.filter((e) => e.id !== xr.id) }), true)}
+                    onClick={() => onCommitDoc((d) => detachXrefGroup(d, xr.id), true)}
                   >
                     {tr("Detach")}
                   </button>
                 </div>
               </div>
-            ) : null,
-          )
+            );
+          })
         )}
       </div>
       <div className="modal-footer">
@@ -1067,7 +1112,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
   const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -1081,13 +1126,16 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
           {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
+            [tr('Date'), '%<\\AcVar Date>%'],
+            [tr('File name'), '%<\\AcVar Filename>%'],
+            [tr('Object Count'), tr('Objects') + ': %<\\AcVar EntityCount>%'],
+            [tr('Units'), tr('Units') + ': %<\\AcVar Units>%'],
+            [tr('Layers'), tr('Layers') + ': %<\\AcVar LayerCount>%'],
+            [tr('Sheet name', 'field'), '%<\\AcVar Layout>%'],
           ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+            <button key={lbl} type="button" className="mini-btn" style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }} onClick={() => setTpl(expr)}>
+              {lbl}
+            </button>
           ))}
         </div>
         <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>

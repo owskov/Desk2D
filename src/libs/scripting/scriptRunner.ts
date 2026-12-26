@@ -22,6 +22,8 @@ import {
   handleCommandInput,
   startCommand,
   syncCommandStateWithDoc,
+  TEXT_HEIGHT_STEP,
+  TEXT_ROTATION_STEP,
 } from '../../engine/commandRunner';
 import { isAngleInputStep, readTypedAngle } from '../../engine/angleInput';
 import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
@@ -36,7 +38,8 @@ import {
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
-import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
+import { SCRIPT_OOPS_NOTHING } from './scriptOops';
 
 export interface CadScriptResult {
   doc: CadDocument;
@@ -502,7 +505,7 @@ function* runCadScriptSteps(
   let activeState: ActiveCommandState | null = null;
   const suspendedStack: ActiveCommandState[] = [];
   // OOPS in the script brings back what the latest ERASE of the same script took away (erase-oops-alt).
-  let eraseBuffer: ScriptEraseBuffer | null = null;
+  let eraseBuffer: EraseBuffer | null = null;
   const liveIds = initialSelection ? new Set(doc.entities.map((e) => e.id)) : null;
   let selection = new Set<string>(initialSelection ? [...initialSelection].filter((id) => liveIds!.has(id)) : []);
   let prevSelection = new Set<string>(selection);
@@ -660,11 +663,12 @@ function* runCadScriptSteps(
       if (!buffer) {
         res = { ...rest, logs: [...(rest.logs ?? []), SCRIPT_OOPS_NOTHING] };
       } else {
-        const restored = restoreScriptErased(currentDoc, buffer);
+        const restored = restoreErased(currentDoc, buffer);
         eraseBuffer = null;
         res = { ...rest, docPatch: () => restored.doc, pushUndo: true, logs: [...(rest.logs ?? []), restored.log] };
       }
     }
+    const before = currentDoc;
     let blockedByTrace = false;
     if (res.undoRedo === 'undo') {
       applyUndoOrRedo('undo');
@@ -698,7 +702,7 @@ function* runCadScriptSteps(
       }
     }
     if (!blockedByTrace && res.logs && res.logs.length > 0) logs.push(...res.logs);
-    if (!blockedByTrace) eraseBuffer = nextScriptEraseBuffer(eraseBuffer, res);
+    if (!blockedByTrace) eraseBuffer = nextEraseBuffer(before, eraseBuffer, res);
     if (!blockedByTrace && res.selection) {
       if (res.selection.size > 0) prevSelection = new Set(res.selection);
       selection = res.selection;
@@ -1096,7 +1100,7 @@ function* runCadScriptSteps(
       }
       const startName = cmdName;
       const begin = (sel: ReadonlySet<string>) =>
-        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel);
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel, { fromScript: true });
       let res = begin(selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
       // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
@@ -1156,8 +1160,22 @@ function* runCadScriptSteps(
           continue;
         }
         suspendedStack.push(curState);
-        const res = startCommand(tCmd, currentDoc, selection);
+        const res = startCommand(tCmd, currentDoc, selection, { fromScript: true });
         applyResult(res);
+        continue;
+      }
+    }
+
+    // TEXT asks for the height and the rotation after the point (tekst-i-drejet-ucs-01). Scripts written for the
+    // earlier order keep working: a quoted text, or a lone number that ends the TEXT command (`TEXT 10,10 2500` and
+    // then the next command), is the text itself, with the current height and 0°.
+    const textSizeStep = curState.name === 'TEXT' && (curState.step === TEXT_HEIGHT_STEP || curState.step === TEXT_ROTATION_STEP);
+    if (textSizeStep && !tok.isLisp && token.trim() !== '') {
+      const after = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+      const endsCommand = !after || (!after.quoted && !after.isLisp && resolveCommandName(after.value, aliases) !== null);
+      if (tok.quoted || (curState.step === TEXT_HEIGHT_STEP && isPlainNumberToken(tok) && endsCommand)) {
+        const res = handleCommandInput({ ...curState, step: 1, mode: undefined }, token, currentDoc, null, 5, prevSelection);
+        applyResult(res, 'TEXT');
         continue;
       }
     }
@@ -1165,7 +1183,7 @@ function* runCadScriptSteps(
     // AutoCAD 4-argument `TEXT <pt> <height> <rotDeg> "<text>"` (or unquoted rest-of-line text) compatibility!
     if (
       curState.name === 'TEXT' &&
-      curState.step === 1 &&
+      (curState.step === 1 || curState.step === TEXT_HEIGHT_STEP) &&
       isPlainNumberToken(tok) &&
       Number(tok.value) > 0 &&
       isAngleToken(tokens[i + 1]) &&
@@ -1189,7 +1207,7 @@ function* runCadScriptSteps(
           i++;
         }
       }
-      const tweakedState: ActiveCommandState = { ...curState, numbers: [h, rotDeg] };
+      const tweakedState: ActiveCommandState = { ...curState, step: 1, mode: undefined, numbers: [h, rotDeg] };
       const res = handleCommandInput(tweakedState, txtVal, currentDoc, null, 5, prevSelection);
       applyResult(rot.logs.length ? { ...res, logs: [...rot.logs, ...(res.logs ?? [])] } : res, 'TEXT');
       continue;

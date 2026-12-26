@@ -269,6 +269,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             data-testid={`space-tab-${l.name}`}
             className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
             onClick={() => onSwitchSpace(l.id)}
+            onDoubleClick={() => { if (doc.activeSpace === l.id) onRunCommand?.('LAYOUT'); }}
           >
             {l.name}
           </button>

@@ -19,6 +19,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.worksheet.rowSObjects2", "{v0} row(s) — objects on the current layer. Click where the table goes:"],
   ["prompt.worksheet.rowSGeometry", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes, or choose {o0}:"],
   ["prompt.worksheet.rowSGeometry2", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes:"],
+  // DIMSCALE
+  ["prompt.dimscale.enterOverall", "Enter overall dimension scale factor (current {v0}):"],
   // DIMAUTOSPACE
   ["prompt.dimautospace.dimensionSNeed", "{v0} dimension(s) need spacing or have crossing extension lines (ghost shows the result: shorter inside, longer outside). Move them all outward, or pick which ones:"],
   // place (any command)
@@ -36,6 +38,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.attedit.clickBlockWhose", "Click the block whose values you want to edit:"],
   // XCLIP
   ["prompt.xclip.clickXrefImage", "Click the Xref (or image) to clip:"],
+  ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
   // XBIND
@@ -46,6 +49,10 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xbind.insertMergeLayers", "Insert to merge layers, or Bind to prefix them:"],
   // clip (any command)
   ["prompt.clip.pickFirstCorner", "Pick first corner of clip boundary (or {o0} to remove clip):"],
+  ["prompt.clip.pickFirstCornerBlock", "Pick first corner of a rectangular clip boundary, or {o0}:"],
+  ["prompt.clip.pickFirstCornerXref", "Pick first corner of clip boundary, or {o0} (or {o1} to remove clip):"],
+  ["prompt.clip.polygonFirst", "Click the first corner of the clip polygon:"],
+  ["prompt.clip.polygonNext", "Click the next corner of the clip polygon ({v0} so far), or {o0}:"],
   // WBLOCK
   ["prompt.wblock.objectPickBase", "({v0} object): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],
   ["prompt.wblock.objectsPickBase", "({v0} objects): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],
@@ -204,6 +211,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.measure.enterSegmentLength", "Enter segment length interval or {o0}:"],
   // TEXT
   ["prompt.text.typeTextString", "Type text string in command line and press Enter:"],
+  // tekst-i-drejet-ucs-01: TEXT asks height, then rotation; UCS Z and Origin; PDMODE and PDSIZE.
+  ["prompt.text.specifyHeightDefault", "Specify height <{v0}>:"],
+  ["prompt.text.specifyRotationOfText", "Specify rotation angle of text <{v0}>:"],
+  ["prompt.ucs.rotationAboutZ", "Specify rotation angle about Z axis <{v0}>:"],
+  ["prompt.ucs.newOriginDefault", "Specify new origin point <{v0},{v1}>:"],
+  ["prompt.pdmode.enterNewValue", "Enter new value for PDMODE <{v0}>:"],
+  ["prompt.pdsize.enterNewValue", "Enter new value for PDSIZE <{v0}>:"],
   // LEADER
   ["prompt.leader.specifyNextLanding", "Specify next landing point or press Enter to type callout text:"],
   ["prompt.leader.specifyLandingPoint", "Specify landing point:"],

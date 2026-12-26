@@ -1253,7 +1253,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
                       <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
-                      <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                      <ToolBtn cmd="XCLIP" label="Clip Block / Xref" icon="TRIM" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="XBIND" label="Bind Xref" icon="BLOCK" />

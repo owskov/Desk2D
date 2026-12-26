@@ -1,7 +1,7 @@
 import { bboxFromPoints, type Point2D } from '@geom/index';
 import type { CadUnit } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
-import type { NestResult, NestSheetPartCount } from './nestingEngine';
+import { computePartLabelPoint, type NestResult, type NestSheetPartCount } from './nestingEngine';
 
 const MM_TO_PT = 72 / 25.4;
 const A4_W_PT = 297 * MM_TO_PT;
@@ -97,8 +97,10 @@ export interface NestOverviewPdfOptions {
   lang?: AppLanguage;
   /** Optional single 0-based sheet index to export, or `'all'` (default) for every sheet. */
   sheetFilter?: number | 'all';
-  /** Optional display label resolver per partId (for localized generic labels or external filenames). */
+  /** Optional display label resolver per partId (for localized generic labels, edited names, or external filenames). */
   displayLabelByPartId?: ReadonlyMap<string, string>;
+  /** Optional explicit short part names (auto-discovered or user-edited) shown inside placed contours. */
+  partNameByPartId?: ReadonlyMap<string, string>;
 }
 
 /** Format a compact single-line breakdown of parts on a sheet: `"A ×4 · B ×3"`. */
@@ -256,13 +258,19 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
         }
       }
 
-      // Part name inside the placed contour
+      // Part name inside the placed contour (interior anchor avoids holes & concave notches)
       const pb = bboxFromPoints(pl.previewOuter);
-      const cx = ox + ((pb.minX + pb.maxX) * 0.5) * scale;
-      const cy = oy + ((pb.minY + pb.maxY) * 0.5) * scale;
+      const anchor = computePartLabelPoint(pl.previewOuter, pl.previewHoles);
+      const cx = ox + anchor.x * scale;
+      const cy = oy + anchor.y * scale;
       const pwPt = (pb.maxX - pb.minX) * scale;
       const phPt = (pb.maxY - pb.minY) * scale;
-      const ownName = partNameById.get(pl.partId);
+      const overrideLabel = options.partNameByPartId?.get(pl.partId);
+      const dispLabel = options.displayLabelByPartId?.get(pl.partId);
+      const ownName =
+        overrideLabel?.trim() ||
+        partNameById.get(pl.partId) ||
+        (dispLabel && !/\(\d+(?:[.,]\d+)?×\d+(?:[.,]\d+)?/.test(dispLabel) ? dispLabel.trim() : undefined);
       const tagText = ownName ? truncateText(ownName, 16) : `#${colorIdx + 1}`;
       const maxSize = Math.min(11, phPt * 0.42, (pwPt * 0.86) / Math.max(1, tagText.length * 0.56));
       if (maxSize >= 4.5) {

@@ -20,7 +20,7 @@ import {
   sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import {
   arctextGlyphs,
   buildSheetPlotColorContext,
@@ -40,12 +40,14 @@ import {
   computeMLineOutlineSegments,
   createDefaultLayouts,
   constructionLinesOf,
+  insertAttributeSlots,
   constructionLineStarts,
   effectiveTextHeight,
   entityBBox,
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
+  getLayer,
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
@@ -82,8 +84,9 @@ import {
   resolvePlotArea,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
   xrefChildDoc,
+  xrefChildFrozen,
+  viewportDocument,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
@@ -91,6 +94,7 @@ import {
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
+  leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import {
@@ -1843,6 +1847,8 @@ interface RenderTarget {
   windowHeightPt: number;
   /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
   inPaperSpace?: boolean;
+  /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
+  fieldSpace?: FieldEvalContext['space'];
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -1895,8 +1901,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
 
+  const layerObj = getLayer(doc, entity.layer);
+  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+  const alphaGs =
+    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
+      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
+      : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
+  if (alphaGs) ops.push('q', `/${alphaGs} gs`);
   try {
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
@@ -2093,7 +2106,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         solid();
         const strokes = layoutStrokeTextSegments(
@@ -2131,7 +2144,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
-      const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
       const richLines = parseRichMText(resolvedRaw, {
         bold: Boolean(entity.bold ?? mStyle?.bold),
         italic: Boolean(entity.italic ?? mStyle?.italic),
@@ -2394,7 +2407,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'arctext': {
-      for (const glyph of arctextGlyphs(entity, evaluateFieldText(entity.text, doc, entity))) {
+      for (const glyph of arctextGlyphs(entity, evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }))) {
         text(glyph.char, glyph.pos, entity.height, glyph.rotation, 'center');
       }
       break;
@@ -2408,8 +2421,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         arrow(branch[0], angleBetweenPoints(branch[0], branch[1]), entity.arrowSize ?? doc.dimStyle.arrowSize);
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
+        const leaderText = leaderTextPlacement(entity);
+        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
       }
       break;
     }
@@ -2438,7 +2451,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const clip = entity.clipPolygon;
       // The Xref's own layers and overrides (xbind-lagfarver-01).
       const xrefDoc = xrefChildDoc(doc, entity);
-      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
+      // The host's A frozen in this viewport is not the Xref's A (`x|A`): only layer 0 and DEFPOINTS reach inside.
+      const childFrozen = xrefChildFrozen(t.frozen, entity) ?? t.frozen;
+      const xrefTarget = xrefDoc === doc && childFrozen === t.frozen
+        ? t
+        : { ...t, ctx: { ...ctx, doc: xrefDoc }, frozen: childFrozen as Set<string> };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1, objectIsColor7);
       if (clip && clip.length >= 3) ops.push('Q');
@@ -2476,7 +2493,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
-        const title = evaluateFieldText(entity.title, doc, entity);
+        const title = evaluateFieldText(entity.title, doc, entity, { space: t.fieldSpace ?? 'model' });
         const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
         text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
@@ -2490,7 +2507,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           const cw = entity.colWidths[c] ?? 60;
           const val = entity.cells[r]?.[c] ?? '';
           if (val) {
-            const value = evaluateFieldText(val, doc, entity);
+            const value = evaluateFieldText(val, doc, entity, { space: t.fieldSpace ?? 'model' });
             const inset = tableCellInset(entity.textHeight, cw);
             text(value, { x: cx + inset, y: tableTextBaseline(cy, rh, entity.textHeight) }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
           }
@@ -2583,6 +2600,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
   }
   } finally {
+    if (alphaGs) ops.push('Q');
     if (ocgKey) ops.push('EMC');
   }
 }
@@ -2813,6 +2831,7 @@ function renderModelWindow(
     imageRegistry,
     ocgByLayer,
     windowHeightPt: rect.height,
+    fieldSpace: 'model',
   };
   const cull = viewportModelCullBounds(
     rectMm,
@@ -2898,6 +2917,11 @@ function renderNestSheetSummaryLine(
   ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
 }
 
+// Model-only exports can supply paper settings without a named layout.
+function printedSheetName(layout: LayoutConfig): string {
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
+}
+
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2922,7 +2946,7 @@ function renderTitleBlock(
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
+  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -2935,7 +2959,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
-): { width: number; height: number; content: string } {
+): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
   const short = Math.min(paper.width, paper.height);
@@ -2952,13 +2976,9 @@ function renderLayoutPage(
       if (rect.width <= 0 || rect.height <= 0) continue;
       // VPCLIP boundary is given in sheet millimetres
       const clip = vp.clipPolygon?.map((p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }));
-      const vpCtx =
-        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
-          ? {
-              ...ctx,
-              doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
-            }
-          : ctx;
+      // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
+      const vpDoc = viewportDocument(doc, vp);
+      const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
@@ -2999,13 +3019,14 @@ function renderLayoutPage(
       ocgByLayer,
       windowHeightPt: pageH,
       inPaperSpace: true,
+      fieldSpace: layout,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n' };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3209,8 +3230,8 @@ function deterministicHexIdFromPages(title: string, pages: readonly RenderedPdfP
   return `${a}${b}${((h1 ^ h2) >>> 0).toString(16).padStart(8, '0')}${((h1 + h2) >>> 0).toString(16).padStart(8, '0')}`.toUpperCase();
 }
 
-function encodePdfOcgName(name: string): string {
-  // Use UTF-16BE hex string for non-ASCII layer names so Danish/international characters display accurately
+function encodePdfNameString(name: string): string {
+  // Use UTF-16BE hex string for non-ASCII layer and bookmark names so Danish/international characters display accurately
   let hasNonAscii = false;
   for (let i = 0; i < name.length; i++) {
     if (name.charCodeAt(i) > 0x7e || name.charCodeAt(i) < 0x20) {
@@ -3221,10 +3242,11 @@ function encodePdfOcgName(name: string): string {
   if (hasNonAscii) {
     return `<FEFF${encodePdfUtf16BeHex(name)}>`;
   }
-  return `(${pdfEscapeWinAnsi(name) || 'Layer'})`;
+  return `(${pdfEscapeWinAnsi(name)})`;
 }
 
 export interface RenderedPdfPage {
+  bookmark?: string;
   width: number;
   height: number;
   content: string;
@@ -3329,7 +3351,7 @@ function assemblePdfBinary(
   if (includeLayers) {
     for (const ocg of ocgEntries) {
       const ocgNum = pdfObjects.length + 1;
-      const nameToken = encodePdfOcgName(ocg.name || ocg.key);
+      const nameToken = encodePdfNameString(ocg.name || ocg.key || 'Layer');
       pdfObjects.push(asciiBytes(`<< /Type /OCG /Name ${nameToken} >>`));
       const ref = `${ocgNum} 0 R`;
       ocgPropEntries.push(`/${ocg.key} ${ref}`);
@@ -3382,11 +3404,13 @@ function assemblePdfBinary(
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
   const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
+  const bookmarks: { name: string; page: number }[] = [];
 
   for (const page of renderedPages) {
     const pageNum = pdfObjects.length + 1;
     const contentNum = pageNum + 1;
     pageObjNums.push(pageNum);
+    if (page.bookmark) bookmarks.push({ name: page.bookmark, page: pageNum });
     pdfObjects.push(
       asciiBytes(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(page.width)} ${n(page.height)}] ` +
@@ -3397,6 +3421,21 @@ function assemblePdfBinary(
   }
 
   const catalogParts = ['/Type /Catalog', '/Pages 2 0 R'];
+  // One flat outline in printed order. A copied sheet can have the same title as its source.
+  if (bookmarks.length) {
+    const root = pdfObjects.length + 1;
+    const count = bookmarks.length;
+    catalogParts.push(`/Outlines ${root} 0 R`);
+    pdfObjects.push(asciiBytes(`<< /Type /Outlines /First ${root + 1} 0 R /Last ${root + count} 0 R /Count ${count} >>`));
+    bookmarks.forEach(({ name, page }, i) => {
+      const item = root + 1 + i;
+      const prev = i > 0 ? ` /Prev ${item - 1} 0 R` : '';
+      const next = i + 1 < count ? ` /Next ${item + 1} 0 R` : '';
+      pdfObjects.push(asciiBytes(
+        `<< /Title ${encodePdfNameString(name)} /Parent ${root} 0 R${prev}${next} /Dest [${page} 0 R /Fit] >>`,
+      ));
+    });
+  }
   if (includeLayers) {
     const onPart = ocgOnRefs.length > 0 ? ` /ON [${ocgOnRefs.join(' ')}]` : '';
     const offPart = ocgOffRefs.length > 0 ? ` /OFF [${ocgOffRefs.join(' ')}]` : '';
@@ -3785,17 +3824,21 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
   const texts: string[] = [];
   const visitedBlocks = new Set<string>();
-  const collectEntities = (ents: readonly CadEntity[]) => {
+  const collectEntities = (ents: readonly CadEntity[], fieldSpace: FieldEvalContext['space']) => {
+    const fCtx: FieldEvalContext = { space: fieldSpace };
+    const spaceKey = typeof fieldSpace === 'object' ? fieldSpace.id : String(fieldSpace ?? 'model');
     for (const e of ents) {
-      if (e.type === 'text' || e.type === 'mtext' || e.type === 'arctext') {
-        texts.push(evaluateFieldText(e.text, doc, e));
+      if (e.type === 'text' || e.type === 'mtext') {
+        texts.push(evaluateFieldText(e.fieldExpr || e.text, doc, e, fCtx));
+      } else if (e.type === 'arctext') {
+        texts.push(evaluateFieldText(e.text, doc, e, fCtx));
       } else if (e.type === 'leader' && e.text) {
-        texts.push(evaluateFieldText(e.text, doc, e));
+        texts.push(evaluateFieldText(e.text, doc, e, fCtx));
       } else if (e.type === 'dimension' && e.textOverride) {
-        texts.push(evaluateFieldText(e.textOverride, doc, e));
+        texts.push(evaluateFieldText(e.textOverride, doc, e, fCtx));
       } else if (e.type === 'table') {
-        if (e.title) texts.push(e.title);
-        for (const row of e.cells) for (const cell of row) texts.push(cell);
+        if (e.title) texts.push(evaluateFieldText(e.title, doc, e, fCtx));
+        for (const row of e.cells) for (const cell of row) texts.push(evaluateFieldText(cell, doc, e, fCtx));
       } else if (e.type === 'tolerance') {
         for (const row of getToleranceDisplayRows(e)) {
           for (const cell of row) {
@@ -3805,25 +3848,30 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
           }
         }
       } else if (e.type === 'insert') {
-        if (e.attributes) {
-          for (const val of Object.values(e.attributes)) texts.push(val);
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        if (blk) {
+          for (const slot of insertAttributeSlots(e, blk)) {
+            if (slot.shown) texts.push(evaluateFieldText(slot.value, doc, e, fCtx));
+          }
+        } else if (e.attributes) {
+          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
         }
-        const blk = doc.blocks[e.blockName];
-        if (blk && !visitedBlocks.has(blk.name)) {
-          visitedBlocks.add(blk.name);
-          collectEntities(blk.entities);
+        const visitKey = `${spaceKey}\0${blk?.name ?? e.blockName}`;
+        if (blk && !visitedBlocks.has(visitKey)) {
+          visitedBlocks.add(visitKey);
+          collectEntities(blk.entities, fieldSpace);
         }
       } else if (e.type === 'xref' && e.loaded && e.entities.length > 0) {
-        collectEntities(e.entities);
+        collectEntities(e.entities, fieldSpace);
       }
     }
   };
-  collectEntities(doc.entities);
+  collectEntities(doc.entities, 'model');
   for (const lay of doc.layouts) {
     if (lay.showTitleBlock) {
       texts.push(lay.title, lay.author, lay.drawingNumber, lay.revision);
     }
-    if (lay.paperEntities) collectEntities(lay.paperEntities);
+    if (lay.paperEntities) collectEntities(lay.paperEntities, lay);
   }
 
   const unsupportedScripts = new Set<string>();
