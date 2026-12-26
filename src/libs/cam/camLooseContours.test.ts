@@ -1,3 +1,5 @@
+import { serializeProject, deserializeProject } from '@export/projectIO';
+import { sheetLocalCutDoc } from './nestSheetCut';
 import { writtenHistoryLine } from '@core/historyMessage';
 import { commandChoiceLabel, commandPrompt } from '@core/commandDisplay';
 import { describe, expect, it } from 'vitest';
@@ -825,6 +827,12 @@ describe('relief regression', () => {
     const relieved = analysis.contourByEntityId.get(pocket[0].id)!;
     expect(relieved.depth).toBe(1);
     expect(relieved.entity.camDogbone?.bitDiameter).toBe(6);
+    const reopened = deserializeProject(serializeProject(next));
+    expect(analyzeCamContours(reopened).contourById.get(relieved.id)?.entity.camDogbone?.bitDiameter).toBe(6);
+    const local = sheetLocalCutDoc(reopened, [relieved.id], pt(10, 10));
+    const localPath = analyzeCamContours(local).contourById.get(relieved.id)!;
+    expect(localPath.entity.camDogbone?.bitDiameter).toBe(6);
+    expect(localPath.bbox.minX).toBeCloseTo(relieved.bbox.minX - 10, 6);
     const plan = planKerfToolpaths(next, undefined, 6);
     expect(plan.result.createdEntities).toHaveLength(2);
     expect(plan.result.createdEntities.find(e => !e.camKerf?.outer)?.camKerf?.sourceIds?.sort()).toEqual(pocket.map(e => e.id).sort());
@@ -845,6 +853,10 @@ describe('relief regression', () => {
     const old = first.entities.find(e => e.camDogbone)!;
     const second = run(cut, old.id, '1/4"');
     expect(second.entities.filter(e => e.camDogbone)).toHaveLength(1);
+    expect(second.entities.find(e => e.camDogbone)?.id).toBe(old.id); // keep the Studio selection
+    const copy = { ...old, id: 'independent-copy' };
+    const again = run({ ...cut, entities: [...cut.entities, copy] }, pocket.id, '6');
+    expect(again.entities).toContain(copy);
     expect(second.entities[1]).toEqual(pocket);
     expect(analyzeCamContours(second).contourById.get(pocket.id)?.entity.camDogbone?.bitDiameter).toBeCloseTo(6.35);
     expect(getKerfPaths(second).get(pocket.id)?.fresh).toBe(false);

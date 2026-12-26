@@ -614,7 +614,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
   for (const e of doc.entities) {
     if (e.type === 'polyline' && e.camDogbone?.source && isEntityVisible(e, doc)) {
       const source = e.camDogbone.source;
-      if (e.closed && camGeometrySignature(e) === source.pathSignature) reliefs.set(source.id, e);
+      if (e.id === source.pathId && e.closed && camGeometrySignature(e) === source.pathSignature) reliefs.set(source.id, e);
       continue;
     }
     if (!isCamPartCandidate(doc, e)) continue;

@@ -668,6 +668,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   const output = doc.layers.find(l => l.name.toUpperCase() === CAM_DOGBONE_LAYER);
   const byId = new Map(doc.entities.map(e => [e.id, e]));
   const created = new Map<string, PolylineEntity>();
+  const replaced = new Set<string>();
   const selection = new Set<string>();
   let totalCorners = 0;
   for (const id of ids) {
@@ -681,15 +682,22 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
       for (const sid of contour.sourceEntityIds) selection.add(sid);
       continue;
     }
-    totalCorners += result.cornersModified;
     const path: PolylineEntity = {
       ...makeBaseProps(doc), type: 'polyline', vertices: result.entity.vertices, closed: true,
       layer: output?.name ?? CAM_DOGBONE_LAYER, color: 'BYLAYER',
     };
+    // Reuse the generated entity's id so an existing Studio selection survives.
+    // A copy or an edited path no longer owns this link and must not be erased.
+    if (contour.nominal) {
+      if (isEntityLocked(contour.entity, doc)) continue;
+      path.id = contour.entity.id;
+      replaced.add(path.id);
+    }
     path.camDogbone = {
       bitDiameter: dia, style: curStyle,
-      source: { id, signature: camGeometrySignature(source), pathSignature: camGeometrySignature(path) },
+      source: { id, signature: camGeometrySignature(source), pathId: path.id, pathSignature: camGeometrySignature(path) },
     };
+    totalCorners += result.cornersModified;
     created.set(id, path);
     selection.add(path.id);
   }
@@ -706,7 +714,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
             visible: true, frozen: false, locked: false, printable: false,
           }],
       entities: [
-        ...d.entities.filter(e => !e.camDogbone?.source || !created.has(e.camDogbone.source.id)),
+        ...d.entities.filter(e => !replaced.has(e.id)),
         ...created.values(),
       ],
     }) : undefined,
