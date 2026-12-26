@@ -37,6 +37,8 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
+import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
+import { inspectPdfForImport } from './libs/export/pdfImporter';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -6277,6 +6279,10 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([ent.id]));
           recordUsageFileOpen('image');
           appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
+          // K1: a picture has no size of its own; one click to Calibrate Scale gives it its true size.
+          const notice = trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+          calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [ent.id] };
+          setFileNotice(notice);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6285,7 +6291,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
+    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture, uiLang],
   );
 
   const handleExportSvg = useCallback(
@@ -7193,6 +7199,9 @@ export const App: React.FC = () => {
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
   const { askSvgSize, svgDialog } = useSvgImportDialog();
+  const { askPdfImport, pdfDialog } = usePdfImportDialog();
+  /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
+  const calibrateNoticeRef = useRef<{ notice: string; tabId: string; ids: string[] | null } | null>(null);
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -7296,10 +7305,12 @@ export const App: React.FC = () => {
     }
   }, [fileNotice, tabs, dropPendingDownload]);
   useEffect(() => {
-    // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
+    // The one-click "Export sheets only" after NEST, the out-of-date kerf notice with its one-click fix, and
+    // Calibrate Scale after a PDF import or an underlay (pdf-import-side-01) stay until OK, Esc, another notice
+    // or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
       fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current &&
-      fileNotice !== staleKerfNotice.current?.notice) {
+      fileNotice !== staleKerfNotice.current?.notice && fileNotice !== calibrateNoticeRef.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -7585,29 +7596,67 @@ export const App: React.FC = () => {
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
+  const pdfTargetUnits = doc.settings.units;
   const handleImportPdfFile = useCallback(
     async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
-        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
-        const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        // pdf-import-side-01: which page and which drawing scale, before anything is drawn. Like Open of an SVG, the
+        // new tab gets the units of the drawing the user is in, with true sizes.
+        let info;
+        try {
+          info = await inspectPdfForImport(bytes);
+        } catch (err) {
+          if (/password|encrypted/i.test((err as Error).message)) {
+            setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+          }
+          throw err;
+        }
+        const first = await readPdfPages(bytes, [1]);
         if (getAppUpdateState().status === 'installing') return true;
+        const targetUnits = pdfTargetUnits;
+        const choice = await askPdfImport({ name: file.name, bytes, info, first, targetUnits });
+        if (!choice) {
+          appendLogs([`PDFIMPORT: "${file.name}" was not imported (cancelled).`]);
+          return true;
+        }
+        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
+        const res = await importPdfToCadDocument(bytes, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
+        if (getAppUpdateState().status === 'installing') return true;
+        const scaleText = formatScale(res.scaleFactor);
+        const pageText = res.pagesImported.length === 1 ? `page ${res.pagesImported[0]} of ${res.pageCount}` : `${res.pagesImported.length} pages side by side`;
+        if (res.vectorCount + res.textCount === 0) {
+          appendLogs([`PDFIMPORT: Nothing to import from "${file.name}" (the chosen pages have no lines or text).`]);
+          setFileNotice(trFmt('{file}: the chosen page has no lines or text to import.', { file: file.name }, uiLang));
+          return true;
+        }
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        const tab = makeFreshTab(res.doc, file.name, openedSource, origin, openedHash);
         setTabs((prev) => {
-          const next = placeImportedTab(prev, makeFreshTab(res.doc, file.name, openedSource, origin, openedHash));
+          const next = placeImportedTab(prev, tab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
         appendLogs([
-          `PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          `PDFIMPORT: Imported "${file.name}" (${res.pagesImported.length} ${res.pagesImported.length === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          `PDFIMPORT: Used ${pageText} at ${scaleText} (${targetUnits}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.`,
           ...(res.joinedTexts.pieces > 0
             ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
             : []),
         ]);
+        const localScale = formatScale(res.scaleFactor, trUi('en-US', uiLang));
+        const notice = res.pagesImported.length === 1
+          ? trFmt('Imported page {page} of {file} at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { page: res.pagesImported[0], file: file.name, scale: localScale }, uiLang)
+          : trFmt('Imported {count} pages of {file} side by side at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { count: res.pagesImported.length, file: file.name, scale: localScale }, uiLang);
+        calibrateNoticeRef.current = { notice, tabId: tab.tabId, ids: null };
+        setFileNotice(notice);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -7615,7 +7664,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, clearAllCommands, placeImportedTab],
+    [appendLogs, clearAllCommands, placeImportedTab, askPdfImport, pdfTargetUnits, uiLang],
   );
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
@@ -7697,18 +7746,31 @@ export const App: React.FC = () => {
           });
           attachedId = res.entity.id;
           return res.doc;
-        }, true);
-        if (attachedId) setSelectedIds(new Set([attachedId]));
+        }, true, {
+          // The patch runs when React applies the change, so the new underlay's id is known only here.
+          onOutcome: (applied) => {
+            if (!applied || !attachedId) return;
+            setSelectedIds(new Set([attachedId]));
+            // K1 (finde-ux-20261224-2242): say where the calibration is, with one click to it (pdf-import-side-01).
+            const notice = trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+            calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [attachedId] };
+            setFileNotice(notice);
+          },
+        });
         recordUsageFileOpen('pdf');
         appendLogs([
           `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
+          'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
         ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
+        if (/password|encrypted/i.test((err as Error).message)) {
+          setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+        }
       }
     },
-    [appendLogs, commitDocChange],
+    [appendLogs, commitDocChange, uiLang],
   );
 
   const handleSelectLanguage = useCallback(
@@ -12684,6 +12746,9 @@ export const App: React.FC = () => {
         }
         e.preventDefault();
         if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
+        // The Calibrate Scale notice stays until it is closed (pdf-import-side-01): Esc with no command running closes it.
+        const calibrateNotice = calibrateNoticeRef.current?.notice;
+        if (!activeCommand && calibrateNotice) setFileNotice((shown) => (shown === calibrateNotice ? null : shown));
         handleEscapeKey();
         return;
       }
@@ -13263,6 +13328,7 @@ export const App: React.FC = () => {
     >
       {dxfDialog}
       {svgDialog}
+      {pdfDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
@@ -14884,6 +14950,20 @@ export const App: React.FC = () => {
                           commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
+                    {fileNotice === calibrateNoticeRef.current?.notice && calibrateNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-calibrate"
+                        onClick={() => {
+                          const shown = calibrateNoticeRef.current;
+                          calibrateNoticeRef.current = null;
+                          setFileNotice(null);
+                          if (!shown) return;
+                          // Calibrate what was imported or attached: the whole imported drawing, or the one underlay.
+                          const live = new Set(doc.entities.map((e) => e.id));
+                          const ids = shown.ids ? shown.ids.filter((id) => live.has(id)) : [...live];
+                          setSelectedIds(new Set(ids));
+                          runCommandByName('CALIBRATE', false, new Set(ids));
+                        }}>{trUi('Calibrate Scale…', uiLang)}</button>
                     )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"

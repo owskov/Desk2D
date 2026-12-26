@@ -27,6 +27,7 @@ import {
   convertSplineMode,
   countDocumentZ,
   describeSimilarCriteria,
+  documentBBox,
   entityBBox,
   enforcePure2DDocument,
   flattenDocument2D,
@@ -1163,8 +1164,13 @@ export function tryHandlePowerEditInput(
         const target = state.numbers?.[0] ?? 0;
         const check = calibrateEntitiesBy2Points(doc, ids, p1, p2, target);
         if (check.calibratedCount === 0) return { nextState: null, logs: ['CALIBRATE: Nothing was scaled (the objects no longer exist).'] };
+        // Scaling about the first point can push the drawing out of view: show the whole drawing (pdf-import-side-01).
+        const after = documentBBox(check.doc);
         return {
           nextState: null,
+          ...(isBBoxValid(after) ? {
+            zoomAction: { window: [{ x: after.minX, y: after.minY }, { x: after.maxX, y: after.maxY }] as [Point2D, Point2D], restoreViewOnUndo: true },
+          } : {}),
           docPatch: (d) => {
             if (d === doc) return check.doc;
             if (calibrateScopeChange(d, state, calibrateTargets(d, state))) return d;
