@@ -21,7 +21,10 @@ export interface RedlinePayload {
 /** Colour used for review markups (Trace layers and client redlines). */
 const MARKUP_RED = '#f43f5e';
 
-/** Viewer UI texts; the page picks the reviewer's browser language and falls back to English. */
+/**
+ * Viewer UI texts in the 13 app languages. The page speaks the language of the app that saved it; a page saved
+ * without one picks the reviewer's browser language and falls back to English.
+ */
 const VIEWER_TEXTS: Record<string, Record<string, string>> = {
   en: {
     pan: 'Move / zoom', pen: 'Draw', note: 'Add note', undo: 'Undo', save: 'Save my comments',
@@ -50,6 +53,69 @@ const VIEWER_TEXTS: Record<string, Record<string, string>> = {
     name: 'Uw naam', notePrompt: 'Schrijf uw notitie', ok: 'Toevoegen', cancel: 'Annuleren',
     help: 'Teken of plaats notities, klik op "Opmerkingen opslaan" en stuur het bestand terug.',
     saved: 'Opgeslagen. Stuur het bestand terug naar de afzender.',
+  },
+  sv: {
+    pan: 'Flytta / zooma', pen: 'Rita', note: 'Lägg till anteckning', undo: 'Ångra', save: 'Spara mina kommentarer',
+    title: 'Desk2D Granskning', zoomIn: 'Zooma in', zoomOut: 'Zooma ut',
+    name: 'Ditt namn', notePrompt: 'Skriv din anteckning', ok: 'Lägg till', cancel: 'Avbryt',
+    help: 'Rita eller skriv anteckningar på ritningen, klicka på "Spara mina kommentarer" och skicka tillbaka den sparade filen.',
+    saved: 'Sparat. Skicka tillbaka filen till den som skickade ritningen till dig.',
+  },
+  no: {
+    pan: 'Flytt / zoom', pen: 'Tegn', note: 'Legg til notat', undo: 'Angre', save: 'Lagre kommentarene mine',
+    title: 'Desk2D Gjennomgang', zoomIn: 'Zoom inn', zoomOut: 'Zoom ut',
+    name: 'Ditt navn', notePrompt: 'Skriv notatet ditt', ok: 'Legg til', cancel: 'Avbryt',
+    help: 'Tegn eller skriv notater på tegningen, klikk «Lagre kommentarene mine», og send den lagrede filen tilbake.',
+    saved: 'Lagret. Send filen tilbake til den som sendte deg tegningen.',
+  },
+  fr: {
+    pan: 'Déplacer / zoom', pen: 'Dessiner', note: 'Ajouter une note', undo: 'Défaire', save: 'Enregistrer mes commentaires',
+    title: 'Desk2D Revue hors ligne', zoomIn: 'Zoom avant', zoomOut: 'Zoom arrière',
+    name: 'Votre nom', notePrompt: 'Écrivez votre note', ok: 'Ajouter', cancel: 'Annuler',
+    help: 'Dessinez ou ajoutez des notes sur le dessin, cliquez sur « Enregistrer mes commentaires » et renvoyez le fichier enregistré.',
+    saved: 'Enregistré. Renvoyez le fichier à la personne qui vous a envoyé ce dessin.',
+  },
+  es: {
+    pan: 'Mover / zoom', pen: 'Dibujar', note: 'Añadir nota', undo: 'Deshacer', save: 'Guardar mis comentarios',
+    title: 'Desk2D Revisión sin conexión', zoomIn: 'Acercar', zoomOut: 'Alejar',
+    name: 'Su nombre', notePrompt: 'Escriba su nota', ok: 'Añadir', cancel: 'Cancelar',
+    help: 'Dibuje o añada notas en el dibujo, haga clic en «Guardar mis comentarios» y devuelva el archivo guardado.',
+    saved: 'Guardado. Devuelva el archivo a la persona que le envió este dibujo.',
+  },
+  it: {
+    pan: 'Sposta / zoom', pen: 'Disegna', note: 'Aggiungi nota', undo: 'Indietro', save: 'Salva i miei commenti',
+    title: 'Desk2D Revisione offline', zoomIn: 'Ingrandisci', zoomOut: 'Riduci',
+    name: 'Il tuo nome', notePrompt: 'Scrivi la tua nota', ok: 'Aggiungi', cancel: 'Annulla',
+    help: 'Disegna o aggiungi note sul disegno, fai clic su «Salva i miei commenti» e rimanda il file salvato.',
+    saved: 'Salvato. Rimanda il file a chi ti ha inviato questo disegno.',
+  },
+  pt: {
+    pan: 'Mover / zoom', pen: 'Desenhar', note: 'Adicionar nota', undo: 'Desfazer', save: 'Guardar os meus comentários',
+    title: 'Desk2D Revisão offline', zoomIn: 'Aproximar', zoomOut: 'Afastar',
+    name: 'O seu nome', notePrompt: 'Escreva a sua nota', ok: 'Adicionar', cancel: 'Cancelar',
+    help: 'Desenhe ou adicione notas no desenho, clique em «Guardar os meus comentários» e devolva o ficheiro guardado.',
+    saved: 'Guardado. Devolva o ficheiro a quem lhe enviou este desenho.',
+  },
+  pl: {
+    pan: 'Przesuń / powiększ', pen: 'Rysuj', note: 'Dodaj notatkę', undo: 'Cofnij', save: 'Zapisz moje komentarze',
+    title: 'Desk2D Przegląd offline', zoomIn: 'Powiększ', zoomOut: 'Pomniejsz',
+    name: 'Twoje imię', notePrompt: 'Wpisz notatkę', ok: 'Dodaj', cancel: 'Anuluj',
+    help: 'Rysuj lub dodawaj notatki na rysunku, kliknij „Zapisz moje komentarze” i odeślij zapisany plik.',
+    saved: 'Zapisano. Odeślij plik osobie, która wysłała Ci ten rysunek.',
+  },
+  tr: {
+    pan: 'Taşı / yakınlaştır', pen: 'Çiz', note: 'Not ekle', undo: 'Geri al', save: 'Yorumlarımı kaydet',
+    title: 'Desk2D Çevrimdışı İnceleme', zoomIn: 'Yakınlaştır', zoomOut: 'Uzaklaştır',
+    name: 'Adınız', notePrompt: 'Notunuzu yazın', ok: 'Ekle', cancel: 'İptal',
+    help: 'Çizime çizin veya not ekleyin, "Yorumlarımı kaydet" düğmesine tıklayın ve kaydedilen dosyayı geri gönderin.',
+    saved: 'Kaydedildi. Dosyayı size bu çizimi gönderen kişiye geri gönderin.',
+  },
+  zh: {
+    pan: '平移 / 缩放', pen: '绘制', note: '添加批注', undo: '撤销', save: '保存我的批注',
+    title: 'Desk2D 离线审阅', zoomIn: '放大', zoomOut: '缩小',
+    name: '您的姓名', notePrompt: '输入批注', ok: '添加', cancel: '取消',
+    help: '在图纸上绘制或添加批注，然后点击“保存我的批注”，并将保存的文件发回。',
+    saved: '已保存。请将文件发回给向您发送此图纸的人。',
   },
 };
 
@@ -81,11 +147,15 @@ function docWithVisibleTraces(doc: CadDocument): CadDocument {
 /**
  * FR-043: Export a standalone offline HTML review file with restrictive CSP and exact SVG CTM
  * world-coordinate projection (`svgEl.getScreenCTM().inverse()` -> `{ x: svgPt.x, y: -svgPt.y }`).
- * The page works with mouse and touch, speaks the reviewer's language (en/da/de/nl), asks for the
- * reviewer's name and saves `<drawing>_redlines_<name>_<date>_<time>.json`, so several reviewers never collide.
+ * The page works with mouse and touch, speaks `lang` (the app language that saved it; without one the reviewer's
+ * browser language), asks for the reviewer's name and saves `<drawing>_redlines_<name>_<date>_<time>.json`, so
+ * several reviewers never collide.
  */
-export function exportShareableRedlineHtml(doc: CadDocument, title?: string): string {
-  const safeTitle = (title ?? doc.name).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export function exportShareableRedlineHtml(doc: CadDocument, title?: string, lang?: string): string {
+  const escapeHtml = (text: string) => text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const safeTitle = escapeHtml(title ?? doc.name);
+  const fixedLang = lang && VIEWER_TEXTS[lang] ? lang : null;
+  const pageTitle = escapeHtml(VIEWER_TEXTS[fixedLang ?? 'en'].title);
   const safeDrawingId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
   // Strip XML prolog for valid HTML5 inline SVG
   const rawSvg = exportDocumentToSvg(docWithVisibleTraces(doc), { theme: 'dark', background: true, monochrome: false, underlays: true });
@@ -94,14 +164,15 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
     texts: VIEWER_TEXTS,
     drawingId: safeDrawingId,
     drawingName: title ?? doc.name,
+    lang: fixedLang,
   };
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${fixedLang ?? 'en'}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none';" />
-<title>${safeTitle} — Desk2D Offline Review</title>
+<title>${safeTitle} — ${pageTitle}</title>
 <style>
   html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;overflow:hidden}
   body{display:flex;flex-direction:column}
@@ -143,7 +214,8 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
 <script>
 (function(){
   var CFG=${jsonForScript(cfg)};
-  var lang=((navigator.language||'en').slice(0,2)).toLowerCase();
+  var lang=CFG.lang||((navigator.language||'en').slice(0,2)).toLowerCase();
+  if(lang==='nb'||lang==='nn')lang='no';
   var T=CFG.texts[lang]||CFG.texts.en;
   document.documentElement.lang=CFG.texts[lang]?lang:'en';
   document.title=CFG.drawingName+' — '+T.title;

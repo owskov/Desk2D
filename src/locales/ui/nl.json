@@ -10974,5 +10974,6 @@
   "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 wolk opgeslagen op laag {v0}. Ctrl+Z haalt hem weg.",
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} wolken opgeslagen op laag {v1}. Ctrl+Z haalt ze weg.",
   "The clouds are already saved in the drawing.": "De wolken staan al in de tekening.",
-  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is getekend in {v1}. Hij wordt op ware grootte vergeleken in {v2}, de eenheid van deze tekening."
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is getekend in {v1}. Hij wordt op ware grootte vergeleken in {v2}, de eenheid van deze tekening.",
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is alleen op deze computer opgeslagen. Er is niets verzonden of geüpload. Stuur het bestand naar degene die de tekening moet beoordelen."
 }

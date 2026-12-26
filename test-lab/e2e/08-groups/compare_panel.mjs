@@ -224,6 +224,70 @@ export default {
       }
     }
 
+    // ------------------------------------------------------------------ 5) Share for Review in the app language
+    {
+      const { page, context, guards } = await ctx.openWorkflowPage();
+      try {
+        await openFile(page, files.rev2, /flange-rev2/);
+        await clickRibbonTab(page, 'Tools');
+        await page.getByTestId('lang-toggle-btn').click();
+        await page.getByTestId('lang-opt-sv').click();
+        await page.waitForFunction(() => document.documentElement.lang === 'sv', null, { timeout: 5000 });
+        const reviewFile = path.join(tmpDir, 'flange-rev2_review.html');
+        await recordStep('Share for Review', 'Ribbon > Tools > Share for Review', 'App language Swedish', async () => {
+          const download = page.waitForEvent('download', { timeout: 8000 });
+          await page.locator('[data-ribbon-cmd="SHAREVIEWER"]').click();
+          const dl = await download;
+          await dl.saveAs(reviewFile);
+          const notice = page.getByTestId('file-notice');
+          await notice.waitFor({ state: 'visible', timeout: 5000 });
+          const text = await notice.innerText();
+          assert(/flange-rev2_review\.html/.test(text) && /bara sparad på den här datorn/.test(text) && /Inget har skickats/.test(text),
+            `No visible Swedish notice with the file name: ${text}`);
+          return `notice: ${text.slice(0, 120)}`;
+        });
+        const commentsFile = path.join(tmpDir, 'flange-rev2_redlines.json');
+        await recordStep('Offline review page', 'Review page in a browser', 'Swedish page, add a note, save comments', async () => {
+          // A reviewer whose browser is English still gets the page in the language it was saved in.
+          const vctx = await page.context().browser().newContext({ locale: 'en-US' });
+          try {
+            const vp = await vctx.newPage();
+            await vp.setContent(fs.readFileSync(reviewFile, 'utf8'));
+            const lang = await vp.locator('html').getAttribute('lang');
+            const buttons = await vp.locator('header button').allInnerTexts();
+            assert(lang === 'sv' && buttons.includes('Spara mina kommentarer') && buttons.includes('Rita'), `Review page is not Swedish: ${lang} ${buttons.join(', ')}`);
+            assert(/Desk2D Granskning/.test(await vp.title()), `Title: ${await vp.title()}`);
+            await vp.locator('#btnNote').click();
+            const stage = await vp.locator('#stage').boundingBox();
+            await vp.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
+            await vp.locator('#noteText').fill('Är 220 rätt?');
+            await vp.locator('#noteOk').click();
+            await vp.locator('#author').fill('Granskare');
+            const saved = vp.waitForEvent('download', { timeout: 5000 });
+            await vp.locator('#btnExport').click();
+            await (await saved).saveAs(commentsFile);
+          } finally {
+            await vctx.close();
+          }
+          const json = JSON.parse(fs.readFileSync(commentsFile, 'utf8'));
+          assert(json.format === 'Desk2D-Redlines' && json.notes.length === 1, `Saved comments: ${JSON.stringify(json).slice(0, 200)}`);
+          return 'Swedish page for an English browser; one note saved';
+        });
+        await recordStep('Import Markups', 'Ribbon > Tools > Import Markups', 'The reviewer\'s comments come back', async () => {
+          const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
+          await page.locator('[data-ribbon-cmd="IMPORTREDLINES"]').click();
+          await (await chooser).setFiles(commentsFile);
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.some((l) => /IMPORTREDLINES: Imported 1 comment/.test(l)), null, { timeout: 5000 });
+          return 'IMPORTREDLINES imported 1 comment';
+        });
+        await page.getByTestId('lang-toggle-btn').click();
+        await page.getByTestId('lang-opt-en').click();
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in Share for Review');
+      } finally {
+        await context.close();
+      }
+    }
+
     fs.rmSync(tmpDir, { recursive: true, force: true });
     return { ok: true };
   },

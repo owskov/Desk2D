@@ -11041,5 +11041,6 @@
   "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 bulut {v0} katmanına kaydedildi. Ctrl+Z onu kaldırır.",
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} bulut {v1} katmanına kaydedildi. Ctrl+Z bunları kaldırır.",
   "The clouds are already saved in the drawing.": "Bulutlar zaten çizime kaydedildi.",
-  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" {v1} biriminde çizilmiş. Bu çizimin birimi olan {v2} cinsinden gerçek boyutunda karşılaştırılır."
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" {v1} biriminde çizilmiş. Bu çizimin birimi olan {v2} cinsinden gerçek boyutunda karşılaştırılır.",
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" yalnızca bu bilgisayara kaydedildi. Hiçbir şey gönderilmedi veya yüklenmedi. Dosyayı çizimi inceleyecek kişiye gönderin."
 }

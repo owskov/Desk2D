@@ -10974,5 +10974,6 @@
   "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 nuvem guardada na camada {v0}. Ctrl+Z remove-a.",
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nuvens guardadas na camada {v1}. Ctrl+Z remove-as.",
   "The clouds are already saved in the drawing.": "As nuvens já estão guardadas no desenho.",
-  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» está desenhado em {v1}. É comparado no tamanho real em {v2}, a unidade deste desenho."
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» está desenhado em {v1}. É comparado no tamanho real em {v2}, a unidade deste desenho.",
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» foi guardado apenas neste computador. Nada foi enviado nem carregado. Envie o ficheiro à pessoa que deve rever o desenho."
 }
