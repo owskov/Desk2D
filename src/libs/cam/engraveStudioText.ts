@@ -118,6 +118,45 @@ const ALREADY_HAS = pair(
 );
 export const FRAME_OUTER_QUESTION = key('The highlighted outer contour looks like a drawing frame. Which contour should be used?');
 export const FRAME_INNER_NOTE = key("The text only fits inside a closed shape on layer {layer} — large, or around the part's holes, so it is treated as a cut-out.");
+
+// ---- Save-blocker reasons (shown in tooltip, before-save summary and post-save banner) ----
+
+export type EngraveBlockReasonKind =
+  | 'lossy'
+  | 'only-frames'
+  | 'no-contour'
+  | 'empty'
+  | 'unsupported'
+  | 'unsupported-units'
+  | 'template-error'
+  | 'layer-conflict-confirmable'
+  | 'layer-conflict'
+  | 'outer-frame'
+  | 'frame-layer'
+  | 'does-not-fit';
+
+const BLOCK_REASON_KEYS: Record<EngraveBlockReasonKind, string> = {
+  lossy: key('objects could not be read and would be missing — confirm in the details'),
+  'only-frames': key('no part remains after excluding reference frames'),
+  'no-contour': key('no closed contour — place it manually'),
+  empty: key('no text'),
+  unsupported: key('characters the font cannot draw — edit the text'),
+  'unsupported-units': key('unsupported source units — open a corrected file with verified drawing units'),
+  'template-error': key('template error — fix the template or type the text'),
+  'layer-conflict-confirmable': key('closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer'),
+  'layer-conflict': key('cut geometry is on layer {layer} — pick another engraving layer'),
+  'outer-frame': key('confirm whether the outer contour is a drawing frame or the part'),
+  'frame-layer': key('the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it'),
+  'does-not-fit': key('text does not fit — move or shorten it'),
+};
+
+export function engraveBlockReasonText(
+  kind: EngraveBlockReasonKind,
+  lang: AppLanguage,
+  vars: Record<string, string | number> = {},
+): string {
+  return engraveText(BLOCK_REASON_KEYS[kind], lang, vars);
+}
 export const FRAME_OUTER_USED = key('✓ The outer contour is used as the part boundary.');
 export const FRAME_SHAPE_USED = key('✓ The closed shape on layer {layer} is treated as a reference frame (this shape only).');
 export const FRAME_FIND_INSIDE = key('Only a frame — find part inside');

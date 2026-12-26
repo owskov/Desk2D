@@ -47,7 +47,7 @@ export default {
   title: 'Off and frozen layers inside an XREF (plain, rotated, in a block) never count in Zoom Extents, PDF Fit or Window selection of a large drawing',
   commands: ['ZE', 'PLOT'],
   async run(ctx) {
-    const { recordStep, getActiveDoc, clickRibbonTab, waitRaf, worldToPagePoint } = ctx;
+    const { recordStep, getActiveDoc, clickRibbonTab, waitRaf, worldToPagePoint, submitCli } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
     page.setDefaultTimeout(7500);
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -158,6 +158,163 @@ export default {
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return `layer on: centre (${far.x.toFixed(0)}, ${far.y.toFixed(0)}); first drawing again: ${back}`;
+      });
+
+      await recordStep('Block inside an XREF on a layer turned on later (LAYON) is found by Zoom Extents and box selection (>128 objects)', 'Open drawing with hidden layer › LAYON › Zoom Extents › Crossing box', 'Command → canvas', async () => {
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        fixture.document.name = 'XREF block layer turned on';
+        fixture.document.activeSpace = 'model';
+        fixture.document.settings.units = 'mm';
+        fixture.document.layers = [
+          ...fixture.document.layers.filter((l) => l.name !== 'LATER_ON'),
+          lay('LATER_ON', { visible: false }),
+        ];
+        fixture.document.blocks = {
+          ...fixture.document.blocks,
+          FAR_BLK: {
+            name: 'FAR_BLK',
+            basePoint: { x: 0, y: 0 },
+            entities: [{ ...base, id: 'fb_l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 50, y: 20 } }],
+          },
+        };
+        fixture.document.entities = [
+          plate,
+          ...marks,
+          {
+            ...base,
+            id: 'xr_blk',
+            type: 'xref',
+            name: 'XR_BLK',
+            fileName: 'xr_blk.dxf',
+            position: { x: 0, y: 0 },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+            loaded: true,
+            opacity: 0.8,
+            entities: [
+              { ...base, id: 'xr_ins', type: 'insert', layer: 'LATER_ON', blockName: 'FAR_BLK', position: { x: 2500, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
+            ],
+          },
+        ];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'xref_block_later_on.f2d',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(fixture)),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'XREF block layer turned on');
+        await waitRaf(page);
+        await clickCmd('ZE', 'View');
+        const camBefore = (await getActiveDoc(page)).camera;
+        assert.ok(Math.abs(camBefore.x - 100) < 5, `Before LAYON, expected centre near x=100, got ${camBefore.x.toFixed(1)}`);
+
+        await submitCli(page, 'LAYON');
+        await waitRaf(page);
+        await clickCmd('ZE', 'View');
+        const camAfter = (await getActiveDoc(page)).camera;
+        assert.ok(camAfter.x > 1200, `After LAYON, expected Zoom Extents to include block at x=2550 (centre ~1275), got ${camAfter.x.toFixed(1)}`);
+
+        const a = await worldToPagePoint(page, 2560, 30);
+        const b = await worldToPagePoint(page, 2490, -10);
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+        await page.mouse.move(b.x, b.y, { steps: 4 });
+        await page.mouse.up();
+        await waitRaf(page);
+        const ids = [...(await summary()).selectionIds];
+        await escape();
+        assert.ok(ids.includes('xr_blk'), `Crossing selection around newly visible XREF block selected ${JSON.stringify(ids)}`);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return `before LAYON x=${camBefore.x.toFixed(0)} → after LAYON x=${camAfter.x.toFixed(0)}, crossing selected xr_blk`;
+      });
+
+      await recordStep('Paper Space FIT viewport updates immediately after BSAVE expands a block', 'Open layout with FIT viewport › BEDIT › draw line to 5000 › BSAVE › back on layout', 'Block edit → Paper Space', async () => {
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        fixture.document.name = 'FIT viewport BSAVE';
+        fixture.document.activeSpace = 'layout-fit';
+        fixture.document.settings.units = 'mm';
+        fixture.document.blocks = {
+          FRAME: {
+            name: 'FRAME',
+            basePoint: { x: 0, y: 0 },
+            entities: [{ ...base, id: 'f_red', type: 'line', color: '#ff0000', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }],
+          },
+        };
+        fixture.document.entities = [
+          { ...base, id: 'ins_frame', type: 'insert', blockName: 'FRAME', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
+        ];
+        fixture.document.layouts = [{
+          id: 'layout-fit',
+          name: 'Sheet FIT',
+          paperSize: 'A3',
+          orientation: 'landscape',
+          scale: 0,
+          monochrome: false,
+          showTitleBlock: false,
+          title: 'FIT',
+          author: '',
+          drawingNumber: '',
+          revision: '',
+          viewports: [{ id: 'vp-fit', x: 20, y: 20, width: 380, height: 250, scale: 0, camera: { x: 50, y: 0, zoom: 1 }, locked: false, frozenLayers: [] }],
+        }];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'fit_viewport_bsave.f2d',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(fixture)),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'FIT viewport BSAVE');
+        await waitRaf(page);
+        await waitRaf(page);
+
+        const redSpanPx = () => page.evaluate(() => {
+          const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+          const ctx2d = canvas.getContext('2d');
+          const { width, height } = canvas;
+          const data = ctx2d.getImageData(0, 0, width, height).data;
+          let minX = width, maxX = -1;
+          for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+              const i = (y * width + x) * 4;
+              if (data[i] > 180 && data[i + 1] < 80 && data[i + 2] < 80) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+              }
+            }
+          }
+          return maxX >= minX ? maxX - minX : 0;
+        });
+
+        const beforePx = await redSpanPx();
+        assert.ok(beforePx > 100, `Expected red 100 mm line to fill FIT viewport before BSAVE, got ${beforePx} px`);
+
+        // Switch to Model Space, edit FRAME with BEDIT, add a line to x=5000, Save Block (BSAVE), and return to Sheet FIT.
+        await page.locator('[data-testid="space-tab-model"]').click();
+        await waitRaf(page);
+        await submitCli(page, 'BEDIT');
+        const editGeomBtn = page.getByTestId('bedit-edit-geometry-btn');
+        await editGeomBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await editGeomBtn.click();
+        await page.locator('.bedit-banner').first().waitFor({ state: 'visible', timeout: 4000 });
+        await waitRaf(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '5000,0');
+        await submitCli(page, '');
+        await waitRaf(page);
+        await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
+        await page.locator('.bedit-banner').first().waitFor({ state: 'detached', timeout: 4000 });
+        await waitRaf(page);
+
+        await page.locator('[data-testid="space-tab-Sheet FIT"]').click();
+        await waitRaf(page);
+        await waitRaf(page);
+        const afterPx = await redSpanPx();
+        assert.ok(afterPx < beforePx * 0.25, `After BSAVE extended block to 5000 mm, red 100 mm line stayed ${afterPx} px (before ${beforePx} px)`);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return `red 100 mm line shrank from ${beforePx} px to ${afterPx} px after BSAVE`;
       });
     } finally {
       await context.close();

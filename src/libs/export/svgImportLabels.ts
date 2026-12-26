@@ -13,6 +13,7 @@ export const SVG_SKIPPED_LABELS = [
   ['foreignObjects', 'Embedded web content'],
   ['scripts', 'Scripts (never run)'],
   ['externalRefs', 'Links to other files (not loaded)'],
+  ['invalidLengths', 'Objects with unreadable lengths'],
 ] as const;
 
 export type SvgSkippedKey = (typeof SVG_SKIPPED_LABELS)[number][0];

@@ -290,6 +290,47 @@ export function isBatchItemSaveable<R>(item: BatchItem<R>, canSave?: (item: Batc
   return canSave ? canSave(item) : true;
 }
 
+export interface BatchSkippedEntry {
+  id: string;
+  fileName: string;
+  reason: string;
+}
+
+/**
+ * Ticked (`include === true`) processed or errored rows that Save will leave out, with their reason:
+ * error rows, operation `saveBlocker` rows (e.g. "text does not fit"), and rows with `!canSave` (no output).
+ */
+export function collectUnsaveableIncludedItems<R>(
+  items: readonly BatchItem<R>[],
+  opts: {
+    saveCustomSources?: boolean;
+    saveBlocker?: (item: BatchItem<R>) => string | null;
+    canSave?: (item: BatchItem<R>) => boolean;
+    formatError?: (error: string) => string;
+    noOutputReason: string;
+  },
+): BatchSkippedEntry[] {
+  const skipped: BatchSkippedEntry[] = [];
+  for (const it of items) {
+    if (!it.include || it.status === 'queued' || it.status === 'processing') continue;
+    if (opts.saveCustomSources === false && it.source.kind === 'custom') continue;
+    if (it.status === 'error') {
+      const reason = (opts.formatError ? opts.formatError(it.error ?? '') : (it.error ?? '')).trim() || opts.noOutputReason;
+      skipped.push({ id: it.id, fileName: it.fileName, reason });
+      continue;
+    }
+    const blocker = opts.saveBlocker?.(it);
+    if (blocker) {
+      skipped.push({ id: it.id, fileName: it.fileName, reason: blocker });
+      continue;
+    }
+    if (opts.canSave && !opts.canSave(it)) {
+      skipped.push({ id: it.id, fileName: it.fileName, reason: opts.noOutputReason });
+    }
+  }
+  return skipped;
+}
+
 function csvCell(v: unknown): string {
   const s = v === null || v === undefined ? '' : String(v);
   // Neutralise spreadsheet formula injection from file names / notes.

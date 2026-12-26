@@ -100,6 +100,7 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.offset.side', '(Dist={v0}) Click side to offset:'],
   ['prompt.offset.next', '(Dist={v0}) Select next object to offset or type new distance · Layer: Current:'],
   ['prompt.offset.nextSource', '(Dist={v0}) Select next object to offset or type new distance · Layer: Source:'],
+  ['prompt.offset.layer', 'Enter layer option for offset objects {o0} <{d0}>:'],
   // FILLET
   ['prompt.fillet.first', '(R={v0}) First line/arc/circle {o0}:'],
   ['prompt.fillet.second', '(R={v0}) Second line/arc/circle:'],
@@ -109,7 +110,9 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.fillet.secondEdge', '(R={v0}) Select second edge of the same polyline:'],
   ['prompt.chamfer.secondEdge', '(D{v0}={v1}, D{v2}={v3}) Select second edge of the same polyline:'],
   // ERASE
-  ['prompt.erase.pick', 'Click objects to erase or type ALL (Esc to finish):'],
+  ['prompt.erase.pick', 'Select objects to erase (Shift+click to remove, Enter to erase):'],
+  ['prompt.erase.selectedOne', '{v0} object selected — press Enter to erase (Shift+click to remove):'],
+  ['prompt.erase.selectedMany', '{v0} objects selected — press Enter to erase (Shift+click to remove):'],
   // DIM*
   ['prompt.dim.firstOrigin', 'Specify first extension line origin:'],
   ['prompt.dim.secondOrigin', 'Specify second extension line origin:'],

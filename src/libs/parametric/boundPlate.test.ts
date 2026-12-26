@@ -16,7 +16,7 @@ import { boundFigureOf, variableChangeAnchors } from './figureOrigin';
 import { solveGripPreviewComponent } from './dofAnalyzer';
 import { applyEntityGripMove } from '../core/entityOps';
 import { deserializeProject, serializeProject } from '../export/projectIO';
-import { addRuleKeepingCorners } from './sketchDimension';
+import { addRuleKeepingCorners, trySketchDimensionValue, updateRuleKeepingCorners } from './sketchDimension';
 
 type Shape = 'rect' | 'L';
 type Bound = 'full' | 'partial';
@@ -208,6 +208,196 @@ describe('variables: the lower left corner stays at 0,0 and holes follow their d
     const again = deserializeProject(serializeProject(doc));
     expect(corners(again, 'L')).toEqual(expectedCorners('L', 300, 150));
     expect(again.parameters?.find((p) => p.name === 'B')?.value).toBe(300);
+  });
+});
+
+describe('direct badge, list and sketch-dimension edits keep the bound figure origin (same as PARAMETERS)', () => {
+  /** Bound rectangle (0,0)-(100,60) with W on the chosen horizontal side and H on the chosen vertical side. */
+  function rectWithDims(wSide: 'bottom' | 'top', hSide: 'left' | 'right'): CadDocument {
+    const doc = createBlankDocument();
+    doc.entities = [{
+      ...base,
+      id: 'pl',
+      type: 'polyline',
+      closed: true,
+      vertices: [[0, 0], [100, 0], [100, 60], [0, 60]].map(([x, y]) => ({ x, y, bulge: 0 })),
+    } as CadEntity];
+    doc.constraints = [
+      rule('horizontal', ['pl'], { pointIndices: [0, 1] }),
+      rule('horizontal', ['pl'], { pointIndices: [2, 3] }),
+      rule('vertical', ['pl'], { pointIndices: [1, 2] }),
+      rule('vertical', ['pl'], { pointIndices: [3, 0] }),
+      rule('distance', ['pl'], { id: 'dW', expression: 'W', pointIndices: wSide === 'top' ? [2, 3] : [0, 1] }),
+      rule('distance', ['pl'], { id: 'dH', expression: 'H', pointIndices: hSide === 'right' ? [1, 2] : [3, 0] }),
+    ];
+    doc.parameters = resolveParameters([
+      { name: 'W', expression: '100', value: 100 },
+      { name: 'H', expression: '60', value: 60 },
+    ]).resolved;
+    return doc;
+  }
+
+  it('report case: editing W to W+40 directly on top edge keeps (0,0), and save/reopen + PARAMETERS W=60 returns to (0,0)-(100,60)', () => {
+    const start = rectWithDims('top', 'right');
+    const edit = updateRuleKeepingCorners(start, 'dW', { expression: 'W+40' });
+    expect(edit.ok).toBe(true);
+    if (!edit.ok) return;
+    expect(corners(edit.doc, 'rect')).toEqual([[0, 0], [140, 0], [140, 60], [0, 60]]);
+
+    // Same edit after save & reopen, then W=60 in PARAMETERS (so W+40 = 100): zero drift!
+    const reopened = deserializeProject(serializeProject(edit.doc));
+    const back = setVar(reopened, 'W', 60);
+    expect(corners(back, 'rect')).toEqual([[0, 0], [100, 0], [100, 60], [0, 60]]);
+
+    // Direct edit gives the exact same geometry as PARAMETERS for the same target size.
+    const viaParams = setVar(start, 'W', 140);
+    expect(corners(edit.doc, 'rect')).toEqual(corners(viaParams, 'rect'));
+  });
+
+  it('all four sides, larger and smaller values, keep (0,0) via updateRuleKeepingCorners and sketch dimensions', () => {
+    for (const wSide of ['bottom', 'top'] as const) {
+      for (const hSide of ['left', 'right'] as const) {
+        const doc0 = rectWithDims(wSide, hSide);
+        for (const [w, h] of [[140, 90], [70, 40]] as const) {
+          const r1 = updateRuleKeepingCorners(doc0, 'dW', { expression: String(w), targetValue: w });
+          expect(r1.ok, `${wSide}/${hSide} W=${w}`).toBe(true);
+          if (!r1.ok) continue;
+          const r2 = updateRuleKeepingCorners(r1.doc, 'dH', { expression: String(h), targetValue: h });
+          expect(r2.ok, `${wSide}/${hSide} H=${h}`).toBe(true);
+          if (!r2.ok) continue;
+          expect(corners(r2.doc, 'rect'), `${wSide}/${hSide} ${w}x${h}`).toEqual([[0, 0], [w, 0], [w, h], [0, h]]);
+        }
+      }
+    }
+
+    // Sketch dimension on the top edge (v2->v3) edited via trySketchDimensionValue keeps (0,0).
+    const docS = rectWithDims('top', 'right');
+    docS.entities.push({
+      ...base,
+      id: 'dimW',
+      type: 'dimension',
+      dimType: 'aligned',
+      p1: { x: 100, y: 60 },
+      p2: { x: 0, y: 60 },
+      textPos: { x: 50, y: 75 },
+    } as CadEntity);
+    docS.constraints = docS.constraints!.map((c) => (c.id === 'dW' ? { ...c, dimensionId: 'dimW' } : c));
+    const bigger = trySketchDimensionValue(docS, 'dimW', '140');
+    expect(bigger.status).toBe('driving');
+    expect(corners(bigger.doc, 'rect')).toEqual([[0, 0], [140, 0], [140, 60], [0, 60]]);
+    const smaller = trySketchDimensionValue(bigger.doc, 'dimW', '75');
+    expect(smaller.status).toBe('driving');
+    expect(corners(smaller.doc, 'rect')).toEqual([[0, 0], [75, 0], [75, 60], [0, 60]]);
+  });
+
+  it('a user GCFIX wins over the default lower-left origin', () => {
+    const doc = rectWithDims('top', 'right');
+    doc.constraints = [
+      ...doc.constraints!,
+      rule('fix', ['pl'], { pointIndices: [2], anchorPoints: [{ x: 100, y: 60 }] }),
+    ];
+    const res = updateRuleKeepingCorners(doc, 'dW', { expression: 'W+40' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const c = corners(res.doc, 'rect');
+    expect(c[2]).toEqual([100, 60]);
+    expect(c[0]).toEqual([-40, 0]);
+    expect(c[1]).toEqual([100, 0]);
+    expect(c[3]).toEqual([-40, 60]);
+  });
+
+  it('rounded corners (bulge polyline and 4 lines + 4 fillet arcs) keep lower-left origin on badge edit and PARAMETERS', () => {
+    // A) Closed polyline with 4 rounded corners R=10: (10,0)-(90,0) arc (100,10)-(100,50) arc (90,60)-(10,60) arc (0,50)-(0,10) arc
+    const b90 = Math.tan(Math.PI / 8);
+    const polyDoc = createBlankDocument();
+    polyDoc.entities = [{
+      ...base,
+      id: 'pl',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 10, y: 0, bulge: 0 }, { x: 90, y: 0, bulge: b90 },
+        { x: 100, y: 10, bulge: 0 }, { x: 100, y: 50, bulge: b90 },
+        { x: 90, y: 60, bulge: 0 }, { x: 10, y: 60, bulge: b90 },
+        { x: 0, y: 50, bulge: 0 }, { x: 0, y: 10, bulge: b90 },
+      ],
+    } as CadEntity];
+    polyDoc.constraints = [
+      rule('horizontal', ['pl'], { pointIndices: [0, 1] }),
+      rule('vertical', ['pl'], { pointIndices: [2, 3] }),
+      rule('horizontal', ['pl'], { pointIndices: [4, 5] }),
+      rule('vertical', ['pl'], { pointIndices: [6, 7] }),
+      rule('radius', ['pl'], { pointIndices: [1, 2], targetValue: 10 }),
+      rule('radius', ['pl'], { pointIndices: [3, 4], targetValue: 10 }),
+      rule('radius', ['pl'], { pointIndices: [5, 6], targetValue: 10 }),
+      rule('radius', ['pl'], { pointIndices: [7, 0], targetValue: 10 }),
+      rule('distance', ['pl'], { id: 'dTop', expression: 'W', pointIndices: [4, 5] }),
+      rule('distance', ['pl'], { id: 'dRight', expression: 'H', pointIndices: [2, 3] }),
+    ];
+    polyDoc.parameters = resolveParameters([
+      { name: 'W', expression: '80', value: 80 },
+      { name: 'H', expression: '40', value: 40 },
+    ]).resolved;
+    const polyRes = updateRuleKeepingCorners(polyDoc, 'dTop', { expression: 'W+40' });
+    expect(polyRes.ok).toBe(true);
+    if (polyRes.ok) {
+      const verts = (byId(polyRes.doc, 'pl') as Extract<CadEntity, { type: 'polyline' }>).vertices;
+      // Lower-left vertex (10,0) stays pinned (same as PARAMETERS) and the top edge grows to 120.
+      expect(pt(verts[0])).toEqual([10, 0]);
+      expect(r3(Math.abs(verts[4].x - verts[5].x))).toBe(120);
+      const viaParams = setVar(polyDoc, 'W', 120);
+      expect(verts.map(pt)).toEqual((byId(viaParams, 'pl') as Extract<CadEntity, { type: 'polyline' }>).vertices.map(pt));
+    }
+
+    // B) 4 lines + 4 fillet arcs forming a closed rounded rectangle (0,0)-(100,60), R=10.
+    const arc = (id: string, cx: number, cy: number, startAngle: number, endAngle: number): CadEntity =>
+      ({ ...base, id, type: 'arc', center: { x: cx, y: cy }, radius: 10, startAngle, endAngle }) as CadEntity;
+    const arcDoc = createBlankDocument();
+    arcDoc.entities = [
+      line('lb', [10, 0], [90, 0]),
+      arc('a0', 90, 10, -Math.PI / 2, 0),
+      line('lr', [100, 10], [100, 50]),
+      arc('a1', 90, 50, 0, Math.PI / 2),
+      line('lt', [90, 60], [10, 60]),
+      arc('a2', 10, 50, Math.PI / 2, Math.PI),
+      line('ll', [0, 50], [0, 10]),
+      arc('a3', 10, 10, Math.PI, 1.5 * Math.PI),
+    ];
+    arcDoc.constraints = [
+      rule('coincident', ['lb', 'a0'], { pointIndices: [1, 0] }),
+      rule('coincident', ['a0', 'lr'], { pointIndices: [1, 0] }),
+      rule('coincident', ['lr', 'a1'], { pointIndices: [1, 0] }),
+      rule('coincident', ['a1', 'lt'], { pointIndices: [1, 0] }),
+      rule('coincident', ['lt', 'a2'], { pointIndices: [1, 0] }),
+      rule('coincident', ['a2', 'll'], { pointIndices: [1, 0] }),
+      rule('coincident', ['ll', 'a3'], { pointIndices: [1, 0] }),
+      rule('coincident', ['a3', 'lb'], { pointIndices: [1, 0] }),
+      rule('horizontal', ['lb']),
+      rule('vertical', ['lr']),
+      rule('horizontal', ['lt']),
+      rule('vertical', ['ll']),
+      rule('radius', ['a0'], { targetValue: 10 }),
+      rule('radius', ['a1'], { targetValue: 10 }),
+      rule('radius', ['a2'], { targetValue: 10 }),
+      rule('radius', ['a3'], { targetValue: 10 }),
+      rule('distance', ['lt'], { id: 'dTop', expression: 'W', pointIndices: [0, 1] }),
+      rule('distance', ['lr'], { id: 'dRight', expression: 'H', pointIndices: [0, 1] }),
+    ];
+    arcDoc.parameters = resolveParameters([
+      { name: 'W', expression: '80', value: 80 },
+      { name: 'H', expression: '40', value: 40 },
+    ]).resolved;
+    expect(boundFigureOf(arcDoc, 'lt')?.origin).toEqual({ entityId: 'lb', index: 0, at: { x: 10, y: 0 } });
+    const arcRes = updateRuleKeepingCorners(arcDoc, 'dTop', { expression: 'W+40' });
+    expect(arcRes.ok).toBe(true);
+    if (arcRes.ok) {
+      const lb = byId(arcRes.doc, 'lb') as Extract<CadEntity, { type: 'line' }>;
+      const lt = byId(arcRes.doc, 'lt') as Extract<CadEntity, { type: 'line' }>;
+      expect(pt(lb.p1)).toEqual([10, 0]);
+      expect(r3(Math.abs(lt.p2.x - lt.p1.x))).toBe(120);
+      const viaParams = setVar(arcDoc, 'W', 120);
+      expect(pt((byId(viaParams, 'lb') as Extract<CadEntity, { type: 'line' }>).p1)).toEqual([10, 0]);
+    }
   });
 });
 

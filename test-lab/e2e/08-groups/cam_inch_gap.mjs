@@ -236,6 +236,7 @@ export default {
         assert((await page.getByTestId('cam-bit').inputValue()) === 'em-1-8in', '1/8" bit');
         await page.getByTestId('cam-apply-kerf').click();
         await page.waitForFunction(() => /CAM_KERF/.test(document.querySelector('[data-testid="cam-status"]')?.textContent || ''), null, { timeout: 8000 });
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/_sheets\.zip$/.test(out.name), `one program per sheet in a ZIP: ${out.name}`);
         const files = unzipStored(out.bytes);
@@ -276,6 +277,7 @@ export default {
         const sel = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
         assert(sel.length === 1 && sel[0] === line.id, `the line is selected with the mouse: ${JSON.stringify(sel)}`);
         await openCam();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/\.nc$/.test(out.name), `the file still comes: ${out.name}`);
         const msg = await page.getByTestId('cam-status').innerText();

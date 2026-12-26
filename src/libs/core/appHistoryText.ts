@@ -58,7 +58,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BSAVE: Exit active TRACE before saving block edits.',
   'BCLOSE: Not currently in Block Editor.',
   'BCLOSE: Kept editing.',
-  'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+  'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
@@ -106,6 +106,8 @@ const LINES: ReadonlySet<string> = new Set([
   'SAVEALL cancelled.',
   'CLOSE cancelled.',
   'MTEXT placed.',
+  'PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.',
+  'PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.',
 ]);
 
 /** The SMARTDIM notes (partDimensions): a line of their own, or several after "Smart Dimension: ". */
@@ -222,6 +224,7 @@ const TEMPLATES: readonly Template[] = [
   [/^Batch export error: (.*)$/s, 'Batch export error: {error}', ['error']],
   [/^Batch export notice: (.*)$/s, 'Batch export notice: {notice}', ['notice']],
   [/^PDF export notice: (.*)\.$/s, 'PDF export notice: {notice}.', ['notice']],
+  [/^PLOT WINDOW: Area set \(([^×]+) × ([^ ]+) ([^)]+)\)\.$/, 'PLOT WINDOW: Area set ({width} × {height} {units}).', ['width', 'height', 'units']],
   [/^SAVEGIT: Saved deterministic Git-friendly (".*")\.$/s, 'SAVEGIT: Saved deterministic Git-friendly {file}.', ['file']],
   // App: symbols, settings, imports, blocks, paste, xrefs, PDF.
   [/^SYMBOLS: Cannot place (".*") inside (".*") \(circular block reference\)\.$/s, 'SYMBOLS: Cannot place {name} inside {block} (circular block reference).', ['name', 'block']],
@@ -341,6 +344,10 @@ const TEMPLATES: readonly Template[] = [
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
+  // insert-feltvaerdier-01: fields placed before the block (free ATTDEF) became its fields.
+  [/^BLOCK: (\d+) fields? placed before the block became its fields?\. INSERT asks for (?:its|their) values?\.$/,
+    (m) => one(m[1], 'BLOCK: 1 field placed before the block became its field. INSERT asks for its value.',
+      'BLOCK: {count} fields placed before the block became its fields. INSERT asks for their values.'), ['count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],

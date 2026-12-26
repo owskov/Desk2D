@@ -289,11 +289,13 @@ describe('Smart Dimension references and preservation', () => {
     for (const [x, y] of [[20, 20], [140, 20], [20, 60], [140, 60]]) {
       doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x, y }, radius: 5 });
     }
-    expect(doc.dimStyle).toMatchObject({ name: 'ISO-25', textHeight: 10, arrowSize: 6 });
+    expect(doc.dimStyle).toMatchObject({ name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5 });
     const ids = new Set([0, 1, 3].map(i => doc.entities[i].id));
     const preview = startSmartDim(doc, ids);
     expect(preview.nextState?.prompt).toMatch(/partly selected/i);
-    expect(preview.nextState?.previewDimStyles?.dimStyle.textHeight).toBe(10);
+    // 2.5 mm ISO-25 already fits a 160x80 plate without needing a separate shrunk style, and SMARTDIM never auto-zooms.
+    const usedTextH = preview.nextState?.previewDimStyles?.dimStyle.textHeight ?? doc.dimStyle.textHeight;
+    expect(usedTextH).toBe(2.5);
     expect(preview.zoomAction).toBeUndefined();
   });
   it.each(['preview','apply'])('never auto-zooms during %s on a reopened part', phase => {

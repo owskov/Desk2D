@@ -1891,7 +1891,7 @@
   {
    "cmd": "XCLIP",
    "at": "ribbon",
-   "label": "Clip Xref",
+   "label": "Clip Block / Xref",
    "tab": "insert",
    "group": "Xref, PDF/AI, Trace & Parts",
    "icon": "TRIM",
@@ -3383,10 +3383,10 @@
   {
    "cmd": "AILASER",
    "at": "ribbon",
-   "label": "AI → Laser",
+   "label": "Illustrator → Laser",
    "tab": "tools",
    "group": "Automation, Compare & Data",
-   "icon": "TRIM",
+   "icon": "AILASER",
    "large": true,
    "mode": "both",
    "order": [
@@ -4223,7 +4223,7 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "CNC, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "preview",
    "order": [
     -1,
@@ -4815,7 +4815,7 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "Parts, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
     230,

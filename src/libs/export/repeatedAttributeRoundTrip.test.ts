@@ -1,24 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import type { CadDocument, CadEntity, InsertEntity } from '@core/index';
+import type { CadDocument, CadEntity, InsertEntity, TextEntity } from '@core/index';
 import {
   applyInsertAttributeValues,
+  attributeDefaultValues,
+  attributeDefKeys,
   attributeKey,
   buildBom,
   cloneEntity,
   cloneEntitySetWithRemap,
+  createDefaultLayouts,
+  createLiveWorksheet,
+  dataExtractionToCsv,
+  enterBlockEditorSession,
   explodeEntity,
+  extractDrawingData,
   getInsertAttributeRows,
+  makeBaseProps,
   planAttributeSync,
+  removeAttributeDefFromBlock,
+  resolveBlockAttributeTexts,
   resolveInsertEntities,
+  saveBlockEditorSession,
   syncBlockAttributes,
   syncInsertAttributes,
   translateEntity,
 } from '@core/index';
+import { affectsLayout } from '@agent/layoutReview';
 import { parseDxfBytesWithStats } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
 import { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch } from '../../components/Wave1ToolPanels';
 import { serializeDrawingDwg } from './drawingDwg';
+import { collectPdfCjkTexts, summarizePdfExportSimplifications } from './multiPagePdf';
 import { deserializeProject, serializeProject } from './projectIO';
 
 /**
@@ -248,7 +261,7 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     const [a] = inserts(synced.entities, 'PART');
     expect(shown(synced)['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'std', 'B', 'Kontrol 24-12']);
     expect(a.attributes?.NOTE).toBe('Kontrol 24-12');
-    expect(attribCount(writeDxf(synced))).toBe(attribCount(writeDxf(opened)) + 2 /* TYPE on the empty and the first copy */ + 2 /* mirrored, rotated */ + 1 /* empty PART gets PART */);
+    expect(attribCount(writeDxf(synced))).toBe(attribCount(writeDxf(opened)) + 2 /* TYPE on the empty and the first copy */ + 2 /* mirrored, rotated */ + 1 /* empty PART gets PART */ + 1 /* TYPE on nested PART inside OUTER */);
   });
 
   it('S3: a save writes an opened copy\'s ATTRIBs in the order of the file', () => {
@@ -272,13 +285,830 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     expect(flags(viaF2d(doc))).toEqual(flags(doc));
   });
 
-  it('F10: explode gives the shown texts; a block with attDefs: [] (Split Parts) gives none', () => {
+  it('F10: explode gives the shown texts; a block marked suppressAttributes (Split Parts) gives none', () => {
     const [a] = inserts(opened.entities, 'PART');
     const texts = (explodeEntity(a, opened) ?? []).filter(e => e.type === 'text').map(e => (e.type === 'text' ? e.text : ''));
     expect(texts).toEqual(['A', 'Desk2D A/S', 'B', 'Kontrol 24-12']);
-    const stripped = { ...opened, blocks: { ...opened.blocks, PART: { ...opened.blocks.PART, attDefs: [] } } };
+    const stripped = { ...opened, blocks: { ...opened.blocks, PART: { ...opened.blocks.PART, attDefs: [], suppressAttributes: true } } };
     expect((explodeEntity(a, stripped) ?? []).filter(e => e.type === 'text')).toHaveLength(0);
+    expect((explodeEntity(a, viaF2d(stripped)) ?? []).filter(e => e.type === 'text')).toHaveLength(0);
   });
+
+  it('BEDIT + BSAVE with 2 and 3 repeated tags moves/scales/rotates the right override (incl. unique mix, nested blocks, DXF/DWG)', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    // Block SYM with unique ID + three NOTE fields; OUTER holds a nested copy of SYM.
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'SYM',
+          attdef('ID', 'S1', 0, 5),
+          attdef('NOTE', 'N1', 0, 10),
+          attdef('NOTE', 'N2', 0, 20),
+          attdef('NOTE', 'N3', 0, 30),
+        ),
+        ...block(
+          'OUTER',
+          insert('SYM', 50, 0, [
+            attrib('ID', 'NestedID', 50, 5),
+            attrib('NOTE', 'Nested1', 50, 10),
+            attrib('NOTE', 'Nested2', 50, 20),
+            attrib('NOTE', 'Nested3', 50, 30),
+          ]),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 100, 0, [
+          attrib('ID', 'TopID', 100, 5),
+          attrib('NOTE', 'First', 100, 10),
+          attrib('NOTE', 'Second', 100, 20),
+          attrib('NOTE', 'Third', 100, 30),
+        ]),
+        ...insert('OUTER', 0, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const doc = openDxf(text);
+    const sess = enterBlockEditorSession(doc, 'SYM')!;
+    expect(sess).not.toBeNull();
+    const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
+    expect(fieldTexts.map(t => t.text)).toEqual(['ID', 'NOTE', 'NOTE', 'NOTE']);
+
+    // Edit: move 2nd NOTE +10 in Y and scale height x2; move 3rd NOTE +5 in X and rotate +pi/4; leave ID and 1st NOTE untouched.
+    const edited = sess.editingEntities.map(e => {
+      if (e.id === fieldTexts[2].id && e.type === 'text') {
+        return { ...e, position: { x: e.position.x, y: e.position.y + 10 }, height: e.height * 2 };
+      }
+      if (e.id === fieldTexts[3].id && e.type === 'text') {
+        return { ...e, position: { x: e.position.x + 5, y: e.position.y }, rotation: e.rotation + Math.PI / 4 };
+      }
+      return e;
+    });
+    const saved = saveBlockEditorSession(doc, 'SYM', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
+
+    const checkCopy = (d: CadDocument, ins: InsertEntity, baseX: number, label: string) => {
+      const ov = ins.attributeOverrides!;
+      expect(ov.ID.position!.y, `${label} ID y`).toBeCloseTo(5, 5);
+      expect(ov.NOTE.position!.y, `${label} NOTE#1 y`).toBeCloseTo(10, 5);
+      expect(ov.NOTE.height, `${label} NOTE#1 h`).toBeCloseTo(2.5, 5);
+      expect(ov[NOTE2].position!.y, `${label} NOTE#2 y`).toBeCloseTo(30, 5);
+      expect(ov[NOTE2].height, `${label} NOTE#2 h`).toBeCloseTo(5, 5);
+      expect(ov[NOTE3].position!.x, `${label} NOTE#3 x`).toBeCloseTo(baseX + 5, 5);
+      expect(ov[NOTE3].position!.y, `${label} NOTE#3 y`).toBeCloseTo(30, 5);
+      // Verify the rotated 3rd NOTE renders at pi/4 while the 1st and 2nd stay at 0.
+      const texts = new Map(resolveBlockAttributeTexts(ins, d.blocks.SYM).map(t => [t.text, t]));
+      const vals = ins.attributes!;
+      expect(texts.get(vals.NOTE)!.rotation, `${label} NOTE#1 rot`).toBeCloseTo(0, 5);
+      expect(texts.get(vals[NOTE2])!.rotation, `${label} NOTE#2 rot`).toBeCloseTo(0, 5);
+      expect(texts.get(vals[NOTE3])!.rotation, `${label} NOTE#3 rot`).toBeCloseTo(Math.PI / 4, 5);
+    };
+
+    // Also verify rotation update when NOTE#3 has an explicit non-zero stored override rotation (e.g. 0.2 rad).
+    const withRot: CadDocument = {
+      ...doc,
+      entities: doc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' && e.attributeOverrides
+          ? { ...e, attributeOverrides: { ...e.attributeOverrides, [NOTE3]: { ...e.attributeOverrides[NOTE3], rotation: 0.2 } } }
+          : e,
+      ),
+    };
+    const savedRot = saveBlockEditorSession(withRot, 'SYM', edited, sess.basePoint, withRot.layers, withRot.blocks, sess.fields);
+    expect(inserts(savedRot.entities, 'SYM')[0].attributeOverrides![NOTE3].rotation).toBeCloseTo(0.2 + Math.PI / 4, 5);
+    expect(inserts(savedRot.entities, 'SYM')[0].attributeOverrides!.NOTE.rotation ?? 0).toBeCloseTo(0, 5);
+
+    checkCopy(saved, inserts(saved.entities, 'SYM')[0], 100, 'model');
+    checkCopy(saved, inserts(saved.blocks.OUTER.entities, 'SYM')[0], 50, 'nested');
+
+    // DXF and DWG round-trip preserve the moved 2nd and 3rd overrides without touching the 1st.
+    for (const [fmt, rt] of [['DXF', viaDxf(saved)], ['DWG', await viaDwg(saved)]] as const) {
+      checkCopy(rt, inserts(rt.entities, 'SYM')[0], 100, fmt);
+      checkCopy(rt, inserts(rt.blocks.OUTER.entities, 'SYM')[0], 50, `${fmt}-nested`);
+    }
+  });
+
+  it('BEDIT + BSAVE: deleting the 1st duplicate field and moving the 2nd leaves only the 2nd with its own text, place, layer and color', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    const styledAttdef = (tag: string, value: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTDEF'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, value], [3, tag], [2, tag], [70, 0],
+    ];
+    const styledAttrib = (tag: string, text: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTRIB'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, text], [2, tag], [70, 0],
+    ];
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'DUP3',
+          styledAttdef('NOTE', 'N1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'N2', 0, 20, 'L2', 3),
+          styledAttdef('NOTE', 'N3', 0, 30, 'L3', 5),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('DUP3', 100, 0, [
+          styledAttrib('NOTE', 'First', 100, 10, 'L1', 1),
+          styledAttrib('NOTE', 'Second', 100, 20, 'L2', 3),
+          styledAttrib('NOTE', 'Third', 100, 30, 'L3', 5),
+        ]),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const addLayers = (d: CadDocument, names: string[]): CadDocument => ({
+      ...d,
+      layers: [
+        ...d.layers,
+        ...names.map(name => ({
+          name,
+          color: '#e6edf3',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        })),
+      ],
+    });
+    const openedDoc = addLayers(openDxf(text), ['L1', 'L2', 'L3']);
+    // Add a second copy created in Desk2D (no exactAttributes, no attributeOverrides) alongside the opened DXF copy.
+    const desk2dCopy: InsertEntity = {
+      ...cloneEntity(inserts(openedDoc.entities, 'DUP3')[0], true),
+      id: 'desk2d-dup3',
+      position: { x: 200, y: 0 },
+      attributes: { NOTE: 'Desk1', [NOTE2]: 'Desk2', [NOTE3]: 'Desk3' },
+      attributeTags: undefined,
+      attributeOverrides: undefined,
+      exactAttributes: undefined,
+    };
+    const doc: CadDocument = { ...openedDoc, entities: [...openedDoc.entities, desk2dCopy] };
+
+    const sess = enterBlockEditorSession(doc, 'DUP3')!;
+    const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
+    expect(fieldTexts).toHaveLength(3);
+
+    // Delete the 1st NOTE and move the 2nd NOTE +10 in Y.
+    const edited = sess.editingEntities
+      .filter(e => e.id !== fieldTexts[0].id)
+      .map(e => (e.id === fieldTexts[1].id && e.type === 'text' ? { ...e, position: { x: e.position.x, y: e.position.y + 10 } } : e));
+    const saved = saveBlockEditorSession(doc, 'DUP3', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
+
+    const summary = (d: CadDocument, ins: InsertEntity) =>
+      resolveBlockAttributeTexts(ins, d.blocks.DUP3).map(t => ({
+        text: t.text,
+        x: Math.round(t.position.x * 100) / 100,
+        y: Math.round(t.position.y * 100) / 100,
+        layer: t.layer,
+        color: t.color.toLowerCase(),
+      }));
+
+    for (const [fmt, d] of [['saved', saved], ['f2d', viaF2d(saved)], ['DXF', viaDxf(saved)], ['DWG', await viaDwg(saved)]] as const) {
+      const copies = inserts(d.entities, 'DUP3').sort((a, b) => a.position.x - b.position.x);
+      expect(copies, fmt).toHaveLength(2);
+      // Opened DXF copy at x=100: only Second (moved to y=30, L2, green) and Third (y=30, L3, blue) — NOT First!
+      expect(summary(d, copies[0]), `${fmt} opened copy`).toEqual([
+        { text: 'Second', x: 100, y: 30, layer: 'L2', color: '#34c759' },
+        { text: 'Third', x: 100, y: 30, layer: 'L3', color: '#3b82f6' },
+      ]);
+      // Copy made in Desk2D at x=200: only Desk2 (moved to y=30, L2, green) and Desk3 (y=30, L3, blue) — NOT Desk1!
+      expect(summary(d, copies[1]), `${fmt} desk2d copy`).toEqual([
+        { text: 'Desk2', x: 200, y: 30, layer: 'L2', color: '#34c759' },
+        { text: 'Desk3', x: 200, y: 30, layer: 'L3', color: '#3b82f6' },
+      ]);
+    }
+  });
+
+  it('removing 1st, middle, or last repeated field keeps remaining fields with own text, place, layer and color across .f2d, DXF and DWG', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    const styledAttdef = (tag: string, value: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTDEF'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, value], [3, tag], [2, tag], [70, 0],
+    ];
+    const styledAttrib = (tag: string, text: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTRIB'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, text], [2, tag], [70, 0],
+    ];
+    const summary = (d: CadDocument, blkName: string, ins: InsertEntity) =>
+      resolveBlockAttributeTexts(ins, d.blocks[blkName]).map(t => ({
+        text: t.text,
+        x: Math.round(t.position.x * 100) / 100,
+        y: Math.round(t.position.y * 100) / 100,
+        layer: t.layer,
+        color: t.color.toLowerCase(),
+      }));
+
+    // Build a document with 2-duplicate block (TWO) and 3-duplicate block (THREE), each having an opened DXF copy and a Desk2D copy.
+    const baseDxf = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'TWO',
+          styledAttdef('NOTE', 'D1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'D2', 0, 20, 'L2', 3),
+        ),
+        ...block(
+          'THREE',
+          styledAttdef('ID', 'I0', 0, 5, 'LID', 4),
+          styledAttdef('NOTE', 'D1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'D2', 0, 20, 'L2', 3),
+          styledAttdef('NOTE', 'D3', 0, 30, 'L3', 5),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('TWO', 100, 0, [
+          styledAttrib('NOTE', 'TwoA', 102, 11, 'L1', 1),
+          styledAttrib('NOTE', 'TwoB', 104, 22, 'L2', 3),
+        ]),
+        ...insert('THREE', 300, 0, [
+          styledAttrib('ID', 'IdVal', 301, 5, 'LID', 4),
+          styledAttrib('NOTE', 'TriA', 302, 11, 'L1', 1),
+          styledAttrib('NOTE', 'TriB', 304, 22, 'L2', 3),
+          styledAttrib('NOTE', 'TriC', 306, 33, 'L3', 5),
+        ]),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const addLayers = (d: CadDocument, names: string[]): CadDocument => ({
+      ...d,
+      layers: [
+        ...d.layers,
+        ...names.map(name => ({
+          name,
+          color: '#e6edf3',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        })),
+      ],
+    });
+    const openedFromDxf = addLayers(openDxf(baseDxf), ['LID', 'L1', 'L2', 'L3']);
+    const openedFromDwg = await viaDwg(openedFromDxf);
+    const withDeskCopies = (src: CadDocument): CadDocument => {
+      const deskTwo: InsertEntity = {
+        ...cloneEntity(inserts(src.entities, 'TWO')[0], true),
+        id: 'desk-two',
+        position: { x: 200, y: 0 },
+        attributes: { NOTE: 'DeskTwoA', [NOTE2]: 'DeskTwoB' },
+        attributeTags: undefined,
+        attributeOverrides: undefined,
+        exactAttributes: undefined,
+      };
+      const deskThree: InsertEntity = {
+        ...cloneEntity(inserts(src.entities, 'THREE')[0], true),
+        id: 'desk-three',
+        position: { x: 400, y: 0 },
+        attributes: { ID: 'DeskId', NOTE: 'DeskTriA', [NOTE2]: 'DeskTriB', [NOTE3]: 'DeskTriC' },
+        attributeTags: undefined,
+        attributeOverrides: undefined,
+        exactAttributes: undefined,
+      };
+      return { ...src, entities: [...src.entities, deskTwo, deskThree] };
+    };
+
+    const cases = [
+      {
+        label: 'TWO remove 1st',
+        blk: 'TWO',
+        removeKey: 'NOTE',
+        wantOpened: [{ text: 'TwoB', x: 104, y: 22, layer: 'L2', color: '#34c759' }],
+        wantDesk: [{ text: 'DeskTwoB', x: 200, y: 20, layer: 'L2', color: '#34c759' }],
+      },
+      {
+        label: 'TWO remove 2nd',
+        blk: 'TWO',
+        removeKey: NOTE2,
+        wantOpened: [{ text: 'TwoA', x: 102, y: 11, layer: 'L1', color: '#ff3b30' }],
+        wantDesk: [{ text: 'DeskTwoA', x: 200, y: 10, layer: 'L1', color: '#ff3b30' }],
+      },
+      {
+        label: 'THREE remove 1st',
+        blk: 'THREE',
+        removeKey: 'NOTE',
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriB', x: 304, y: 22, layer: 'L2', color: '#34c759' },
+          { text: 'TriC', x: 306, y: 33, layer: 'L3', color: '#3b82f6' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriB', x: 400, y: 20, layer: 'L2', color: '#34c759' },
+          { text: 'DeskTriC', x: 400, y: 30, layer: 'L3', color: '#3b82f6' },
+        ],
+      },
+      {
+        label: 'THREE remove middle',
+        blk: 'THREE',
+        removeKey: NOTE2,
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriA', x: 302, y: 11, layer: 'L1', color: '#ff3b30' },
+          { text: 'TriC', x: 306, y: 33, layer: 'L3', color: '#3b82f6' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriA', x: 400, y: 10, layer: 'L1', color: '#ff3b30' },
+          { text: 'DeskTriC', x: 400, y: 30, layer: 'L3', color: '#3b82f6' },
+        ],
+      },
+      {
+        label: 'THREE remove last',
+        blk: 'THREE',
+        removeKey: NOTE3,
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriA', x: 302, y: 11, layer: 'L1', color: '#ff3b30' },
+          { text: 'TriB', x: 304, y: 22, layer: 'L2', color: '#34c759' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriA', x: 400, y: 10, layer: 'L1', color: '#ff3b30' },
+          { text: 'DeskTriB', x: 400, y: 20, layer: 'L2', color: '#34c759' },
+        ],
+      },
+    ];
+
+    for (const [srcLabel, baseDoc] of [['fromDXF', withDeskCopies(openedFromDxf)], ['fromDWG', withDeskCopies(openedFromDwg)]] as const) {
+      for (const c of cases) {
+        const updated = syncBlockAttributes(removeAttributeDefFromBlock(baseDoc, c.blk, c.removeKey), c.blk, [c.removeKey]);
+        for (const [fmt, d] of [['direct', updated], ['f2d', viaF2d(updated)], ['DXF', viaDxf(updated)], ['DWG', await viaDwg(updated)]] as const) {
+          const copies = inserts(d.entities, c.blk).sort((a, b) => a.position.x - b.position.x);
+          expect(copies, `${srcLabel} ${c.label} ${fmt}`).toHaveLength(2);
+          expect(summary(d, c.blk, copies[0]), `${srcLabel} ${c.label} ${fmt} opened`).toEqual(c.wantOpened);
+          expect(summary(d, c.blk, copies[1]), `${srcLabel} ${c.label} ${fmt} desk2d`).toEqual(c.wantDesk);
+        }
+      }
+    }
+  }, 60000);
+
+  it('deleting the last block field (BEDIT or BATTMAN) keeps extra attributes like SERIAL=B on loose and nested copies across .f2d, DXF and DWG', async () => {
+    // SYM has only ATTDEF ID; both loose and nested (inside OUT) copies have ID=A and an extra ATTRIB SERIAL=B.
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('ID', '000', 0, 10)),
+        ...block('OUT', insert('SYM', 10, 0, [attrib('ID', 'A', 10, 10), attrib('SERIAL', 'B', 10, 20)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('ID', 'A', 10, 10), attrib('SERIAL', 'B', 10, 20)]),
+        ...insert('OUT', 100, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const orig = openDxf(text);
+
+    for (const tool of ['edit', 'panel'] as const) {
+      let updated: CadDocument;
+      if (tool === 'edit') {
+        const s = enterBlockEditorSession(orig, 'SYM')!;
+        const ents = s.editingEntities.filter(e => !s.fields.has(e.id));
+        updated = saveBlockEditorSession(orig, 'SYM', ents, s.basePoint, orig.layers, orig.blocks, s.fields);
+      } else {
+        updated = syncBlockAttributes(removeAttributeDefFromBlock(orig, 'SYM', 'ID'), 'SYM', ['ID']);
+      }
+
+      for (const [fmt, d] of [['direct', updated], ['f2d', viaF2d(updated)], ['DXF', viaDxf(updated)], ['DWG', await viaDwg(updated)]] as const) {
+        const loose = inserts(d.entities, 'SYM')[0];
+        const nested = inserts(d.blocks.OUT.entities, 'SYM')[0];
+        // Both loose and nested copies keep SERIAL=B (and dropped ID) in stored attributes, on canvas, and in Properties.
+        expect(loose.attributes, `${tool} ${fmt} loose attrs`).toEqual({ SERIAL: 'B' });
+        expect(nested.attributes, `${tool} ${fmt} nested attrs`).toEqual({ SERIAL: 'B' });
+        expect(resolveBlockAttributeTexts(loose, d.blocks.SYM).map(t => t.text), `${tool} ${fmt} loose drawn`).toEqual(['B']);
+        expect(resolveBlockAttributeTexts(nested, d.blocks.SYM).map(t => t.text), `${tool} ${fmt} nested drawn`).toEqual(['B']);
+        expect(getInsertAttributeRows(loose, d).map(r => [r.name, r.value]), `${tool} ${fmt} loose props`).toEqual([['SERIAL', 'B']]);
+        expect(getInsertAttributeRows(nested, d).map(r => [r.name, r.value]), `${tool} ${fmt} nested props`).toEqual([['SERIAL', 'B']]);
+      }
+    }
+  }, 60000);
+
+  it('removing one field (BATTMAN or BEDIT) never adds another missing field to loose or nested opened copies across .f2d, DXF and DWG', async () => {
+    // SYM has ATTDEF ID and ATTDEF NAME (default "def"); both loose and nested copies only have ATTRIB ID=A (never had NAME).
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('ID', '000', 0, 10), attdef('NAME', 'def', 0, 20)),
+        ...block('OUT', insert('SYM', 10, 0, [attrib('ID', 'A', 10, 10)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('ID', 'A', 10, 10)]),
+        ...insert('OUT', 100, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const orig = openDxf(text);
+
+    for (const tool of ['panel', 'edit'] as const) {
+      let updated: CadDocument;
+      if (tool === 'panel') {
+        updated = syncBlockAttributes(removeAttributeDefFromBlock(orig, 'SYM', 'ID'), 'SYM', ['ID']);
+      } else {
+        const s = enterBlockEditorSession(orig, 'SYM')!;
+        const ents = s.editingEntities.filter(e => !(s.fields.has(e.id) && e.type === 'text' && e.text === 'ID'));
+        updated = saveBlockEditorSession(orig, 'SYM', ents, s.basePoint, orig.layers, orig.blocks, s.fields);
+      }
+
+      for (const [fmt, d] of [['direct', updated], ['f2d', viaF2d(updated)], ['DXF', viaDxf(updated)], ['DWG', await viaDwg(updated)]] as const) {
+        const loose = inserts(d.entities, 'SYM')[0];
+        const nested = inserts(d.blocks.OUT.entities, 'SYM')[0];
+        expect(loose.attributes ?? {}, `${tool} ${fmt} loose attrs`).toEqual({});
+        expect(nested.attributes ?? {}, `${tool} ${fmt} nested attrs`).toEqual({});
+        expect(resolveBlockAttributeTexts(loose, d.blocks.SYM), `${tool} ${fmt} loose drawn`).toHaveLength(0);
+        expect(resolveBlockAttributeTexts(nested, d.blocks.SYM), `${tool} ${fmt} nested drawn`).toHaveLength(0);
+      }
+    }
+  }, 60000);
+
+  it('constant ATTDEF before non-constant ATTDEF of same tag keeps the copy value ID=user123 on canvas, .f2d, DXF and DWG', async () => {
+    // Reproduces single2320.dxf: SYM has constant ID="fixed" at y=10 followed by normal ID="def" at y=20;
+    // both loose and nested copies have one ATTRIB ID="user123" at y=20.
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('ID', 'fixed', 0, 10, 2), attdef('ID', 'def', 0, 20, 0)),
+        ...block('OUT', insert('SYM', 10, 0, [attrib('ID', 'user123', 10, 20)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('ID', 'user123', 10, 20)]),
+        ...insert('OUT', 100, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const orig = openDxf(text);
+
+    // 1) Unaltered open → save → reopen across .f2d, DXF and DWG: both "fixed" (y=10) and "user123" (y=20) survive!
+    for (const [fmt, d] of [['opened', orig], ['f2d', viaF2d(orig)], ['DXF', viaDxf(orig)], ['DWG', await viaDwg(orig)]] as const) {
+      const loose = inserts(d.entities, 'SYM')[0];
+      const nested = inserts(d.blocks.OUT.entities, 'SYM')[0];
+      expect(loose.attributes, `${fmt} loose attrs`).toEqual({ ID: 'user123' });
+      expect(nested.attributes, `${fmt} nested attrs`).toEqual({ ID: 'user123' });
+      expect(resolveBlockAttributeTexts(loose, d.blocks.SYM).map(t => [t.text, Math.round(t.position.y)]), `${fmt} loose shown`).toEqual([
+        ['fixed', 10],
+        ['user123', 20],
+      ]);
+      expect(resolveBlockAttributeTexts(nested, d.blocks.SYM).map(t => [t.text, Math.round(t.position.y)]), `${fmt} nested shown`).toEqual([
+        ['fixed', 10],
+        ['user123', 20],
+      ]);
+    }
+
+    // 2) Removing the constant ID field in BEDIT keeps user123 intact on loose and nested copies across .f2d, DXF and DWG.
+    const s = enterBlockEditorSession(orig, 'SYM')!;
+    const fieldTexts = s.editingEntities.filter((e): e is TextEntity => e.type === 'text' && s.fields.has(e.id));
+    const constText = fieldTexts.find(t => s.fields.get(t.id)?.constant)!;
+    const withoutConst = saveBlockEditorSession(
+      orig,
+      'SYM',
+      s.editingEntities.filter(e => e.id !== constText.id),
+      s.basePoint,
+      orig.layers,
+      orig.blocks,
+      s.fields,
+    );
+    for (const [fmt, d] of [['direct', withoutConst], ['f2d', viaF2d(withoutConst)], ['DXF', viaDxf(withoutConst)], ['DWG', await viaDwg(withoutConst)]] as const) {
+      expect(inserts(d.entities, 'SYM')[0].attributes, `bedit-del-const ${fmt} loose`).toEqual({ ID: 'user123' });
+      expect(inserts(d.blocks.OUT.entities, 'SYM')[0].attributes, `bedit-del-const ${fmt} nested`).toEqual({ ID: 'user123' });
+    }
+  }, 60000);
+
+  it('seeded random attribute invariant: every file value survives .f2d, DXF and DWG unaltered, and removing 1 field drops only that field', async () => {
+    let seed = 20261226;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
+    const TAGS = ['ID', 'NOTE', 'REV', 'EXTRA'];
+    const storedPairs = (ins: InsertEntity): Array<[string, string]> =>
+      Object.entries(ins.attributes ?? {}).map(([k, v]) => [
+        ins.attributeTags && Object.prototype.hasOwnProperty.call(ins.attributeTags, k) ? ins.attributeTags[k] : k.replace(/\u0001c?\d+$/, ''),
+        v,
+      ]);
+
+    for (let trial = 0; trial < 18; trial++) {
+      // Build 0..5 ATTDEFs mixing constant, duplicate tags, and empty attDefs.
+      const defCount = trial === 0 ? 0 : trial === 1 ? 1 : 1 + Math.floor(rand() * 5);
+      const defSpecs: Array<{ tag: string; constant: boolean; defVal: string; y: number }> = [];
+      for (let i = 0; i < defCount; i++) {
+        defSpecs.push({
+          tag: pick(['ID', 'NOTE', 'REV']),
+          constant: rand() < 0.35,
+          defVal: `def${i}`,
+          y: 10 + i * 10,
+        });
+      }
+      // Build stored ATTRIBs: subset of non-constant defs (some missing!) + 0..2 extra ATTRIBs (including same tag as constant or EXTRA).
+      const attribSpecs: Array<{ tag: string; val: string; y: number; slotDefIndex: number }> = [];
+      const nonConstByTag = new Map<string, number[]>();
+      defSpecs.forEach((ds, idx) => {
+        if (!ds.constant) {
+          const list = nonConstByTag.get(ds.tag) ?? [];
+          list.push(idx);
+          nonConstByTag.set(ds.tag, list);
+        }
+      });
+      // For each tag with non-constant defs, include a prefix of length 0..k (matching DXF/DWG ordinal pairing!).
+      let ay = 10;
+      for (const [tag, indices] of nonConstByTag) {
+        const keep = Math.floor(rand() * (indices.length + 1));
+        for (let j = 0; j < keep; j++) {
+          attribSpecs.push({ tag, val: `v_${trial}_${tag}_${j}`, y: ay, slotDefIndex: indices[j] });
+          ay += 8;
+        }
+      }
+      // Add 0..2 extra ATTRIBs (without a non-constant ATTDEF slot, possibly sharing tag with a constant ATTDEF).
+      const extraCount = trial === 0 ? 2 : Math.floor(rand() * 3);
+      for (let e = 0; e < extraCount; e++) {
+        const tag = pick(TAGS);
+        // Only add extra for a tag if all non-constant defs of that tag already got a value (so ordinal pairing matches file order).
+        const nc = nonConstByTag.get(tag) ?? [];
+        const already = attribSpecs.filter(a => a.tag === tag).length;
+        if (already < nc.length) continue;
+        attribSpecs.push({ tag, val: `ex_${trial}_${e}`, y: ay, slotDefIndex: -1 });
+        ay += 8;
+      }
+
+      const dxfText = dxf(
+        header,
+        [
+          [0, 'SECTION'], [2, 'BLOCKS'],
+          ...block('SYM', ...defSpecs.map(ds => attdef(ds.tag, ds.defVal, 0, ds.y, ds.constant ? 2 : 0))),
+          ...block('OUT', insert('SYM', 10, 0, attribSpecs.map(a => attrib(a.tag, a.val, 10, a.y)))),
+          [0, 'ENDSEC'],
+        ],
+        [
+          [0, 'SECTION'], [2, 'ENTITIES'],
+          ...insert('SYM', 10, 0, attribSpecs.map(a => attrib(a.tag, a.val, 10, a.y))),
+          ...insert('OUT', 100, 0, []),
+          [0, 'ENDSEC'],
+        ],
+      );
+      const orig = openDxf(dxfText);
+      const wantAll = attribSpecs.map(a => [a.tag, a.val] as [string, string]);
+
+      // A) Unaltered: every stored value survives .f2d, DXF and DWG on both loose and nested copies!
+      for (const [fmt, d] of [['orig', orig], ['f2d', viaF2d(orig)], ['DXF', viaDxf(orig)], ['DWG', await viaDwg(orig)]] as const) {
+        expect(storedPairs(inserts(d.entities, 'SYM')[0]), `trial ${trial} unaltered ${fmt} loose`).toEqual(wantAll);
+        expect(storedPairs(inserts(d.blocks.OUT.entities, 'SYM')[0]), `trial ${trial} unaltered ${fmt} nested`).toEqual(wantAll);
+      }
+
+      // B) Remove 1 field (when at least 1 def exists): via both BATTMAN and BEDIT, only that field's value (if non-constant) may disappear!
+      if (defSpecs.length > 0) {
+        const rmIdx = Math.floor(rand() * defSpecs.length);
+        const wantAfter = attribSpecs
+          .filter(a => a.slotDefIndex !== rmIdx)
+          .map(a => [a.tag, a.val] as [string, string]);
+
+        // BEDIT removal
+        const sess = enterBlockEditorSession(orig, 'SYM')!;
+        const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
+        const beditDoc = saveBlockEditorSession(
+          orig,
+          'SYM',
+          sess.editingEntities.filter(e => e.id !== fieldTexts[rmIdx].id),
+          sess.basePoint,
+          orig.layers,
+          orig.blocks,
+          sess.fields,
+        );
+        // BATTMAN removal
+        const defKey = attributeDefKeys(orig.blocks.SYM.attDefs)[rmIdx].key;
+        const panelDoc = removeAttributeDefFromBlock(orig, 'SYM', defKey);
+
+        for (const [tool, docOut] of [['bedit', beditDoc], ['panel', panelDoc]] as const) {
+          for (const [fmt, d] of [['direct', docOut], ['f2d', viaF2d(docOut)], ['DXF', viaDxf(docOut)], ['DWG', await viaDwg(docOut)]] as const) {
+            expect(storedPairs(inserts(d.entities, 'SYM')[0]), `trial ${trial} ${tool} ${fmt} loose`).toEqual(wantAfter);
+            expect(storedPairs(inserts(d.blocks.OUT.entities, 'SYM')[0]), `trial ${trial} ${tool} ${fmt} nested`).toEqual(wantAfter);
+          }
+        }
+      }
+    }
+  }, 60000);
+
+  it('constant fields on newly placed copies appear in DATAEXTRACTION, live worksheets, PDF CJK check and layout review without writing ATTRIBs to DXF/DWG', async () => {
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'CONST_PART',
+          attdef('PARTNO', '123', 0, 10, 2),
+          attdef('TAG', 'P-CONST', 0, 20, 2),
+          attdef('CJKNOTE', '中文', 0, 30, 2),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [[0, 'SECTION'], [2, 'ENTITIES'], [0, 'ENDSEC']],
+    );
+    const doc = openDxf(text);
+    const placed: InsertEntity = {
+      ...makeBaseProps(doc),
+      id: 'new-const-copy',
+      type: 'insert',
+      blockName: 'CONST_PART',
+      position: { x: 50, y: 50 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: attributeDefaultValues(doc.blocks.CONST_PART.attDefs),
+    };
+    const withCopy: CadDocument = { ...doc, entities: [placed] };
+
+    // 1) DATAEXTRACTION & CSV include constant fields (matching beta.38's {"PARTNO":"123",...})
+    const rows = extractDrawingData(withCopy, ['insert']);
+    expect(JSON.parse(rows[0].attributes)).toEqual({ PARTNO: '123', TAG: 'P-CONST', CJKNOTE: '中文' });
+    expect(dataExtractionToCsv(rows)).toContain('PARTNO');
+    expect(dataExtractionToCsv(rows)).toContain('123');
+
+    // 2) Live Worksheet reads constant fields for both named columns and Label
+    const ws = createLiveWorksheet(withCopy, { x: 0, y: 0 }, { columns: ['Block', 'Label', 'PARTNO'] });
+    expect(ws.cells[1]).toEqual(['CONST_PART', 'P-CONST', '123']);
+
+    // 3) PDF text collectors (CJK + unsupported scripts) see constant attribute text
+    expect(collectPdfCjkTexts([withCopy])).toContain('中文');
+    const withArabic = {
+      ...withCopy,
+      blocks: {
+        ...withCopy.blocks,
+        CONST_PART: {
+          ...withCopy.blocks.CONST_PART,
+          attDefs: [
+            ...(withCopy.blocks.CONST_PART.attDefs ?? []),
+            { tag: 'ETH', prompt: 'ETH', defaultValue: 'ሀለሐ', position: { x: 0, y: 40 }, height: 2.5, constant: true },
+          ],
+        },
+      },
+    };
+    expect(summarizePdfExportSimplifications(withArabic).length).toBeGreaterThan(0);
+
+    // 4) MCP layout review sees that a block with constant fields has labels
+    expect(affectsLayout(doc, withCopy, 'cad_move')).toBe(true);
+
+    // 5) DXF and DWG NEVER write an ATTRIB for a constant field
+    const savedDxf = writeDxf(withCopy);
+    expect(attribCount(savedDxf)).toBe(0);
+    const reopenedDwg = await viaDwg(withCopy);
+    expect(inserts(reopenedDwg.entities, 'CONST_PART')[0].attributes).toBeUndefined();
+    expect(resolveBlockAttributeTexts(inserts(reopenedDwg.entities, 'CONST_PART')[0], reopenedDwg.blocks.CONST_PART).map(t => t.text)).toEqual(['123', 'P-CONST', '中文']);
+  }, 30000);
+
+  it('legacy beta.38 Split Parts .f2d files (attDefs: [] without suppressAttributes) open without new text on loose or nested copies and export no extra DXF attributes', () => {
+    // Reproduces an exact beta.38 Split Parts .f2d: stripBlockText set attDefs: [] (no suppressAttributes)
+    // and deleted attributes on both top-level and nested inserts.
+    const doc = openDxf(dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('INNER_PART', attdef('ID', 'I1', 0, 10)),
+        ...block('OUTER_PART', insert('INNER_PART', 10, 0, [attrib('ID', 'I1', 10, 10)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('OUTER_PART', 0, 0, []),
+        ...insert('INNER_PART', 50, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    ));
+    // Simulate exact beta.38 Split Parts stripBlockText output (attDefs: [], no suppressAttributes, attributes deleted on inserts).
+    const beta38SplitDoc: CadDocument = {
+      ...doc,
+      blocks: {
+        INNER_PART: { ...doc.blocks.INNER_PART, attDefs: [] },
+        OUTER_PART: {
+          ...doc.blocks.OUTER_PART,
+          attDefs: [],
+          entities: doc.blocks.OUTER_PART.entities.map(e => {
+            if (e.type !== 'insert') return e;
+            const c = { ...e };
+            delete c.attributes;
+            return c;
+          }),
+        },
+      },
+      entities: doc.entities.map(e => {
+        if (e.type !== 'insert') return e;
+        const c = { ...e };
+        delete c.attributes;
+        return c;
+      }),
+    };
+    const rawF2d = serializeProject(beta38SplitDoc);
+    expect(rawF2d).not.toContain('suppressAttributes');
+
+    const reopened = deserializeProject(rawF2d);
+    for (const ins of inserts(reopened.entities)) {
+      const texts = resolveInsertEntities(ins, reopened).filter(e => e.type === 'text');
+      expect(texts, `reopened ${ins.blockName} texts`).toHaveLength(0);
+    }
+    const nestedInner = inserts(reopened.blocks.OUTER_PART.entities, 'INNER_PART')[0];
+    expect(resolveBlockAttributeTexts(nestedInner, reopened.blocks.INNER_PART)).toHaveLength(0);
+
+    const exportedDxf = writeDxf(reopened);
+    expect(attribCount(exportedDxf)).toBe(0);
+    expect(exportedDxf).not.toMatch(/\n0\nATTDEF\n/);
+    const afterDxf = openDxf(exportedDxf);
+    for (const ins of inserts(afterDxf.entities)) {
+      expect(resolveInsertEntities(ins, afterDxf).filter(e => e.type === 'text')).toHaveLength(0);
+    }
+  });
+
+  it('legacy beta.38 .f2d with repeated non-constant tags backfills the shared value onto field #2+ (loose, nested, paper) without touching new .f2d files', async () => {
+    const ID2 = attributeKey('ID', 2);
+    const doc = openDxf(dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('ID', 'DEFAULT', 0, 10), attdef('ID', 'DEFAULT', 0, 20)),
+        ...block('OUT', insert('SYM', 10, 0, [attrib('ID', 'AX77', 10, 10), attrib('ID', 'AX77', 10, 20)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('ID', 'AX77', 10, 10), attrib('ID', 'AX77', 10, 20)]),
+        ...insert('OUT', 100, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    ));
+    // Simulate a beta.38 .f2d: no exactAttributes, no attributeTags, only { ID: 'AX77' } stored on loose, nested and paper copies.
+    const stripToBeta38 = (ins: InsertEntity): InsertEntity => {
+      const c = cloneEntity(ins, false);
+      delete c.exactAttributes;
+      delete c.attributeTags;
+      c.attributes = { ID: 'AX77' };
+      c.attributeOverrides = { ID: { position: { x: 10, y: 20 }, height: 2.5, layer: '0' } };
+      return c;
+    };
+    const legacyDoc: CadDocument = {
+      ...doc,
+      entities: doc.entities.map(e => (e.type === 'insert' && e.blockName === 'SYM' ? stripToBeta38(e) : e)),
+      blocks: {
+        ...doc.blocks,
+        OUT: {
+          ...doc.blocks.OUT,
+          entities: doc.blocks.OUT.entities.map(e => (e.type === 'insert' && e.blockName === 'SYM' ? stripToBeta38(e) : e)),
+        },
+      },
+      layouts: (doc.layouts.length > 0 ? doc.layouts : createDefaultLayouts('mm')).map((l, idx) =>
+        idx === 0 ? { ...l, paperEntities: [stripToBeta38({ ...inserts(doc.entities, 'SYM')[0], id: 'paper-sym' })] } : l,
+      ),
+    };
+    // Remove attributeKeyFormat to match an actual beta.38 .f2d file on disk.
+    const parsedLegacy = JSON.parse(serializeProject(legacyDoc));
+    delete parsedLegacy.attributeKeyFormat;
+    const beta38Json = JSON.stringify(parsedLegacy);
+
+    const openedLegacy = deserializeProject(beta38Json, 'legacy.f2d');
+    for (const [fmt, d] of [['opened', openedLegacy], ['f2d', viaF2d(openedLegacy)], ['DXF', viaDxf(openedLegacy)], ['DWG', await viaDwg(openedLegacy)]] as const) {
+      const loose = inserts(d.entities, 'SYM')[0];
+      const nested = inserts(d.blocks.OUT.entities, 'SYM')[0];
+      expect(resolveBlockAttributeTexts(loose, d.blocks.SYM).map(t => t.text), `${fmt} loose`).toEqual(['AX77', 'AX77']);
+      expect(resolveBlockAttributeTexts(nested, d.blocks.SYM).map(t => t.text), `${fmt} nested`).toEqual(['AX77', 'AX77']);
+    }
+    const paperSym = inserts(openedLegacy.layouts[0].paperEntities ?? [], 'SYM')[0];
+    expect(resolveBlockAttributeTexts(paperSym, openedLegacy.blocks.SYM).map(t => t.text)).toEqual(['AX77', 'AX77']);
+
+    // A NEW beta.39 .f2d where field #2 is deliberately empty ('') or deliberately missing must NOT be overwritten with AX77!
+    const deliberateEmpty = {
+      ...legacyDoc,
+      entities: legacyDoc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' ? { ...e, attributes: { ID: 'AX77', [ID2]: '' } } : e,
+      ),
+    };
+    const reopenedEmpty = deserializeProject(serializeProject(deliberateEmpty), 'new-empty.f2d');
+    expect(inserts(reopenedEmpty.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77', [ID2]: '' });
+
+    const deliberateMissing = {
+      ...legacyDoc,
+      entities: legacyDoc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' ? { ...e, exactAttributes: true, attributes: { ID: 'AX77' } } : e,
+      ),
+    };
+    const reopenedMissing = deserializeProject(serializeProject(deliberateMissing), 'new-missing.f2d');
+    expect(inserts(reopenedMissing.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77' });
+
+    const newUnsyncedDesk = deserializeProject(serializeProject(legacyDoc), 'new-desk.f2d');
+    expect(inserts(newUnsyncedDesk.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77' });
+  }, 30000);
 });
 
 describe('attribute dialog texts (user test R1 B3)', () => {

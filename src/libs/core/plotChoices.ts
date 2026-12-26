@@ -14,11 +14,11 @@
  * answer: Whole drawing cuts every part twice and is for one file only, so the dialog always starts on Sheets only.
  * When the sheet's settings were changed elsewhere (Page Setup, Publish PDF, Undo), the sheet wins.
  */
-import type { LayoutConfig } from './types';
+import type { LayoutConfig, PlotAreaChoice } from './types';
 
 /** The page choices the PDF dialog shows. */
 export const PLOT_CHOICE_FIELDS = [
-  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'autoDarkenLightColors', 'showTitleBlock', 'title', 'autoTitle',
+  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'plotStyleName', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'title', 'autoTitle',
   'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tiledPrint', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
 type ChoiceField = (typeof PLOT_CHOICE_FIELDS)[number];
@@ -28,6 +28,8 @@ export interface PlotChoices {
   fields: PlotChoiceFields;
   /** The scale as typed ("1:50"). */
   scaleText: string;
+  /** Transient plot area choice within the open tab (never carried across closed/reopened files). */
+  plotArea?: PlotAreaChoice;
 }
 
 /** The tab the dialog belongs to. */
@@ -131,7 +133,11 @@ export class PlotChoiceMemory {
       .sort((a, b) => b.at - a.at);
     for (const e of closed) {
       const m = find(e);
-      if (m) return usable(m) ? { choices: m.choices, from: 'file', fileName: e.tab.fileName } : null;
+      if (m) {
+        if (!usable(m)) return null;
+        const { plotArea: _dropArea, ...rest } = m.choices;
+        return { choices: rest, from: 'file', fileName: e.tab.fileName };
+      }
     }
     return null;
   }
@@ -146,7 +152,7 @@ export class PlotChoiceMemory {
       .sort((a, b) => b.at - a.at)[0]?.modelTitleBlock;
   }
 
-  setModelTitleBlock(tab: PlotTabRef, on: boolean): void {
+  setModelTitleBlock(tab: PlotTabRef, on: boolean | undefined): void {
     this.entry(tab).modelTitleBlock = on;
   }
 
@@ -170,7 +176,7 @@ export interface PlotMemoryHandle {
   remember(sheet: LayoutConfig, choices: PlotChoices): void;
   forget(sheet: LayoutConfig): void;
   modelTitleBlock(): boolean | undefined;
-  setModelTitleBlock(on: boolean): void;
+  setModelTitleBlock(on: boolean | undefined): void;
 }
 
 export function bindPlotMemory(memory: PlotChoiceMemory, tab: PlotTabRef): PlotMemoryHandle {
