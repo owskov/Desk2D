@@ -4970,6 +4970,7 @@
   "param::the object": "obiekt",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "Obiekt znajduje się na ukrytej lub zamrożonej warstwie („{layer}”).",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "Obiekt znajduje się na zablokowanej warstwie „{layer}”. Najpierw odblokuj warstwę.",
+  "param::Objects kept in place by Fix: {n}.": "Liczba obiektów unieruchomionych przez wiązanie: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "Obiekt pozostał na miejscu: jest zablokowany wiązaniem Ustal.",
   "param::the objects that can still move (light blue)": "obiekty nadal swobodne (jasnoniebieskie)",
   "param::the over-defined objects (red)": "obiekty przewymiarowane (czerwone)",

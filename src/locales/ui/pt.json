@@ -4970,6 +4970,7 @@
   "param::the object": "o objeto",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "O objeto está em uma camada oculta ou congelada (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "O objeto está na camada bloqueada \"{layer}\". Desbloqueie a camada primeiro.",
+  "param::Objects kept in place by Fix: {n}.": "Objetos mantidos no lugar pela fixação: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "O objeto foi mantido no lugar: ele está travado com Fixo.",
   "param::the objects that can still move (light blue)": "os objetos que ainda podem se mover (azul claro)",
   "param::the over-defined objects (red)": "os objetos sobredefinidos (vermelho)",

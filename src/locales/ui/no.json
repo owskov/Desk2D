@@ -4970,6 +4970,7 @@
   "param::the object": "objektet",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "Objektet ligger på et skjult eller frosset lag (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "Objektet ligger på det låste laget \"{layer}\". Lås opp laget først.",
+  "param::Objects kept in place by Fix: {n}.": "Objekter holdt på plass av Lås: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "Objektet ble holdt på plass: det er låst med Fast (Fix).",
   "param::the objects that can still move (light blue)": "objektene som fortsatt kan flyttes (lyseblå)",
   "param::the over-defined objects (red)": "de overdefinerte objektene (rød)",

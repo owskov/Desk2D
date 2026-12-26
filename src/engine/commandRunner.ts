@@ -227,6 +227,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
+  movesPinnedPoint,
   measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
@@ -2074,6 +2075,38 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     default:
       return false;
   }
+}
+
+/**
+ * Filter before changing dimension frames, arc ends, axis/size rules or connected wires. The final Fix
+ * guard cannot undo those side effects by restoring the source geometry alone. A pin allows a turn about
+ * the pinned point. With mixed anchors keep the frame and let associative sync update the free end.
+ */
+function movableSelection(
+  doc: CadDocument, selected: Set<string>, transform: (e: CadEntity) => CadEntity,
+): { ids: Set<string>; logs: string[] } {
+  const fixes = doc.constraints?.filter(c => c.kind === 'fix');
+  if (!fixes?.length) return { ids: selected, logs: [] };
+  const stationary = new Set<string>();
+  const pinned = new Set<string>();
+  for (const c of fixes) {
+    for (const id of c.entityIds) (isWholeEntityFix(c) || !selected.has(id) ? stationary : pinned).add(id);
+  }
+  if (pinned.size) {
+    for (const e of doc.entities) {
+      if (pinned.has(e.id) && movesPinnedPoint(fixes, transform(e), undefined, { entity: e, constraints: fixes })) {
+        stationary.add(e.id);
+      }
+    }
+  }
+  const ids = new Set(selected);
+  for (const id of stationary) ids.delete(id);
+  for (const e of doc.entities) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && stationary.has(ref.entityId))) ids.delete(e.id);
+  }
+  const n = selected.size - ids.size;
+  return { ids, logs: n ? [paramMsg('fixedCount', { n })] : [] };
 }
 
 /** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
@@ -10639,13 +10672,15 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   if (eraseSource) {
-    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    const move = movableSelection(doc, ids, e => mirrorEntity(e, p1, p2));
+    const count = doc.entities.reduce((n, e) => n + (move.ids.has(e.id) ? 1 : 0), 0);
+    if (!count && move.logs.length) return { nextState: null, logs: move.logs };
     return {
       nextState: null,
-      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      docPatch: (d) => mirrorSelection(d, move.ids, p1, p2).doc,
       pushUndo: true,
       selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, move.ids, p1, p2).logs, ...move.logs],
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
