@@ -138,7 +138,9 @@ describe('Laser Clean leftovers after Apply to Drawing', () => {
         ],
       }),
     );
-    const r = cleanDocumentForLaser(doc, profileById('standard'));
+    // Duplicates off, so the overlap is left (with it on, the two lines are cut once).
+    const keepOverlaps = { overrides: { duplicates: false } };
+    const r = cleanDocumentForLaser(doc, profileById('standard'), keepOverlaps);
     expect(r.openContours).toBeGreaterThanOrEqual(1);
     expect(r.overlaps).toBe(1);
     expect(r.leftovers.overlapping).toHaveLength(2);
@@ -152,8 +154,12 @@ describe('Laser Clean leftovers after Apply to Drawing', () => {
     const lines = plan.overlapIds.map((id) => byId.get(id)!);
     expect(lines.every((e) => e.type === 'line' && e.p1.y === 25)).toBe(true);
     // Every leftover object really is in the drawing that Apply produced: re-analysing it finds the same.
-    const again = cleanDocumentForLaser(applied, profileById('standard'));
+    const again = cleanDocumentForLaser(applied, profileById('standard'), keepOverlaps);
     expect([again.openContours, again.overlaps]).toEqual([r.openContours, r.overlaps]);
+    // Duplicates on: nothing is cut twice, and the U is still the one open contour.
+    const once = cleanDocumentForLaser(doc, profileById('standard'));
+    expect(once.overlaps).toBe(0);
+    expect(once.openContours).toBe(2);
   });
 
   it('selects exploded block children by the id Apply gives them', () => {
