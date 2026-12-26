@@ -40,6 +40,33 @@ export default {
           return `Up: ${seen.join(' → ')}; Down: ${back.join(' → ')}; Enter ran CIRCLE`;
         });
 
+      await recordStep('Up on a half-typed name goes to the history; Escape closes the list first',
+        'Command line > REGEN, ZOOM E > type CIR (suggestion list opens) > Up x2 > Down x2 > Down > Escape x2',
+        'Up shows ZOOM then REGEN with the list hidden; Down brings CIR and the list back; Down moves in the list; Escape keeps CIR, then clears', async () => {
+          for (const input of ['REGEN', 'ZOOM', 'E']) await submitCli(page, input);
+          const list = page.locator('.cli-autocomplete');
+          await cli.click();
+          await page.keyboard.type('CIR');
+          await list.waitFor({ state: 'visible', timeout: 3000 });
+          const seen = [];
+          for (let i = 0; i < 2; i++) { await key('ArrowUp'); seen.push(await cli.inputValue()); }
+          assert(JSON.stringify(seen) === JSON.stringify(['ZOOM', 'REGEN']), `Up on CIR must walk ZOOM, REGEN: ${JSON.stringify(seen)}`);
+          assert(!(await list.isVisible()), 'The suggestion list must hide while an earlier command is shown');
+          const back = [];
+          for (let i = 0; i < 2; i++) { await key('ArrowDown'); back.push(await cli.inputValue()); }
+          assert(JSON.stringify(back) === JSON.stringify(['ZOOM', 'CIR']), `Down must come back to CIR: ${JSON.stringify(back)}`);
+          await list.waitFor({ state: 'visible', timeout: 3000 });
+          await key('ArrowDown');
+          assert((await list.locator('.cli-auto-item.active').count()) === 1, 'Down on CIR must move into the suggestion list');
+          await key('ArrowUp');
+          assert((await list.locator('.cli-auto-item.active').count()) === 1 && (await cli.inputValue()) === 'CIR', 'Up inside the list stays in the list');
+          await key('Escape');
+          assert((await cli.inputValue()) === 'CIR' && !(await list.isVisible()), `First Escape closes the list and keeps CIR, got "${await cli.inputValue()}"`);
+          await key('Escape');
+          assert((await cli.inputValue()) === '', `Second Escape clears the line, got "${await cli.inputValue()}"`);
+          return `Up on CIR: ${seen.join(' → ')}; Down: ${back.join(' → ')}; list keys and two-step Escape OK`;
+        });
+
       await recordStep('Up in dynamic input stays in the field', 'LINE > click start > type 40 in the cursor field > Up',
         'The cursor field keeps 40 and the command line stays empty', async () => {
           await submitCli(page, 'ZOOM'); await submitCli(page, 'W'); await submitCli(page, '-50,-50'); await submitCli(page, '300,200');
