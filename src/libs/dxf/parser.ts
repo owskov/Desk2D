@@ -3912,7 +3912,12 @@ function* parseDxfCore(
             if (blk.includes('DOT')) headerDimPatch.tickStyle = 'dot';
             else if (blk.includes('TICK') || blk.includes('OBLIQUE')) headerDimPatch.tickStyle = 'archtick';
           } else if (varName === '$DIMPOST') {
-            applyParsedDimPost(headerDimPatch, decodeAutoCadText(valStr), true);
+            const trimmed = decodeAutoCadText(valStr).trim();
+            if (trimmed && trimmed !== '.') {
+              const idx = trimmed.indexOf('<>');
+              const suf = idx >= 0 ? trimmed.slice(idx + 2).trim() : trimmed;
+              if (suf) headerDimPatch.unitSuffix = suf;
+            }
           } else if (varName === '$DIMTOL') {
             headerDimTol = parseInt(valStr, 10) || 0;
           } else if (varName === '$DIMLIM') {

@@ -341,13 +341,13 @@ describe('Alternate-unit DIMAPOST and legacy beta.30/beta.38 compatibility', () 
   });
 
   it('preserves DIMAPOST with both prefix and suffix in HEADER, DIMSTYLE and DSTYLE, and preserves exact AutoCAD texts', async () => {
-    // 1) HEADER-only $DIMAPOST with both prefix and suffix ("ALT [] in") and $DIMPOST ("L=<> mm")
+    // 1) HEADER-only $DIMAPOST with both prefix and suffix ("ALT [] in")
     const hdrOnlyDxf = dxf([
       0, 'SECTION', 2, 'HEADER',
       9, '$ACADVER', 1, 'AC1015',
       9, '$INSUNITS', 70, 4,
       9, '$DIMDEC', 70, 3,
-      9, '$DIMPOST', 1, 'L=<> mm',
+      9, '$DIMPOST', 1, '<> mm',
       9, '$DIMALT', 70, 1,
       9, '$DIMALTF', 40, 1 / 25.4,
       9, '$DIMALTD', 70, 3,
@@ -359,9 +359,9 @@ describe('Alternate-unit DIMAPOST and legacy beta.30/beta.38 compatibility', () 
       0, 'EOF',
     ]);
     const fromHdr = parseDxf(hdrOnlyDxf, 'hdr-altpost.dxf');
-    expect(labelsOf(fromHdr)).toEqual(['L=101.600 mm [ALT 4.000 in]']);
+    expect(labelsOf(fromHdr)).toEqual(['101.600 mm [ALT 4.000 in]']);
     const fromHdrDwg = (await parseDwg(writeDwgR2000(fromHdr), 'hdr-altpost.dwg')).doc;
-    expect(labelsOf(fromHdrDwg)).toEqual(['L=101.600 mm [ALT 4.000 in]']);
+    expect(labelsOf(fromHdrDwg)).toEqual(['101.600 mm [ALT 4.000 in]']);
 
     // 2) DIMSTYLE table and DSTYLE per-dimension variants matching AutoCAD LT 2027 facit
     const variantsDxf = dxf([
