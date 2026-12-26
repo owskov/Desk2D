@@ -161,6 +161,19 @@ async function startBlankViaRibbon(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/**
+ * nybegynder-emne-02: a new user starts on a blank sheet. A check that needs the sample floor plan chooses it the way a
+ * user does: the Architectural Floor Plan chip in the first-run Quick setup (one click, it starts at once).
+ */
+async function startSampleViaQuickSetup(page) {
+  const setup = page.locator('.quick-setup');
+  await setup.waitFor({ timeout: 8000 });
+  await setup.getByTestId('welcome-template-floorplan').click();
+  await setup.waitFor({ state: 'detached', timeout: 8000 });
+  await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > 0, null, { timeout: 8000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
 async function getActiveDoc(page) {
   const raw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
   return JSON.parse(raw).document;
@@ -2445,6 +2458,7 @@ export async function runCadWorkflowsSuite({
         evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
+      startSampleViaQuickSetup,
       getActiveDoc,
       worldToPagePoint,
       waitForMeasuredCanvas,

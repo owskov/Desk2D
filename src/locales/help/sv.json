@@ -95,7 +95,8 @@
         "Använd Illustrator → Laser Studio (Verktyg → Illustrator → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
         "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall.",
         "Väljer du en annan startritning i Start → Välkommen och klickar på Spara inställningar, erbjuder resultatfältet Ny ritning nu. Den öppnas i en ny flik; ritningen du har öppen förblir som den är, även med osparat arbete.",
-        "För en laserfil av en detalj: använd Utdata › Detaljer, laser & nästling › Laserfil (DXF). Skulle filen också få mått eller arken med texten på dem frågar den först: Lämna dem utanför (även Enter) ger en fil med bara detaljen, Behåll dem sparar allt. Din ritning förblir som den är. Efter Exportera DXF säger resultatfältet samma sak och erbjuder Spara utan dem."
+        "För en laserfil av en detalj: använd Utdata › Detaljer, laser & nästling › Laserfil (DXF). Skulle filen också få mått eller arken med texten på dem frågar den först: Lämna dem utanför (även Enter) ger en fil med bara detaljen, Behåll dem sparar allt. Din ritning förblir som den är. Efter Exportera DXF säger resultatfältet samma sak och erbjuder Spara utan dem.",
+        "Första gången är Tom metrisk (mm) vald i Snabbinställning, så du börjar på ett tomt ark. Exempelplanritningen är ett klick bort under Exempelritningar: Arkitekturplanritning (mm). En startritning du har valt tidigare förblir som den är."
       ]
     },
     "navigation-zoom-pan": {
