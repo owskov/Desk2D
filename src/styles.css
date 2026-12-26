@@ -1016,6 +1016,7 @@ body {
 }
 /* An unused Recently used slot: a faint empty frame, so the room reads as places to fill, not as a gap (User Test r2). */
 .quick-band-slot {
+  contain: size layout style;
   flex: none;
   width: var(--quick-band-btn);
   height: var(--quick-band-btn);
@@ -1045,6 +1046,10 @@ body {
   background: transparent;
   color: var(--text-main);
   cursor: pointer;
+  /* Fixed size, so the browser need not lay the buttons out again each time the app updates (e.g. the cursor
+     position in the status bar while the mouse moves): measured 5-11 % less main-thread time for mouse movement
+     at 1366 x 768. No paint containment, so the focus ring outside the button still shows. */
+  contain: size layout style;
 }
 .quick-band-btn:hover {
   background: var(--bg-hover);
