@@ -1086,6 +1086,8 @@ export interface LayerSymbologyOverride {
 
 export interface XrefEntity extends BaseEntity {
   type: 'xref';
+  /** Unit conversion already included in the host's file patterns. Exclude it from block dash scaling on bind. */
+  linetypeUnitFactor?: number;
   name: string;
   fileName: string;
   /** Path mode & optional relative/resolved paths (FR-029) */

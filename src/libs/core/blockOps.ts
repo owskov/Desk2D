@@ -57,6 +57,7 @@ import {
   xrefHasOwnLayers,
 } from './xrefLayers';
 import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
+import { entityLinetypeFactor } from './linetypeScale';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1333,6 +1334,7 @@ function collectSnapshotEntities(
   entities: readonly CadEntity[],
   refDoc: CadDocument,
   nestedLayers: Layer[],
+  keepBlockScale: boolean,
   depth = 0,
 ): CadEntity[] {
   if (depth > 8) return [];
@@ -1344,7 +1346,7 @@ function collectSnapshotEntities(
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, keepBlockScale, depth + 1));
     } else if (e.type === 'xref') {
       if (!e.loaded || !isEntityVisible(e, refDoc)) continue;
       const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
@@ -1362,18 +1364,22 @@ function collectSnapshotEntities(
           return layer === ch.layer ? ch : { ...ch, layer };
         });
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, keepBlockScale, depth + 1));
     } else if (e.visible !== false) {
       // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
-      out.push(cloneEntity(e, true));
+      const copy = cloneEntity(e, true);
+      // The resolved block's scale is transient. Preserve it before the snapshot loses the insert hierarchy.
+      if (keepBlockScale) copy.ltscale = entityLinetypeFactor(e, refDoc.settings);
+      out.push(copy);
     }
   }
   return out;
 }
 
-function snapshotRefDocument(refDoc: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
+function snapshotRefDocument(refDoc: CadDocument, host: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
   const nested: Layer[] = [];
-  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, 0);
+  const keepBlockScale = refDoc.settings.units !== host.settings.units && refDoc.settings.linetypeUnits === 'drawing';
+  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, keepBlockScale);
   return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 
@@ -1454,7 +1460,7 @@ export function createXrefFromDocument(
     rotation,
     opacity: 0.75,
     loaded: true,
-    ...snapshotRefDocument(refDoc),
+    ...snapshotRefDocument(refDoc, hostDoc),
   };
 }
 
@@ -1476,6 +1482,10 @@ export function createXrefWithLinetypes(
   const plan = planPasteLinetypes(
     clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
   );
+  if (hostDoc.settings.linetypeUnits === 'drawing' && hostDoc.settings.units !== refDoc.settings.units &&
+      Number.isFinite(scale) && scale > 0 && scale !== 1) {
+    attached.linetypeUnitFactor = scale;
+  }
   const f = plan.ltscaleFactor;
   const scaled = f !== 1 && Number.isFinite(f) && f > 0
     ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
@@ -1551,6 +1561,9 @@ export function bindXrefIntoDocument(
   const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
 
+  // Unlike an Xref, an INSERT scales file dashes with its geometry. Only the user's scale should do that.
+  const unitFactor = xref.linetypeUnitFactor;
+  const adjustDashes = doc.settings.linetypeUnits === 'drawing' && unitFactor !== undefined && Number.isFinite(unitFactor) && unitFactor > 0;
   const boundEntities = xref.entities.map((child) => {
     const wanted = mapLayerName(child.layer);
     const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
@@ -1576,6 +1589,7 @@ export function bindXrefIntoDocument(
     }
     return mapLinetype({
       ...cloneEntity(child, true),
+      ...(adjustDashes ? { ltscale: (child.ltscale > 0 ? child.ltscale : 1) / unitFactor } : {}),
       layer: mappedLayer,
     }) as CadEntity;
   });
@@ -1671,7 +1685,7 @@ export function reloadXrefEntity(
   // (`x|A`) are kept, as VISRETAIN 1 does; an Xref with `visRetain: false` takes the file's layers as they are.
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
-  const fresh = snapshotRefDocument(freshRefDoc);
+  const fresh = snapshotRefDocument(freshRefDoc, doc);
   const next = mapXrefs(doc, (e) => {
     if (!ids.has(e.id)) return e;
     const { layerOverrides: _ov, ...rest } = cloneEntity(e);

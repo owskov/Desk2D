@@ -124,7 +124,8 @@ describe('scalePayloadForUnits: same real size for every kind of object', () => 
     expect(text.rotation).toBe(0.5);
     expect(hatch.scale).toBeCloseTo(2 / 25.4, 14);
     expect(hatch.angle).toBe(45);
-    expect(line.ltscale).toBeCloseTo(f, 14);
+    expect(line.ltscale).toBe(1);
+    expect(ins.ltscale).toBe(1);
     // Insert: moves, keeps its own scale (the definition is converted), attributes keep their values.
     expect(ins.position.x).toBeCloseTo(10, 12);
     expect(ins.scaleX).toBe(2);
