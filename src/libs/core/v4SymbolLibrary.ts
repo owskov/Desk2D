@@ -1,3 +1,5 @@
+import { tradeSymbols } from './tradeSymbols';
+import { tUi, type AppLanguage } from './i18n';
 import { Point2D, pt } from '@geom/index';
 import type {
   BlockConnectionPin,
@@ -50,7 +52,7 @@ const MM_SCHEMATIC_SYMBOL_IDS = new Set(['PLUMB-VALVE-GATE', 'PLUMB-PUMP']);
 /** Resolve the real-world unit a built-in symbol is drawn in. */
 export function resolveSymbolNativeUnit(id: string, category: ExpandedSymbolCategory): CadUnit | undefined {
   if (CM_PLAN_SYMBOL_IDS.has(id)) return 'cm';
-  if (MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
+  if (id.startsWith('PIPE-') || MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
   switch (category) {
     case 'Architectural':
     case 'Interior':
@@ -212,6 +214,7 @@ function pin(id: string, name: string, x: number, y: number, direction: BlockCon
 }
 
 const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
+  ...tradeSymbols,
   // --- INTERIOR & FURNITURE (9; SOFA-3SEAT and DESK-CHAIR are canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('FURN-ARMCHAIR', 'Interior', 'Armchair (85×85)', ['chair', 'living'], 'Lounge armchair plan', [
     rectEnt('ARM', 1, 0, 0, 85, 85),
@@ -497,12 +500,12 @@ const BASE_SYMBOL_META_OVERRIDES: Partial<
   'SINK-BASIN': { category: 'Plumbing', extraTags: ['sink', 'basin', 'lavatory', 'vanity', 'bath', 'plumbing'] },
   'DESK-CHAIR': { category: 'Interior', extraTags: ['desk', 'chair', 'office', 'workstation', 'furniture', 'interior'] },
   'SOFA-3SEAT': { category: 'Interior', extraTags: ['sofa', 'couch', 'living', 'lounge', 'furniture', 'interior'] },
-  'WELD-FILLET': { extraTags: ['weld', 'fillet', 'iso', 'aws', 'callout'] },
+  'WELD-FILLET': { extraTags: ['weld', 'welding', 'fillet', '2553', 'callout'] },
   'GROUND-EARTH': { extraTags: ['ground', 'earth', 'pe', 'protective', 'iec', 'ieee', 'schematic'] },
 };
 
 /**
- * FR-028: Full unified deduplicated searchable symbol library (56 built-in vector symbols).
+ * FR-028: Full unified deduplicated searchable symbol library.
  * Parametric ISO/DIN M3–M24 fasteners, holes, and involute spur gears are provided
  * separately from `standardParts.ts` (`STDPART`) so Symbol Library never presents an
  * incomplete static fastener subset.
@@ -596,6 +599,7 @@ export function searchSymbolLibrary(
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
   /** My Blocks kept on this computer (shown in every drawing), already as library items. */
   extraItems?: readonly ExpandedSymbolItem[],
+  language: AppLanguage = 'en',
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -632,7 +636,12 @@ export function searchSymbolLibrary(
       scored.push({ item, score: 0, order });
       return;
     }
-    const primary = [item.name, item.id, ...item.tags].join(' ').toLowerCase();
+    const family = item.id === 'PLUMB-PUMP' ? 'PIPE' : item.id.split('-')[0];
+    const localized = item.category !== 'Custom' && ['PIPE', 'WELD', 'FIRE', 'EXIT'].includes(family)
+      ? [tUi('symbol::' + item.name, language), tUi('symbolSearch::' + family, language),
+         tUi('symbolSearch::' + item.id, language, '')]
+      : [];
+    const primary = [item.name, item.id, ...item.tags, ...localized].join(' ').toLowerCase();
     const secondary = `${item.category} ${item.description}`.toLowerCase();
     let score = 0;
     for (const tok of tokens) {

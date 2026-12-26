@@ -4385,6 +4385,7 @@ export const App: React.FC = () => {
       scale: number,
       rotDeg: number,
       workflowId?: UsageWorkflowId,
+      weldValues?: Record<string, string>,
     ) => {
       if (doc.activeSpace !== 'model') {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
@@ -4445,6 +4446,15 @@ export const App: React.FC = () => {
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
+        if (weldValues) {
+          // A variant has its own definition. Keep the current rotation, mirror and scale,
+          // and attach the dimensions to each new INSERT, never to an earlier copy.
+          setActiveCommand({
+            ...switchPlaceBlockSymbol(cur, blockKey, cur.numbers?.[0] ?? scale, pendingDef, rotDeg, cur.numbers?.[1]),
+            fromSymbolLibrary: true, blockValues: { ask: false, values: weldValues },
+          });
+          return;
+        }
         // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
         setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
@@ -14525,6 +14535,12 @@ export const App: React.FC = () => {
             onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
               else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+            }}
+            weldValues={activeCommand?.blockValues?.values}
+            onWeldChange={(block, values) => {
+              if (placingSymbol && activeCommand?.name === 'PLACEBLOCK') {
+                handleStartPlaceSymbol(block, placingSymbol.label, 1, activeCommand.numbers?.[2] ?? 0, 'palettes', values);
+              }
             }}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
