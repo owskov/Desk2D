@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NumberInput } from './NumberInput';
+import { CommitNumberInput, NumberInput } from './NumberInput';
 import {
   BlockDefinition,
   CadDocument,
   CadUnit,
   createId,
+  computeBlockLocalBounds,
+  getAllBuiltInSymbols,
   describeSymbolSize,
   ExpandedSymbolCategory,
   ExpandedSymbolItem,
@@ -124,6 +126,7 @@ export interface SymbolLibraryBrowserProps {
   onDoneActive?: () => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
+  activeScale?: number;
   /**
    * Size % changed while a symbol is on the cursor: `scale` = the absolute stamp scale for the new size
    * (replaces a typed S scale too); `ratio` only when the symbol is not a library tile.
@@ -177,6 +180,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   onOpenStandardParts,
   onSaveFolder,
   activeBlockName,
+  activeScale,
   onActiveSizeChange,
   onDoneActive,
   previewRotationDeg = 0,
@@ -227,6 +231,12 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     if (autoFocusSearch) searchRef.current?.focus();
   }, [autoFocusSearch]);
 
+  useEffect(() => {
+    const current = placedUnitScaleRef.current;
+    if (activeScale && current && current.blockName === activeBlockName) {
+      setSizePct(Number((100 * activeScale / symbolUnitScale(current.nativeUnit, units)).toPrecision(8)));
+    }
+  }, [activeScale, activeBlockName, units]);
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
@@ -246,7 +256,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
-    const size = describeSymbolSize(item, units, sizeFactor);
+    const size = describeSymbolSize(item, units, activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor);
     return {
       id: item.id,
       title: symbolTitle(item),
@@ -278,7 +288,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang, activeBlockName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -344,8 +354,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   };
 
   const place = (t: Tile) => {
+    const resetSize = placedUnitScaleRef.current && placedUnitScaleRef.current.blockName !== t.block.name;
     placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
-    const scale = Number((symbolUnitScale(t.nativeUnit, units) * sizeFactor).toPrecision(10));
+    if (resetSize) setSizePct(100);
+    const scale = Number((symbolUnitScale(t.nativeUnit, units) * (resetSize ? 1 : sizeFactor)).toPrecision(10));
     try {
       setRecent(recordRecentSymbolIds([t.id]));
     } catch {
@@ -530,6 +542,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
               setSizePct(next);
             }}
           >
+            {![50,75,100,125,150,200].includes(sizePct) && <option value={sizePct}>{Number(sizePct.toFixed(3))}%</option>}
             {[50, 75, 100, 125, 150, 200].map((p) => (
               <option key={p} value={p}>
                 {p === 100 ? tr('100% (real size)') : `${p}%`}
@@ -758,7 +771,7 @@ export interface SymbolPalettePanelProps {
   doc: CadDocument;
   /** Active PLACEBLOCK info (null when not placing) */
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
-  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; flipped: boolean } | null;
+  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
@@ -773,7 +786,7 @@ export interface SymbolPalettePanelProps {
 
 const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title: string }> = [
   { cmd: 'WALLOPENING', label: 'Wall Opening', title: 'Click placed doors/windows to cut their opening in the wall (WALLOPENING)' },
-  { cmd: 'ROOMTAG', label: 'Room Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
+  { cmd: 'ROOMTAG', label: 'Room Area Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
   { cmd: 'WIRECONNECT', label: 'Connect Wire', title: 'Click two pin ends of Electrical symbols to draw a numbered wire (WIRECONNECT)' },
   { cmd: 'WIREREPORT', label: 'Wire List', title: 'Wire list with CSV download — place it as a table on the drawing (WIREREPORT)' },
 ];
@@ -793,6 +806,15 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onRunCommand,
 }) => {
   const { tr, lang } = useUiI18n();
+  const symbol = placing?.sourceName;
+  const door = useMemo(() => {
+    if (symbol !== 'DOOR-SINGLE-90' && symbol !== 'DOOR-DOUBLE-180') return null;
+    const block = getAllBuiltInSymbols().find(item => item.id === symbol)?.block;
+    if (!block) return null;
+    const bounds = computeBlockLocalBounds(block);
+    // The jambs extend beyond the leaf on both sides by the same amount.
+    return { leaf: bounds.minX + bounds.maxX, opening: bounds.width };
+  }, [symbol]);
   return ((
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
@@ -809,6 +831,25 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
             {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
+          {door && placing.scale && onActiveSizeChange && (
+            <div className="symbol-door-sizes" key={symbol}>
+              {(['leaf', 'opening'] as const).map(kind => (
+                <label key={kind}>
+                  {kind === 'leaf' ? tr('Door width') : tr('Opening width')} ({doc.settings.units})
+                  <CommitNumberInput
+                    cancelOnEscape
+                    data-testid={`door-${kind}-width`}
+                    value={Number((door[kind] * placing.scale!).toFixed(6))}
+                    min={0.000001}
+                    step="any"
+                    onCommit={width => {
+                      if (width && width > 0) onActiveSizeChange({ scale: width / door[kind] });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
           <div className="symbol-palette-actions">
             <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>
               ⟲ 90° <kbd>R</kbd>
@@ -834,6 +875,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         docked
         autoFocusSearch
         activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
+        activeScale={placing?.scale}
         previewRotationDeg={0}
         onPlaceSymbol={onPlaceSymbol}
         onActiveSizeChange={onActiveSizeChange}

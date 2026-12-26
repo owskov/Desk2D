@@ -8,11 +8,11 @@
  * colour and linetype, and is never cut. "Left out" is named with count and layer in Nesting Studio before export.
  *
  * A  Sign 120 × 60 (layer 0) with Ø6 holes at (10,30) and (110,30). A closed frame 90 × 40 and the texts DESK2D and
- *    SK-450 on layer GRAVYR (the name does not say cut or engrave). Nesting Studio asks about layer GRAVYR and does
+ *    SK-450 on layer SKYLT (the name does not say cut or engrave). Nesting Studio asks about layer SKYLT and does
  *    not cut it before the user has chosen.
  *    - "Engrave, do not cut": cut = outline + 2 holes (2H, net 7200 − 18π = 7143.45 mm²); marking = frame + 2 texts
- *      on GRAVYR.
- *    - "Cut": the frame is a 3rd hole (3H); the 2 texts are left out ("2 texts on layer GRAVYR"), never on a
+ *      on SKYLT.
+ *    - "Cut": the frame is a 3rd hole (3H); the 2 texts are left out ("2 texts on layer SKYLT"), never on a
  *      cutting layer.
  * A2 The same sign at x = 150 with the frame and texts on layer ENGRAVE: marking without a question (2H, 7143.45).
  * B  Bend part 200 × 100 (layer 0) with a Ø10 hole; bend lines x = 360 and x = 440 edge to edge and the note
@@ -51,7 +51,7 @@ function sign(x, layer) {
 
 export const NEST_MARKING_EXPECT = {
   parts: [
-    { key: 'A', w: 120, h: 60, holes: 2, holesIfCut: 3, net: 7143.45, mark: { layer: 'GRAVYR', closed: 1, texts: 2 }, ask: 'GRAVYR' },
+    { key: 'A', w: 120, h: 60, holes: 2, holesIfCut: 3, net: 7143.45, mark: { layer: 'SKYLT', closed: 1, texts: 2 }, ask: 'SKYLT' },
     { key: 'A2', w: 120, h: 60, holes: 2, net: 7143.45, mark: { layer: 'ENGRAVE', closed: 1, texts: 2 } },
     { key: 'B', w: 200, h: 100, holes: 1, net: 19921.46, mark: { layer: 'BEND', lines: 2, texts: 1 }, left: [{ layer: 'NOTES', texts: 1 }] },
     { key: 'C', w: 150, h: 80, holes: 2, net: 11371.68, left: [{ layer: 'CENTER', lines: 2 }, { layer: 'DIM', other: 1 }] },
@@ -59,8 +59,8 @@ export const NEST_MARKING_EXPECT = {
     { key: 'E', w: 120, h: 80, holes: 2, net: 9197.88, cutLayers: ['CUT_OUTER', 'CUT_INNER'] },
   ],
   /** Layers Nesting Studio asks about (closed shapes inside a part, on a layer whose name says neither cut nor mark). */
-  ask: ['GRAVYR'],
-  /** Marking objects per placed set when GRAVYR is engraved: A 1+2, A2 1+2, B 2+1. */
+  ask: ['SKYLT'],
+  /** Marking objects per placed set when SKYLT is engraved: A 1+2, A2 1+2, B 2+1. */
   marks: { closed: 2, lines: 2, texts: 5 },
   /** Left out per set: B 1 text (NOTES), C 2 lines (CENTER) + 1 dimension (DIM), D 1 line + 1 text (0). */
   leftOut: { texts: 2, lines: 3, other: 1 },
@@ -68,7 +68,7 @@ export const NEST_MARKING_EXPECT = {
 
 export function nestMarkingDrawing() {
   const entities = [
-    ...sign(0, 'GRAVYR'),
+    ...sign(0, 'SKYLT'),
     ...sign(150, 'ENGRAVE'),
     // B · bend part
     rect('0', 300, 0, 200, 100),
@@ -95,7 +95,7 @@ export function nestMarkingDrawing() {
     circle('CUT_INNER', [990, 40], 8),
   ];
   const layers = [
-    { name: 'GRAVYR', color: 3 },
+    { name: 'SKYLT', color: 3 },
     { name: 'ENGRAVE', color: 5 },
     { name: 'BEND', color: 1, ltype: 'DASHED' },
     { name: 'NOTES', color: 2 },

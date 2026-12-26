@@ -137,7 +137,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
-  { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
+  { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE', 'DWGUNITS'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'PDMODE', aliases: [], label: 'Point Style Number', category: 'settings', description: 'Type the point style number (0 dot, 2 +, 3 X, 34 circle with +), the same number as in Units & Styles' },
   { name: 'PDSIZE', aliases: [], label: 'Point Size', category: 'settings', description: 'Type the point size: 0 = 5% of the view, negative = percent of the view, positive = drawing units' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
@@ -362,7 +362,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GCODEOUT', aliases: ['GCODE', 'CAM'], label: 'CNC / CAM Studio', category: 'file', description: 'CNC step 4 — last: guided CNC / CAM Studio (clean → dog-bones → kerf → G-code); simulate and export router G-code with G2/G3 arcs, passes, feed/spindle and holding tabs (FR-040)' },
   { name: 'CUTLIST', aliases: ['CLIST'], label: 'Cut List', category: 'inquiry', description: 'Before buying or cutting material: place a cut list table (part name, material, thickness, size, grain, qty, holes, area) on the canvas — holes count inside their panel (FR-041)' },
   { name: 'WALLOPENING', aliases: ['WOPEN'], label: 'Smart Wall Opening', category: 'blocks', description: 'Align door/window block to MLINE wall and cut automatic opening (FR-042)' },
-  { name: 'ROOMTAG', aliases: ['RTAG'], label: 'Room Area Tag', category: 'annotate', description: 'Detect enclosed room polygon and stamp formatted m²/ft² room tag (FR-042)' },
+  { name: 'ROOMTAG', aliases: ['RTAG'], label: 'Room Area Tag', category: 'annotate', description: 'Click inside a room to show its name and area.' },
   { name: 'SHAREVIEWER', aliases: ['SHAREHTML'], label: 'Share for Review', category: 'file', description: 'Save an offline HTML page your client can open in any browser to draw and comment on the drawing' },
   { name: 'IMPORTREDLINES', aliases: ['REDLINES'], label: 'Import Markups', category: 'file', description: 'Bring a client\'s saved comments (.json from Share for Review) back in as a review layer' },
   { name: 'WIRECONNECT', aliases: ['WIRE'], label: 'Smart Wire Connect', category: 'draw', description: 'Connect electrical block pins with auto-rerouting orthogonal wire (FR-044)' },
@@ -462,12 +462,14 @@ export function searchCommands(
   query: string,
   limit = 8,
   customAliases?: Record<string, string>,
+  lang: AppLanguage = 'en',
 ): CommandMeta[] {
   const q = query.trim().toUpperCase();
   if (!q) return [];
   const exact: CommandMeta[] = [];
   const starts: CommandMeta[] = [];
   const aliasStarts: CommandMeta[] = [];
+  const labels: CommandMeta[] = [];
   const contains: CommandMeta[] = [];
   const addedNames = new Set<string>();
 
@@ -498,6 +500,8 @@ export function searchCommands(
     } else if (cmd.aliases.some(a => a.startsWith(q))) {
       // A partial alias such as POLYLINE should not outrank the name POLYGON.
       aliasStarts.push(cmd);
+    } else if (trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q)) {
+      labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||
       cmd.label.toUpperCase().includes(q) ||
@@ -506,7 +510,7 @@ export function searchCommands(
       contains.push(cmd);
     }
   }
-  return [...exact, ...starts, ...aliasStarts, ...contains].slice(0, limit);
+  return [...exact, ...starts, ...aliasStarts, ...labels, ...contains].slice(0, limit);
 }
 
 export function localizeCommandMeta(meta: CommandMeta, lang: AppLanguage = 'en'): CommandMeta {

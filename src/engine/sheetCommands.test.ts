@@ -451,6 +451,10 @@ describe('RAPPORT 2.5 + 2.9 — Sheet Set & Publish never invent sheets or "UNTI
     const d = createBlankDocument('Anneks', 'mm');
     d.layouts[0] = { ...d.layouts[0], name: 'A3 Oversigt' };
     expect(resolveSheetTitle(d.layouts[0], 'Anneks.dxf')).toBe('A3 Oversigt');
+    const named = d.layouts[0];
+    const renamed = { ...named, name: 'Snit' };
+    expect(resolveSheetTitle(renamed, 'Anneks.dxf')).toBe('Snit');
+    expect(resolveSheetTitle({ ...renamed, title: 'Nordfacade' }, 'Anneks.dxf')).toBe('Nordfacade');
     expect(defaultPublishLayouts(d.layouts).map((l) => l.name)).toEqual(['A3 Oversigt']);
     const set = createSheetSetProject('Anneks');
     addDocumentToSheetSet(set, 'Anneks.f2d', d);

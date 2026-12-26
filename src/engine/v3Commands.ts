@@ -31,10 +31,12 @@ import {
 } from '@geom/index';
 import {
   addDimensionBreak,
+  applyAnnotationScale,
   breakDimensionsAtCrossings,
   computeDimensionGeometry,
   type DimensionEntity,
   alignMultileaders,
+  getActiveAnnotationScale,
   ArcTextEntity,
   SplineEntity,
   auditAndRecoverDocument,
@@ -49,6 +51,7 @@ import {
   clipImageEntity,
   clipXrefEntity,
   cloneEntity,
+  cloneEntitySetWithRemap,
   createArcTextEntity,
   createId,
   defaultTextHeightForUnits,
@@ -1597,10 +1600,27 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     const pick = createVerbFirstPickState('CANNOSCALE', 'the text to make annotative', 'Pick unlocked text or multiline text.');
     return { ...pick, selection: new Set() };
   }
-  const markText = (drawing: CadDocument): CadDocument => ({
-    ...drawing,
-    entities: drawing.entities.map((entity) => ids.has(entity.id) ? { ...entity, annotative: true } : entity),
-  });
+  const markText = (drawing: CadDocument): CadDocument => {
+    const scale = getActiveAnnotationScale(drawing);
+    const convertScale = Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) > 1e-9 ? scale : 1;
+    return {
+      ...drawing,
+      entities: drawing.entities.map((entity) => {
+        if (!ids.has(entity.id)) return entity;
+        if (entity.annotative) return entity;
+        if (convertScale !== 1 && entity.type === 'text') {
+          const nextH = Math.max(1e-6, Number((entity.height / convertScale).toPrecision(6)));
+          return { ...entity, height: nextH, annotative: true };
+        }
+        if (convertScale !== 1 && entity.type === 'mtext') {
+          const nextH = Math.max(1e-6, Number((entity.height / convertScale).toPrecision(6)));
+          const nextW = entity.width > 0 ? Math.max(1e-6, Number((entity.width / convertScale).toPrecision(6))) : entity.width;
+          return { ...entity, height: nextH, width: nextW, annotative: true };
+        }
+        return { ...entity, annotative: true };
+      }),
+    };
+  };
   return {
     // Completing a canvas pick returns to the scale list so the user can try a scale immediately.
     nextState: state.step === -1 ? tryStartV3Command('CANNOSCALE', markText(doc), ids)?.nextState ?? null : null,
@@ -1609,7 +1629,7 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     selection: ids,
     logs: [historyLineCount(ids.size,
       'CANNOSCALE: 1 object is now annotative and follows 1:{scale}.', 'CANNOSCALE: {count} objects are now annotative and follow 1:{scale}.',
-      { scale: doc.settings.annotativeScale ?? 1 })],
+      { scale: getActiveAnnotationScale(doc) })],
   };
 }
 
@@ -1694,10 +1714,12 @@ function makeGradient(
   associativeIds: (string | null)[],
   style: GradientEntity['gradientStyle'],
   fromRegion = false,
+  associativeLoopGroups?: (string[] | null)[],
 ): CommandActionResult {
   const g = gradientSettings(doc);
   const target = fillTargetLayer(doc);
   const hasAssoc = associativeIds.some((id) => !!id);
+  const hasGroupAssoc = Boolean(associativeLoopGroups?.some((grp) => grp !== null && grp.length > 0));
   const ent: GradientEntity = {
     ...makeBaseProps(doc),
     layer: target.layer,
@@ -1709,6 +1731,7 @@ function makeGradient(
     angle: g.angle,
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
+    ...(hasGroupAssoc ? { associativeLoopGroups } : {}),
   };
   // Exact loop areas from the source curves (area-polylinjebuer-01).
   const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
@@ -2518,7 +2541,7 @@ export function tryStartV3Command(
     }
     case 'CANNOSCALE': {
       // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
-      const cur = doc.settings.annotativeScale ?? 1;
+      const cur = getActiveAnnotationScale(doc);
       const annoCount = doc.entities.filter((e) => e.annotative && ANNOTATIVE_TYPES.has(e.type)).length;
       const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !isEntityLocked(e, doc)).length;
       return {
@@ -3018,7 +3041,7 @@ export function tryStartV3Command(
       if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
         worldChildren = clipEntitiesToPolygon(worldChildren, parent.clipPolygon, doc);
       }
-      worldChildren = worldChildren.map((c) => cloneEntity(c, true));
+      worldChildren = cloneEntitySetWithRemap(worldChildren, (c) => cloneEntity(c, false));
       if (worldChildren.length === 0) return { nextState: null, logs: ['NCOPY: No nested geometry found.'] };
       return {
         nextState: null,
@@ -3383,7 +3406,7 @@ export function tryHandleV3CommandPoint(
         };
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
-      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
+      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion, area.associativeLoopGroups);
       return { ...res, nextState: state };
     }
 
@@ -4336,7 +4359,7 @@ export function tryHandleV3CommandInput(
 
     case 'CANNOSCALE': {
       const raw = rawInput.trim().toUpperCase();
-      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: doc.settings.annotativeScale ?? 1 })] };
+      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: getActiveAnnotationScale(doc) })] };
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
       const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
@@ -4345,7 +4368,8 @@ export function tryHandleV3CommandInput(
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: n } }),
+        docPatch: (d) => applyAnnotationScale(d, n),
+        pushUndo: true,
         logs: [historyLine('CANNOSCALE: Annotative scale set to 1:{scale}.', { scale: n })],
       };
     }

@@ -6,6 +6,7 @@
 import { bboxFromPoints, pointInPolygon, type Point2D } from '@geom/index';
 import { entityBBox, isEntityVisible, type CadDocument, type CadEntity, type NestLeftOutLayer } from '@core/index';
 import type { ExtractedNestPart } from './nestingEngine';
+import { isKerfToolpath } from './kerfSources';
 
 export type { NestLeftOutLayer };
 
@@ -91,7 +92,7 @@ export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart
   for (const e of doc.entities) {
     const kind = leftOutKind(e);
     if (!kind) continue;
-    if (used.has(e.id) || e.nestCopy || (e.type === 'polyline' && e.nestedOutput)) continue;
+    if (used.has(e.id) || isKerfToolpath(e) || e.nestCopy || (e.type === 'polyline' && e.nestedOutput)) continue;
     if (!isEntityVisible(e, doc)) continue;
     const c = entityCentre(e, doc);
     const best = c && locate(c);

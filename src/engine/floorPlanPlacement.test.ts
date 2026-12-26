@@ -1,0 +1,260 @@
+import type { Point2D } from '@geom/index';
+import { describe, expect, it } from 'vitest';
+import { computeDimensionGeometry, createBlankDocument, makeBaseProps, explodeEntity, getAllBuiltInSymbols, type CadDocument, type InsertEntity, type MLineEntity } from '@core/index';
+import { createEmptyFloorPlanSheetMm } from '@core/drawingTemplates';
+import { searchCommands, localizeCommandMeta } from '@core/commands';
+import { loadAppLanguage, type AppLanguage } from '@core/i18n';
+import { parseDwg, writeDwgR2000 } from '@dwg/index';
+import { parseDxf } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
+import { serializeProject, deserializeProject } from '@export/projectIO';
+import { exportDocumentToPdf } from '@export/index';
+import { createRoomAreaTag, currentOpeningCenter, healSmartWallOpenings } from '@niche/index';
+import { createPlaceBlockCommandState, switchPlaceBlockSymbol, handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview } from './commandRunner';
+
+const p = (x: number, y: number) => ({ x, y });
+function wall(doc: CadDocument, ...points: Point2D[]) {
+  let st = startCommand('MLINE', doc, new Set()).nextState!;
+  for (const pt of points) st = handleCommandPoint(st, pt, doc, 2).nextState!;
+  return handleCommandInput(st, '', doc, null, 2).docPatch!(doc);
+}
+function lines(doc: CadDocument, i: number) {
+  return explodeEntity(doc.entities[i], doc)!.map(e => {
+    if (e.type !== 'line') throw Error('Expected line');
+    return [e.p1, e.p2];
+  });
+}
+function stamp(name = 'DOOR-SINGLE-90') {
+  const block = getAllBuiltInSymbols().find(x => x.id === name)!.block;
+  return { ...createPlaceBlockCommandState(name, 10, 10, 0, block), fromSymbolLibrary: true };
+}
+
+describe('Floor plan placement', () => {
+  it('suggests a physical thickness and remembers an explicit width', () => {
+    for (const [unit, width] of [['mm', 150], ['cm', 15], ['m', 0.15], ['ft', 0.5], ['in', 6]] as const) {
+      const doc = createBlankDocument('Plan', unit);
+      const start = startCommand('MLINE', doc, new Set()).nextState!;
+      expect(start.numbers).toEqual([width]);
+      const ask = handleCommandInput(start, 'W', doc, null, 2).nextState!;
+      const changed = handleCommandInput(ask, '12', doc, null, 2).docPatch!(doc);
+      expect(startCommand('MLINE', changed, new Set()).nextState!.numbers).toEqual([12]);
+    }
+  });
+
+  it('cuts only the facing edge for two T junctions, healing on removal', () => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const a = wall(base, p(1000,0), p(1000,3000));
+    const b = wall(a, p(4000,3000), p(4000,75));
+    expect(lines(b, 0)).toContainEqual([p(1075,75), p(3925,75)]);
+    expect(lines(b, 0)).toContainEqual([p(0,-75), p(6000,-75)]);
+    expect(lines(b, 1)).toHaveLength(3);
+    expect(lines({ ...b, entities: b.entities.slice(0,1) }, 0)).toEqual(lines(base, 0));
+    expect(lines(base, 0)).toHaveLength(4);
+  });
+
+  it('mitres a new wall with an existing end, including a rotated axis', () => {
+    const doc = createEmptyFloorPlanSheetMm();
+    const turn = (x: number, y: number) => p(.8*x-.6*y, .6*x+.8*y);
+    const plan = wall(wall(doc, turn(0,0), turn(6000,0)), turn(6000,0), turn(6000,3000));
+    for (const i of [0,1]) {
+      const ends = lines(plan, i).flat();
+      for (const target of [turn(6075,-75),turn(5925,75)]) {
+        expect(ends.some(pt => Math.hypot(pt.x-target.x, pt.y-target.y)<1e-6)).toBe(true);
+      }
+    }
+  });
+
+  it.each([['DOOR-SINGLE-90','A-DOOR',980],['WINDOW-120','A-GLAZ',1200]] as const)('places %s in one undoable step and keeps F centred', (name, layer, width) => {
+    const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(0,6000));
+    const pick = p(75,3000);
+    for (const state of [stamp(name), handleCommandInput(stamp(name), 'F', doc, null, 2).nextState!]) {
+      const ghost = computeCommandPreview(state, pick, doc).entities[0] as InsertEntity;
+      const result = handleCommandPoint(state, pick, doc, 2);
+      expect(result.pushUndo).toBe(true);
+      const after = result.docPatch!(doc);
+      const ins = after.entities[1] as InsertEntity;
+      expect(ins.layer).toBe(layer);
+      expect(ghost.position).toEqual(ins.position);
+      expect(currentOpeningCenter(ins,after).x).toBeCloseTo(0);
+      expect(currentOpeningCenter(ins,after).y).toBeCloseTo(3000);
+      expect((after.entities[0] as MLineEntity).openings?.[0].width).toBeCloseTo(width);
+      expect((doc.entities[0] as MLineEntity).openings).toBeUndefined();
+      expect(healSmartWallOpenings(after).reprojectedCount).toBe(0);
+    }
+  });
+
+  it.each(['COPY', 'MIRROR'] as const)('%s keeps copied openings and wall joints independent of the source', command => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const room = wall(base, p(1000,0), p(1000,3000));
+    const doc = handleCommandPoint(stamp(), p(4000,0), room, 2).docPatch!(room);
+    const ids = new Set(doc.entities.map(e => e.id));
+    const start = startCommand(command, doc, ids).nextState!;
+    const first = handleCommandPoint(start, p(0,0), doc, 2).nextState!;
+    const next = handleCommandPoint(first, p(0,8000), doc, 2);
+    const result = command === 'COPY' ? next : handleCommandInput(next.nextState!, 'N', doc, null, 2);
+    const after = healSmartWallOpenings(result.docPatch!(doc)).doc;
+    const [host, branch, door] = after.entities.slice(3);
+    if (host.type !== 'mline' || branch.type !== 'mline' || door.type !== 'insert') throw Error('Expected copied plan');
+    expect(host.openings?.[0]?.insertId).toBe(door.id);
+    expect(host.openings?.[0].id).not.toBe((doc.entities[0] as MLineEntity).openings?.[0].id);
+    expect(host.joints?.[0]).toMatchObject({ host: host.id, branch: branch.id });
+    expect(branch.joints).toEqual(host.joints);
+    expect(lines(after,3)).toHaveLength(lines(doc,0).length);
+    expect(lines(after,4)).toHaveLength(3);
+    expect(after.entities.slice(0,3)).toEqual(doc.entities);
+    const reopened = deserializeProject(serializeProject(after));
+    expect(lines(reopened, 3)).toEqual(lines(after, 3));
+    expect(lines(reopened, 4)).toEqual(lines(after, 4));
+  });
+
+  it('does not bind a copied wall to a door or partition left in the original plan', () => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const room = wall(base, p(1000,0), p(1000,3000));
+    const doc = handleCommandPoint(stamp(), p(4000,0), room, 2).docPatch!(room);
+    const start = startCommand('COPY', doc, new Set([doc.entities[0].id])).nextState!;
+    const first = handleCommandPoint(start, p(0,0), doc, 2).nextState!;
+    const after = handleCommandPoint(first, p(0,8000), doc, 2).docPatch!(doc);
+    const copy = after.entities[3] as MLineEntity;
+    expect(copy.openings).toBeUndefined();
+    expect(copy.joints).toBeUndefined();
+    expect(lines(after,3)).toHaveLength(4);
+    expect(lines(after,0)).toEqual(lines(doc,0));
+  });
+
+  it('makes dimensions legible at 1:50 when a blank mm plan starts with a wall', () => {
+    const doc = createBlankDocument('Flat', 'mm');
+    const plan = wall(doc, p(100,100), p(8100,100), p(8100,5100));
+    expect(plan.dimStyle.scale).toBe(50);
+    expect(plan.dimStyle.textHeight * plan.dimStyle.scale / 50).toBeGreaterThanOrEqual(2.5);
+    expect(plan.layouts[0].scale).toBe(50);
+    expect(doc.layouts[0].scale).toBe(0);
+    expect(doc.dimStyle.scale).toBe(1);
+  });
+
+  it('prints whole millimetres without decimal padding and retains fractional measurements', () => {
+    const plan = wall(createBlankDocument('Flat','mm'), p(100,100), p(8100,100));
+    const label = (length: number) => computeDimensionGeometry({
+      ...makeBaseProps(plan), type:'dimension', dimType:'linear', linearDir:'horizontal',
+      p1:p(0,0), p2:p(length,0), textPos:p(4100,-600),
+    }, plan).label;
+    expect(label(8200)).toBe('8200');
+    expect(label(5200)).toBe('5200');
+    expect(label(8200.25)).toBe('8200.25');
+  });
+
+  it('leaves custom dimension and sheet settings and existing geometry alone', () => {
+    const doc = createBlankDocument('Custom','mm');
+    const draw = (d: CadDocument) => wall(d, p(0,0), p(8000,0));
+    const styled = { ...doc, dimStyle: { ...doc.dimStyle, scale: 20 } };
+    expect(draw(styled).dimStyle).toEqual(styled.dimStyle);
+    doc.layouts[0].scale = 25;
+    expect(draw(doc).layouts[0].scale).toBe(25);
+    doc.layouts[0].scale = 0;
+    doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1:p(0,0), p2:p(50,50) });
+    expect(draw(doc).dimStyle).toEqual(doc.dimStyle);
+  });
+
+  it('can specify a 900 mm opening instead of the default 900 mm leaf', () => {
+    const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const result = handleCommandPoint({ ...stamp(), numbers: [900/98,900/98,0] }, p(3000,0), doc, 2);
+    expect((result.docPatch!(doc).entities[0] as MLineEntity).openings?.[0].width).toBeCloseTo(900);
+  });
+
+  it('starts fresh for a different symbol but keeps repeated transforms', () => {
+    const active = { ...stamp(), numbers: [-8,8,90] };
+    expect(switchPlaceBlockSymbol(active,'WINDOW-120',10).numbers).toEqual([10,10,0]);
+    expect(switchPlaceBlockSymbol(active,active.pendingText!,10).numbers).toEqual([-8,8,90]);
+  });
+
+  it('finds room tags by area in each UI language', async () => {
+    const terms = { en:'area', da:'areal', no:'areal', sv:'area', de:'Fläche', es:'área', fr:'surface', nl:'oppervlakte', pl:'powierzchnia', it:'area', pt:'área', tr:'alan', zh:'面积' };
+    for (const lang of Object.keys(terms) as AppLanguage[]) {
+      await loadAppLanguage(lang);
+      const match = searchCommands(terms[lang], 7, undefined, lang).find(c => c.name === 'ROOMTAG');
+      expect(match, lang).toBeDefined();
+      const meta = localizeCommandMeta(match!,lang);
+      expect(meta.label.toLowerCase(), lang).toContain(terms[lang].toLowerCase());
+      expect(meta.description.toLowerCase(), lang).toContain(terms[lang].toLowerCase());
+    }
+  });
+  it('uses the rotated UCS for typed points without changing unclicked paths', () => {
+    const doc = createEmptyFloorPlanSheetMm();
+    doc.ucs = { origin: p(600,180), rotation: Math.PI/6 };
+    const draw = (d: CadDocument, a: string, b: string) => {
+      let state = startCommand('MLINE', d, new Set()).nextState!;
+      for (const pt of [a,b]) state = handleCommandInput(state, pt, d, null, 2).nextState!;
+      return handleCommandInput(state, '', d, null, 2).docPatch!(d);
+    };
+    const base = draw(doc, '0,0', '6000,0');
+    expect(draw(base, '3000,100', '3000,2000').entities[0]).toBe(base.entities[0]);
+    const plan = draw(base, '3000,0', '3000,2000');
+    expect(lines(plan,0)).toHaveLength(5);
+    expect(lines(plan,1)).toHaveLength(3);
+  });
+
+  it('keeps free placement unchanged, refuses locked walls and reports short spans', () => {
+    const doc = wall(createEmptyFloorPlanSheetMm(),p(0,0),p(6000,0));
+    const free = handleCommandPoint(stamp(),p(4000,76),doc,2).docPatch!(doc);
+    expect(free.entities[1]).toMatchObject({position:p(4000,76),layer:'A-DOOR'});
+    expect(free.entities[0]).toBe(doc.entities[0]);
+    const end = handleCommandPoint(stamp(),p(25,0),doc,2);
+    expect(end.logs?.join(' ')).toContain('No opening');
+    expect(end.docPatch!(doc).entities[0]).toBe(doc.entities[0]);
+    const locked = { ...doc, layers: doc.layers.map(l => l.name === 'A-WALL' ? { ...l, locked:true } : l) };
+    const refused = handleCommandPoint(stamp(),p(4000,0),locked,2);
+    expect(refused.logs?.join(' ')).toContain('No opening');
+    expect(refused.docPatch!(locked).entities[0]).toBe(doc.entities[0]);
+  });
+
+  it('requires both faces of an imported wall and preserves the current layer without the template', () => {
+    const doc = createBlankDocument('Test','mm');
+    for (const y of [0,150]) doc.entities.push({ ...makeBaseProps(doc), type:'line', p1:p(0,y), p2:p(6000,y) });
+    const after = handleCommandPoint(stamp(),p(2000,75),doc,2).docPatch!(doc);
+    expect(after.entities.filter(e => e.type === 'line' && e.wallJamb)).toHaveLength(2);
+    expect(after.entities.find(e=>e.type === 'insert')).toMatchObject({layer: doc.currentLayer,position:p(1550,75)});
+    const beside = handleCommandPoint(stamp(),p(2000,-10),doc,2).docPatch!(doc);
+    expect(beside.entities).toHaveLength(3);
+  });
+
+  it('prints two rooms on A3 at 1:50 and reopens the wall gaps and annotations in DXF and DWG', async () => {
+    let doc = createEmptyFloorPlanSheetMm();
+    let state = startCommand('MLINE',doc,new Set()).nextState!;
+    for (const pt of [p(0,0),p(8000,0),p(8000,5000),p(0,5000)]) state = handleCommandPoint(state,pt,doc,2).nextState!;
+    doc = handleCommandInput(state,'C',doc,null,2).docPatch!(doc);
+    doc = wall(doc,p(4000,0),p(4000,5000));
+    for (const [symbol,pt] of [['DOOR-SINGLE-90',p(4000,2500)],['WINDOW-120',p(2000,5000)],['WINDOW-120',p(6000,5000)]] as const) {
+      doc = handleCommandPoint(stamp(symbol),pt,doc,2).docPatch!(doc);
+    }
+    for (const [name,x] of [['Living',1800],['Office',6200]] as const) {
+      const room = createRoomAreaTag(doc,p(x,2500),name);
+      expect(room.area).toBeCloseTo(3.85*4.85,4);
+      doc = room.doc;
+    }
+    let dim = startCommand('DIMLINEAR',doc,new Set()).nextState!;
+    for (const pt of [p(0,0),p(8000,0)]) dim = handleCommandPoint(dim,pt,doc,2).nextState!;
+    doc = handleCommandPoint(dim,p(4000,-550),doc,2).docPatch!(doc);
+    const saved = deserializeProject(serializeProject(doc));
+    expect(lines(saved,0)).toEqual(lines(doc,0));
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(saved,saved.layouts[0]));
+    const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(pdf)!;
+    const mm = 25.4/72;
+    expect(Number(box[1])*mm).toBeCloseTo(420,1);
+    expect(Number(box[2])*mm).toBeCloseTo(297,1);
+    expect(pdf).toContain('(8000)');
+    expect(pdf).toContain('(Living)');
+    expect(pdf).toContain('(Office)');
+    const spans = [...pdf.matchAll(/([-\d.]+) ([-\d.]+) m\s+([-\d.]+) ([-\d.]+) l/g)]
+      .map(m => Math.hypot(+m[1]-Number(m[3]),+m[2]-Number(m[4]))*mm);
+    expect(spans.some(s => Math.abs(s-163)<0.02)).toBe(true); // outer face 8150 mm
+    for (const reopened of [parseDxf(writeDxf(saved)), (await parseDwg(writeDwgR2000(saved),'rooms.dwg')).doc]) {
+      expect(reopened.entities.filter(e=>e.type==='insert')).toHaveLength(3);
+      expect(reopened.entities.filter(e=>e.type==='dimension')).toHaveLength(1);
+      expect(reopened.entities.filter(e=>e.type==='text' && /Living|Office/.test(e.text))).toHaveLength(2);
+      const faces = reopened.entities.filter(e=>e.type==='line' && e.layer === 'A-WALL');
+      for (const i of [0,1]) for (const [a,b] of lines(saved,i)) {
+        const same = (u:Point2D,v:Point2D) => Math.hypot(u.x-v.x,u.y-v.y)<1e-4;
+        expect(faces.some(e=>e.type==='line' && ((same(e.p1,a)&&same(e.p2,b))||(same(e.p1,b)&&same(e.p2,a)))),JSON.stringify([a,b])).toBe(true);
+      }
+    }
+  });
+});

@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[ai_laser_engrave_text] — ailaser-gravyrtekst-01: AI → Laser Studio keeps engraving text and never
 // deletes what it does not name (finde-ux-20261225-0422 K1). Mouse-first on four synthetic plates:
-// T1 text on GRAVURE (left out → one click »Engrave« → ENGRAVE strokes in Before/After, 100 % only then, Apply, one Ctrl+Z),
+// T1 text on SKYLT (left out → one click »Engrave« → ENGRAVE strokes in Before/After, 100 % only then, Apply, one Ctrl+Z),
 // T2 dimensions + title block (named, »Show« zooms, Apply keeps them untouched), and all four plates at once.
 import {
   makeBlockTextPlaqueDxf,
@@ -54,19 +54,19 @@ export default {
     try {
       await ctx.startBlankViaRibbon(page);
 
-      await ctx.recordStep('T1 · text on GRAVURE is named, one click engraves it, Apply + one Ctrl+Z', 'File > Open T1 > Tools > AI -> Laser > Engrave > Apply > Ctrl+Z', 'AILASER', async () => {
+      await ctx.recordStep('T1 · text on SKYLT is named, one click engraves it, Apply + one Ctrl+Z', 'File > Open T1 > Tools > AI -> Laser > Engrave > Apply > Ctrl+Z', 'AILASER', async () => {
         await openDxf('T1-skilt.dxf', makeTextPlaqueDxf(), 5);
         const before = await ctx.getActiveDoc(page);
-        assert(same(perLayer(before), { KONTUR: 3, GRAVURE: 2 }), `T1 before: ${JSON.stringify(perLayer(before))}`);
+        assert(same(perLayer(before), { KONTUR: 3, SKYLT: 2 }), `T1 before: ${JSON.stringify(perLayer(before))}`);
         await openStudio();
-        // Auto: GRAVURE holds only text, so it is not engraved — then it must be named, and the badge is not »100 %«.
+        // Auto: SKYLT holds only text, so it is not engraved — then it must be named, and the badge is not »100 %«.
         const badge = await page.getByTestId('ailaser-ready-badge').innerText();
         assert(!/✓ Laser-ready$/.test(badge.trim()), `Badge claims 100 % although 2 texts are left out: "${badge}"`);
         const row = page.getByTestId('ailaser-leftout-text');
         await row.waitFor({ state: 'visible', timeout: 4000 });
         const words = (await row.innerText()).replace(/\s+/g, ' ');
-        assert(/2 texts/.test(words) && /GRAVURE/.test(words), `Left-out line does not name the 2 texts on GRAVURE: "${words}"`);
-        // One click takes them along as engraving (GRAVURE becomes ENGRAVE in the layer mapping).
+        assert(/2 texts/.test(words) && /SKYLT/.test(words), `Left-out line does not name the 2 texts on SKYLT: "${words}"`);
+        // One click takes them along as engraving (SKYLT becomes ENGRAVE in the layer mapping).
         await page.getByTestId('ailaser-leftout-engrave').click();
         await page.waitForFunction(
           (n) => new RegExp(`\\b${n} ENGRAVE`).test(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent ?? ''),
@@ -74,7 +74,7 @@ export default {
           { timeout: 10000 },
         );
         assert(/\b3 CUT · 0 SCORE · 17 ENGRAVE/.test(await scorebar()), `T1 scorebar: ${await scorebar()}`);
-        assert((await page.getByTestId('ailaser-layer-role-GRAVURE').inputValue()) === 'engrave', 'GRAVURE is not set to ENGRAVE after the click');
+        assert((await page.getByTestId('ailaser-layer-role-SKYLT').inputValue()) === 'engrave', 'SKYLT is not set to ENGRAVE after the click');
         assert((await page.getByTestId('ailaser-leftout').count()) === 0, 'Left-out panel still shown with nothing left out');
         assert((await page.getByTestId('ailaser-ready-badge').innerText()).trim() === '✓ Laser-ready', 'Badge is not ✓ Laser-ready with nothing left out');
         const engraveBefore = await page.locator('[data-testid="bfs-before"] svg path[data-role="engrave"]').count();
@@ -88,7 +88,7 @@ export default {
         await page.keyboard.press('Control+z');
         await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length === 5, null, { timeout: 5000 });
         const undone = await ctx.getActiveDoc(page);
-        assert(same(perLayer(undone), { KONTUR: 3, GRAVURE: 2 }), `One Ctrl+Z did not restore T1: ${JSON.stringify(perLayer(undone))}`);
+        assert(same(perLayer(undone), { KONTUR: 3, SKYLT: 2 }), `One Ctrl+Z did not restore T1: ${JSON.stringify(perLayer(undone))}`);
         assert(before.entities.every((e) => undone.entities.some((x) => x.id === e.id)), 'Undo restored other ids');
         return `named "${words}" → 3 CUT · 17 ENGRAVE (Before ${engraveBefore}, After ${engraveAfter}) → Apply → Ctrl+Z → 5`;
       });
@@ -134,7 +134,7 @@ export default {
         );
         const eng = await page.$$eval('[data-testid="bfs-row"] td[data-col="engrave"]', (cells) => cells.map((c) => Number(c.textContent.trim())));
         const cut = await page.$$eval('[data-testid="bfs-row"] td[data-col="cut"]', (cells) => cells.map((c) => Number(c.textContent.trim())));
-        // T1 in Auto: GRAVURE holds only text and is ignored → 0 engraving, but named (checked above).
+        // T1 in Auto: SKYLT holds only text and is ignored → 0 engraving, but named (checked above).
         assert(JSON.stringify(eng) === JSON.stringify([0, T2_STROKES, T3_STROKES, 1]), `ENG per file: ${JSON.stringify(eng)}`);
         assert(JSON.stringify(cut) === JSON.stringify([3, 2, 2, 3]), `CUT per file: ${JSON.stringify(cut)}`);
         await page.keyboard.press('Escape');

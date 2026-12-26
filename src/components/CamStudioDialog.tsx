@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
 import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLanguage } from '@core/index';
@@ -46,6 +47,7 @@ import {
   extentOnSheet,
   nestSheetSuffix,
   nestSheetsZipName,
+  sanitizeExportFileSegment,
   sheetLocalCutDoc,
   splitCutByNestSheet,
   type NestCutSplit,
@@ -92,20 +94,30 @@ interface CutJob {
   sheet: number | null;
   origin: Point2D | null;
   size: { w: number; h: number } | null;
+  material?: string;
   ids: string[];
 }
 
 /** One job per sheet (in sheet order), then the outlines on no sheet; a drawing without a nest is one job as before. */
 function cutJobs(split: NestCutSplit, allIds: readonly string[]): CutJob[] {
   if (split.sheets.length === 0) return [{ sheet: null, origin: null, size: null, ids: [...allIds] }];
-  const jobs: CutJob[] = split.sheets.map((s) => ({ sheet: s.sheet + 1, origin: s.origin, size: s.size, ids: s.ids }));
+  const jobs: CutJob[] = split.sheets.map((s) => ({
+    sheet: s.sheet + 1,
+    origin: s.origin,
+    size: s.size,
+    ...(s.material ? { material: s.material } : {}),
+    ids: s.ids,
+  }));
   if (split.rest.length > 0) jobs.push({ sheet: null, origin: null, size: null, ids: split.rest });
   return jobs;
 }
 
-/** File name of a job: "<base>_sheet_2.nc"; outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
+/** File name of a job: "<base>_sheet_2.nc" (or "<base>_<material>_sheet_2.nc" when tagged with a material); outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
 function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: string): string {
-  if (job.sheet !== null) return `${base}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  if (job.sheet !== null) {
+    const mat = job.material ? `_${sanitizeExportFileSegment(job.material, 'mat')}` : '';
+    return `${base}${mat}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  }
   return jobs.length > 1 ? `${base}_drawing.${ext}` : `${base}.${ext}`;
 }
 
@@ -115,7 +127,13 @@ function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: st
  * Canvas steps close the studio and run the real command so the user sees the result on the canvas;
  * the studio remembers its settings for the next time it is opened.
  */
+export interface CamStudioScope {
+  mode: ScopeMode;
+  cutRefOutlines: boolean;
+}
+
 export interface CamStudioDialogProps {
+  resumeScope?: CamStudioScope;
   doc: CadDocument;
   uiLang?: AppLanguage;
   selectedIds: ReadonlySet<string>;
@@ -129,7 +147,7 @@ export interface CamStudioDialogProps {
   onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
-  onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
+  onRunCommand: (cmd: string, scopeIds?: readonly string[], resume?: CamStudioScope) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   /** Select these entities on the canvas (used to show parts that need attention). */
   onSelectEntities?: (ids: readonly string[]) => void;
@@ -233,6 +251,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onApplyDoc,
   onDownloadText,
   onRunCommand,
+  resumeScope,
   onZoomWindow,
   onSelectEntities,
   onOpenNesting,
@@ -296,9 +315,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [camToolId, setCamToolId] = useState<string>(initialBitState.toolId);
-  const [customBitDia, setCustomBitDia] = useState<number>(initialBitState.customDia);
-  const [customBitUnit, setCustomBitUnit] = useState<'mm' | 'in'>(initialBitState.customUnit);
+  const [camToolId, setCamToolId] = usePanelState<string>(initialBitState.toolId);
+  const [customBitDia, setCustomBitDia] = usePanelState<number>(initialBitState.customDia);
+  const [customBitUnit, setCustomBitUnit] = usePanelState<'mm' | 'in'>(initialBitState.customUnit);
   const customBitInputRef = useRef<HTMLInputElement>(null);
   const bitSeqRef = useRef<number>(initialBitState.seq);
 
@@ -313,18 +332,18 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     camToolId === 'custom'
       ? makeCustomRouterTool(customDiaMm > 0 ? customDiaMm : 3, customBitUnit)
       : (ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0]);
-  const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
-  const [customKerf, setCustomKerf] = useState(memU?.customKerf ?? initialCam.kerfW);
+  const [cutter, setCutter] = usePanelState<CutterChoice>(mem?.cutter ?? 'tool');
+  const [customKerf, setCustomKerf] = usePanelState(memU?.customKerf ?? initialCam.kerfW);
   const laserKerf = presets.find((p) => p.kind === 'laser')?.width ?? initialCam.kerfW;
   const plasmaKerf = presets.find((p) => p.kind === 'plasma')?.width ?? initialCam.kerfW * 8;
   const kerfW =
     cutter === 'tool' ? toDocUnits(tool.diameterMm) : cutter === 'laser' ? laserKerf : cutter === 'plasma' ? plasmaKerf : customKerf;
 
-  const [camPost, setCamPost] = useState<CamPostProcessor>(mem?.post ?? 'grbl');
-  const [camComp, setCamComp] = useState<CamCutterComp>(mem?.comp ?? 'none');
-  const [camDrill, setCamDrill] = useState<CamDrillCycle>(mem?.drill ?? 'none');
-  const [cutDepth, setCutDepth] = useState(memU?.cutDepth ?? initialCam.cutDepth);
-  const [sheetThickness, setSheetThickness] = useState<number | null>(
+  const [camPost, setCamPost] = usePanelState<CamPostProcessor>(mem?.post ?? 'grbl');
+  const [camComp, setCamComp] = usePanelState<CamCutterComp>(mem?.comp ?? 'none');
+  const [camDrill, setCamDrill] = usePanelState<CamDrillCycle>(mem?.drill ?? 'none');
+  const [cutDepth, setCutDepth] = usePanelState(memU?.cutDepth ?? initialCam.cutDepth);
+  const [sheetThickness, setSheetThickness] = usePanelState<number | null>(
     () => memU?.sheetThickness ?? initialSheetThicknessForCam(doc, [...selectedIds], camGcodeUnit),
   );
   const [confirmHighlighted, setConfirmHighlighted] = useState(false);
@@ -333,24 +352,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [leftOutHighlighted, setLeftOutHighlighted] = useState(false);
   const confirmLeftOutRef = useRef<HTMLInputElement>(null);
   const [pendingReapply, setPendingReapply] = useState(false);
-  const [stepDown, setStepDown] = useState(
-    !initialBitState.fromShared && memU?.stepDown !== null && memU?.stepDown !== undefined
+  const [stepDown, setStepDown] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && memU?.stepDown !== null && memU?.stepDown !== undefined
       ? memU.stepDown
       : Number((tool.stepDownMm * toolUnitK).toFixed(3)),
   );
-  const [feedRate, setFeedRate] = useState(
-    !initialBitState.fromShared && memU?.feedRate !== null && memU?.feedRate !== undefined
+  const [feedRate, setFeedRate] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && memU?.feedRate !== null && memU?.feedRate !== undefined
       ? memU.feedRate
       : Math.round(tool.feedRateMmMin * toolUnitK),
   );
-  const [spindleRpm, setSpindleRpm] = useState(
-    !initialBitState.fromShared && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
+  const [spindleRpm, setSpindleRpm] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
       ? mem.spindleRpm
       : tool.spindleRpm,
   );
-  const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
-  const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
-  const [arcs, setArcs] = useState(mem?.arcs ?? true);
+  const [holdingTabs, setHoldingTabs] = usePanelState(mem?.holdingTabs ?? 2);
+  const [includeOpen, setIncludeOpen] = usePanelState(mem?.includeOpen ?? false);
+  const [arcs, setArcs] = usePanelState(mem?.arcs ?? true);
   const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
   const [statusText, setStatusText] = useState('');
@@ -447,7 +466,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
   // ---------------------------------------------------------------------------------------------
   /** Holes selected without their part: also cut the part outline around them (off until the user ticks it). */
-  const [cutRefOutlines, setCutRefOutlines] = useState(false);
+  const [cutRefOutlines, setCutRefOutlines] = usePanelState(resumeScope?.cutRefOutlines ?? false);
   const scopeData = useMemo(() => {
     // Parts come from the unified contour analysis (single closed entities + chained loose pieces; same rule as Nesting
     // and KERFCOMP) — includes outlines on a LOCKED layer: locking protects from edits, not from cutting.
@@ -511,7 +530,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // nested originals and their packed copies starts on "Sheets only" (the copies), so nothing is cut twice.
   const hasSelection = selectedIds.size > 0;
   const hasSheets = scopeData.nest.packedParts > 0;
-  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all');
+  const [scopeMode, setScopeMode] = usePanelState<ScopeMode>(resumeScope?.mode ?? (hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all'));
   const effectiveMode: ScopeMode =
     scopeMode === 'selection' && hasSelection ? 'selection' : scopeMode === 'sheets' && hasSheets ? 'sheets' : 'all';
   const partIds =
@@ -882,6 +901,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           : effectiveMode === 'sheets'
             ? [...expandContourToEntityIds(partIds), ...openIds]
             : [],
+      cmd === 'DOGBONE' ? { mode: effectiveMode, cutRefOutlines } : undefined,
     );
   };
 
@@ -2279,7 +2299,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {camSimSheetLabel(uiLang)}
               <select data-testid="cam-sim-sheet" value={simJobIndex} onChange={(e) => setSimJobIdx(Number(e.target.value))}>
                 {gcodeJobs.map((j, i) => (
-                  <option key={j.sheet ?? 'rest'} value={i}>{camSheetName(j.sheet, uiLang)}</option>
+                  <option key={j.sheet ?? 'rest'} value={i}>
+                    {j.material ? `${j.material} · ${camSheetName(j.sheet, uiLang)}` : camSheetName(j.sheet, uiLang)}
+                  </option>
                 ))}
               </select>
             </label>

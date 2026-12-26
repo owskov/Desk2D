@@ -109,10 +109,15 @@ describe('AI tools follow the rules of ROTATE / SCALE / MIRROR (A1–A3, A5)', (
     expect(line(after, 'r').p1.x).toBeCloseTo(100, 6);
   });
 
-  it('A5 copy variants leave the original rules alone and give copies without rules', async () => {
+  it('A5 copy variants leave the original rules alone and adapt copied rules to the turned copy', async () => {
     const before = boundRect();
     const { doc } = await agent(before, { action: 'rotate', angleDeg: 30, center: { x: 0, y: 0 }, copy: true });
-    expect(doc.constraints).toEqual(before.constraints);
+    expect(doc.constraints!.slice(0, before.constraints!.length)).toEqual(before.constraints);
+    const copyIds = new Set(doc.entities.slice(4).map((e) => e.id));
+    const copiedRules = doc.constraints!.slice(before.constraints!.length);
+    // 4 joins + 1 distance fit the 30° rotated copy; the 4 Horizontal/Vertical rules are dropped on the copy.
+    expect(copiedRules.map((c) => c.kind).sort()).toEqual(['coincident', 'coincident', 'coincident', 'coincident', 'distance']);
+    expect(copiedRules.every((c) => c.entityIds.every((id) => copyIds.has(id)))).toBe(true);
     expect(angle(doc, 'b')).toBeCloseTo(0, 9);
     expect(doc.entities).toHaveLength(8);
   });

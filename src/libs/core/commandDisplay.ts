@@ -110,6 +110,8 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
 export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
   const routerBit = /^Router bit Ø(.+)$/.exec(label);
   if (routerBit) return trFmt('Router bit Ø{v0}', { v0: routerBit[1] }, lang, 'option');
+  const makeAnno = /^Make (\d+) selected annotative$/.exec(label);
+  if (makeAnno) return trFmt('Make {v0} selected annotative', { v0: makeAnno[1] }, lang, 'option');
   const own = `option:${command}::${label}`;
   const hit = trUi(own, lang);
   return hit === own ? trUi(label, lang, 'option') : hit;
@@ -596,8 +598,9 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
   [/^UNDO Auto set to (\S+)\.$/, 'UNDO Auto set to {mode}.', ['mode']],
   [/^UNDO: Unrecognized option (".*")\.$/s, 'UNDO: Unrecognized option {input}.', ['input']],
-  // The file name stays as written; paper size and orientation come from the sheet.
+  // The file name stays as written; paper size, orientation and actual scale come from the plotted sheet.
   [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
+  [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape), ([^)]+)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}, {scale}).`, ['file', 'paper', '', 'scale']],
   // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
   // Since #297 the English JOIN line itself says "1 polyline" / "2 polylines"; older "polyline(s)" lines still match.
   [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,

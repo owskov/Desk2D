@@ -6,7 +6,7 @@
  * for CAM/laser drifts without notice. Without a point the user locked (Fix), the figure's lower left corner is its
  * origin and stays where it is; a Fix the user set always wins.
  */
-import type { Point2D } from '@geom/index';
+import { arcEndpoints, type Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { extractConstraintComponent } from './solver';
@@ -34,9 +34,15 @@ function outlinePoints(e: CadEntity): FigurePoint[] {
  */
 export function holdsClosedOutline(entities: readonly CadEntity[]): boolean {
   if (entities.some((e) => e.type === 'polyline' && e.closed && e.vertices.length >= 3)) return true;
-  const lines = entities.filter((e): e is Extract<CadEntity, { type: 'line' }> => e.type === 'line');
-  if (lines.length < 3) return false;
-  const ends = lines.flatMap((l, k) => [{ k, p: l.p1 }, { k, p: l.p2 }]);
+  const segs = entities.filter(
+    (e): e is Extract<CadEntity, { type: 'line' | 'arc' }> => e.type === 'line' || e.type === 'arc',
+  );
+  if (segs.length < 3 && !(segs.length >= 2 && segs.some((e) => e.type === 'arc'))) return false;
+  const ends = segs.flatMap((e, k) => {
+    if (e.type === 'line') return [{ k, p: e.p1 }, { k, p: e.p2 }];
+    const { start, end } = arcEndpoints(e);
+    return [{ k, p: start }, { k, p: end }];
+  });
   const scale = Math.max(1, ...ends.map(({ p }) => Math.max(Math.abs(p.x), Math.abs(p.y))));
   const tol = 1e-6 * scale;
   return ends.every((a) => ends.some((b) => b.k !== a.k && Math.abs(a.p.x - b.p.x) <= tol && Math.abs(a.p.y - b.p.y) <= tol));

@@ -54,9 +54,9 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
     const applied = prepareAppliedNestEntitiesAndLayers(r.addedEntities, frames, doc.layers, doc.layers);
     const markIds = new Set(marks(r).map((e) => e.id));
     const appliedMarks = applied.entities.filter((e) => markIds.has(e.id));
-    expect(new Set(appliedMarks.map((e) => e.layer))).toEqual(new Set(['GRAVYR', 'ENGRAVE', 'BEND']));
+    expect(new Set(appliedMarks.map((e) => e.layer))).toEqual(new Set(['SKYLT', 'ENGRAVE', 'BEND']));
     const layer = (n: string) => applied.layers.find((l) => l.name === n);
-    expect(layer('GRAVYR')?.color).toBe(doc.layers.find((l) => l.name === 'GRAVYR')?.color);
+    expect(layer('SKYLT')?.color).toBe(doc.layers.find((l) => l.name === 'SKYLT')?.color);
     expect(layer('BEND')?.linetype).toBe('DASHED');
     expect(applied.entities.filter((e) => e.layer === 'NESTED').every((e) => !e.nestCopy?.mark)).toBe(true);
   });
@@ -64,7 +64,7 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   it('names what follows as marking and what is left out, per layer, before export', () => {
     const r = nest(load());
     expect(nestMarkingList(r.addedEntities, 'en')).toBe(
-      'marking on layer BEND: 3, marking on layer ENGRAVE: 3, marking on layer GRAVYR: 3',
+      'marking on layer BEND: 3, marking on layer ENGRAVE: 3, marking on layer SKYLT: 3',
     );
     expect(nestLeftOutList(r.leftOut, 'en')).toContain('texts on layer NOTES: 1');
   });
@@ -72,30 +72,30 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   it('asks about a closed frame on a layer whose name says neither cut nor engrave, and does not cut it meanwhile', () => {
     const r = nest(load());
     expect(r.doubtfulLayers.map((d) => d.layer)).toEqual(NEST_MARKING_EXPECT.ask);
-    expect(r.doubtfulLayers[0]).toMatchObject({ layer: 'GRAVYR', closed: 1, texts: 2, choice: undefined });
+    expect(r.doubtfulLayers[0]).toMatchObject({ layer: 'SKYLT', closed: 1, texts: 2, choice: undefined });
     const signs = partBySize(r, 120, 60);
     expect(signs).toHaveLength(2);
     for (const s of signs) {
       expect(s.holes).toHaveLength(2);
       expect(s.netArea).toBeCloseTo(7143.45, 1);
     }
-    // Nothing of GRAVYR is on the cutting layer.
-    expect(cuts(r).some((e) => e.layer === 'GRAVYR')).toBe(false);
-    expect(marks(r).filter((e) => e.layer === 'GRAVYR')).toHaveLength(3);
+    // Nothing of SKYLT is on the cutting layer.
+    expect(cuts(r).some((e) => e.layer === 'SKYLT')).toBe(false);
+    expect(marks(r).filter((e) => e.layer === 'SKYLT')).toHaveLength(3);
   });
 
   it('cuts the frame as a third hole only when the user says so, and then leaves its texts out by name', () => {
-    const r = nest(load(), { layerChoices: { GRAVYR: 'cut' } });
+    const r = nest(load(), { layerChoices: { SKYLT: 'cut' } });
     const sign = partBySize(r, 120, 60).find((p) => p.layer === '0' && p.holes.length === 3);
     expect(sign).toBeDefined();
     expect(r.doubtfulLayers[0].choice).toBe('cut');
-    expect(marks(r).some((e) => e.layer === 'GRAVYR')).toBe(false);
-    expect(r.leftOut.byLayer).toContainEqual({ layer: 'GRAVYR', texts: 2, lines: 0, other: 0 });
+    expect(marks(r).some((e) => e.layer === 'SKYLT')).toBe(false);
+    expect(r.leftOut.byLayer).toContainEqual({ layer: 'SKYLT', texts: 2, lines: 0, other: 0 });
   });
 
   it('carries bend lines, engraving and their texts on their own layer with the same move and turn', () => {
     const doc = load();
-    const r = nest(doc, { layerChoices: { GRAVYR: 'mark' }, allowedRotationsDeg: [90] });
+    const r = nest(doc, { layerChoices: { SKYLT: 'mark' }, allowedRotationsDeg: [90] });
     expect(r.placedCount).toBe(6);
     const m = marks(r);
     const by = (layer: string, type?: CadEntity['type']) => m.filter((e) => e.layer === layer && (!type || e.type === type));
@@ -103,7 +103,7 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
     expect(by('BEND', 'text')).toHaveLength(1);
     expect(by('ENGRAVE', 'polyline')).toHaveLength(1);
     expect(by('ENGRAVE', 'text')).toHaveLength(2);
-    expect(by('GRAVYR')).toHaveLength(3);
+    expect(by('SKYLT')).toHaveLength(3);
     // Turned 90° with the part: a vertical bend line is horizontal after placement, and texts turn too.
     for (const l of by('BEND', 'line')) {
       if (l.type !== 'line') continue;
@@ -128,7 +128,7 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   });
 
   it('names what is left out with count and layer: notes, centre lines, dimensions and lines or text on a cutting layer', () => {
-    const r = nest(load(), { layerChoices: { GRAVYR: 'mark' } });
+    const r = nest(load(), { layerChoices: { SKYLT: 'mark' } });
     const left = Object.fromEntries((r.leftOut.byLayer ?? []).map((l) => [l.layer, l]));
     expect(left.NOTES).toEqual({ layer: 'NOTES', texts: 1, lines: 0, other: 0 });
     expect(left.CENTER).toEqual({ layer: 'CENTER', texts: 0, lines: 2, other: 0 });
@@ -139,7 +139,7 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   });
 
   it('counts holes and area of the cut lines only', () => {
-    const r = nest(load(), { layerChoices: { GRAVYR: 'mark' } });
+    const r = nest(load(), { layerChoices: { SKYLT: 'mark' } });
     for (const f of NEST_MARKING_EXPECT.parts) {
       const found = partBySize(r, f.w, f.h);
       expect(found.length, f.key).toBeGreaterThan(0);
@@ -150,32 +150,32 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   it('sheet DXF: cut lines on NESTED, marking on its own layer with colour and linetype, text as text or as lines', () => {
     const doc = load();
     for (const textAs of ['text', 'strokes'] as const) {
-      const r = nest(doc, { layerChoices: { GRAVYR: 'mark' }, markTextAs: textAs });
+      const r = nest(doc, { layerChoices: { SKYLT: 'mark' }, markTextAs: textAs });
       const built = buildSheetLocalExportDocument(r.doc, r, 0)!;
       const back = parseDxf(writeDxf(built.exportDoc), 'sheet.dxf');
       const onLayer = (l: string) => back.entities.filter((e) => e.layer === l);
       expect(onLayer('NESTED').every((e) => e.type === 'polyline' || e.type === 'circle')).toBe(true);
       expect(onLayer('NESTED')).toHaveLength(6 + 10);
-      expect(onLayer('GRAVYR').length).toBeGreaterThan(0);
+      expect(onLayer('SKYLT').length).toBeGreaterThan(0);
       expect(onLayer('BEND').filter((e) => e.type === 'line')).toHaveLength(2);
       const texts = back.entities.filter((e) => e.type === 'text' || e.type === 'mtext');
-      if (textAs === 'text') expect(texts.map((t) => t.layer).sort()).toEqual(['BEND', 'ENGRAVE', 'ENGRAVE', 'GRAVYR', 'GRAVYR']);
+      if (textAs === 'text') expect(texts.map((t) => t.layer).sort()).toEqual(['BEND', 'ENGRAVE', 'ENGRAVE', 'SKYLT', 'SKYLT']);
       else {
         expect(texts).toHaveLength(0);
         expect(onLayer('ENGRAVE').filter((e) => e.type === 'polyline').length).toBeGreaterThan(5);
       }
       expect(back.layers.find((l) => l.name === 'BEND')?.linetype).toBe('DASHED');
-      expect(back.layers.find((l) => l.name === 'GRAVYR')?.color.toLowerCase()).toBe(doc.layers.find((l) => l.name === 'GRAVYR')!.color.toLowerCase());
+      expect(back.layers.find((l) => l.name === 'SKYLT')?.color.toLowerCase()).toBe(doc.layers.find((l) => l.name === 'SKYLT')!.color.toLowerCase());
       // Never a text on a cutting layer.
       expect(texts.some((t) => t.layer === 'NESTED' || t.layer === '0')).toBe(false);
     }
   });
 
   it('SVG of the sheets: marking in its own layer group, never in the cutting layer group', () => {
-    const r = nest(load(), { layerChoices: { GRAVYR: 'mark' } });
+    const r = nest(load(), { layerChoices: { SKYLT: 'mark' } });
     const svg = exportDocumentToSvg(nestSheetsOnlyDoc({ ...r.doc }));
     const group = (layer: string) => new RegExp(`<g id="layer-${layer}">([\\s\\S]*?)</g>`).exec(svg)?.[1] ?? '';
-    expect(group('GRAVYR')).toContain('DESK2D');
+    expect(group('SKYLT')).toContain('DESK2D');
     expect(group('ENGRAVE')).toContain('SK-450');
     expect(group('BEND')).toContain('BUK OP 90');
     expect(group('NESTED')).not.toMatch(/<text/);
@@ -185,12 +185,12 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
   it('the AI nesting tool (nobody to ask) names the layer it cuts as holes', async () => {
     const doc = load();
     const out = await runWorkshopTool('cad_nest', { sheetWidth: 1500, sheetHeight: 1000 }, doc, undefined, (a, b) => `${a}/${b}`);
-    expect(out.reply.summary).toContain('Closed shapes on layer GRAVYR are cut as holes');
+    expect(out.reply.summary).toContain('Closed shapes on layer SKYLT are cut as holes');
     expect((out.reply.data as { doubtfulLayers: unknown[] }).doubtfulLayers).toHaveLength(1);
   });
 
   it('G-code, the cut-path check and CAM parts never use a marking', () => {
-    const r = nest(load(), { layerChoices: { GRAVYR: 'mark' } });
+    const r = nest(load(), { layerChoices: { SKYLT: 'mark' } });
     const after: CadDocument = { ...r.doc };
     const sheets = nestSheetsOnlyDoc(after);
     expect(sheets.entities.filter((e) => e.nestCopy?.mark)).toHaveLength(marks(r).length);
@@ -255,7 +255,8 @@ describe('files without marking nest exactly as before (nesting-bukkelinjer-02)'
     const { doc, ids } = holesOn('DETALJE');
     const before = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true });
     const pending = extractNestableParts(doc, ids, studio);
-    expect(pending.doubtfulLayers).toEqual([{ layer: 'DETALJE', closed: 2, open: 0, texts: 0, choice: undefined }]);
+    expect(pending.doubtfulLayers).toHaveLength(1);
+    expect(pending.doubtfulLayers).toMatchObject([{ layer: 'DETALJE', closed: 2, open: 0, texts: 0, choice: undefined }]);
     expect(pending.parts[0].holes).toHaveLength(0);
     const cut = extractNestableParts(doc, ids, { ...studio, layerChoices: { DETALJE: 'cut' } });
     expect(cut.parts.map((p) => [p.holes.length, p.netArea])).toEqual(before.parts.map((p) => [p.holes.length, p.netArea]));

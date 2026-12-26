@@ -1,4 +1,5 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
+import { restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -2268,7 +2269,9 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.color === undefined || typeof r.color === 'string') &&
               (r.linetype === undefined || typeof r.linetype === 'string') &&
               (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean')
+              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean') &&
+              (r.frozen === undefined || typeof r.frozen === 'boolean')
             );
           });
         const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
@@ -2980,7 +2983,11 @@ function convertDwgDatabase(
         continue;
       }
       if (!preconvertedAnon) {
-        pushAll(childEntities, convertAndTrack(ce));
+        const converted = convertAndTrack(ce);
+        if (ce.type === 'DIMENSION' && converted[0]?.type === 'dimension') {
+          restoreBlockDimensionSpace(converted[0], doc, Number((ce as DwgDimensionEntity).measurement));
+        }
+        pushAll(childEntities, converted);
       }
     }
     // R13–R2000 blocks: LibreDWG's walk of the block's entity chain skips every ATTDEF but the last, so the others

@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
  * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
@@ -591,9 +592,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const healRef = useRef(heal);
   healRef.current = heal;
 
-  const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
-  // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else.
-  const [plan, setPlan] = useState<LaserHealPlan>(() => createLaserHealPlan());
+  const [options, setOptions] = usePanelState<AiLaserOptions>(() => getAiLaserPreset('auto'));
+  // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else. A panel value like
+  // `options`, so one Ctrl+Z inside the studio undoes a preset (which sets both) as one step.
+  const [plan, setPlan] = usePanelState<LaserHealPlan>(() => createLaserHealPlan());
   const planOptions = useMemo(() => (heal ? applyLaserHealPlan(options, plan) : options), [heal, options, plan]);
   // Shown under the plan when a typed value is out of range (it is not taken; the old value stays).
   const [rangeNote, setRangeNote] = useState<string | null>(null);
@@ -605,7 +607,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
   // Smoothed paths start hidden — except on a file where smoothing is the ONLY geometry change (else After looks
   // unchanged, the original complaint), until the user toggles that chip on this file.
-  const [smoothedTouched, setSmoothedTouched] = useState(false);
+  const [smoothedTouched, setSmoothedTouched] = usePanelState(false);
   const hiddenNoSmoothed = useMemo<ReadonlySet<AiLaserChangeKind>>(() => {
     const next = new Set(hiddenKinds);
     next.delete('smoothed');

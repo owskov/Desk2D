@@ -601,3 +601,15 @@ describe('untrusted files', () => {
     expect(res.warnings.length).toBeGreaterThan(0);
   });
 });
+
+it('only adds the fallback layer for ungrouped geometry and preserves explicit layers', () => {
+  const line = '<line x2="20" stroke="#189fc2"/>';
+  const group = '<g id="Logo">' + line + '</g>';
+  const read = (content: string) => svgImport.importSvgToCadDocument('<svg>' + content + '</svg>');
+  const grouped = read(group);
+  expect(grouped.doc.entities.map(e => e.layer)).toEqual(['Logo']);
+  expect(grouped.layersCreated).toEqual(['Logo']);
+  expect(grouped.doc.layers.some(l => l.name === 'SVG_IMPORT')).toBe(false);
+  expect(read(group + line).layersCreated.sort()).toEqual(['Logo', 'SVG_IMPORT']);
+  expect(read('<g id="SVG_IMPORT"></g>' + group).layersCreated).toContain('SVG_IMPORT');
+});

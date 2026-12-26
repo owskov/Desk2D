@@ -60,6 +60,7 @@ interface CommandBarProps {
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
   lispCommands?: Record<string, string>;
+  units?: string;
   uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
@@ -210,6 +211,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   activeCommand,
   customAliases,
   lispCommands,
+  units = 'mm',
   uiLang = 'en',
   showPreviewFeatures = false,
   hiddenRibbonTabs,
@@ -298,14 +300,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     () =>
       focused && !activeCommand && !isLispExpr && !typedPreviewCommand && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
-            searchCommands(text, 32, customAliases).filter((c) =>
+            searchCommands(text, 32, customAliases, uiLang).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
             ),
             customAliases,
             lispCommands,
           ).slice(0, 7)
         : [],
-    [focused, activeCommand, isLispExpr, typedPreviewCommand, text, customAliases, lispCommands, showPreviewFeatures],
+    [focused, activeCommand, isLispExpr, typedPreviewCommand, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(
@@ -433,7 +435,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setSelectedAuto(-1);
   }, [text]);
 
-  const editor = useFieldHistory(text, setText, true);
+  const editor = useFieldHistory(text, setText, true,
+    activeCommand?.name === 'TEXT' || activeCommand?.name === 'ARCTEXT');
   // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
   const pastedRef = useRef(false);
   const clearText = () => {
@@ -718,7 +721,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = commandChoiceLabel(opt, activeCommand.name, uiLang);
+              const word = commandChoiceLabel(opt, activeCommand.name, uiLang);
+              const label = activeCommand.name === 'MLINE' && opt.keyword === 'W'
+                ? `${word} ${activeCommand.numbers?.[0]} ${units}` : word;
               return <button
                 key={opt.keyword}
                 type="button"

@@ -13,6 +13,7 @@ import {
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
+  getActiveAnnotationScale,
   getRibbonTabLabel,
   getLayer,
   getRibbonTabSummary,
@@ -444,7 +445,7 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
   const [tab, setTab] = useState<RibbonTab>(() => getRibbonReveal()?.tab ?? 'home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
@@ -743,7 +744,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
-            title={da ? `Ny tom ${props.defaultDrawingFormat.toUpperCase()}-tegning (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
+            title={`${trFmt('New blank {format} drawing', { format: props.defaultDrawingFormat.toUpperCase() })} (${tr('Ctrl+N in the app · Alt+N in the browser')})`}
           >
             <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
@@ -764,7 +765,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
-            title={da ? `Gem .${props.activeSaveFormat}-tegning (Ctrl+S)` : `Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
+            title={trFmt('Save .{format} drawing (Ctrl+S)', { format: props.activeSaveFormat })}
           >
             <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
@@ -893,14 +894,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </option>
             <optgroup label={tr("Blank Templates")}>
               {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
             </optgroup>
             <optgroup label={tr("Sample Drawings")}>
               {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
@@ -1013,7 +1014,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={da ? 'Flere kurver · Frihånd, CV-spline, ellipsebue, overgangskurve og spiral' : 'More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral'}>
+                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={tr('More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral')}>
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
@@ -1081,7 +1082,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                         onRunCommand('TOOLPALETTES');
                       }} />
                     <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Area Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                   </div>
                 )}
               </div>
@@ -1405,7 +1406,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={`1:${getActiveAnnotationScale(doc)}`} icon="SCALE" />
                   )}
                 </div>
               </div>

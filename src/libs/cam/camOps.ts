@@ -1,3 +1,4 @@
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   add,
   arcSweepCCW,
@@ -408,17 +409,43 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
   };
 }
 
+// Keep the original remnant untouched. Its boundary is stock only while the drawing holds the nest.
+const remnantCache = new WeakMap<CadDocument, Set<string>>();
+function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
+  if (ent.nestCopy) return ent.nestCopy.role === 'sheet';
+  let stock = remnantCache.get(doc);
+  if (!stock) {
+    stock = new Set<string>();
+    const runs = new Set<string>();
+    for (const { nestCopy: tag } of doc.entities) {
+      if (!tag?.remnantIds || runs.has(tag.run)) continue;
+      runs.add(tag.run);
+      for (const id of tag.remnantIds) stock.add(id);
+    }
+    remnantCache.set(doc, stock);
+  }
+  return stock.has(ent.id);
+}
+
 /** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
-  if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
-  // A generated kerf toolpath stays a toolpath even when it is moved to another layer
-  if (ent.camKerf) return false;
+  if (isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  // Keep the reserved layer out of raw CAM jobs, but honour a real contour packed on its original layer.
+  if (layer === CAM_KERF_LAYER && ent.nestCopy?.role !== 'part') return false;
   // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
-  if (ent.nestCopy?.mark) return false;
+  if (ent.nestCopy?.mark || isNestStock(doc, ent)) return false;
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
+}
+
+// A packed outline can be a hole only inside another contour on its own sheet.
+function canEnclose(outer: CadEntity, inner: CadEntity): boolean {
+  const tag = inner.nestCopy;
+  if (tag?.role !== 'part') return true;
+  const parent = outer.nestCopy;
+  return parent?.role === 'part' && parent.run === tag.run && parent.sheet === tag.sheet;
 }
 
 interface ClassifiedRing {
@@ -660,6 +687,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
       const o = rings[j];
       if (o.area <= c.area) continue;
       if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (!canEnclose(o.entity, c.entity)) continue;
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     parentIdx[i] = parent;
@@ -887,6 +915,7 @@ export function getSingleEntityContourTree(doc: CadDocument): Map<string, Contou
       const o = rings[j];
       if (o.area <= c.area) continue;
       if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (!canEnclose(o.entity, c.entity)) continue;
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
@@ -2061,7 +2090,7 @@ export function analyzeNestCandidates(
   entityIds: readonly string[],
   options?: { excludeNestedOutput?: boolean },
 ): NestCandidateSummary {
-  const idSet = new Set(entityIds);
+  const idSet = new Set(nestSourceIds(doc, entityIds));
   const excludeNested = options?.excludeNestedOutput ?? false;
   const closedIds: string[] = [];
   const openIds: string[] = [];
@@ -2138,7 +2167,9 @@ export function applyDogBoneFillets(
   toolDiameter: number,
   style: 'dogbone' | 'tbone' = 'dogbone',
   cornerMode: 'concave' | 'convex' | 'all' = 'concave',
-  clearanceTolerance = 0.01,
+  // A matching cutter contracts the relief to its centre. Oversizing by 1% left
+  // a reverse arc of radius 0.03 mm for a 6 mm bit after kerf compensation.
+  clearanceTolerance = 0,
 ): { entity: PolylineEntity; cornersModified: number } {
   const r = toolDiameter / 2;
   const rEff = r * (1 + Math.max(0, clearanceTolerance));
@@ -2169,6 +2200,7 @@ export function applyDogBoneFillets(
     outNeed: number;
     pStart: Point2D;
     pEnd: Point2D;
+    tangent?: { start: Point2D; end: Point2D };
     bulge: number;
   }
   const plans: CornerPlan[] = new Array(n);
@@ -2214,7 +2246,7 @@ export function applyDogBoneFillets(
       continue;
     }
     const airDir = scale(airBisectorRaw, 1 / bl);
-    const cosPhi = Math.max(0.15, Math.min(0.999, airDir.x * -uIn.x + airDir.y * -uIn.y));
+    const cosPhi = Math.max(0, Math.min(1, airDir.x * -uIn.x + airDir.y * -uIn.y));
 
     if (style === 'tbone') {
       const need = 2 * rEff;
@@ -2231,7 +2263,16 @@ export function applyDogBoneFillets(
       const bulge = computeArcBulgeThroughMid(center, pStart, pMid, pEnd);
       plans[i] = { active: true, inNeed: 0, outNeed: need, pStart, pEnd, bulge };
     } else {
-      const dLeg = 2 * rEff * cosPhi;
+      // In an acute corner the circle alone has a neck narrower than the bit.
+      // Flare its entrance with two tangents. In bisector coordinates the circle
+      // centre is (r,0) and the upper tangent has normal (-sin b, cos b).
+      // Intersect it with the original wall at distance dLeg from the corner.
+      const half = Math.acos(cosPhi);
+      const flare = Math.min(half / 3, (Math.PI / 4 - half) / 2);
+      const acute = flare > 1e-8;
+      const dLeg = acute
+        ? rEff * (1 - Math.sin(flare)) / Math.sin(half - flare)
+        : 2 * rEff * cosPhi;
       if (lIn < dLeg + 1e-4 || lOut < dLeg + 1e-4) {
         plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
         continue;
@@ -2239,8 +2280,14 @@ export function applyDogBoneFillets(
       const center = add(curr, scale(airDir, rEff));
       const pBefore = sub(curr, scale(uIn, dLeg));
       const pAfter = add(curr, scale(uOut, dLeg));
-      const bulge = computeArcBulgeThroughMid(center, pBefore, curr, pAfter);
-      plans[i] = { active: true, inNeed: dLeg, outNeed: dLeg, pStart: pBefore, pEnd: pAfter, bulge };
+      let tangent: CornerPlan['tangent'];
+      if (acute) {
+        const mid = sub(center, scale(airDir, rEff * Math.sin(flare)));
+        const side = scale(perp(airDir), Math.sign(cross) * rEff * Math.cos(flare));
+        tangent = { start: add(mid, side), end: sub(mid, side) };
+      }
+      const bulge = computeArcBulgeThroughMid(center, tangent?.start ?? pBefore, curr, tangent?.end ?? pAfter);
+      plans[i] = { active: true, inNeed: dLeg, outNeed: dLeg, pStart: pBefore, pEnd: pAfter, bulge, tangent };
     }
   }
 
@@ -2263,7 +2310,11 @@ export function applyDogBoneFillets(
     const p = plans[i];
     if (p.active) {
       cornersModified++;
-      outVerts.push({ x: p.pStart.x, y: p.pStart.y, bulge: p.bulge }, { x: p.pEnd.x, y: p.pEnd.y, bulge: 0 });
+      if (p.tangent) {
+        outVerts.push(p.pStart, { ...p.tangent.start, bulge: p.bulge }, p.tangent.end, p.pEnd);
+      } else {
+        outVerts.push({ ...p.pStart, bulge: p.bulge }, { ...p.pEnd, bulge: 0 });
+      }
     } else {
       outVerts.push({ x: verts[i].x, y: verts[i].y, ...(verts[i].bulge ? { bulge: verts[i].bulge } : {}) });
     }
@@ -3200,7 +3251,7 @@ export function exportDocumentToGcode(
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
-    if (e.nestCopy?.mark) continue;
+    if (e.nestCopy?.mark || isNestStock(doc, e)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {

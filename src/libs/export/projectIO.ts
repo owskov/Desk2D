@@ -10,6 +10,7 @@ import {
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  ordinateMeasurement,
   sanitizeCustomProperties,
   sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
@@ -36,11 +37,13 @@ function applySerializeMutants(doc: CadDocument): CadDocument {
  *   document so a restored tab keeps its name and save format. Older readers ignore the extra member.
  */
 export function serializeProject(doc: CadDocument, compact = false, sourceFileName?: string): string {
+  const { preIsolateLayers: _preIso, ...cleanDoc } = applySerializeMutants(doc);
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
-    document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
+    document: { ...cleanDoc, modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
 }
@@ -70,10 +73,11 @@ function* entityArrayChunks(entities: readonly unknown[]): Generator<string, voi
  * which would otherwise double peak memory or exceed the engine's maximum string length.
  */
 export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: string): Generator<string, void, void> {
-  const outDoc = applySerializeMutants(doc);
+  const { preIsolateLayers: _preIso, ...outDoc } = applySerializeMutants(doc);
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
   });
@@ -233,6 +237,13 @@ function isValidPointArray(arr: unknown): boolean {
   return Array.isArray(arr) && arr.every(isValidPoint);
 }
 
+function isValidAssociativeLoopGroups(value: unknown): boolean {
+  if (value === undefined) return true;
+  return Array.isArray(value) && value.every((g) =>
+    g === null || (Array.isArray(g) && g.every((id) => typeof id === 'string' && id.length > 0)),
+  );
+}
+
 function isValidAssociativeBoundary(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isPlainObject(value) || !Array.isArray(value.loops) || !Array.isArray(value.pieces)) return false;
@@ -357,6 +368,7 @@ function isValidLayerOverrideMap(ov: unknown): boolean {
     if (isForbiddenKey(k) || !isPlainObject(v)) return false;
     if (v.color !== undefined && !isValidColorString(v.color)) return false;
     if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
+    if (v.transparency !== undefined && (!isFiniteNum(v.transparency) || v.transparency < 0 || v.transparency > 1)) return false;
     if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
     if (v.frozen !== undefined && typeof v.frozen !== 'boolean') return false;
   }
@@ -510,6 +522,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         typeof e.pattern === 'string' &&
         !isForbiddenKey(e.pattern) &&
         isFiniteNum(e.scale) &&
@@ -521,6 +534,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         isValidColorString(e.color1) &&
         isValidColorString(e.color2) &&
         typeof e.gradientStyle === 'string' &&
@@ -542,6 +556,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.p3 === undefined || isValidPoint(e.p3)) &&
         (e.jogPoint === undefined || isValidPoint(e.jogPoint)) &&
         (e.userTextPos === undefined || isValidPoint(e.userTextPos)) &&
+        (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
         (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
@@ -674,6 +689,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.width) &&
         typeof e.closed === 'boolean' &&
         typeof e.caps === 'boolean' &&
+        (e.joints === undefined || (Array.isArray(e.joints) && e.joints.every((j: unknown) =>
+          isPlainObject(j) && typeof j.branch === 'string' && typeof j.host === 'string' &&
+          (j.end === 0 || j.end === 1) && isFiniteNum(j.segment) && Number.isInteger(j.segment) && j.segment >= 0))) &&
         (e.openings === undefined ||
           (Array.isArray(e.openings) &&
             e.openings.every(
@@ -706,6 +724,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&
         isValidPoint(e.position) &&
@@ -780,6 +799,7 @@ function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boole
     blk.entities.every((ent: unknown) => isValidEntityRecord(ent, depth + 1)) &&
     isValidPoint(blk.basePoint) &&
     (blk.attDefs === undefined || (Array.isArray(blk.attDefs) && blk.attDefs.every(isValidBlockAttDef))) &&
+    (blk.suppressAttributes === undefined || typeof blk.suppressAttributes === 'boolean') &&
     (blk.dynamicParams === undefined ||
       (Array.isArray(blk.dynamicParams) && blk.dynamicParams.every(isValidDynamicParam))) &&
     (blk.connectionPins === undefined ||
@@ -1343,12 +1363,16 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const rawUcs = isPlainObject(src.ucs) && isValidPoint(src.ucs.origin) && isFiniteNum(src.ucs.rotation)
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
-  // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
+  // Attribute keys of a repeated field saved by beta.38 or a development build after it (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
   // Sanitize optional RegionEntity.curves helper metadata so empty/invalid/stale curves are stripped without losing regions.
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
+      if (ent.type === 'dimension' && ent.dimType === 'ordinate' && ent.ordinateAxis === undefined) {
+        changed = true;
+        return { ...ent, ordinateAxis: ordinateMeasurement(ent).isY ? ('y' as const) : ('x' as const) };
+      }
       if (ent.type === 'region' && 'curves' in ent && ent.curves !== undefined) {
         const clean = sanitizeRegionCurves(ent.curves, ent.loops);
         changed = true;
@@ -1389,6 +1413,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
       : 'mm';
   const legacyDim = createLegacyImportDimStyle(rawUnits);
   const legacySettings = createLegacyImportSettings(rawUnits);
+  const backfillRepeatedTags = !(isPlainObject(raw) && raw.attributeKeyFormat === 2);
   const doc = withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
@@ -1431,7 +1456,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         })()
       : undefined,
     camera: validCamera,
-  }));
+  }, { backfillRepeatedTags }));
   const cleanEntities = sanitizeEntityList(doc.entities);
   const cleanBlocks = sanitizeBlockMap(doc.blocks);
   let layoutsChanged = false;

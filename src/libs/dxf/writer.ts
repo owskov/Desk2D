@@ -2,7 +2,7 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
-import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
+import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
@@ -60,11 +60,12 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
+  blockDimensionMeasurement,
   computeDimensionGeometry,
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   ordinateMeasurement,
   DimensionEntity,
   DimStyle,
@@ -2213,6 +2214,7 @@ function* writeEntity(
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbDimension');
       if (anonName) b.pair(2, anonName);
+      if (e.blockPaperSpace && e.dimType !== 'angular') b.pair(42, blockDimensionMeasurement(e, doc, g.value));
       if (e.dimType === 'diameter') {
         // AutoCAD DXF kind 3: group 10 and group 15 are OPPOSITE RIM POINTS
         b.pair(10, g.dimLineStart.x);
@@ -2397,8 +2399,8 @@ function* writeEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-      if (e.openings?.length) {
-        for (const [p1, p2] of computeMLineOutlineSegments(e)) {
+      if (e.joints?.length || e.openings?.length) {
+        for (const [p1, p2] of wallSegments(e, doc)) {
           emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
         }
       } else {
@@ -2419,7 +2421,7 @@ function* writeEntity(
           }
         }
       }
-      if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+      if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
         emitDxfLine(b, e, left[0], right[0], activeClips, ownerHandle, inPaperSpace);
         emitDxfLine(b, e, left[left.length - 1], right[right.length - 1], activeClips, ownerHandle, inPaperSpace);
       }
@@ -3163,7 +3165,13 @@ function* buildDxfSteps(
     const layoutMeta = {
       primaryLayoutIdx,
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
-      layouts: layoutsList.map(({ paperEntities: _pe, ...rest }) => rest),
+      layouts: layoutsList.map(({ paperEntities: _pe, autoTitle: _at, ...rest }) => ({
+        ...rest,
+        title:
+          rest.title === 'UNTITLED DRAWING' || isStoredUserSheetTitle(rest.title, _at)
+            ? rest.title
+            : '',
+      })),
     };
     b.pair(999, `DESK2D_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
   }

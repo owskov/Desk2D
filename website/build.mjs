@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
+import { earliestMessageDate, validateAppMessages } from './tools/app-messages.mjs';
 import { INTRO_LANGUAGES, renderIntroPage } from './tools/render-intro.mjs';
 import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderTradesPage, renderVideosPage } from './tools/render-pages.mjs';
 
@@ -871,6 +872,13 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapEntries.join('\n')}\n</urlset>\n`,
 );
 
+// Messages to selected app versions (docs/APP_MESSAGES.md). A mistake fails the build; expired ones are left out.
+const appMessagesCheck = validateAppMessages(
+  JSON.parse(fs.readFileSync(path.join(CONTENT, 'app-messages.json'), 'utf8')),
+  earliestMessageDate(),
+);
+if (appMessagesCheck.problems.length) fail(`content/app-messages.json is invalid:\n  - ${appMessagesCheck.problems.join('\n  - ')}`);
+if (appMessagesCheck.expired.length) console.warn(`  app messages past their last day, not published: ${appMessagesCheck.expired.join(', ')}`);
 // Public static release manifest (/version.json) for Desk2D in-app update checks (zero cookies, zero tracking)
 const latestRelease = releasesData.releases[0];
 const siteBase = String(config.siteUrl || 'https://desk2d.com').replace(/\/+$/, '');
@@ -902,6 +910,8 @@ const versionManifest = {
     ...(downloadRedirectTargets['linux-deb'] ? { linuxDeb: `${siteBase}/dl/linux-deb` } : {}),
     releasesPage: `${repoBase}/releases/tag/v${latestRelease.version}`,
   },
+  // Read by Desk2D releases after 1.0.0-beta.38 (src/libs/core/appMessages.ts); older versions ignore the field.
+  messages: appMessagesCheck.messages,
 };
 fs.writeFileSync(path.join(DIST, 'version.json'), `${JSON.stringify(versionManifest, null, 2)}\n`);
 

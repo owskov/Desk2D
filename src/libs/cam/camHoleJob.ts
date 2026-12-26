@@ -102,8 +102,7 @@ function detectGeometricDogboneBitDia(pl: PolylineEntity, width: number, height:
     }
   }
   if (tightReliefArcs === 0 || !Number.isFinite(minArcRadius)) return null;
-  // applyDogBoneFillets uses default 1 % clearance (rEff = r * 1.01), so divide by 1.01 to recover nominal bit size.
-  const nominal = (minArcRadius * 2) / 1.01;
+  const nominal = minArcRadius * 2;
   return Number(nominal.toPrecision(3));
 }
 

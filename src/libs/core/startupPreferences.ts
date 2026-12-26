@@ -1,5 +1,5 @@
 import { createBlankDocument, type CadDocument, type CadUnit } from './types';
-import { createEmptyFloorPlanSheetMm } from './drawingTemplates';
+import { createEmptyFloorPlanSheetMm, createWorkshopPartMm } from './drawingTemplates';
 import { createFloorPlanSample, createMechanicalFlangeSample } from './samples';
 import {
   APP_LANGUAGE_STORAGE_KEY,
@@ -15,6 +15,7 @@ export type StartupDrawingOption =
   | 'blank-mm'
   | 'blank-in'
   | 'floorplan-empty-mm'
+  | 'workshop-part-mm'
   | 'flange';
 
 export interface StartupPreferences {
@@ -32,7 +33,14 @@ const key = 'desk2d_startup_v1';
 export const startupUnits: CadUnit[] = ['mm', 'in', 'cm', 'm', 'ft'];
 
 export function normalizeStartupDrawing(raw: unknown): StartupDrawingOption {
-  if (raw === 'blank' || raw === 'blank-mm' || raw === 'blank-in' || raw === 'floorplan-empty-mm' || raw === 'flange') {
+  if (
+    raw === 'blank' ||
+    raw === 'blank-mm' ||
+    raw === 'blank-in' ||
+    raw === 'floorplan-empty-mm' ||
+    raw === 'workshop-part-mm' ||
+    raw === 'flange'
+  ) {
     return raw;
   }
   return 'sample';
@@ -60,6 +68,8 @@ export function createStartupDocument(
       return { doc: createBlankDocument(untitledName, 'in'), example: false };
     case 'floorplan-empty-mm':
       return { doc: createEmptyFloorPlanSheetMm(untitledName), example: false };
+    case 'workshop-part-mm':
+      return { doc: createWorkshopPartMm(untitledName), example: false };
     case 'flange':
       return { doc: createMechanicalFlangeSample(), example: true };
     case 'sample':

@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
@@ -183,7 +184,7 @@ export interface SheetsDialogProps {
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
-  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void | Promise<{ saved: boolean }>;
   onRunCommand?: (cmd: string) => void;
   /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
   plotMemory?: PlotMemoryHandle;
@@ -218,8 +219,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [selId, setSelId] = useState(initialLayoutId);
   const defaultSize: PaperSizeName = doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3';
   const [newName, setNewName] = useState('');
-  const [newSize, setNewSize] = useState<PaperSizeName>(defaultSize);
-  const [newOrientation, setNewOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [newSize, setNewSize] = usePanelState<PaperSizeName>(defaultSize);
+  const [newOrientation, setNewOrientation] = usePanelState<'landscape' | 'portrait'>('landscape');
   const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -238,39 +239,29 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // ---- Publish state ----
   const sourceDoc = exportDoc ?? doc;
   const modelOnly = sourceDoc.layouts.length === 0;
-  const publishDoc = modelOnly ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc) } : sourceDoc;
-  const defaultSelection = useMemo(
-    () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
-    // Recompute only when the sheet list itself changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [publishDoc.layouts.map((l) => `${l.id}:${isPristineDefaultLayout(l) ? 0 : 1}`).join('|')],
-  );
-  const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
-  const prevDefaultRef = React.useRef(defaultSelection);
-  const userTouchedRef = React.useRef(new Set<string>());
-  useEffect(() => {
-    // Only sheets whose default changed are (un)ticked; the user's own choices stay.
-    const before = prevDefaultRef.current;
-    prevDefaultRef.current = defaultSelection;
-    if (before === defaultSelection) return;
-    const touched = userTouchedRef.current;
-    setPublishIds((prev) => {
-      const next = new Set(prev);
-      for (const id of defaultSelection) if (!before.has(id) && !touched.has(id)) next.add(id);
-      for (const id of before) if (!defaultSelection.has(id) && !touched.has(id)) next.delete(id);
-      for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultSelection]);
-  const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
-  const [publishLayers, setPublishLayers] = useState(true);
+  const modelOutput = modelOnly ? plotMemory?.modelOutput() : undefined;
+  const publishDoc = modelOnly
+    ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc).map(l => ({ ...l, ...modelOutput })) }
+    : sourceDoc;
+  // Only an explicit tick is a panel edit. Recomputing defaults after a rename must not consume Undo.
+  const [publishChoices, setPublishChoices] = usePanelState(() => new Map<string, boolean>());
+  const publishIds = useMemo(() => {
+    const ids = new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id));
+    for (const [id, checked] of publishChoices) {
+      if (checked) ids.add(id);
+      else ids.delete(id);
+    }
+    return ids;
+  }, [publishDoc.layouts, publishChoices]);
+  const [customPublishName, setPublishName] = useState<string>();
+  const [publishLayers, setPublishLayers] = usePanelState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => plotMemory?.modelTitleBlock() ?? null);
+  const [modelTitleBlock, setModelTitleBlock] = usePanelState<boolean | null>(() => modelOutput?.showTitleBlock ?? null);
+  const [extraTitleBlocks, setExtraTitleBlocks] = usePanelState<Set<string>>(() => new Set());
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
-  const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(nestInfo.ask);
   // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
   const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
   useEffect(() => setArrangeMsg(null), [selId, section]);
@@ -422,17 +413,22 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const ownTitleOf = (l: LayoutConfig) => findOwnTitleBlock(publishDoc, l);
   // Without sheets, or on an auto sheet nobody set up, the same rule as the PDF dialog: the drawing's own title block
   // turns Desk2D's off unless it was ticked in this dialog or the PDF dialog.
-  const titleBlockOn = (l: LayoutConfig) =>
-    modelOnly || isPristineDefaultLayout(l) ? modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found') : l.showTitleBlock !== false;
+  const automaticOff = (l: LayoutConfig) => isPristineDefaultLayout(l) && ownTitleOf(l).status === 'found';
+  const titleBlockOn = (l: LayoutConfig) => {
+    if (modelOnly) return modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found');
+    return automaticOff(l) ? extraTitleBlocks.has(l.id) : l.showTitleBlock !== false;
+  };
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
+  // The suggestion follows a single sheet through Undo/Redo. Never rewrite a name the user typed.
+  const sheetName = !modelOnly && selectedSheets.length === 1 ? selectedSheets[0].name.trim() : '';
+  const publishName = customPublishName ?? sanitizeFileBase(drawingBaseName(publishDoc.name) + (sheetName ? '_' + sheetName : ''));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
-  // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
-    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     const chosen = d.layouts.filter((l) => publishIds.has(l.id));
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
-  }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publishDoc, publishIds, publishSheetsOnly]);
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
   const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;
@@ -441,14 +437,19 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
       return;
     }
-    const ids = new Set(selectedSheetIds);
-    if (selectedSheets.some(isPristineDefaultLayout)) {
-      setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
+    // On an untouched sheet with its own title, true is already stored. Opt in only for this dialog.
+    const ids = new Set<string>();
+    const extra = new Set(extraTitleBlocks);
+    for (const l of selectedSheets) {
+      if (automaticOff(l)) {
+        if (on) extra.add(l.id);
+        else extra.delete(l.id);
+      } else if (titleBlockOn(l) !== on) ids.add(l.id);
     }
+    setExtraTitleBlocks(extra);
+    if (!ids.size) return;
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
@@ -464,7 +465,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     }
     const sheetsOnly = nestInfo.ask && nestSheetsOnly;
     // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
-    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
       ...plotDoc,
@@ -475,7 +476,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
       const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
-      onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      const download = onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      if (modelOnly && download) void download.then(({ saved }) => {
+        if (saved) plotMemory?.setModelOutput(titledDoc.layouts[0]);
+      });
       const msg = trFmt(publishLayers
         ? 'Saved "{v0}" — {v1} page(s) with PDF layers ({v2} KB).'
         : 'Saved "{v0}" — {v1} page(s) ({v2} KB).',
@@ -662,7 +666,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          commitLayoutRename();
+                          // Blur is the single commit path, including Enter followed by a click.
                           e.currentTarget.blur();
                         }
                       }}
@@ -929,7 +933,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 key={`title-${activeLayout.id}`}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
                 value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
-                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v }))}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}
               />
             </label>
             <label>
@@ -968,13 +972,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     type="checkbox"
                     checked={publishIds.has(l.id)}
                     onChange={(e) => {
-                      userTouchedRef.current.add(l.id);
-                      setPublishIds((prev) => {
-                        const next = new Set(prev);
-                        if (e.target.checked) next.add(l.id);
-                        else next.delete(l.id);
-                        return next;
-                      });
+                      const checked = e.target.checked;
+                      setPublishChoices((prev) => new Map(prev).set(l.id, checked));
                     }}
                   />
                   {formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : l.name, l.paperSize)}

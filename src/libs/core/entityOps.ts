@@ -1,3 +1,5 @@
+import { finishWallSegments, jointOutlines } from './wallJoints';
+import { remapFilletMemoryIds } from './filletMemory';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -9,6 +11,7 @@ import {
   bboxCenter,
   bboxContainsBBox,
   bboxContainsPoint,
+  bboxExpand,
   bboxFromArc,
   bboxFromCircle,
   bboxFromEllipse,
@@ -51,6 +54,7 @@ import {
   findBoundaryLeakPoints,
   generateHatchSegments,
   getTracedLoopExactMeasure,
+  interiorPointOfPolygon,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -91,8 +95,11 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedFaces,
+  traceEnclosedFacesWithGapTolerance,
   traceEnclosedPolyline,
   traceEnclosedPolylineWithGapTolerance,
+  type TracedFace,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -131,7 +138,7 @@ import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalS
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
-import { setBlockLinetypeScale } from './linetypeScale';
+import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
@@ -266,6 +273,9 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         loops: entity.loops.map((loop) => loop.map((p) => ({ ...p }))),
         ...(entity.associativeIds ? { associativeIds: entity.associativeIds.slice() } : {}),
+        ...(entity.associativeLoopGroups
+          ? { associativeLoopGroups: entity.associativeLoopGroups.map((g) => (g ? g.slice() : null)) }
+          : {}),
         ...(associativeBoundary ? { associativeBoundary: {
           loops: associativeBoundary.loops.map((loop) => loop.map((p) => ({ ...p }))),
           pieces: associativeBoundary.pieces.map(({ outer, holes }) => ({ outer, holes: holes.slice() })),
@@ -372,12 +382,15 @@ export function effectiveTextHeight(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.height;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
 }
 
 /**
- * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by the active annotation scale
  * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
  */
 export function effectiveMTextWidth(
@@ -386,7 +399,10 @@ export function effectiveMTextWidth(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.width;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
 }
 
@@ -1150,13 +1166,13 @@ export function clipEntitiesToPolygon(
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        if (e.openings?.length) {
-          for (const segment of computeMLineOutlineSegments(e)) pushClippedPath(e, segment, false);
+        if (e.joints?.length || e.openings?.length) {
+          for (const segment of wallSegments(e, doc)) pushClippedPath(e, segment, false);
         } else {
           pushClippedPath(e, left, e.closed);
           pushClippedPath(e, right, e.closed);
         }
-        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+        if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           pushClippedPath(e, [left[0], right[0]], false);
           pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);
         }
@@ -1265,23 +1281,42 @@ export function attributeKey(tag: string, n: number): string {
 /** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
 export function attributeKeyTag(key: string): string {
   const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
-  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+  return at >= 0 && /^c?\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
 }
 
-/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
+/**
+ * The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give.
+ * Constant fields have no ATTRIB on copies, so they never consume a non-constant ordinal number and never collide with
+ * non-constant fields of the same tag.
+ */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
+  const list = defs ?? [];
+  const hasNonConstant = new Set<string>();
+  for (const def of list) if (!def.constant) hasNonConstant.add(def.tag);
   const seen = new Map<string, number>();
-  return (defs ?? []).map(def => {
+  const seenConst = new Map<string, number>();
+  return list.map(def => {
+    if (def.constant) {
+      const c = (seenConst.get(def.tag) ?? 0) + 1;
+      seenConst.set(def.tag, c);
+      const key = c === 1 && !hasNonConstant.has(def.tag) && !def.tag.includes(ATTRIBUTE_KEY_MARK)
+        ? def.tag
+        : `${def.tag}${ATTRIBUTE_KEY_MARK}c${c}`;
+      return { key, def };
+    }
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
     return { key: attributeKey(def.tag, n), def };
   });
 }
 
-/** The values of a new copy: each block field's default under its own key (see attributeDefKeys). Undefined for a block without fields. */
+/** The values of a new copy: each non-constant block field's default under its own key (see attributeDefKeys). Undefined for a block without editable fields. */
 export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | undefined): Record<string, string> | undefined {
   if (!defs || defs.length === 0) return undefined;
-  return Object.fromEntries(attributeDefKeys(defs).map(({ key, def }) => [key, def.defaultValue]));
+  const entries = attributeDefKeys(defs)
+    .filter(({ def }) => !def.constant)
+    .map(({ key, def }) => [key, def.defaultValue] as const);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -1291,7 +1326,11 @@ export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | unde
  * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
  * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
  */
-function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+function upgradeInsertAttributeKeys(
+  ins: InsertEntity,
+  defs: readonly BlockAttributeDef[] | undefined,
+  backfillRepeatedTags = false,
+): InsertEntity {
   const values = ins.attributes;
   if (!values) return ins;
   const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
@@ -1310,44 +1349,68 @@ function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttri
     const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
     return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
   });
-  if (plan.every(p => p.key === p.k)) return ins;
-  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
-  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
-  const next = new Map<string, number>();
-  const renamed = plan.map(p => {
-    if (p.key) return { ...p, key: p.key };
-    let n = (next.get(p.tag) ?? 0) + 1;
-    while (used.has(attributeKey(p.tag, n))) n++;
-    next.set(p.tag, n);
-    const key = attributeKey(p.tag, n);
-    used.add(key);
-    return { ...p, key };
-  });
-  const attributes: Record<string, string> = {};
-  const attributeTags: Record<string, string> = {};
-  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
-  for (const { k, tag, key } of renamed) {
-    attributes[key] = values[k];
-    if (key !== tag) attributeTags[key] = tag;
-    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  let out: InsertEntity = ins;
+  if (!plan.every(p => p.key === p.k)) {
+    // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+    const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+    const next = new Map<string, number>();
+    const renamed = plan.map(p => {
+      if (p.key) return { ...p, key: p.key };
+      let n = (next.get(p.tag) ?? 0) + 1;
+      while (used.has(attributeKey(p.tag, n))) n++;
+      next.set(p.tag, n);
+      const key = attributeKey(p.tag, n);
+      used.add(key);
+      return { ...p, key };
+    });
+    const attributes: Record<string, string> = {};
+    const attributeTags: Record<string, string> = {};
+    const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+    for (const { k, tag, key } of renamed) {
+      attributes[key] = values[k];
+      if (key !== tag) attributeTags[key] = tag;
+      if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+    }
+    for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+    out = { ...ins, attributes };
+    if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+    else delete out.attributeTags;
+    if (ins.attributeOverrides) out.attributeOverrides = overrides;
   }
-  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
-  const out: InsertEntity = { ...ins, attributes };
-  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
-  else delete out.attributeTags;
-  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+
+  // Legacy .f2d saved by beta.38 or older stored one shared value under `def.tag` for repeated non-constant fields.
+  // Backfill field #2+ with that value only when the file predates per-repeat keys and this copy has none of them yet.
+  if (backfillRepeatedTags && !out.exactAttributes && out.attributes) {
+    const cur = out.attributes;
+    const hasNewKeys = Object.keys(cur).some(k => k.includes(ATTRIBUTE_KEY_MARK)) ||
+      (out.attributeTags !== undefined && Object.keys(out.attributeTags).length > 0);
+    if (!hasNewKeys) {
+      let backfilled: Record<string, string> | undefined;
+      for (const { key, def } of attributeDefKeys(defs)) {
+        if (def.constant || key === def.tag) continue;
+        if (!own(cur, key) && own(cur, def.tag)) {
+          (backfilled ??= { ...cur })[key] = cur[def.tag];
+        }
+      }
+      if (backfilled) out = { ...out, attributes: backfilled };
+    }
+  }
   return out;
 }
 
-/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
-export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space, blocks and traces). */
+export function upgradeLegacyAttributeKeys(
+  doc: CadDocument,
+  options?: { backfillRepeatedTags?: boolean },
+): CadDocument {
+  const backfill = Boolean(options?.backfillRepeatedTags);
   let changed = false;
   const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
     let any = false;
     const out = ents.map(e => {
       if (e.type !== 'insert' || !e.attributes) return e;
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs, backfill);
       if (up !== e) any = true;
       return up as T;
     });
@@ -1365,7 +1428,11 @@ export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
       return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
     }),
   ) as CadDocument['blocks'];
-  return changed ? { ...doc, entities, layouts, blocks } : doc;
+  const traces = doc.traces?.map(tr => {
+    const ents = upgrade(tr.entities);
+    return ents !== tr.entities ? { ...tr, entities: ents } : tr;
+  });
+  return changed ? { ...doc, entities, layouts, blocks, ...(traces ? { traces } : {}) } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */
@@ -1394,8 +1461,8 @@ export interface InsertAttributeSlot {
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
- * opened copy. A block whose `attDefs` is an explicit empty list draws no attribute text at all (Split Parts strips
- * block text this way).
+ * opened copy. A block marked `suppressAttributes` draws no attribute text at all (Split Parts strips
+ * block text this way), whereas an empty `attDefs: []` still keeps an opened copy's own extra attributes.
  */
 export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefinition | undefined): InsertAttributeSlot[] {
   const defs = blockDef?.attDefs ?? [];
@@ -1405,13 +1472,17 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const out: InsertAttributeSlot[] = [];
   const used = new Set<string>();
   for (const { key, def } of attributeDefKeys(defs)) {
-    used.add(key);
     const base = { key, tag: def.tag, def, extra: false, shown: true };
-    if (def.constant) out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
-    else if (own(values, key)) out.push({ ...base, value: values![key], stored: true, constant: false });
-    else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    if (def.constant) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
+    } else if (own(values, key)) {
+      used.add(key);
+      out.push({ ...base, value: values![key], stored: true, constant: false });
+    } else if (!exact) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    }
   }
-  if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  if (!values || blockDef?.suppressAttributes) return out;
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
@@ -1475,9 +1546,9 @@ export function resolveBlockAttributeTexts(
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
   const out: TextEntity[] = [];
-  for (const { key, def, value: rawVal } of slots) {
+  for (const { key, def, value: rawVal, constant } of slots) {
     const ov =
-      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
+      !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
@@ -1522,10 +1593,11 @@ export function resolveBlockAttributeTexts(
     const downAngle = textRot - Math.PI * 0.5;
     const lineStep = finalHeight * TEXT_LINE_PITCH;
 
+    const idKey = constant ? `${ATTRIBUTE_KEY_MARK}const_${key}` : key;
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
       out.push({
-        id: li === 0 ? `${insert.id}_att_${key}` : `${insert.id}_att_${key}_L${li}`,
+        id: li === 0 ? `${insert.id}_att_${idKey}` : `${insert.id}_att_${idKey}_L${li}`,
         type: 'text',
         layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
         color: ov?.color ?? def.color ?? insert.color,
@@ -1551,10 +1623,16 @@ export function resolveBlockAttributeTexts(
  * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
  * and generate square jambs. Shared by rendering and export.
  */
+export function wallSegments(wall: MLineEntity, doc?: CadDocument): Array<[Point2D, Point2D]> {
+  const joints = jointOutlines(wall, doc);
+  return finishWallSegments(computeMLineOutlineSegments(wall, joints.outlines), joints);
+}
+
 export function computeMLineOutlineSegments(
   entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
+  outlines = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed),
 ): Array<[Point2D, Point2D]> {
-  const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+  const { left, right } = outlines;
   const segCount = entity.closed ? entity.points.length : entity.points.length - 1;
   if (segCount <= 0) return [];
   const openings = entity.openings ?? [];
@@ -1747,6 +1825,9 @@ function stretchLocalBlockEntity(
       e.points = e.points.map(shiftPt);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = shiftPt(e.p1);
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
@@ -1922,7 +2003,7 @@ function blockOf(doc: CadDocument, name: string): BlockDefinition | undefined {
  * Steps 1–4 of `resolveInsertEntities`: the block's objects in block space after the dynamic visibility state,
  * stretch and flip, and the matrix that places them (composed with `parentMatrix` when nested).
  */
-function insertFrame(
+export function insertFrame(
   ins: InsertEntity,
   block: BlockDefinition,
   doc: CadDocument,
@@ -2073,6 +2154,15 @@ function resolveInsertLevel(
       continue;
     }
     const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    if (child.type === 'dimension' && placed.type === 'dimension') {
+      // A reference uses its definition's measurement, even when its IDs coincide with sheet IDs.
+      placed.blockPaperSpace = child.blockPaperSpace ?? false;
+      // Uniform scaling is undone by the existing insertion scale. Under a stretch or shear
+      // lengths depend on direction, so retain the original value on this resolved copy only.
+      if (!conformal && (resolveDimStyle(child, doc).linearFactor ?? 1) < 0) {
+        stretchedMeasurements.set(placed, computeDimensionGeometry(child, doc, false, placed.blockPaperSpace).value);
+      }
+    }
     setBlockLinetypeScale(placed, linetypeBlockScale);
     out.push(placed);
   }
@@ -2450,6 +2540,7 @@ function formatDeviationPair(
   return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
 }
 
+const stretchedMeasurements = new WeakMap<DimensionEntity, number>();
 const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
 const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
 
@@ -2457,7 +2548,8 @@ const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
  * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
  * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
  */
-function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+export function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  if (dim.blockPaperSpace !== undefined) return dim.blockPaperSpace;
   const layouts = doc.layouts;
   if (!layouts?.length) return false;
   let idCandidate = false;
@@ -2503,7 +2595,29 @@ export function effectiveLinearFactor(linearFactor: number | undefined, inPaperS
   return linearFactor;
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
+// A shared block has one set of dimension graphics for all its references. The stored actual
+// measurement (DXF 42 / DWG act_measurement) distinguishes a paper-derived dimension from
+// a model one. Never infer paper space from an INSERT, a text override or a stale measurement.
+export function restoreBlockDimensionSpace(dim: DimensionEntity, doc: CadDocument, stored: number): void {
+  if (!(stored > 0) || !Number.isFinite(stored) || dim.dimType === 'angular') return;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  if (factor == null || factor >= 0) return;
+  const raw = computeDimensionGeometry(dim, doc, false, false).value;
+  const paper = raw * effectiveLinearFactor(factor, true);
+  const tolerance = 1e-8 * Math.max(stored, raw, paper);
+  if (Math.abs(stored - paper) <= tolerance && Math.abs(stored - raw) > tolerance) dim.blockPaperSpace = true;
+}
+
+export function blockDimensionMeasurement(dim: DimensionEntity, doc: CadDocument, raw: number): number {
+  if (!dim.blockPaperSpace || dim.dimType === 'angular') return raw;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  return factor != null && factor < 0 ? raw * effectiveLinearFactor(factor, true) : raw;
+}
+
+function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, prefix: string, inPaperSpace: boolean): string {
+  if ((ds.linearFactor ?? 1) < 0 && dim.blockPaperSpace !== undefined) {
+    val = stretchedMeasurements.get(dim) ?? val / blockInsertionScale(dim);
+  }
   const prec = ds.precision;
   const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
@@ -2755,7 +2869,8 @@ export function ordinateMeasurement(dim: DimensionEntity): { isY: boolean; value
  */
 function transformOrdinateFrame(e: DimensionEntity, pt: (p: Point2D) => Point2D, axis?: (angle: number) => number): void {
   if (e.dimType !== 'ordinate') return;
-  e.ordinateOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  const nextOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  if (e.ordinateOrigin || nextOrigin.x !== 0 || nextOrigin.y !== 0) e.ordinateOrigin = nextOrigin;
   if (!axis) return;
   const next = normalizeAngle(axis(e.ordinateRotation ?? 0));
   if (Math.abs(next) > 1e-12 && Math.abs(next - Math.PI * 2) > 1e-12) e.ordinateRotation = next;
@@ -2798,7 +2913,8 @@ export function computeDimensionGeometry(
   inPaperSpace?: boolean,
 ): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
-  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
+  const negative = (ds.linearFactor ?? 1) < 0;
+  const isPaper = negative && (inPaperSpace ?? isPaperSpaceDimension(dim, doc));
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2848,7 +2964,7 @@ export function computeDimensionGeometry(
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2875,7 +2991,7 @@ export function computeDimensionGeometry(
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -2965,7 +3081,7 @@ export function computeDimensionGeometry(
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -2986,7 +3102,7 @@ export function computeDimensionGeometry(
   // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
   // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,
@@ -4301,6 +4417,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       ]);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return bboxFromPoints([...entity.points, ...wallSegments(entity,doc).flat()]);
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
@@ -4629,6 +4748,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return Math.hypot(p.x - cx, p.y - cy);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        let nearest = Infinity;
+        for (const [a,b] of wallSegments(entity,doc)) nearest = Math.min(nearest,distPointToSegment(p,a,b));
+        return nearest;
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       let best = Infinity;
       for (const arr of [left, right]) {
@@ -5365,6 +5489,9 @@ export function entityMatchesBox(
     case 'wipeout':
       return loopsIntersectRect([entity.points], box);
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).some(([a,b]) => segmentIntersectsRect(a,b,box.minX,box.minY,box.maxX,box.maxY));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       for (const arr of [left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
@@ -5573,6 +5700,9 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       return out;
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).map(([p1,p2]) => ({ kind: 'segment', p1, p2 }));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       const out: CurvePrimitive[] = [];
       for (const arr of [left, right]) {
@@ -6109,6 +6239,7 @@ export function scaleEntity<T extends CadEntity>(
   const f = Math.abs(factor) < 1e-6 ? 1 : factor;
   const absF = Math.abs(f);
   const e = cloneEntity(entity);
+  if (e.camDogbone) e.camDogbone = { ...e.camDogbone, bitDiameter: e.camDogbone.bitDiameter * absF };
   const sc = (p: Point2D) => scalePoint(p, center, f, f);
   switch (e.type) {
     case 'line':
@@ -7409,6 +7540,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
@@ -7606,12 +7740,19 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     }
     flush();
   }
+  const idMap = new Map<string, string>();
+  const ambiguous = new Set<string>();
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
-    const next = { ...c, id: createId() } as CadEntity;
+    const newId = createId();
+    if (idMap.has(c.id)) ambiguous.add(c.id);
+    else idMap.set(c.id, newId);
+    const next = { ...c, id: newId } as CadEntity;
+    if (next.type === 'dimension') delete next.blockPaperSpace;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
     return next;
   });
+  entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7650,12 +7791,22 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
     const paths = options?.blockPaths;
-    return children.map((c) => {
-      const next = { ...c, id: createId() } as CadEntity;
+    const idMap = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    const mapped = children.map((c) => {
+      const newId = createId();
+      if (idMap.has(c.id)) ambiguous.add(c.id);
+      else idMap.set(c.id, newId);
+      const next = { ...c, id: newId } as CadEntity;
+      if (next.type === 'dimension') delete next.blockPaperSpace;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
-      const path = paths?.get(c);
-      if (path) paths!.set(next, path);
-      return next;
+      return { orig: c, next };
+    });
+    return mapped.map(({ orig, next }) => {
+      const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
+      const path = paths?.get(orig);
+      if (path) paths!.set(finalEnt, path);
+      return finalEnt;
     });
   }
 
@@ -7801,8 +7952,8 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'mline') {
     const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
     const out: CadEntity[] = [];
-    if (entity.openings?.length) {
-      for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+    if (entity.joints?.length || entity.openings?.length) {
+      for (const [p1, p2] of wallSegments(entity, doc)) {
         out.push({ ...style, id: createId(), type: 'line', p1, p2 });
       }
     } else {
@@ -7813,7 +7964,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         }
       }
     }
-    if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+    if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
       out.push({ ...style, id: createId(), type: 'line', p1: left[0], p2: right[0] });
       out.push({ ...style, id: createId(), type: 'line', p1: left[left.length - 1], p2: right[right.length - 1] });
     }
@@ -8653,6 +8804,23 @@ export function joinEntities(
   return { joined, consumedIds, consumedIdsByChain };
 }
 
+export const joinedEntityStyle = (tmpl: CadEntity) => ({
+  layer: tmpl.layer,
+  color: tmpl.color,
+  ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
+  ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
+  linetype: tmpl.linetype,
+  ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
+  lineweight: tmpl.lineweight,
+  ltscale: tmpl.ltscale,
+  ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
+  ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
+  ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
+  ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
+  ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
+  ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
+});
+
 /**
  * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
  * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
@@ -8663,23 +8831,6 @@ export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
 ): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
-  const copyStyle = (tmpl: CadEntity) => ({
-    layer: tmpl.layer,
-    color: tmpl.color,
-    ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
-    ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
-    linetype: tmpl.linetype,
-    ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
-    lineweight: tmpl.lineweight,
-    ltscale: tmpl.ltscale,
-    ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
-    ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
-    ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
-    ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
-    ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
-    ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
-  });
-
   const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
@@ -8698,7 +8849,7 @@ export function joinEntitiesForCommand(
       }
     }
     const tmpl = sources[0] ?? poly;
-    const style = copyStyle(tmpl);
+    const style = joinedEntityStyle(tmpl);
 
     // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
@@ -8809,7 +8960,7 @@ export function joinEntitiesForCommand(
     consumedIds.add(keepId);
     for (const id of merged.alsoConsumes) consumedIds.add(id);
     out.push({
-      ...copyStyle(keepEnt),
+      ...joinedEntityStyle(keepEnt),
       id: createId(),
       type: 'line',
       p1: { x: merged.p1.x, y: merged.p1.y },
@@ -9032,6 +9183,12 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'insert':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'dimension': {
+      if (entity.dimType === 'ordinate') {
+        return [
+          { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+          { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
+        ];
+      }
       const grips: EntityGrip[] = [
         { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
         { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
@@ -9150,8 +9307,17 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       e.position = { ...newPos };
       break;
     case 'dimension':
-      if (gripId === 'p1') e.p1 = { ...newPos };
-      else if (gripId === 'p2') e.p2 = { ...newPos };
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
+      if (gripId === 'p1') {
+        e.p1 = { ...newPos };
+        if (e.dimType === 'ordinate') {
+          e.p2 = { ...newPos };
+          delete e.assocRef1;
+          delete e.assocRef2;
+        }
+      } else if (gripId === 'p2') e.p2 = { ...newPos };
       else if (gripId === 'p3') e.p3 = { ...newPos };
       else if (gripId === 'textPos') e.textPos = { ...newPos };
       break;
@@ -9271,10 +9437,189 @@ export function boundaryCandidateEntities(doc: CadDocument): readonly CadEntity[
   return list;
 }
 
+const tracedLoopSourceIds = new WeakMap<readonly Point2D[], string[]>();
+
+/** Top-level source entity IDs that formed a traced composite loop, if any (for associative fills). */
+export function getTracedLoopSourceIds(loop: readonly Point2D[]): string[] | undefined {
+  return tracedLoopSourceIds.get(loop);
+}
+
+/** Attach top-level source entity IDs to a sampled traced loop (propagates through sort/filter pipelines). */
+export function tagTracedLoopSourceIds(loop: readonly Point2D[], ids: string[] | null): void {
+  if (ids && ids.length > 0) tracedLoopSourceIds.set(loop, ids);
+}
+
+const NON_BOUNDARY_TYPES: ReadonlySet<CadEntity['type']> = new Set([
+  'hatch', 'gradient', 'region', 'text', 'mtext', 'dimension', 'image', 'table', 'tolerance', 'leader', 'arctext',
+]);
+
+/**
+ * Collect exact primitives from visible boundary entities alongside each primitive's top-level entity ID
+ * (null for block/xref/underlay children which have no independent top-level document ID).
+ */
+export function collectBoundaryPrimitives(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+): { prims: CurvePrimitive[]; primEntityIds: (string | null)[] } {
+  const prims: CurvePrimitive[] = [];
+  const primEntityIds: (string | null)[] = [];
+  for (const e of entities) {
+    if (NON_BOUNDARY_TYPES.has(e.type)) continue;
+    if (doc && !isEntityVisible(e, doc)) continue;
+    const isCompositeContainer = e.type === 'insert' || e.type === 'xref' || e.type === 'pdfunderlay';
+    if (isCompositeContainer && !doc) continue;
+    const ep = entityToPrimitives(e, doc as CadDocument);
+    const ownerId = isCompositeContainer ? null : e.id;
+    for (let i = 0; i < ep.length; i++) {
+      prims.push(ep[i]);
+      primEntityIds.push(ownerId);
+    }
+  }
+  return { prims, primEntityIds };
+}
+
+/** Map a traced face's primitive indices to unique top-level entity IDs (null if any primitive came from a block/xref). */
+export function sourceIdsForTracedFace(
+  face: TracedFace,
+  primEntityIds: readonly (string | null)[],
+): string[] | null {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < face.primIndices.length; i++) {
+    const idx = face.primIndices[i];
+    if (idx < 0 || idx >= primEntityIds.length) continue; // synthetic gap-bridge segment
+    const id = primEntityIds[idx];
+    if (id === null) return null;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+function minDistPointToClosedPoly(p: Point2D, poly: readonly Point2D[]): number {
+  let best = Infinity;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const d = distPointToSegment(p, poly[i], poly[(i + 1) % n]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Filter traced planar-arrangement faces inside `outerLoop` into island loops, deduplicating against
+ * already-found single-entity islands (preferring the exact single-entity outline and skipping chord
+ * subdivisions of single-entity islands). Shared by standard and gap-tolerant boundary detection.
+ */
+export function collectTracedIslandLoops(
+  outerLoop: readonly Point2D[],
+  outerArea: number,
+  outerBB: BBox,
+  singleIslands: ReadonlyArray<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }>,
+  faces: readonly TracedFace[],
+  primEntityIds: readonly (string | null)[],
+): Point2D[][] {
+  if (faces.length === 0) return [];
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const out: Point2D[][] = [];
+
+  for (let fi = 0; fi < faces.length; fi++) {
+    const face = faces[fi];
+    if (face.area >= outerArea - 1e-6) continue;
+    if (!bboxContainsBBox(outerPadded, face.bbox)) continue;
+
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (!probe || !pointInPolygon(probe, outerLoop)) continue;
+
+    const faceIds = sourceIdsForTracedFace(face, primEntityIds);
+    let skip = false;
+    for (let si = 0; si < singleIslands.length; si++) {
+      const s = singleIslands[si];
+      // 1a. Exact same top-level entity as an already-accepted single-entity island (prefer the exact single entity).
+      if (faceIds && faceIds.length === 1 && faceIds[0] === s.entityId) {
+        skip = true;
+        break;
+      }
+      const sSpan = Math.max(s.bbox.maxX - s.bbox.minX, s.bbox.maxY - s.bbox.minY, 1);
+      // 1b. Coincident outline (e.g. a circle inside a block, or loose arcs directly on top of a closed entity).
+      const areaDiff = Math.abs(s.area - face.area) / Math.max(s.area, 1e-6);
+      const areaTol = faceIds === null ? 0.005 : 0.002;
+      const boxTol = Math.max(1e-3, sSpan * (faceIds === null ? 5e-4 : 1e-4));
+      if (
+        areaDiff <= areaTol &&
+        Math.abs(s.bbox.minX - face.bbox.minX) <= boxTol &&
+        Math.abs(s.bbox.maxX - face.bbox.maxX) <= boxTol &&
+        Math.abs(s.bbox.minY - face.bbox.minY) <= boxTol &&
+        Math.abs(s.bbox.maxY - face.bbox.maxY) <= boxTol
+      ) {
+        skip = true;
+        break;
+      }
+      // 2. Subdivision of an accepted single-entity island by a crossing chord: interior lies inside `s`
+      //    and at least one edge midpoint lies on `s`'s boundary (not a nested independent island).
+      const sPadded = bboxExpand(s.bbox, Math.max(1e-3, sSpan * 1e-3));
+      if (face.area < s.area && bboxContainsBBox(sPadded, face.bbox) && pointInPolygon(probe, s.loop)) {
+        const edgeTol = Math.max(1e-2, sSpan * 2e-3);
+        const step = Math.max(1, Math.floor(loop.length / 24));
+        for (let k = 0; k < loop.length; k += step) {
+          const a = loop[k];
+          const b = loop[(k + 1) % loop.length];
+          const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+          if (minDistPointToClosedPoly(mid, s.loop) <= edgeTol) {
+            skip = true;
+            break;
+          }
+        }
+        if (skip) break;
+      }
+    }
+    if (skip) continue;
+
+    tagTracedLoopSourceIds(loop, faceIds);
+    out.push(loop);
+  }
+  return out;
+}
+
+/**
+ * Trace all closed loops formed by loose open curve entities (2+ arcs, slots of arcs+lines, loose lines,
+ * spline arcs, elliptical arcs) reusing the exact same planar arrangement tracer used for outer contours.
+ */
+export function extractLooseClosedLoops(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+  gapTolerance = 0,
+): { loops: Point2D[][]; usedEntityIds: Set<string> } {
+  const { prims, primEntityIds } = collectBoundaryPrimitives(entities, doc);
+  const usedEntityIds = new Set<string>();
+  if (prims.length < 2) return { loops: [], usedEntityIds };
+
+  const faces = gapTolerance > 1e-6
+    ? traceEnclosedFacesWithGapTolerance(prims, null, gapTolerance).faces
+    : traceEnclosedFaces(prims, null).faces;
+
+  const loops: Point2D[][] = [];
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i];
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const ids = sourceIdsForTracedFace(face, primEntityIds);
+    tagTracedLoopSourceIds(loop, ids);
+    if (ids) for (const id of ids) usedEntityIds.add(id);
+    loops.push(loop);
+  }
+  return { loops, usedEntityIds };
+}
+
 /**
  * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
- * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
+ * LINEs, ARCs, POLYLINEs, CIRCLEs, ELLIPSEs, and SPLINEs — including loose-piece islands!
  */
 export function detectEnclosedLoops(
   doc: CadDocument,
@@ -9296,33 +9641,32 @@ export function detectEnclosedLoops(
     }
   }
 
-  // Also trace planar-graph faces across separate intersecting lines/arcs/polylines!
-  const allPrims: CurvePrimitive[] = [];
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'hatch' || e.type === 'text' || e.type === 'mtext' || e.type === 'dimension' || e.type === 'image') continue;
-    allPrims.push(...entityToPrimitives(e, doc));
-  }
-  const traced = traceEnclosedCycle(allPrims, seedPoint);
-  if (traced && traced.length >= 3) {
-    const tracedArea = polygonArea(traced);
-    const tracedBB = bboxFromPoints(traced);
-    // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser 36-gon traced cycle of the SAME boundary!
-    const duplicatesSingle = candidates.some((c) => {
-      if (!c.isSingleEntity) return false;
-      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
-      if (areaDiff > 0.03) return false;
-      const cb = bboxFromPoints(c.loop);
-      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
-      return (
-        Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
-        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
-        Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
-        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
-      );
-    });
-    if (!duplicatesSingle) {
-      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+  // Trace planar-graph faces across separate intersecting lines/arcs/polylines/ellipses/splines in ONE pass!
+  const { prims: allPrims, primEntityIds } = collectBoundaryPrimitives(doc.entities, doc);
+  const arranged = traceEnclosedFaces(allPrims, seedPoint);
+  if (arranged.outer) {
+    const traced = sampleBulgeLoopForFill(arranged.outer.vertices);
+    if (traced.length >= 3) {
+      const tracedArea = polygonArea(traced);
+      const tracedBB = bboxFromPoints(traced);
+      // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser traced cycle of the SAME boundary!
+      const duplicatesSingle = candidates.some((c) => {
+        if (!c.isSingleEntity) return false;
+        const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+        if (areaDiff > 0.03) return false;
+        const cb = bboxFromPoints(c.loop);
+        const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+        return (
+          Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
+          Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
+          Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
+          Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
+        );
+      });
+      if (!duplicatesSingle) {
+        tagTracedLoopSourceIds(traced, sourceIdsForTracedFace(arranged.outer, primEntityIds));
+        candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+      }
     }
   }
 
@@ -9330,20 +9674,60 @@ export function detectEnclosedLoops(
   candidates.sort((a, b) => a.area - b.area);
   const outer = candidates[0];
 
-  // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
+  // Detect interior islands: both closed single entities AND traced loose-piece loops from the same arrangement!
   const islands: Point2D[][] = [];
+  const singleIslands: Array<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }> = [];
   if (sources) {
     sources.length = 0;
     sources.push(outer.source);
   }
   const outerBB = bboxFromPoints(outer.loop);
+  const outerAbsArea = Math.abs(outer.area);
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const outerTracedIds = !outer.isSingleEntity ? getTracedLoopSourceIds(outer.loop) : undefined;
   for (const { e, loop, inside } of closedLoops) {
     if (inside) continue;
+    // Skip the single-entity copy of `outer` itself when `outer` came from the traced 96-gon of that exact entity
+    // (e.g. a click between a circle's 64-gon chord and its true rim), without confusing distinct close concentric circles.
+    if (outerTracedIds && outerTracedIds.length === 1 && outerTracedIds[0] === e.id) continue;
+    const loopArea = Math.abs(polygonArea(loop));
+    if (loopArea >= outerAbsArea - 1e-6) continue;
     const lb = bboxFromPoints(loop);
-    if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
+    if (!bboxContainsBBox(outerPadded, lb)) continue;
+    if (!outer.isSingleEntity && !outerTracedIds) {
+      // Block/xref traced outer without top-level ID: skip only a truly coincident alternate sampling of `outer`.
+      const areaDiff = Math.abs(outerAbsArea - loopArea) / Math.max(outerAbsArea, 1e-6);
+      const boxTol = Math.max(1e-3, outerSpan * 5e-4);
+      if (
+        areaDiff <= 0.005 &&
+        Math.abs(outerBB.minX - lb.minX) <= boxTol &&
+        Math.abs(outerBB.maxX - lb.maxX) <= boxTol &&
+        Math.abs(outerBB.minY - lb.minY) <= boxTol &&
+        Math.abs(outerBB.maxY - lb.maxY) <= boxTol
+      ) {
+        continue;
+      }
+    }
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (probe && pointInPolygon(probe, outer.loop)) {
       islands.push(loop);
+      singleIslands.push({ entityId: e.id, loop, area: loopArea, bbox: lb });
       sources?.push(e);
     }
+  }
+
+  const tracedIslands = collectTracedIslandLoops(
+    outer.loop,
+    Math.abs(outer.area),
+    outerBB,
+    singleIslands,
+    arranged.faces,
+    primEntityIds,
+  );
+  for (const loop of tracedIslands) {
+    islands.push(loop);
+    sources?.push(null);
   }
 
   return [outer.loop, ...islands];

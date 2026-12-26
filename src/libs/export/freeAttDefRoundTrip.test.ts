@@ -93,8 +93,8 @@ describe('free ATTDEF (a field before its block exists)', () => {
       ['MAKER', 'MAKER', 'ACME', false, true],
     ]);
     const blk = { name: 'SKILT', basePoint: { x: 0, y: 0 }, entities: geometry, attDefs };
-    // The constant field keeps its default whatever is typed.
-    expect(newCopyValues(blk, { NR: 'Rum 102', PART: 'P-8', MAKER: 'Other' })).toEqual({ NR: 'Rum 102', PART: 'P-8', MAKER: 'ACME' });
+    // Constant fields are not stored as per-copy attributes (their value comes from the block definition).
+    expect(newCopyValues(blk, { NR: 'Rum 102', PART: 'P-8', MAKER: 'Other' })).toEqual({ NR: 'Rum 102', PART: 'P-8' });
     // The block and a copy with typed values survive DXF and DWG like a block made by AutoCAD.
     const withBlock: CadDocument = {
       ...doc,

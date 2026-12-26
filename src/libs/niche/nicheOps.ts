@@ -6,6 +6,7 @@ import {
   bboxSize,
   computeMLineOutlines,
   dist,
+  distPointToSegment,
   matApply,
   matBlockTransform,
   Point2D,
@@ -17,6 +18,9 @@ import {
   samplePolyline,
 } from '@geom/index';
 import {
+  BlockDefinition,
+  getDocumentSceneIndex,
+  isLargeDocumentForIndex,
   CadDocument,
   CadEntity,
   computeBlockLocalBounds,
@@ -50,6 +54,7 @@ import {
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
+import { jointOutlines } from '@core/wallJoints';
 import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
 
 function csvSafeCell(v: unknown): string {
@@ -262,8 +267,8 @@ export function generateWoodworkingCutList(
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
-      partName: meta.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? defaultMaterial,
+      partName: meta.partName ?? e.nestCopy?.partName ?? `Panel ${idx++}`,
+      material: meta.material ?? e.nestCopy?.material ?? defaultMaterial,
       thicknessMm,
       length,
       width,
@@ -512,6 +517,7 @@ export function insertSmartWallOpening(
   insertId: string,
   openingWidth?: number,
   pickPt?: Point2D,
+  pickedSegment?: number,
 ): { doc: CadDocument; aligned: boolean; reason?: string } {
   const wall = doc.entities.find((e): e is MLineEntity => e.id === wallId && e.type === 'mline');
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
@@ -537,6 +543,7 @@ export function insertSmartWallOpening(
     return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
   };
   for (let i = 0; i < segCount; i++) {
+    if (pickedSegment !== undefined && i !== pickedSegment) continue;
     const c = centreOf(i);
     if (!c) continue;
     let d: number;
@@ -987,6 +994,97 @@ export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
   const blk = doc.blocks[e.blockName];
   if (!blk || blk.connectionPins?.length) return false;
   return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
+}
+
+/** The cursor marks the opening centre on a wall, but keeps the symbol's own base point elsewhere. */
+export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: BlockDefinition) {
+  const name = raw.blockName;
+  if (block.connectionPins?.length || (block.wallCenterY === undefined && !OPENING_NAME_RE.test(name))) return;
+  const layer = resolveLayerName(doc.layers, /WINDOW|VINDUE/i.test(name) ? 'A-GLAZ' : 'A-DOOR');
+  const ins = doc.layers.some(l => l.name === layer) ? { ...raw, layer } : raw;
+  const p = raw.position;
+  const reach = 400 / mmPerUnit(doc.settings.units);
+  const candidates = isLargeDocumentForIndex(doc)
+    ? getDocumentSceneIndex(doc).topBvh.query(p.x-reach,p.y-reach,p.x+reach,p.y+reach).map(i => doc.entities[i])
+    : doc.entities;
+  let wall: MLineEntity | undefined;
+  let face: StraightSeg | undefined;
+  let nearest = Infinity;
+  let target = p;
+  for (const e of candidates) {
+    if (e.type !== 'mline' || !isEntityVisible(e,doc)) continue;
+    const shift = e.justification === 'top' ? -e.width/2 : e.justification === 'bottom' ? e.width/2 : 0;
+    for (let i=0; i<e.points.length-(e.closed ? 0 : 1); i++) {
+      const a = e.points[i], b = e.points[(i+1)%e.points.length];
+      const len = dist(a,b);
+      if (len < 1e-8) continue;
+      const ux = (b.x-a.x)/len, uy = (b.y-a.y)/len;
+      const along = (p.x-a.x)*ux+(p.y-a.y)*uy;
+      const offset = (p.y-a.y)*ux-(p.x-a.x)*uy-shift;
+      if (along < -1e-8 || along > len+1e-8 || Math.abs(offset) > e.width/2+1e-8 || Math.abs(offset) >= nearest) continue;
+      nearest = Math.abs(offset);
+      target = pt(p.x+uy*offset,p.y-ux*offset);
+      wall = e;
+      face = { a,b,index:i,entityId:e.id };
+    }
+  }
+  // Imported LINE/PLINE walls have no wall object. Require exactly two parallel,
+  // visible faces bracketing the pick, on the same layer. Never cut a lone line.
+  if (!wall) {
+    const nearby: StraightSeg[] = [];
+    for (const e of candidates) {
+      if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e,doc) || (e.type === 'line' && e.wallJamb)) continue;
+      const s = nearestStraightSeg(e,p);
+      if (s && distPointToSegment(p,s.a,s.b) <= reach) nearby.push(s);
+    }
+    if (nearby.length !== 2) return { ins, failed: nearby.length > 2 };
+    const [u,v] = nearby;
+    const a = u.a, b = u.b;
+    const length = dist(a,b);
+    const ux = (b.x-a.x)/length, uy = (b.y-a.y)/length;
+    const off = (q: Point2D) => (q.y-a.y)*ux-(q.x-a.x)*uy;
+    const width = off(v.a);
+    if (Math.abs(width) < 40/mmPerUnit(doc.settings.units) || Math.abs(width)>reach ||
+        Math.abs(width-off(v.b))>1e-6 || off(p)*(off(p)-width)>1e-8) return { ins };
+    const first = candidates.find(e => e.id === u.entityId), second = candidates.find(e => e.id === v.entityId);
+    if (!first || !second || first.layer !== second.layer) return { ins };
+    if (isEntityLocked(first,doc) || isEntityLocked(second,doc)) return { ins, failed:true };
+    target = pt(p.x-uy*(width/2-off(p)),p.y+ux*(width/2-off(p)));
+    face = u;
+  }
+  if (!face) return { ins };
+  if (wall && isEntityLocked(wall,doc)) return { ins, failed:true };
+  const ctx = doc.blocks[name] === block ? doc : { ...doc, blocks: { ...doc.blocks, [name]: block } };
+  const aligned = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  if (wall) {
+    const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
+    if (span && wall.joints?.length) {
+      const { outlines, cuts } = jointOutlines(wall,doc);
+      const clear = mlineClearRange(wall,outlines,face.index);
+      const start = span.center - span.width/2, end = span.center + span.width/2;
+      if (!clear || start < clear.from || end > clear.to) return { ins, failed:true };
+      const { a,b } = face;
+      const along = (q: Point2D) => ((q.x-a.x)*(b.x-a.x)+(q.y-a.y)*(b.y-a.y))/dist(a,b);
+      for (const [u,v] of cuts) {
+        if (distPointToSegment(u,a,b) > wall.width+1e-7) continue;
+        if (Math.max(along(u),along(v)) > start && Math.min(along(u),along(v)) < end) return { ins, failed:true };
+      }
+    }
+    if (!span || wall.openings?.some(o => o.segmentIndex === face!.index &&
+        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) return { ins, failed:true };
+  }
+  return { ins: aligned, wall, face };
+}
+
+export function cutPlacedOpening(doc: CadDocument, placement: NonNullable<ReturnType<typeof openingPlacement>>) {
+  const { wall, ins, face } = placement;
+  if (!face) return { doc, failed: placement.failed };
+  if (wall) {
+    const result = insertSmartWallOpening(doc,wall.id,ins.id,undefined,undefined,face.index);
+    return { doc: result.doc, failed: !result.aligned };
+  }
+  const result = cutOpeningInLineWall(doc,face.entityId,ins.id,currentOpeningCenter(ins,doc),undefined,true);
+  return result.aligned && result.partnerFound ? { doc: result.doc, failed:false } : { doc, failed:true };
 }
 
 function pointInLineWallOpening(p: Point2D, op: LineWallOpening): boolean {
@@ -2802,8 +2900,10 @@ export function rerouteConnectedWires(
 
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
-    const rA = wireExists ? resolveBlockPinWorldPosition(doc, net.from, true) : null;
-    const rB = wireExists && rA ? resolveBlockPinWorldPosition(doc, net.to, true) : null;
+    const insA = wireExists ? entitiesById.get(net.from.insertId) : undefined;
+    const insB = insA?.type === 'insert' ? entitiesById.get(net.to.insertId) : undefined;
+    const rA = insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
+    const rB = rA && insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);

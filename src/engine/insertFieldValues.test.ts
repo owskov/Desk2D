@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, type BlockDefinition, type CadDocument, type InsertEntity, type TextEntity } from '@core/index';
+import { createBlankDocument, getInsertAttributeRows, type BlockDefinition, type CadDocument, type InsertEntity, type TextEntity } from '@core/index';
 import {
   applyPlaceBlockFieldValues,
   computeCommandPreview,
@@ -44,7 +44,8 @@ describe('INSERT asks for the field values of each copy', () => {
     const first = handleCommandPoint(st, { x: 100, y: 100 }, doc, 1);
     expect(first.pushUndo).toBe(true);
     doc = apply(doc, first);
-    expect(copies(doc)).toEqual([{ NR: 'Rum 7', PART: 'P-9', MAKER: 'ACME' }]);
+    expect(copies(doc)).toEqual([{ NR: 'Rum 7', PART: 'P-9' }]);
+    expect(getInsertAttributeRows(doc.entities[0] as InsertEntity, doc).find((r) => r.name === 'MAKER')?.value).toBe('ACME');
     expect(first.nextState?.mode).toBe('PLACE');
 
     // Second copy: placed with the last values (Enter keeps them), and the box asks for this copy.
@@ -53,7 +54,7 @@ describe('INSERT asks for the field values of each copy', () => {
     const placedId = (doc.entities[1] as InsertEntity).id;
     expect(second.nextState?.mode).toBe(PLACEBLOCK_FIELD_VALUES);
     expect(second.nextState?.entityIds).toEqual([placedId]);
-    expect(copies(doc)[1]).toEqual({ NR: 'Rum 7', PART: 'P-9', MAKER: 'ACME' });
+    expect(copies(doc)[1]).toEqual({ NR: 'Rum 7', PART: 'P-9' });
 
     // Typed in the box: part of the placement's undo step, the constant field is never changed.
     const typed = applyPlaceBlockFieldValues(second.nextState!, { NR: 'Rum 8', MAKER: 'Other' });
@@ -61,19 +62,20 @@ describe('INSERT asks for the field values of each copy', () => {
     expect(typed.amendsLastStep).toBe(true);
     doc = apply(doc, typed);
     expect(copies(doc)).toEqual([
-      { NR: 'Rum 7', PART: 'P-9', MAKER: 'ACME' },
-      { NR: 'Rum 8', PART: 'P-9', MAKER: 'ACME' },
+      { NR: 'Rum 7', PART: 'P-9' },
+      { NR: 'Rum 8', PART: 'P-9' },
     ]);
+    expect(getInsertAttributeRows(doc.entities[1] as InsertEntity, doc).find((r) => r.name === 'MAKER')?.value).toBe('ACME');
     expect(typed.nextState?.mode).toBe('PLACE');
 
     // The ghost at the cursor shows the values the next copy gets.
     const ghost = computeCommandPreview(typed.nextState!, { x: 300, y: 100 }, doc).entities[0] as InsertEntity;
-    expect(ghost.attributes).toEqual({ NR: 'Rum 8', PART: 'P-9', MAKER: 'ACME' });
+    expect(ghost.attributes).toEqual({ NR: 'Rum 8', PART: 'P-9' });
 
     // The next copy starts from the last values.
     const third = handleCommandPoint(typed.nextState!, { x: 300, y: 100 }, doc, 1);
     doc = apply(doc, third);
-    expect(copies(doc)[2]).toEqual({ NR: 'Rum 8', PART: 'P-9', MAKER: 'ACME' });
+    expect(copies(doc)[2]).toEqual({ NR: 'Rum 8', PART: 'P-9' });
   });
 
   it('a click while the box is open places the next copy, an empty Enter keeps the values, ASK turns the box off', () => {
@@ -129,7 +131,9 @@ describe('INSERT asks for the field values of each copy', () => {
       lib = r.nextState!;
       expect(lib.mode).toBe('PLACE');
     }
-    expect(copies(doc).slice(-1)).toEqual([{ NR: 'Rum 101', PART: 'P-7', MAKER: 'ACME' }]);
+    expect(copies(doc).slice(-1)).toEqual([{ NR: 'Rum 101', PART: 'P-7' }]);
+    const lastIns = doc.entities.filter((e): e is InsertEntity => e.type === 'insert').slice(-1)[0];
+    expect(getInsertAttributeRows(lastIns, doc).find((r) => r.name === 'MAKER')?.value).toBe('ACME');
   });
 });
 

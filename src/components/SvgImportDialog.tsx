@@ -1,7 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CadUnit } from '@core/index';
 import { importSvgToCadDocument, type SvgImportResult } from '@export/svgImporter';
-import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
+import { SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
 import { useUiI18n } from './UiLanguageContext';
 
 /** What the user chose for one SVG file: the dpi for files without a physical size and a uniform scale factor. */
@@ -132,6 +132,9 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
         <div className="modal-body confirm-dialog-body" id="svg-import-description">
           <strong><bdi>{question.name}</bdi></strong>
           <p className="confirm-dialog-message" data-testid="svg-import-source">{source}</p>
+          {mode === 'empty' && base.skipped.invalidLengths > 0 && (
+            <p className="confirm-dialog-detail">{tr('Objects with unreadable lengths')}: {base.skipped.invalidLengths}</p>
+          )}
           {mode === 'fixed' && (
             <p className="confirm-dialog-message">{tr('The objects have no size to scale (only points or text), so they come in as they are.')}</p>
           )}
@@ -199,7 +202,7 @@ export function svgImportSummary(
 ): string[] {
   const nf = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false });
   const list = SVG_SKIPPED_LABELS.filter(([key]) => res.skipped[key] > 0).map(([key, label]) => `${tr(label)}: ${res.skipped[key]}`);
-  const lines = [trFmt(SVG_SUMMARY_IMPORTED, {
+  const lines = [trFmt(svgImportedTemplate(res.entityCount), {
     count: res.entityCount, width: nf(res.sizeMm.width), height: nf(res.sizeMm.height),
   })];
   if (list.length > 0) lines.push(trFmt(SVG_SUMMARY_NOT_IMPORTED, { list: list.join(', ') }));

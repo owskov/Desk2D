@@ -95,8 +95,8 @@ export interface NestOverviewPdfOptions {
   docName: string;
   units: CadUnit;
   lang?: AppLanguage;
-  /** Optional single 0-based sheet index to export, or `'all'` (default) for every sheet. */
-  sheetFilter?: number | 'all';
+  /** Optional single 0-based sheet index to export, a list of sheet indices, or `'all'` (default) for every sheet. */
+  sheetFilter?: number | 'all' | readonly number[];
   /** Optional display label resolver per partId (for localized generic labels, edited names, or external filenames). */
   displayLabelByPartId?: ReadonlyMap<string, string>;
   /** Optional explicit short part names (auto-discovered or user-edited) shown inside placed contours. */
@@ -119,8 +119,9 @@ export function formatNestSheetPartsLine(
 export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPdfOptions): Uint8Array {
   const lang: AppLanguage = options.lang ?? 'en';
   const totalSheets = result.sheets.length;
-  const selectedSheets =
-    typeof options.sheetFilter === 'number'
+  const selectedSheets = Array.isArray(options.sheetFilter)
+    ? result.sheets.filter((s) => (options.sheetFilter as readonly number[]).includes(s.sheetIndex))
+    : typeof options.sheetFilter === 'number'
       ? result.sheets.filter((s) => s.sheetIndex === options.sheetFilter)
       : result.sheets;
   const sheetsToRender = selectedSheets.length > 0 ? selectedSheets : result.sheets;
@@ -166,9 +167,12 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     ops.push('0.96 0.97 0.99 rg', `${pdfNum(margin)} ${pdfNum(headY)} ${pdfNum(A4_W_PT - 2 * margin)} ${pdfNum(headerH)} re f`);
     ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(headY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(headY)} l S`);
 
+    const matPrefix = sh.material ? `${sh.material} · ` : '';
+    const sheetNum = sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex + 1 : sh.sheetIndex + 1;
+    const sheetDenom = sh.material && typeof sh.materialSheetCount === 'number' ? sh.materialSheetCount : totalSheets;
     const sheetTitle = result.remnant
-      ? remnantWord
-      : `${sheetWord} ${sh.sheetIndex + 1} / ${totalSheets}`;
+      ? `${matPrefix}${remnantWord}`
+      : `${matPrefix}${sheetWord} ${sheetNum} / ${sheetDenom}`;
     ops.push(pdfText(sheetTitle, margin + 12, headY + 23, 14, true, '0.07 0.09 0.15'));
     ops.push(
       pdfText(

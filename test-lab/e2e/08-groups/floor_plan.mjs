@@ -44,7 +44,7 @@ export default {
         assert(await group.isVisible(), 'Home › Floor Plan is not visible in Core');
         assert((await group.locator('.ribbon-group-title').innerText()).trim() === 'Floor Plan', 'Group title is not "Floor Plan"');
         const cmds = await group.locator('.cad-tool-btn').evaluateAll((bs) => bs.map((b) => [b.dataset.ribbonCmd, b.textContent.trim()]));
-        assert(JSON.stringify(cmds) === JSON.stringify([['MLINE', 'Wall'], ['TOOLPALETTES', 'Door / Window'], ['WALLOPENING', 'Wall Opening'], ['ROOMTAG', 'Room Tag']]),
+        assert(JSON.stringify(cmds) === JSON.stringify([['MLINE', 'Wall'], ['TOOLPALETTES', 'Door / Window'], ['WALLOPENING', 'Wall Opening'], ['ROOMTAG', 'Room Area Tag']]),
           `Unexpected Floor Plan tools: ${JSON.stringify(cmds)}`);
         // Every tool is whole and clickable inside the strip
         const whole = await group.evaluate((g) => {
@@ -71,7 +71,9 @@ export default {
         await waitRaf(page);
         let st = (await summary()).activeCommand;
         assert(st?.name === 'MLINE', `Wall did not start MLINE: ${st?.name}`);
-        await submitCli(page, 'W');
+        const width = page.locator('.cli-opt-chip').filter({ hasText:/Width.*150 mm/ });
+        assert(await width.isVisible(), 'Current wall thickness not offered at the first pick');
+        await width.click();
         await submitCli(page, '150');
         for (const p of ['0,0', '5000,0', '5000,4000', '0,4000']) await submitCli(page, p);
         await submitCli(page, 'C');
@@ -102,12 +104,29 @@ export default {
         assert((await page.locator('.modal-card').count()) === 0, 'Door / Window opened a blocking modal');
         await page.locator('[data-testid="symbol-place-DOOR-SINGLE-90"]').first().click();
         await waitRaf(page);
+        const opening = page.getByTestId('door-opening-width');
+        const leaf = page.getByTestId('door-leaf-width');
+        assert(+await leaf.inputValue() === 900 && +await opening.inputValue() === 980, 'Door and opening sizes not shown');
+        await opening.fill('900');
+        await opening.press('Enter');
+        await waitRaf(page);
+        await clickWorld(2000, 0);
+        const plan = await getActiveDoc(page);
+        assert(near(plan.entities.find(e=>e.type === 'mline').openings?.[0]?.width,900), 'Chosen opening not cut on placement');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const undone = await getActiveDoc(page);
+        assert(!undone.entities.some(e=>e.type === 'insert' || e.openings?.length), 'One Undo must remove both the door and opening');
+        await esc();
+        await page.locator('[data-testid="symbol-place-DOOR-SINGLE-90"]').first().click();
+        await waitRaf(page);
         await clickWorld(2000, 0);
         await esc();
         await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
         const doors = (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
         assert(doors.length === 1, `Expected one door on the wall, got ${doors.length}`);
         doorId = doors[0].id;
+        assert((await getActiveDoc(page)).entities.some(e=>e.openings?.some(o=>o.insertId===doorId)), 'Door was placed without a wall opening');
         return 'Doors & Windows preselected (closed and open palette); one door stamped on the wall';
       });
 
@@ -123,8 +142,8 @@ export default {
         return 'Opening cut in the MLINE wall at the door';
       });
 
-      await recordStep('Room Tag', 'Ribbon Home -> Floor Plan -> Room Tag', 'Verb-First, name then one click', async () => {
-        await tool('Room Tag').click();
+      await recordStep('Room Area Tag', 'Ribbon Home -> Floor Plan -> Room Tag', 'Verb-First, name then one click', async () => {
+        await tool('Room Area Tag').click();
         await waitRaf(page);
         assert((await summary()).activeCommand?.name === 'ROOMTAG', 'Room Tag did not start ROOMTAG');
         await submitCli(page, 'Office');
