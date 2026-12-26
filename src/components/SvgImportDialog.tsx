@@ -92,7 +92,7 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
 
   // One import at 96 dpi gives the geometry size; without a physical size it scales with 96 / dpi.
   const { base } = question;
-  const showPaint = hasUnstrokedFills(base.doc);
+  const showPaint = React.useMemo(() => hasUnstrokedFills(base.doc), [base.doc]);
   const [paint, changePaint] = useState(() => preferredFill(false));
   const mode = svgSizeMode(base);
   useLayoutEffect(() => {

@@ -1,4 +1,4 @@
-import { cutOutlines, hasUnstrokedFills, type FillMode } from '@export/cutOutlines';
+import { cutOutlines, type FillMode } from '@export/cutOutlines';
 import type { CadDocument, CadUnit } from '@core/index';
 import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
@@ -132,7 +132,7 @@ export async function parseExternalCadFileForNesting(
         ? importSvgToCadDocument(await file.text(), fileName.replace(/\.svg$/i, ''), { targetUnits })
         : await importPdfToCadDocument(await file.arrayBuffer(), fileName);
       if ('warnings' in res) warnings.push(...res.warnings);
-      const mode = askFill && hasUnstrokedFills(res.doc) ? await askFill(res.doc, fileName) : 'outlines';
+      const mode = askFill ? await askFill(res.doc, fileName) : 'outlines';
       if (!mode) return { ok: false, fileName, error: 'Import cancelled.' };
       const doc = cutOutlines(res.doc, mode);
       return { ok: true, fileName, doc, originalUnits: doc.settings.units, warnings };

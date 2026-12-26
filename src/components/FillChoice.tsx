@@ -48,7 +48,7 @@ interface Request {
 export function useFillPrompt(cutting: boolean) {
   const [queue, setQueue] = useState<Request[]>([]);
   const askFill = useCallback((doc: CadDocument, name: string) => {
-    if (!hasUnstrokedFills(doc)) return Promise.resolve<FillMode>('fills');
+    if (!hasUnstrokedFills(doc)) return Promise.resolve<FillMode>(cutting ? 'outlines' : 'fills');
     const onlyFills = !doc.entities.some(e => !['hatch', 'text', 'point'].includes(e.type));
     return new Promise<FillMode | null>(resolve => setQueue(q => [...q, { name, cutting, onlyFills, resolve }]));
   }, [cutting]);

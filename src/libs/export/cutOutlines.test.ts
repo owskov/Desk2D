@@ -33,6 +33,7 @@ it('does not duplicate strokes, also when the file paints a separate reversed pa
   expect(cutOutlines(doc, 'outlines').entities.map(e => e.type)).toEqual(['polyline', 'circle']);
   const pair = svg('<rect width="100" height="50"/><path d="M100 0H0V50H100Z" fill="none" stroke="red"/>');
   expect(cutOutlines(pair, 'both').entities).toHaveLength(2);
+  expect(hasUnstrokedFills(pair)).toBe(false);
 });
 
 it('respects winding, clip boundaries, and a slight oval', () => {
