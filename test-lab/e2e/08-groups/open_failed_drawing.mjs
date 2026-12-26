@@ -19,10 +19,11 @@ const utf16le = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(
 const file = (name, data, mimeType = 'application/octet-stream') => ({ name, mimeType, buffer: Buffer.isBuffer(data) ? data : Buffer.from(data) });
 
 // Name, contents, expected reason and technical detail on the card (English).
+const UNREADABLE = 'The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.';
 const FAILING = [
   ['tom.dwg', Buffer.alloc(0), 'The file is empty.', 'DWG · Empty file'],
-  ['afkortet.dwg', DWG.subarray(0, 1500), 'The file may be incomplete.', 'DWG · Damaged or incomplete file'],
-  ['noter.dwg', 'bracket 120 x 60', 'The contents do not match the expected format.', 'DWG · Invalid file structure'],
+  ['afkortet.dwg', DWG.subarray(0, 1500), UNREADABLE, 'DWG · Damaged or incomplete file'],
+  ['noter.dwg', 'bracket 120 x 60', UNREADABLE, 'DWG · Invalid file structure'],
   ['tom.dxf', Buffer.alloc(0), 'The file is empty.', 'DXF · Empty file'],
   ['afkortet.dxf', CUT_DXF, 'The file may be incomplete.', 'DXF · Damaged or incomplete file'],
 ];
@@ -87,7 +88,7 @@ export default {
           await notice.getByTestId('file-open-show-all').click();
           const text = await cardText();
           for (const [name, , reason, detail] of FAILING) {
-            assert(text.includes(`${name} — ${reason} Try again with a complete copy of the original. (${detail})`),
+            assert(text.includes(`${name} — ${reason}${reason === UNREADABLE ? '' : ' Try again with a complete copy of the original.'} (${detail})`),
               `${name} needs its own line with "${reason}" and (${detail}): ${text}`);
           }
           assert(!/LibreDWG|signature|SECTION|bracket/.test(text), `No parser text from the file on the card: ${text}`);
@@ -125,7 +126,7 @@ export default {
         await notice.getByRole('alert').filter({ hasText: 'tom.dwg' }).waitFor({ timeout: 10000 });
         const text = await cardText();
         assert(text.startsWith('Could not open 2 files') && text.includes('tom.dwg — The file is empty.') &&
-          text.includes('afkortet.dwg — The file may be incomplete.'), `Dropped files need the same lines as opened ones: ${text}`);
+          text.includes('afkortet.dwg — ' + UNREADABLE), `Dropped files need the same lines as opened ones: ${text}`);
         assert(!await banner.isVisible(), 'No anonymous error banner after a drop');
         return text.slice(0, 160);
       });

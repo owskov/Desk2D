@@ -697,7 +697,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });
+        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true, lang: l });
+        if (!res.ok && res.unreadableDwg) return { error: res.error };
         parsed = !res.ok
           ? { error: res.error }
           : res.doc.entities.length === 0
@@ -824,11 +825,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         for (const id of ids) parsedCache.current.delete(id);
       },
       // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
-      renderListTools: (items) => <div className="laser-list-tools">
-        {(() => {
-          const source = items.find((it) => it.source.kind === 'custom')?.source;
-          return source?.kind === 'custom' ? <LaserNestNotice data={source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} /> : null;
-        })()}
+      renderListTools: (items, selected) => <div className="laser-list-tools">
+        {selected?.source.kind === 'custom' && (
+          <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} />
+        )}
         <LaserLayerPlan items={items} out={profile.output} removedLayers={removedLayers} choose={chooseLayerRole} engraveText={engraveText} chooseEngraveText={setEngraveText} />
         <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
         selectLayer={(key) => {

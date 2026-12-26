@@ -12138,9 +12138,18 @@ body {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
   cursor: default;
 }
-.compare-results-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+/* The title and ✕ stay at the top of the card while the list of changes scrolls under them (sammenlign-panel-01). */
+.compare-results-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  position: sticky; top: -10px; z-index: 2;
+  margin: -10px -12px 4px; padding: 8px 12px 6px;
+  /* Solid, so the scrolled list never shows through the title (the card itself is slightly see-through). */
+  background: var(--bg-panel); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
+}
+.compare-results-head > strong { margin-right: auto; }
 .compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
-.compare-results-names span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps, so the file date and time are read in full. */
+.compare-results-names span { overflow-wrap: anywhere; }
 .compare-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .compare-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .compare-legend .muted { color: var(--text-muted); }
@@ -12148,12 +12157,14 @@ body {
 .compare-glyph { display: inline-block; width: 1.1em; font-weight: 700; text-align: center; color: var(--text-main); }
 .compare-change-list { margin: 0 0 8px; border-top: 1px solid var(--border); padding-top: 6px; }
 .compare-change-list > summary { cursor: pointer; font-weight: 600; margin-bottom: 4px; }
-.compare-change-list ul { list-style: none; margin: 0 0 6px; padding: 0; max-height: 160px; overflow-y: auto; }
+/* No scroll box of its own: the card scrolls, so no row is half hidden in a box inside the scrolling card. */
+.compare-change-list ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .compare-change-group-head { margin: 4px 0 2px; }
 .compare-change-group-head .muted, .compare-change-list .muted { color: var(--text-muted); }
 .compare-change-row {
   display: block; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px;
-  color: var(--text-main); font: inherit; padding: 2px 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Wraps, so a long old → new text is read in full. */
+  color: var(--text-main); font: inherit; padding: 2px 4px; cursor: pointer; white-space: normal; overflow-wrap: anywhere;
 }
 .compare-change-row:hover, .compare-change-row:focus-visible { border-color: var(--border); background: var(--bg-hover, rgba(127, 127, 127, 0.12)); }
 .compare-change-row.active { border-color: #e879f9; font-weight: 600; }

@@ -207,7 +207,9 @@ export default {
         assert((await rows.count()) === 1 && (await rows.first().getAttribute('data-file')) === BROKEN_NAME, 'Errors (1) shows the broken file');
         await rows.first().locator('td').nth(2).click();
         const why = await page.getByTestId('bfs-preview-error').innerText();
-        assert(/Could not read file/.test(why) && /DWG/.test(why), `the preview says why: ${why}`);
+        const skipped = await page.getByTestId('bfs-skipped-preview').innerText();
+        assert(skipped.includes(BROKEN_NAME) && !skipped.includes('.).'), 'single full stop in the warning');
+        assert(why.includes('The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.') && !/signature|AC1015|decode DWG/.test(why), `the preview says why: ${why}`);
         await page.getByTestId('bfs-filter-all').click();
         return `${summary}; Errors (1): ${BROKEN_NAME} — "${why.slice(0, 90)}…"`;
       });
