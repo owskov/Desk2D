@@ -84,6 +84,22 @@ export function blockInsertScale(block: Pick<BlockDefinition, 'units'> | undefin
   return block?.units && block.units !== docUnit ? symbolUnitScale(block.units, docUnit) : 1;
 }
 
+/**
+ * The one scale every copy of `blockName` in the drawing has (same X and Y), or undefined when there is no copy or
+ * the copies differ. INSERT names it for a block that does not say its unit: a fact, not a guess from its size.
+ */
+export function sharedCopyScale(entities: readonly CadEntity[], blockName: string): number | undefined {
+  let found: number | undefined;
+  const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+  for (const e of entities) {
+    if (e.type !== 'insert' || e.blockName !== blockName) continue;
+    const s = Math.abs(e.scaleX);
+    if (!(s > 0) || !same(s, Math.abs(e.scaleY)) || (found !== undefined && !same(s, found))) return undefined;
+    found ??= s;
+  }
+  return found;
+}
+
 const SIZE_IN_NAME_RE = /\s*\(((?:Ø)?\d+(?:[.,]\d+)?(?:\s*[×x/]\s*(?:Ø)?\d+(?:[.,]\d+)?)*)\)\s*/;
 
 /** Split "Single Swing Door (90)" into a clean display name and its nominal size token ("90"). */

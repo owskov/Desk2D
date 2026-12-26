@@ -3,7 +3,7 @@ import { createBlankDocument, type BlockDefinition, type CadDocument, type CadEn
 import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits } from '@core/pasteUnits';
 import { addPastedTables, collectCopyTables } from '@core/pasteTables';
 import { fitIncomingTableNames } from '@core/tableNames';
-import { blockInsertScale, symbolUnitScale } from '@core/v4SymbolLibrary';
+import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4SymbolLibrary';
 import { switchDocumentUnits } from '@core/v4BlockAndDataOps';
 import { insertStandardPartInDocument } from '@niche/standardParts';
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -73,6 +73,31 @@ describe('INSERT of a standard part by name gives its real size', () => {
     expect(next.blockName).toBe(made.blockName);
     expect(next.doc.blocks[made.blockName]).toEqual({ ...old, units: 'mm' });
     for (const ins of inserts(next.doc)) expect(pitchMm(next.doc, ins)).toBeCloseTo(40, 9);
+  });
+
+  // Seen on the /app build: a gear from a file saved before blocks kept their unit, pasted into a cm, m or mm drawing,
+  // has its numbers converted with the objects, so it is no longer drawn in mm. INSERT keeps 1 and names the scale its
+  // copies already have, which gives Ø40 mm; the scale a part drawn in mm needs would not.
+  it.each<CadUnit>(['mm', 'cm', 'm'])('an old gear pasted from an inch drawing into %s: its copies name the scale that gives Ø40 mm', (to) => {
+    const made = insertStandardPartInDocument(createBlankDocument('S', 'in'), gear);
+    const { units: _u, ...old } = made.doc.blocks[made.blockName];
+    const oldSrc = { ...made.doc, blocks: { [made.blockName]: old as BlockDefinition } };
+    const out = paste(oldSrc, createBlankDocument('T', to));
+    expect(out.blocks[made.blockName].units).toBeUndefined();
+    expect(blockInsertScale(out.blocks[made.blockName], to)).toBe(1);
+    const shared = sharedCopyScale(out.entities, made.blockName)!;
+    const again = insertByName(out, made.blockName, shared);
+    for (const ins of inserts(again)) expect(pitchMm(again, ins)).toBeCloseTo(40, 6);
+    const mmAdvice = insertByName(out, made.blockName, symbolUnitScale('mm', to));
+    expect(pitchMm(mmAdvice, inserts(mmAdvice).at(-1)!)).not.toBeCloseTo(40, 3);
+  });
+
+  it('sharedCopyScale: one scale for all copies, else nothing', () => {
+    const ins = (blockName: string, sx: number, sy = sx) => ({ ...base, id: blockName + sx + sy, type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: sx, scaleY: sy, rotation: 0 }) as InsertEntity;
+    expect(sharedCopyScale([], 'G')).toBeUndefined();
+    expect(sharedCopyScale([ins('G', 0.5), ins('G', -0.5, 0.5), ins('H', 2)], 'G')).toBe(0.5);
+    expect(sharedCopyScale([ins('G', 0.5), ins('G', 1)], 'G')).toBeUndefined();
+    expect(sharedCopyScale([ins('G', 0.5, 1)], 'G')).toBeUndefined();
   });
 });
 

@@ -137,7 +137,7 @@ import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
 import { isStandardPartBlockName } from '@niche/standardParts';
-import { blockInsertScale, symbolUnitScale } from '@core/v4SymbolLibrary';
+import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4SymbolLibrary';
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
@@ -2592,6 +2592,10 @@ const BlockInsertModal: React.FC<{
   const [rot, setRot] = usePanelState(0);
   // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
   const blk = selected ? doc.blocks[selected] : undefined;
+  // A standard part from before blocks kept their unit: the scale stays 1, and the note says what is known for sure
+  // (the scale its copies here already have; else the scale a part drawn in mm needs). Its size is never guessed from.
+  const unknownUnit = Boolean(blk && !blk.units && isStandardPartBlockName(selected));
+  const copyScale = unknownUnit ? sharedCopyScale(doc.entities, selected) : undefined;
   const fields = askedBlockFields(blk);
   const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
   const [typed, setTyped] = usePanelState<Record<string, Record<string, string>>>({});
@@ -2646,7 +2650,11 @@ const BlockInsertModal: React.FC<{
               <p className="span-2 prop-hint" data-testid="insert-unit-scale">
                 {trFmt('Drawn in {unit}: scale {scale} gives its real size in this drawing.', { unit: blk.units, scale: Number(proposedScale(selected).toPrecision(6)) })}
               </p>
-            ) : blk && !blk.units && units !== 'mm' && isStandardPartBlockName(selected) ? (
+            ) : unknownUnit && copyScale !== undefined && copyScale !== 1 ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
+                {trFmt('This block does not say which unit it is drawn in. Copies already in this drawing use scale {scale}.', { scale: Number(copyScale.toPrecision(6)) })}
+              </p>
+            ) : unknownUnit && units !== 'mm' ? (
               <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
                 {trFmt('This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.', { scale: Number(symbolUnitScale('mm', units).toPrecision(6)) })}
               </p>

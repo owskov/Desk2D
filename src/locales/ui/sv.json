@@ -10930,6 +10930,7 @@
   "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
   "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Ritad i {unit}: skala {scale} ger verklig storlek i den här ritningen.",
   "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Blocket anger inte vilken enhet det är ritat i. Kontrollera storleken: en standarddel ritad i mm behöver skala {scale} här.",
+  "This block does not say which unit it is drawn in. Copies already in this drawing use scale {scale}.": "Blocket anger inte vilken enhet det är ritat i. Kopiorna i den här ritningen har redan skala {scale}.",
   "Make the toolpaths again for {v0} {v1}": "Beräkna banorna igen för {v0} {v1}",
   "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Inte sparad: 1 snittbreddsbana är inaktuell. Konturen ändrades efter att banan skapades, så filen skulle skära den gamla banan. Beräkna banorna igen och spara sedan filen.",
   "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Inte sparad: {v0} snittbreddsbanor är inaktuella. Konturerna ändrades efter att banorna skapades, så filen skulle skära de gamla banorna. Beräkna banorna igen och spara sedan filen.",
