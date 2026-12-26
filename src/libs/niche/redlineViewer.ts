@@ -292,6 +292,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string, lan
   $('zoomOut').onclick=function(){var r=stage.getBoundingClientRect();zoomAt(0.8,r.left+r.width/2,r.top+r.height/2);};
   try{var saved=localStorage.getItem('desk2d-review-author');if(saved)$('author').value=saved;}catch(e){}
   $('btnExport').onclick=function(){
+    if(pendingNote)commitNote();
     var author=$('author').value.trim();
     try{localStorage.setItem('desk2d-review-author',author);}catch(e){}
     var data={format:'Desk2D-Redlines',version:1,coordSpace:'cad-world-v1',drawingId:CFG.drawingId,drawingName:CFG.drawingName,author:author||'Reviewer',createdAt:new Date().toISOString(),notes:notes,strokes:strokes};

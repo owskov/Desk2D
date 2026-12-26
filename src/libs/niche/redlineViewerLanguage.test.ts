@@ -84,3 +84,37 @@ describe('Sharing the same drawing with a second reviewer', () => {
     expect(all).toContain('87654');
   });
 });
+
+it('saves a pending note once at its original position, and respects Cancel', async () => {
+  const vm = 'node:vm';
+  const { runInNewContext } = await import(/* @vite-ignore */ vm);
+  const page = exportShareableRedlineHtml(drawing(), 'part', 'da');
+  const script = page.split('<script>')[1].split('</script>')[0];
+  const files: Blob[] = [];
+  const element = () => ({
+    style: {}, value: '', setAttribute() {}, focus() {}, querySelector: () => null,
+    getContext: () => ({ clearRect() {}, fillText() {} }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 500 }),
+    onclick() {}, onpointerdown(_ev: unknown) {},
+  });
+  const els: Record<string, ReturnType<typeof element>> = {};
+  const get = (id: string) => els[id] ??= element();
+  runInNewContext(script, {
+    document: { documentElement: {}, getElementById: get, createElement: () => ({ click() {} }) },
+    window: { getSelection: () => null }, Blob,
+    URL: { createObjectURL: (file: Blob) => files.push(file) },
+  });
+  const place = () => get('stage').onpointerdown({ clientX: 45, clientY: 28, preventDefault() {} });
+  get('btnNote').onclick();
+  place();
+  get('noteText').value = 'Omit';
+  get('noteCancel').onclick();
+  place();
+  get('noteText').value = 'Check this edge';
+  get('btnExport').onclick();
+  get('btnExport').onclick();
+  expect(files).toHaveLength(2);
+  for (const file of files) {
+    expect(JSON.parse(await file.text()).notes).toEqual([{ x: 45, y: -28, text: 'Check this edge' }]);
+  }
+});

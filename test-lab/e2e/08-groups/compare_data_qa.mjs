@@ -727,12 +727,12 @@ export default {
           assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
             'Ctrl+A did not select the draft note');
           await viewer.keyboard.type('Flyt bordet');
-          await viewer.getByRole('button', { name: 'Add', exact: true }).click();
+          // Save directly with the note editor still open.
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             return data.some((value, i) => i % 4 === 3 && value > 100);
           });
-          assert(hasInk, 'Review page did not render the client stroke and note');
+          assert(hasInk, 'Review page did not render the client stroke');
           const markupDlP = viewer.waitForEvent('download');
           await viewer.getByRole('button', { name: 'Save my comments' }).click();
           const markupDl = await markupDlP;
