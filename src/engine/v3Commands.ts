@@ -162,6 +162,7 @@ import {
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
+import { auditOutcome, cutPathCounts } from '../libs/laser/auditCutPaths';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { evaluateFieldText } from '@scripting/index';
@@ -2570,12 +2571,19 @@ export function tryStartV3Command(
         ...(lockedCount > 0 ? [historyLineCount(lockedCount,
           'AUDIT: Kept 1 broken object on locked layers. Unlock the layers and run AUDIT again.',
           'AUDIT: Kept {count} broken objects on locked layers. Unlock the layers and run AUDIT again.')] : []),
-        // AUDIT reads the drawing's own data, not its geometry for cutting (K4): say so, so 0 errors never reads as "ready".
-        historyLine('AUDIT checks the drawing data only, not whether it can be cut. For laser/CNC use PREEXPORTAUDIT or Laser Studio (open ends, double paths).'),
       ];
       const repaired = plan.repairsApplied > 0;
+      // File integrity is always drawing-wide. Only the laser check follows the selection.
+      const scopeIds = selectedIds.size ? [...selectedIds] : null;
+      const defer = doc.entities.length >= 1000 && typeof window !== 'undefined' && typeof Worker !== 'undefined';
+      const outcome = auditOutcome({
+        errors: found, repaired: plan.repairsApplied, scopeIds,
+        counts: defer ? undefined : cutPathCounts(plan.repairedDoc, scopeIds),
+      });
+      logs.push(outcome.summary);
       if (deletionCount === 0) {
         return {
+          outcome,
           nextState: null,
           executed: true,
           docPatch: repaired ? () => plan.repairedDoc : undefined,
@@ -2584,10 +2592,12 @@ export function tryStartV3Command(
         };
       }
       return {
+        outcome,
         nextState: {
           name: 'AUDIT',
           step: 0,
           mode: 'CONFIRM_DELETE',
+          auditRepaired: repaired,
           entityIds: plan.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
           prompt: `AUDIT: ${deletionCount} ${deletionCount === 1 ? 'object cannot' : 'objects cannot'} be drawn. [Show/Delete/Keep] <Show>:`,
           options: [

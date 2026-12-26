@@ -948,7 +948,7 @@ export function dataExtractionToTable(rows: readonly DataExtractionRow[], doc: C
  * (empty/zero-length geometry, inserts of missing blocks) are reported but kept, so the UI can ask first.
  */
 export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opts: { keepDegenerate?: boolean } = {}): {doc:CadDocument; errorsFound:number; errorsFixed:number; issues:string[]} {
-  const result=structuredClone(doc), issues:string[]=[], ids=new Set<string>(); let fixed=0;
+  const result=fixErrors ? structuredClone(doc) : doc, issues:string[]=[], ids=new Set<string>(); let fixed=0;
   const issue=(s:string, repair:()=>void)=>{issues.push(s); if(fixErrors){repair(); fixed++;}};
   if (!result.layers.some(l=>l.name==='0')) issue('Missing default layer 0',()=>result.layers.push(createDefaultLayers()[0]));
   const kept:CadEntity[]=[];
@@ -963,7 +963,7 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
     if ((e.type==='circle'||e.type==='arc'||e.type==='arctext') && !(e.radius>0)) issue(`${e.id}: invalid radius`,()=>{e.radius=Math.max(Math.abs(e.radius),1e-6);});
     let remove=false; const drop=()=>{ if(opts.keepDegenerate) fixed--; else remove=true; }; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,drop);
     if(e.type==='polyline'&&e.vertices.length<2 || e.type==='hatch'&&(!e.loops.length||e.loops.every(l=>l.length<3)) || e.type==='line'&&e.p1.x===e.p2.x&&e.p1.y===e.p2.y) issue(`${e.id}: empty or degenerate geometry`,drop);
-    if(!remove) kept.push(e);
+    if(fixErrors && !remove) kept.push(e);
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }

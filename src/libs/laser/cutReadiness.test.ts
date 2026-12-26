@@ -76,9 +76,9 @@ describe('Pre-Export Check uses the Laser Studio rules for open ends and double 
 });
 
 describe('AUDIT says that it checks the drawing data, not whether the file can be cut', () => {
-  it('the cover plate audit points to PREEXPORTAUDIT and Laser Studio', () => {
+  it('the cover plate shows the same eight double paths next to the file result', () => {
     const logs = startCommand('AUDIT', coverPlate(), new Set()).logs ?? [];
-    expect(logs.join('\n')).toMatch(/not whether it can be cut.*PREEXPORTAUDIT or Laser Studio/s);
+    expect(logs.join('\n')).toMatch(/File structure.*Laser.*Double paths: 8/);
   });
 });
 

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import type { CadDocument } from './types';
+import { cutPathCounts } from '../laser/auditCutPaths';
 import { compareDrawings } from './analysisOps';
 import { runGeometryDoctor, type GeometryDoctorOptions } from './v4ModifyOps';
 import { nestParts2D, type NestOptions } from '@cam/index';
@@ -8,6 +9,7 @@ import type { AiLaserOptions, AiLaserProgress } from '../laser/aiToLaser';
 import { prepareAiForLaserWithText } from '../laser/aiLaserText';
 
 export type CadWorkerRequest =
+  | { id: number; kind: 'auditPaths'; doc: CadDocument; scopeIds: string[] | null }
   | { id: number; kind: 'geomDoctor'; doc: CadDocument; options?: GeometryDoctorOptions }
   | { id: number; kind: 'compare'; docA: CadDocument; docB: CadDocument; tol?: number }
   | { id: number; kind: 'nest'; doc: CadDocument; entityIds: string[]; options: NestOptions }
@@ -35,7 +37,9 @@ self.onmessage = (ev: MessageEvent<CadWorkerRequest>) => {
   const msg = ev.data;
   try {
     let result: unknown;
-    if (msg.kind === 'geomDoctor') {
+    if (msg.kind === 'auditPaths') {
+      result = cutPathCounts(msg.doc, msg.scopeIds);
+    } else if (msg.kind === 'geomDoctor') {
       result = runGeometryDoctor(msg.doc, msg.options);
     } else if (msg.kind === 'compare') {
       result = compareDrawings(msg.docA, msg.docB, msg.tol);
