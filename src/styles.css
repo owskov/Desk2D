@@ -2361,6 +2361,10 @@ body {
   padding: 6px 8px;
   font-size: 12px;
 }
+.modal-body textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.72;
+}
 .alias-shortcut-filter {
   margin: 6px 0;
   width: 100%;

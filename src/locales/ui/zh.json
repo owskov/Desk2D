@@ -1580,7 +1580,7 @@
   "cmdDesc::Create diameter dimension on circle or arc": "为圆或圆弧创建直径标注",
   "cmdDesc::Create horizontal or vertical linear dimension": "创建水平或竖直线性标注",
   "cmdDesc::Create jogged radius dimension on circle or arc": "为圆或圆弧创建折弯半径标注",
-  "cmdDesc::Create multiline text annotation block": "创建多行文字注释块",
+  "cmdDesc::Pick a placement point, then write multiline text": "先选择放置点，再输入多行文字",
   "cmdDesc::Create opaque background masking polygon": "创建不透明背景遮罩多边形",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "按精确距离创建平行/同心偏移副本（默认放在源图层）",
   "cmdDesc::Create radius dimension on circle or arc": "为圆或圆弧创建半径标注",
@@ -10677,5 +10677,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
   "Date": "日期",
   "Object Count": "对象数量",
-  "field::Sheet name": "图纸名称"
+  "field::Sheet name": "图纸名称",
+  "Pick a placement point, then write multiline text": "先选择放置点，再输入多行文字",
+  "e.g. Note: All dimensions in {unit}": "例如：注：所有尺寸单位为 {unit}"
 }

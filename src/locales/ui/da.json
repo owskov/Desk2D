@@ -1032,7 +1032,7 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Opret diametermålsætning på cirkel eller bue",
   "cmdDesc::Create horizontal or vertical linear dimension": "Opret vandret eller lodret lineær målsætning",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Opret knækket radiusmålsætning på cirkel eller bue",
-  "cmdDesc::Create multiline text annotation block": "Opret flerlinjet tekstblok",
+  "cmdDesc::Pick a placement point, then write multiline text": "Vælg et placeringspunkt, og skriv derefter flerlinjet tekst",
   "cmdDesc::Create opaque background masking polygon": "Opret dækkende baggrundsmaske-polygon (dækflade)",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Opret parallelle/koncentriske forskydningskopier i nøjagtig afstand (på kildelaget som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Opret radiusmålsætning på cirkel eller bue",
@@ -10668,5 +10668,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
   "Date": "Dato",
   "Object Count": "Antal objekter",
-  "field::Sheet name": "Arknavn"
+  "field::Sheet name": "Arknavn",
+  "Pick a placement point, then write multiline text": "Vælg et placeringspunkt, og skriv derefter flerlinjet tekst",
+  "e.g. Note: All dimensions in {unit}": "F.eks. Bemærk: Alle mål i {unit}"
 }

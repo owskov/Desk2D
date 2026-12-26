@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **MTEXT asks for the placement point first and opens an empty text box.** Starting MTEXT from the Ribbon or command line now asks where the note goes on the drawing first (with object snap and typed coordinates in the focused command line, like TEXT) and then opens the text box empty with the cursor ready. The sample text is only a faint placeholder in the user's language and is never placed on the drawing; confirming an empty box or pressing Esc creates nothing and adds no Undo step.
 - **2.5 mm dimension text in new blank mm drawings, unit-matched sizes for cm and m, DIMSCALE command, and too-large PDF check.** New blank metric (mm) drawings now start with 2.5 mm dimension text and matching arrows, extension gaps and text sizes (TEXT, MTEXT and LEADER). Floor-plan templates keep legible 1:50 paper sizes through the dimension style's overall scale. Quick setup now offers centimetres (cm) and metres (m); choosing cm or m, or changing units in an empty drawing, matches dimensions, text, grid and suggested lengths (OFFSET, LENGTHEN) to the unit, while drawings that already have dimensions stay unchanged until you choose the one-click notice. Type `DIMSCALE` on the command line to set the overall dimension scale. Before PDF export, Plot now also warns when printed dimensions would be too large on paper and offers the same one-click scale fix. Existing .f2d, DXF, DWG, recovery and inch drawings open unchanged.
 
 ### Added

@@ -1580,7 +1580,7 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Daire veya yay üzerinde çap ölçüsü oluştur",
   "cmdDesc::Create horizontal or vertical linear dimension": "Yatay veya dikey doğrusal ölçü oluştur",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Daire veya yay üzerinde kırık yarıçap ölçüsü oluştur",
-  "cmdDesc::Create multiline text annotation block": "Çok satırlı metin açıklama bloğu oluştur",
+  "cmdDesc::Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
   "cmdDesc::Create opaque background masking polygon": "Opak arka plan maskeleme çokgeni oluştur",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Tam mesafede paralel/eş merkezli öteleme kopyaları oluştur (varsayılan olarak kaynak katmanda)",
   "cmdDesc::Create radius dimension on circle or arc": "Daire veya yay üzerinde yarıçap ölçüsü oluştur",
@@ -10676,5 +10676,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
-  "field::Sheet name": "Pafta adı"
+  "field::Sheet name": "Pafta adı",
+  "Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
+  "e.g. Note: All dimensions in {unit}": "Örn. Not: Tüm ölçüler {unit} cinsindendir"
 }
