@@ -112,7 +112,6 @@ export default {
           const tiled = await download(() => page.getByRole('button', { name: /Download Tiled PDF/ }).click());
           assert.ok(tiled.texts.some((c) => near(c, GREEN)), `tiled green word missing: ${show(tiled.texts)}`);
           assert.ok(tiled.texts.every((c) => !near(c, RUN)), `tiled red word bypassed the pen: ${show(tiled.texts)}`);
-          await page.getByRole('checkbox', { name: /1:1 Tiled/ }).uncheck();
           return `${pdf.name}: word green, text blue, no red; tiled word green`;
         },
       );
