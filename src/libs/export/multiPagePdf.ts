@@ -2250,10 +2250,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           }
         }
       } else {
-        ops.push(`${n(Math.max(0.25, lwPt * 0.7))} w`);
-        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale)) {
+        // At small plot scales neighbouring ink spots otherwise join. Only the printed
+        // repeat changes, never the editable hatch, its angle or its model-space size.
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, 0.8 * MM_TO_PT / (4 * ptPerUnit)) : entity.scale;
+        const width = Math.max(0.25, lwPt * 0.7);
+        if (dots) ops.push('q', '1 J');
+        ops.push(`${n(dots ? Math.min(width, 0.18 * MM_TO_PT) : width)} w`);
+        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale)) {
           stroke([s.p1, s.p2]);
         }
+        if (dots) ops.push('Q');
       }
       break;
     }

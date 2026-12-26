@@ -15,10 +15,10 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  * types; CRC-16 with section seeds). No GNU LibreDWG (or other copyleft DWG library) source code
  * was read, copied or ported; LibreDWG binaries were only used as an external black-box validator.
  *
- * Native entities: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
+ * Native entities: material HATCH, LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
  * (+ ATTRIB / SEQEND), DIMENSION (linear, aligned, 3-point angular, radius, diameter, ordinate; each with
  * its anonymous `*D` geometry block, as AutoCAD writes them) and user BLOCK definitions with ATTDEFs.
- * Every other Desk2D entity (arc-length and jogged dimensions, hatches, splines, leaders, tables, xrefs,
+ * Every other Desk2D entity (arc-length and jogged dimensions, other hatches, splines, leaders, tables, xrefs,
  * images, …) is lowered to those primitives.
  *
  * Desk2D-only block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins,
@@ -34,7 +34,7 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
 import {
   arcSweepCCW,
   BBox,
-  generateHatchSegments,
+  generateHatchSegments, isMaterial, materialDefinition, type MaterialName,
   isBBoxValid,
   matBlockTransform,
   Point2D,
@@ -451,6 +451,7 @@ const T = {
   VX_CONTROL: 70,
   MLINESTYLE: 73,
   LWPOLYLINE: 77,
+  HATCH: 78,
 } as const;
 
 const CLASS_DICTIONARYWDFLT = 500;
@@ -638,6 +639,7 @@ interface AttribSpec {
 }
 
 type PrimBody =
+  | { k: 'material'; pattern: MaterialName; loops: Point2D[][]; angle: number; scale: number }
   | { k: 'line'; p1: Point2D; p2: Point2D }
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
@@ -1892,6 +1894,10 @@ class R2000Builder {
         return;
       }
       case 'hatch':
+        if (isMaterial(e.pattern) && !e.customPatternName) {
+          out.push({ k: 'material', sty, pattern: e.pattern, loops: e.loops, angle: e.angle, scale: e.scale });
+          return;
+        }
         this.noteSimplified(e.type, depth);
         if (e.pattern === 'SOLID') {
           this.pushFill(out, sty, e.loops);
@@ -3161,6 +3167,47 @@ class R2000Builder {
     const owner = b.header;
     const sty = prim.sty;
     switch (prim.k) {
+      case 'material': {
+        const ctx = this.beginEntity(T.HATCH, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.BD(0);
+        w.P3BD(0, 0, 1);
+        w.TV(prim.pattern);
+        w.B(0); // patterned
+        w.B(0); // independent loops
+        w.BL(prim.loops.length);
+        for (const loop of prim.loops) {
+          w.BL(2); // polyline
+          w.B(0); // straight edges
+          w.B(1); // closed
+          w.BL(loop.length);
+          for (const p of loop) {
+            w.RD(p.x);
+            w.RD(p.y);
+          }
+          w.BL(0); // no linked objects
+        }
+        w.BS(0); // even-odd
+        w.BS(2); // custom
+        w.BD(prim.angle * Math.PI / 180);
+        w.BD(prim.scale);
+        w.B(0);
+        const lines = materialDefinition(prim.pattern, prim.loops, prim.angle, prim.scale);
+        w.BS(lines.length);
+        for (const line of lines) {
+          w.BD(line.radians);
+          w.BD(line.x);
+          w.BD(line.y);
+          w.BD(line.dx);
+          w.BD(line.dy);
+          w.BS(line.dash.length);
+          for (const d of line.dash) w.BD(d);
+        }
+        w.BL(0); // seed points
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        this.finish(handle, w);
+        return;
+      }
       case 'line': {
         const ctx = this.beginEntity(T.LINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;

@@ -617,7 +617,7 @@ export async function exportDocumentToDwgModern(
   const modern = requestedVersion !== 'AC1004';
   if (modern) {
     warnings.push(
-      `${requestedVersion === 'AC1015' ? '' : `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); `}exported verified R2000 (AC1015) binary .dwg — dimensions, hatches and splines are written as plain geometry${options.includeCompanionDxf ? `; ${dxfVersion} companion .dxf keeps them editable (v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,
+      `${requestedVersion === 'AC1015' ? '' : `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); `}exported verified R2000 (AC1015) binary .dwg — some dimensions, hatches and splines may be written as plain geometry${options.includeCompanionDxf ? `; ${dxfVersion} companion .dxf keeps them editable (v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,
     );
   }
   let bytes: Uint8Array;

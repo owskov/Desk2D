@@ -30,7 +30,7 @@ import {
   DEG2RAD,
   dist,
   generateHatchSegments,
-  HATCH_DEFINITIONS,
+  HATCH_DEFINITIONS, isMaterial, materialDefinition,
   isArcFullyInsidePolygons,
   isBBoxValid,
   isDiskFullyInsidePolygons,
@@ -2157,8 +2157,23 @@ function* writeEntity(
         b.pair(97, 0);
       }
       b.pair(75, 0);
-      b.pair(76, 1);
-      if (e.pattern !== 'SOLID') {
+      b.pair(76, isMaterial(e.pattern) ? 2 : 1);
+      if (isMaterial(e.pattern)) {
+        const lines = materialDefinition(e.pattern, loopsToWrite, e.angle, e.scale);
+        b.pair(52, e.angle);
+        b.pair(41, e.scale);
+        b.pair(77, 0);
+        b.pair(78, lines.length);
+        for (const line of lines) {
+          b.pair(53, line.degrees);
+          b.pair(43, line.x);
+          b.pair(44, line.y);
+          b.pair(45, line.dx);
+          b.pair(46, line.dy);
+          b.pair(79, line.dash.length);
+          for (const dash of line.dash) b.pair(49, dash);
+        }
+      } else if (e.pattern !== 'SOLID') {
         const patScale = Math.max(0.05, Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1);
         const userAng = Number.isFinite(e.angle) ? e.angle : 0;
         const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, e.pattern)

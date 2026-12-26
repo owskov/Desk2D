@@ -97,3 +97,22 @@ export function materialBounds(loops: readonly (readonly Point2D[])[]) {
   }
   return { x: (left + right) / 2, y: (bottom + top) / 2, w: right - left, h: top - bottom };
 }
+
+/** DXF and R2000 share world-space origins, world-space row vectors and signed dash lengths.
+ * The stored scale/angle describe the entity. These explicit lines already include both. */
+export function materialDefinition(name: MaterialName, loops: readonly (readonly Point2D[])[], angle: number, scale: number) {
+  const box = materialBounds(loops);
+  const s = materialRenderScale(name, box.w, box.h, scale);
+  return MATERIAL_FAMILIES[name].map(f => {
+    const degrees = ((f.angleDeg + angle) % 360 + 360) % 360;
+    const radians = degrees * Math.PI / 180;
+    const c = Math.cos(radians) * s, t = Math.sin(radians) * s;
+    const x = f.offsetX ?? 0, y = f.offsetY ?? 0, shift = f.shift ?? 0;
+    return {
+      degrees, radians,
+      x: box.x + c * x - t * y, y: box.y + t * x + c * y,
+      dx: c * shift - t * f.spacing, dy: t * shift + c * f.spacing,
+      dash: (f.dash ?? []).map((d, i) => (i % 2 ? -d : d) * s),
+    };
+  });
+}
