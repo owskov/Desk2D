@@ -17,6 +17,7 @@ import {
 import {
   CadDocument,
   CadEntity,
+  CadUnit,
   createBlankDocument,
   createId,
   documentBBox,
@@ -26,6 +27,7 @@ import {
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
 import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
+import { scaleEntityForUnits } from '@core/pasteUnits';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -66,6 +68,17 @@ export interface PdfImportOptions {
   defaultTextLayer?: string;
   /** Strip this extension when naming the created CAD document (default '.pdf'). */
   stripExtensionRe?: RegExp;
+  /**
+   * Pages to import, numbered from 1, laid out left to right from x = 0 (default: every page). pdf-import-side-01.
+   */
+  pages?: number[];
+  /**
+   * Drawing scale 1:N: N times paper size (default 1). Applied last, to the finished objects, so text joining and
+   * curve recognition work on paper millimetres exactly as without a scale. Dash patterns scale with the objects.
+   */
+  scaleFactor?: number;
+  /** Units of the created drawing (default 'mm'); the geometry is converted so that real sizes stay true. */
+  targetUnits?: CadUnit;
 }
 
 export interface PdfImportResult {
@@ -77,6 +90,10 @@ export interface PdfImportResult {
   joinedTexts: { pieces: number; texts: number };
   layers: string[];
   rawTexts: string[];
+  /** The pages that were imported, numbered from 1. */
+  pagesImported: number[];
+  /** The drawing scale 1:N that was applied. */
+  scaleFactor: number;
 }
 
 export type PathSegment =
@@ -3731,28 +3748,25 @@ export async function importPdfToCadDocument(
   fileName = 'Imported.pdf',
   options?: PdfImportOptions,
 ): Promise<PdfImportResult> {
-  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
-  }
-  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
-    throw new Error('Not a PDF file (missing %PDF header).');
-  }
-  const file = await PdfFile.load(bytes);
-  if (file.encrypted) {
-    throw new Error('Encrypted / password protected PDF files cannot be imported.');
-  }
-  const pages = file.pages();
-  if (pages.length === 0) {
-    throw new Error('No pages found in PDF file.');
-  }
+  const { file, pages } = await loadPdfForImport(pdfData);
 
   const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
   const defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
   const interpreter = new ContentInterpreter(file, options);
   let offsetX = 0;
+  const pageNumbers = options?.pages?.length ? options.pages : pages.map((_, i) => i + 1);
+  for (const n of pageNumbers) {
+    if (!Number.isInteger(n) || n < 1 || n > pages.length) {
+      throw new Error(`The PDF has no page ${n} (it has ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+    }
+  }
+  const scale = options?.scaleFactor ?? 1;
+  if (!(Number.isFinite(scale) && scale > 0)) throw new Error(`Drawing scale 1:${scale} is not a scale greater than 0.`);
+  const targetUnits: CadUnit = options?.targetUnits ?? 'mm';
 
-  for (const [pageIndex, page] of pages.entries()) {
+  for (const pageNumber of pageNumbers) {
+    const pageIndex = pageNumber - 1;
+    const page = pages[pageIndex];
     interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
     const contents = page.get('Contents');
@@ -3771,9 +3785,17 @@ export async function importPdfToCadDocument(
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
-  const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
+  const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
+  // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
+  const factor = scale / PDF_UNIT_MM[targetUnits];
+  const entities = factor === 1 ? joinedEntities : joinedEntities.map((e) => {
+    const out = scaleEntityForUnits(e, factor);
+    // Dashes are paper lengths: at 1:N they follow the objects, as on the printed sheet.
+    if (scale !== 1) out.ltscale = (out.ltscale ?? 1) * scale;
+    return out;
+  });
   const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
-  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
+  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', targetUnits);
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
     name,
     color,
@@ -3832,6 +3854,53 @@ export async function importPdfToCadDocument(
     joinedTexts: { pieces: joined.pieces, texts: joined.texts },
     layers: createdLayerNames,
     rawTexts: interpreter.rawTexts,
+    pagesImported: [...pageNumbers],
+    scaleFactor: scale,
+  };
+}
+
+const PDF_UNIT_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+/** "All pages side by side" is offered up to this many pages; a longer PDF is imported one page at a time. */
+export const PDF_IMPORT_ALL_PAGES_LIMIT = 20;
+
+export interface PdfImportInspection {
+  pageCount: number;
+  /** Each page's size in mm, as it is shown (after /Rotate). */
+  pages: Array<{ width: number; height: number }>;
+}
+
+async function loadPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<{ file: PdfFile; pages: PdfDict[] }> {
+  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
+  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  }
+  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
+    throw new Error('Not a PDF file (missing %PDF header).');
+  }
+  const file = await PdfFile.load(bytes);
+  if (file.encrypted) {
+    throw new Error('Encrypted / password protected PDF files cannot be imported.');
+  }
+  const pages = file.pages();
+  if (pages.length === 0) {
+    throw new Error('No pages found in PDF file.');
+  }
+  return { file, pages };
+}
+
+/**
+ * pdf-import-side-01: what the import window needs before anything is drawn: the number of pages and their sizes.
+ * Reads the page tree only, so a PDF with hundreds of pages answers at once. Throws the same clear errors as the import.
+ */
+export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<PdfImportInspection> {
+  const { file, pages } = await loadPdfForImport(pdfData);
+  return {
+    pageCount: pages.length,
+    pages: pages.map((page) => {
+      const { width, height } = pageTransform(file, page, 0);
+      return { width, height };
+    }),
   };
 }
 

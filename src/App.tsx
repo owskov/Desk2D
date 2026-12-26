@@ -34,6 +34,8 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
+import { readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
+import { inspectPdfForImport } from './libs/export/pdfImporter';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -7101,6 +7103,7 @@ export const App: React.FC = () => {
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
   const { askSvgSize, svgDialog } = useSvgImportDialog();
+  const { askPdfImport, pdfDialog } = usePdfImportDialog();
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -7486,14 +7489,40 @@ export const App: React.FC = () => {
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
+  const pdfTargetUnits = doc.settings.units;
   const handleImportPdfFile = useCallback(
     async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
-        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
-        const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        // pdf-import-side-01: which page and which drawing scale, before anything is drawn. Like Open of an SVG, the
+        // new tab gets the units of the drawing the user is in, with true sizes.
+        let info;
+        try {
+          info = await inspectPdfForImport(bytes);
+        } catch (err) {
+          if (/password|encrypted/i.test((err as Error).message)) {
+            setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+          }
+          throw err;
+        }
+        const first = await readPdfPages(bytes, [1]);
         if (getAppUpdateState().status === 'installing') return true;
+        const targetUnits = pdfTargetUnits;
+        const choice = await askPdfImport({ name: file.name, bytes, info, first, targetUnits });
+        if (!choice) {
+          appendLogs([`PDFIMPORT: "${file.name}" was not imported (cancelled).`]);
+          return true;
+        }
+        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
+        const res = await importPdfToCadDocument(bytes, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
+        if (getAppUpdateState().status === 'installing') return true;
+        if (res.vectorCount + res.textCount === 0) {
+          appendLogs([`PDFIMPORT: Nothing to import from "${file.name}" (the chosen pages have no lines or text).`]);
+          setFileNotice(trFmt('{file}: the chosen page has no lines or text to import.', { file: file.name }, uiLang));
+          return true;
+        }
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
@@ -7516,7 +7545,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, clearAllCommands, placeImportedTab],
+    [appendLogs, clearAllCommands, placeImportedTab, askPdfImport, pdfTargetUnits, uiLang],
   );
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
@@ -13051,6 +13080,7 @@ export const App: React.FC = () => {
     >
       {dxfDialog}
       {svgDialog}
+      {pdfDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {

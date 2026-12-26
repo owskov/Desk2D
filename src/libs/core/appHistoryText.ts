@@ -341,6 +341,10 @@ const TEMPLATES: readonly Template[] = [
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
   [/^SVGIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'SVGIMPORT: {file} was not imported (cancelled).', ['file']],
+  // pdf-import-side-01: the page and scale window before PDFIMPORT, and the line that says what was used.
+  [/^PDFIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'PDFIMPORT: {file} was not imported (cancelled).', ['file']],
+  [/^PDFIMPORT: Nothing to import from (".*") \(the chosen pages have no lines or text\)\.$/s,
+    'PDFIMPORT: Nothing to import from {file} (the chosen pages have no lines or text).', ['file']],
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
