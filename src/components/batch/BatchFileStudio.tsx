@@ -2223,7 +2223,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         ref={cardRef}
         className={`modal-card bfs-modal ${dragOver ? 'drag-over' : ''} ${previewExpanded ? 'bfs-preview-expanded' : ''}`}
         role="dialog"
-        aria-modal="true"
+        // Stepped aside (hidden) it is not modal: the app's Ctrl+Z / Ctrl+Y must reach the drawing.
+        aria-modal={hidden ? undefined : 'true'}
         aria-labelledby={titleId}
         data-testid="batch-file-studio"
         data-operation={operation.id}

@@ -196,7 +196,8 @@ function buildInnerIslandsSvg() {
 }
 // Synthetic Laser-Heal demo drawing (Desk2D test fixture, written by hand, public domain / CC0).
 // Every Laser-Heal rule has at least one finding: dust strokes, an open gap, micro-holes, a doubled rectangle,
-// a V notch + a 16° spike, a bezier blob, a 0.2 mm slit and a floating inner island.
+// a V notch + a 16° spike, a curve drawn as 32 short lines (SVG Bézier curves now import as arcs
+// already, so they no longer need smoothing), a 0.2 mm slit and a floating inner island.
 const LASER_HEAL_DEMO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="140mm" height="90mm" viewBox="0 0 140 90">
   <g fill="none" stroke="#000000" stroke-width="0.1">
     <path d="M10 10 L60 10 L60.1 10.2 L60.2 10 L110 10 L110 40 L135 43.5 L110 47 L110 80 L10 80 Z"/>
@@ -212,7 +213,7 @@ const LASER_HEAL_DEMO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="140m
     <path d="M94 61 l0.05 0.1"/>
     <rect x="20" y="50" width="40" height="0.2"/>
     <path d="M85 55 L100 55 L100 70 L85 70 L85 55.3"/>
-    <path d="M30 66 C 34 62, 42 64, 44 68 C 46 72, 38 76, 32 74 C 26 72, 26 70, 30 66 Z"/>
+    <path d="M43.00 70.00 L42.88 70.78 L42.54 71.53 L41.99 72.22 L41.24 72.83 L40.33 73.33 L39.30 73.70 L38.17 73.92 L37.00 74.00 L35.83 73.92 L34.70 73.70 L33.67 73.33 L32.76 72.83 L32.01 72.22 L31.46 71.53 L31.12 70.78 L31.00 70.00 L31.12 69.22 L31.46 68.47 L32.01 67.78 L32.76 67.17 L33.67 66.67 L34.70 66.30 L35.83 66.08 L37.00 66.00 L38.17 66.08 L39.30 66.30 L40.33 66.67 L41.24 67.17 L41.99 67.78 L42.54 68.47 L42.88 69.22 Z"/>
   </g>
 </svg>
 `;
@@ -538,6 +539,7 @@ export default {
         assert(peekPx > 50, `Applied result must be visible on the canvas while the studio steps aside (${peekPx} px)`);
         // Undo works on the canvas while the studio waits; Redo brings the result back.
         const nApplied = afterVerbApplyDoc.entities.length;
+        assert((await page.locator('[aria-modal="true"]').count()) === 0, 'The studio is aside, so nothing may still claim to be a modal (Ctrl+Z would be blocked)');
         await page.mouse.click(640, 400);
         await page.keyboard.press('Control+z');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 4000 });

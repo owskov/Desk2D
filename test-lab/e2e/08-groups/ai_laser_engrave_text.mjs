@@ -45,6 +45,11 @@ export default {
       await studio.waitFor({ state: 'visible', timeout: 5000 });
       await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 10000 });
     };
+    // With Preview on, the studio opens with the Laser-Heal plan, and its button is the one commit action.
+    const applyToDrawing = async () => {
+      const footer = page.getByTestId('bfs-apply-drawing');
+      await ((await footer.count()) > 0 ? footer : page.getByTestId('ailaser-heal-apply')).click();
+    };
     const scorebar = async () => (await page.getByTestId('ailaser-scorebar').innerText()).replace(/\s+/g, ' ');
     try {
       await ctx.startBlankViaRibbon(page);
@@ -75,7 +80,7 @@ export default {
         const engraveBefore = await page.locator('[data-testid="bfs-before"] svg path[data-role="engrave"]').count();
         const engraveAfter = await page.locator('[data-testid="bfs-after"] svg path[data-role="engrave"]').count();
         assert(engraveBefore >= T1_STROKES && engraveAfter >= T1_STROKES, `Engraving not shown in Before (${engraveBefore}) and After (${engraveAfter})`);
-        await page.getByTestId('bfs-apply-drawing').click();
+        await applyToDrawing();
         await studio.waitFor({ state: 'detached', timeout: 5000 });
         await ctx.waitRaf(page);
         const after = await ctx.getActiveDoc(page);
@@ -98,7 +103,7 @@ export default {
         assert(/3 not included/.test(await page.getByTestId('ailaser-ready-badge').innerText()), 'Badge does not say 3 not included');
         await page.getByTestId('ailaser-leftout-show-dimension').click();
         await page.getByTestId('ailaser-chg-focus').first().waitFor({ state: 'visible', timeout: 4000 });
-        await page.getByTestId('bfs-apply-drawing').click();
+        await applyToDrawing();
         await studio.waitFor({ state: 'detached', timeout: 5000 });
         await ctx.waitRaf(page);
         const after = await ctx.getActiveDoc(page);
