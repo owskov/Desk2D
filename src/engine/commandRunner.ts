@@ -5013,7 +5013,8 @@ function handleCommandPointInner(
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
-  if (state.name === 'PLACEBLOCK') {
+  // While FROM or M2P is building the point, the shared modifier handling below takes the click first.
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -8936,8 +8937,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`${state.name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`] };
   }
 
-  // Interactive Symbol & Block Canvas Placement keyboard / chip options
-  if (state.name === 'PLACEBLOCK') {
+  // Interactive Symbol & Block Canvas Placement keyboard / chip options. FROM and M2P (and the points they ask for) go to
+  // the shared point modifiers below, so a door can be placed by a measured point (vaeg-doer-maal-01).
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier &&
+    !((state.mode ?? 'PLACE') === 'PLACE' && (upper === 'FROM' || upper === 'M2P' || upper === 'MTP'))) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
