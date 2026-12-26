@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} markeerobjecten op laag {v1} worden weggelaten",
   "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: de boog blijft in zijn contour, dus het andere object is naar zijn middelpunt verplaatst.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: geweigerd, omdat een boog los zou raken van de contour waarin hij zit. Er is niets veranderd. Kies een vrije cirkel of boog als een van de twee."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: geweigerd, omdat een boog los zou raken van de contour waarin hij zit. Er is niets veranderd. Kies een vrije cirkel of boog als een van de twee.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan niet samen met de regels die al op deze objecten staan: {list}. Er is niets veranderd."
 }

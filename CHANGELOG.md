@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Auto constrain now joins every corner of a rough sketch whose ends almost meet, not only the corners that meet exactly. Joining the top edge of a bracket to its end arc no longer reports a false conflict; the bottom edge follows the arc. When rules clash and no single rule is to blame, the message still names the rules on those objects.
 - Shape rules between two objects now say in the prompt which object stays and which one is adjusted. Concentric no longer pulls an end arc out of its outline: the free circle moves instead, and when both objects sit in an outline the rule is refused with a reason and nothing changes.
 - A constraint value chosen in the Parameters and constraints list now opens in front of the panel with the cursor in it. A corner grip under a constraint symbol can be taken again; before, the symbol caught the click.
 - Horizontal and Vertical distance now take a click on the centre of a circle or arc, so a hole can be placed from its centre. Before, the click was refused and only the rim worked. A smaller or larger value keeps the hole on the same side of the edge.

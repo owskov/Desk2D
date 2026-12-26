@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} obiektów znakowania na warstwie {v1} zostało pominiętych",
   "{v0} (select only marking to cut it).": "{v0} (zaznacz tylko znakowanie, aby je wyciąć).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: łuk zostaje w swoim konturze, więc drugi obiekt przesunięto do jego środka.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: odrzucono, ponieważ łuk zostałby oderwany od konturu, w którym się znajduje. Nic nie zmieniono. Wybierz wolny okrąg lub łuk jako jeden z dwóch."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: odrzucono, ponieważ łuk zostałby oderwany od konturu, w którym się znajduje. Nic nie zmieniono. Wybierz wolny okrąg lub łuk jako jeden z dwóch.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Nie da się tego spełnić razem z regułami, które już są na tych obiektach: {list}. Nic nie zmieniono."
 }

@@ -244,3 +244,132 @@ describe('Concentric from the Builder keeps the end arc in its outline', () => {
     expect(out.note).toMatch(/outline/);
   });
 });
+
+describe.each(UNITS)('Auto constrain joins every open corner of a rough sketch ($units)', ({ units, k }) => {
+  const s = (v: number) => r6(v * k);
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+  const gap = (doc: CadDocument, a: string, ia: number, b: string, ib: number) => {
+    const end = (e: CadEntity, i: number): Point2D => {
+      if (e.type === 'line') return i === 0 ? e.p1 : e.p2;
+      if (e.type === 'arc') {
+        const ang = i === 0 ? e.startAngle : e.endAngle;
+        return { x: e.center.x + e.radius * Math.cos(ang), y: e.center.y + e.radius * Math.sin(ang) };
+      }
+      throw new Error('no end');
+    };
+    const p = end(ent(doc, a), ia), q = end(ent(doc, b), ib);
+    return Math.hypot(p.x - q.x, p.y - q.y);
+  };
+  /** A bracket sketched by hand: the ends almost meet (gaps of 0.05–1.5 mm), only the bottom-left corner is exact. */
+  const roughBracket = () => ({
+    ...createBlankDocument('Rough bracket', units),
+    entities: [
+      { ...base, id: 'b', type: 'line', p1: { x: 0, y: 0 }, p2: { x: s(100), y: s(0.05) } },
+      { ...base, id: 'l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: s(-1), y: s(60) } },
+      { ...base, id: 't', type: 'line', p1: { x: s(-1), y: s(61.5) }, p2: { x: s(100), y: s(62) } },
+      { ...base, id: 'a', type: 'arc', center: { x: s(100), y: s(31) }, radius: s(31), startAngle: -Math.PI / 2, endAngle: Math.PI / 2 },
+    ] as CadEntity[],
+  });
+
+  it('K8: all four corners are joined and closed, not only the exact one', () => {
+    const doc = roughBracket();
+    const r = run(doc, 'AUTOCONSTRAINT', ['b', 'l', 't', 'a'], []);
+    const joins = (r.doc.constraints ?? []).filter((c) => c.kind === 'coincident');
+    expect(joins).toHaveLength(4);
+    const tol = 1e-5; // the solver closes to 1e-6 of a drawing unit
+    expect(gap(r.doc, 'b', 0, 'l', 0)).toBeLessThan(tol);
+    expect(gap(r.doc, 'l', 1, 't', 0)).toBeLessThan(tol);
+    expect(gap(r.doc, 't', 1, 'a', 1)).toBeLessThan(tol);
+    expect(gap(r.doc, 'b', 1, 'a', 0)).toBeLessThan(tol);
+    expect(r.undoSteps).toBe(1);
+  });
+
+  it('two separate plates a little apart are never joined', () => {
+    const plate = (id: string, x: number) => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: [{ x: s(x), y: 0 }, { x: s(x + 50), y: 0 }, { x: s(x + 50), y: s(30) }, { x: s(x), y: s(30) }],
+    });
+    const doc = { ...createBlankDocument('Plates', units), entities: [plate('p', 0), plate('q', 51)] as CadEntity[] };
+    const r = run(doc, 'AUTOCONSTRAINT', ['p', 'q'], []);
+    expect((r.doc.constraints ?? []).filter((c) => c.kind === 'coincident')).toHaveLength(0);
+    expect(r.doc.entities).toEqual(doc.entities);
+  });
+
+  it('an end far from any other end stays open', () => {
+    const doc = {
+      ...createBlankDocument('Lines', units),
+      entities: [
+        { ...base, id: 'm', type: 'line', p1: { x: 0, y: 0 }, p2: { x: s(40), y: 0 } },
+        { ...base, id: 'n', type: 'line', p1: { x: s(50), y: s(1) }, p2: { x: s(50), y: s(40) } },
+      ] as CadEntity[],
+    };
+    const r = run(doc, 'AUTOCONSTRAINT', ['m', 'n'], []);
+    expect((r.doc.constraints ?? []).filter((c) => c.kind === 'coincident')).toHaveLength(0);
+    expect(ent(r.doc, 'm')).toEqual(ent(doc, 'm'));
+  });
+});
+
+describe.each(UNITS)('Coincident on a bracket with 10 rules is no false conflict ($units)', ({ units, k }) => {
+  const s = (v: number) => r6(v * k);
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+  const rule = (id: string, kind: string, entityIds: string[], extra: Record<string, unknown> = {}) =>
+    ({ id, category: ['horizontalDist', 'radius'].includes(kind) ? 'dimensional' : 'geometric', kind, entityIds, ...extra });
+  /** The blind tester's bracket after H, V, Concentric, two Tangents, corner joins, dx = 130 and R31: only the top
+   *  right corner is still open, and the bottom edge ends a little past the arc's lowest point. */
+  const bracket = (): CadDocument => ({
+    ...createBlankDocument('Bracket', units),
+    entities: [
+      { ...base, id: 'b', type: 'line', p1: { x: 0, y: s(-1) }, p2: { x: s(100.045), y: s(-1) } },
+      { ...base, id: 'l', type: 'line', p1: { x: 0, y: s(-1) }, p2: { x: 0, y: s(61) } },
+      { ...base, id: 't', type: 'line', p1: { x: 0, y: s(61) }, p2: { x: s(130), y: s(61) } },
+      { ...base, id: 'a', type: 'arc', center: { x: s(100), y: s(30) }, radius: s(31), startAngle: -Math.PI / 2, endAngle: Math.PI / 2 },
+      { ...base, id: 'h', type: 'circle', center: { x: s(100), y: s(30) }, radius: s(10) },
+    ] as CadEntity[],
+    constraints: [
+      rule('c1', 'horizontal', ['t']),
+      rule('c2', 'horizontal', ['b']),
+      rule('c3', 'vertical', ['l']),
+      rule('c4', 'concentric', ['a', 'h']),
+      rule('c5', 'tangent', ['t', 'a']),
+      rule('c6', 'tangent', ['b', 'a']),
+      rule('c7', 'coincident', ['b', 'l'], { pointIndices: [0, 0] }),
+      rule('c8', 'horizontalDist', ['t'], { pointIndices: [0, 1], targetValue: s(130), expression: String(s(130)) }),
+      rule('c9', 'radius', ['a'], { targetValue: s(31), expression: String(s(31)) }),
+      rule('c10', 'coincident', ['l', 't'], { pointIndices: [1, 0] }),
+    ] as CadDocument['constraints'],
+  });
+
+  it('K8: joining the top edge to the arc end moves the arc out to the edge, and the bottom edge follows', () => {
+    const doc = bracket();
+    const r = run(doc, 'GCCOINCIDENT', [], [{ x: s(130), y: s(61) }, { x: s(100), y: s(61) }]);
+    expect(r.logs.join('\n')).not.toMatch(/Cannot|conflict/i);
+    expect(r.doc.constraints).toHaveLength(11);
+    for (const id of ['a', 'h']) {
+      const [x, y] = centre(r.doc, id);
+      expect(x).toBeCloseTo(s(130), 5);
+      expect(y).toBeCloseTo(s(30), 5);
+    }
+    const b = ent(r.doc, 'b');
+    const t = ent(r.doc, 't');
+    if (b.type !== 'line' || t.type !== 'line') throw new Error('lines expected');
+    [t.p1.x, t.p1.y, t.p2.x, t.p2.y].forEach((v, i) => expect(v).toBeCloseTo([0, s(61), s(130), s(61)][i], 5));
+    [b.p1.x, b.p1.y, b.p2.y].forEach((v, i) => expect(v).toBeCloseTo([0, s(-1), s(-1)][i], 5));
+    expect(b.p2.x).toBeGreaterThanOrEqual(s(130) - 1e-6);
+    expect(r.undoSteps).toBe(1);
+  });
+  it('K8: when rules clash, the message names them, nothing changes and the prompt moves on', () => {
+    const joined = run(bracket(), 'GCCOINCIDENT', [], [{ x: s(130), y: s(61) }, { x: s(100), y: s(61) }]).doc;
+    const upright = run(joined, 'GCVERTICAL', [], [{ x: s(60), y: s(-1) }]);
+    expect(upright.logs.join('\n')).toMatch(/Horizontal/);
+    expect(upright.logs.join('\n')).toMatch(/Nothing changed/);
+    expect(upright.doc).toBe(joined);
+    expect(upright.state?.name).toBe('GCVERTICAL');
+    expect(upright.state?.prompt).toMatch(/click an object/);
+    const taller = run(joined, 'DCVERT', [], [{ x: 0, y: s(30) }], [String(s(80)), 'CANCEL']);
+    expect(taller.logs.join('\n')).toMatch(/Radius = /);
+    expect(taller.prompts.some((p) => /Remove "Radius/.test(p))).toBe(true);
+    expect(taller.state).toBeNull();
+    expect(taller.doc).toBe(joined);
+    expect(taller.undoSteps).toBe(0);
+  });
+});

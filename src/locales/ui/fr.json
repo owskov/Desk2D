@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} objets de marquage sur le calque {v1} sont exclus",
   "{v0} (select only marking to cut it).": "{v0} (sélectionnez uniquement le marquage pour le découper).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd} : l'arc reste dans son contour, l'autre objet a donc été déplacé à son centre.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd} : refusé, car un arc serait arraché du contour dont il fait partie. Rien n'a changé. Choisissez un cercle ou un arc libre comme l'un des deux."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd} : refusé, car un arc serait arraché du contour dont il fait partie. Rien n'a changé. Choisissez un cercle ou un arc libre comme l'un des deux.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Impossible à satisfaire avec les règles déjà posées sur ces objets : {list}. Rien n'a changé."
 }

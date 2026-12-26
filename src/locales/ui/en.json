@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
   "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: the arc stays in its outline, so the other object moved to its centre.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed."
 }

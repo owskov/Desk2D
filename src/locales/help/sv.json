@@ -898,7 +898,7 @@
         "Slå på/av Live-villkor (CONSTR) i statusfältet, på menyfliken Parametrisk eller tryck på F6 (eller skriv CONSTRAINTINFER).",
         "Rita med LINE, PLINE, RECTANG, CIRCLE eller ARC — levande härledningsmärken (H, V, ⊥, ∥, T, ●, ◎) förhandsvisas och riktar in geometrin magnetiskt när du flyttar markören.",
         "Håll ned Ctrl medan du ritar för att tillfälligt pausa villkorshärledning för en enskild punkt.",
-        "Skriv in en exakt längd, radie, diameter eller rektangelmått för att automatiskt koppla en styrande måttsättning (reglaget Auto-mått). Autovillkor är något annat: det lägger till de formregler som befintlig geometri redan uppfyller, utan dubbletter.",
+        "Skriv in en exakt längd, radie, diameter eller rektangelmått för att automatiskt koppla en styrande måttsättning (reglaget Auto-mått). Autovillkor är något annat: det lägger till de formregler som befintlig geometri redan uppfyller, utan dubbletter. Ändar som nästan möts, mindre än 5 % av den kortare kanten ifrån varandra, sammanfogas också.",
         "Klicka på ett villkorsmärke på ritytan för att markera det och tryck på Delete för att ta bort bara det; klicka på ett måttmärke igen för att redigera värdet. Flera regler på samma punkt fälls ihop till ett ”+N”-märke.",
         "Parametrar (fliken Parametrisk) listar variabler och varje villkor tillsammans med objektet det sitter på: redigera en variabel i tabellen så uppdateras ritningen bredvid panelen; klicka på en rad för att markera det villkoret på ritytan.",
         "Ett måttvärde kan vara ett tal, en variabel (width) eller en formel (width/2 + 10). När en ny regel skapar konflikt anger meddelandet vilken regel som står i vägen och erbjuder borttagning med ett klick.",

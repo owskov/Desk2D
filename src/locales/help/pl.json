@@ -864,7 +864,7 @@
         "Włącz Wiązania na żywo (CONSTR) na Pasku stanu, na karcie Wstążki Parametryczne albo naciśnij F6 (lub wpisz CONSTRAINTINFER).",
         "Rysuj poleceniami LINE, PLINE, RECTANG, CIRCLE lub ARC — plakietki wnioskowania na żywo (H, V, ⊥, ∥, T, ●, ◎) wyświetlają podgląd i magnetycznie wyrównują geometrię wraz z ruchem kursora.",
         "Przytrzymaj Ctrl podczas rysowania, aby tymczasowo zawiesić wnioskowanie wiązań dla jednego wskazania.",
-        "Wpisz dokładną długość, promień, średnicę lub wymiary prostokąta, aby automatycznie przypiąć wymiar sterujący (przełącznik Auto-Wym). Auto-wiązania działają inaczej: dodają reguły kształtu, które istniejąca geometria już spełnia, bez duplikatów.",
+        "Wpisz dokładną długość, promień, średnicę lub wymiary prostokąta, aby automatycznie przypiąć wymiar sterujący (przełącznik Auto-Wym). Auto-wiązania działają inaczej: dodają reguły kształtu, które istniejąca geometria już spełnia, bez duplikatów. Końce, które prawie się stykają, w odległości mniejszej niż 5% krótszej krawędzi, też są łączone.",
         "Kliknij plakietkę wiązania na obszarze, aby ją zaznaczyć, i naciśnij Delete, aby usunąć tylko to jedno wiązanie; kliknij ponownie plakietkę wymiaru, aby zmienić jego wartość. Wiele reguł w jednym miejscu zwija się w plakietkę „+N”.",
         "Parametry (karta Parametryczne) wyświetlają zmienne i każde wiązanie wraz z obiektem: edytuj zmienną w tabeli, a rysunek zaktualizuje się obok panelu; kliknij wiersz, aby zaznaczyć to wiązanie na obszarze.",
         "Wartością wymiaru może być liczba, zmienna (width) lub formuła (width/2 + 10). Gdy nowa reguła powoduje konflikt, komunikat wskazuje kolidujące wiązanie i pozwala usunąć je jednym kliknięciem.",

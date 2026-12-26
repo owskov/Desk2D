@@ -4,7 +4,7 @@ import type {
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { createId, mirrorEntity, rotateEntity, translateEntity } from '../core/entityOps';
 import {
-  add, angleOf, arcEndpoints, bulgeToArc, closestPointOnSegment, DEG2RAD, dist, dot, isAngleOnArc, len,
+  add, angleOf, arcEndpoints, arcSweepCCW, bulgeToArc, closestPointOnSegment, DEG2RAD, dist, dot, isAngleOnArc, len,
   midpoint, normalizeAngleSigned, polarPoint, pt, RAD2DEG, scale, sub, type Point2D,
 } from '../geom/index';
 import { evalParamExpr, resolveParameters } from './expressions';
@@ -1843,6 +1843,9 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = CONSTRAI
     converged: satisfiedCount === ruleCount && pinsMet, satisfiedCount, totalCount: ruleCount };
 }
 
+/** Share of the shorter edge that an open corner of a rough sketch may gap and still be joined by Auto constrain. */
+export const AUTO_CORNER_GAP_SHARE = 0.05;
+
 /** Return newly inferred constraints for the selected entities. Re-running on
  * a document that already contains the suggestions is idempotent. */
 export function autoConstrainEntities(doc: CadDocument, entityIds: readonly string[], tol = 1e-5): ParametricConstraint[] {
@@ -1905,7 +1908,70 @@ export function autoConstrainEntities(doc: CadDocument, entityIds: readonly stri
       }
     }
   }
+  joinNearCorners(doc, entities, tol, suggest);
   return result;
+}
+
+/**
+ * Corners of a rough sketch: two free ends that almost meet are joined too, not only ends that meet exactly
+ * (bindinger-valg-01). An end is free when no other end touches it and no rule joins it yet. Two free ends are joined
+ * when each is the other's nearest free end and the gap is at most AUTO_CORNER_GAP_SHARE of the shorter of the two
+ * edges, so separate parts and ends far apart stay as they are.
+ */
+function joinNearCorners(
+  doc: CadDocument,
+  entities: readonly CadEntity[],
+  tol: number,
+  suggest: (kind: GeometricConstraintKind, ids: string[], pointIndices?: number[]) => void,
+): void {
+  type End = { id: string; i: number; p: Point2D; reach: number };
+  const ends: End[] = [];
+  for (const e of entities) {
+    if (e.type === 'line') {
+      const l = dist(e.p1, e.p2);
+      ends.push({ id: e.id, i: 0, p: e.p1, reach: l }, { id: e.id, i: 1, p: e.p2, reach: l });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      const l = e.radius * arcSweepCCW(e.startAngle, e.endAngle);
+      ends.push({ id: e.id, i: 0, p: start, reach: l }, { id: e.id, i: 1, p: end, reach: l });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length > 1) {
+      const n = e.vertices.length - 1;
+      ends.push({ id: e.id, i: 0, p: e.vertices[0], reach: dist(e.vertices[0], e.vertices[1]) });
+      ends.push({ id: e.id, i: n, p: e.vertices[n], reach: dist(e.vertices[n], e.vertices[n - 1]) });
+    }
+  }
+  if (ends.length < 2) return;
+  const joined = new Set<string>();
+  for (const c of doc.constraints ?? []) {
+    if (c.kind !== 'coincident') continue;
+    c.entityIds.forEach((id, k) => {
+      const i = c.pointIndices?.[k];
+      if (i !== undefined) joined.add(`${id}#${i}`);
+    });
+  }
+  const free = ends.filter((a) => !joined.has(`${a.id}#${a.i}`) && !ends.some((b) => b !== a && dist(a.p, b.p) <= tol));
+  const nearest = (a: End): End | null => {
+    let best: End | null = null;
+    let bestD = Infinity;
+    for (const b of free) {
+      if (b.id === a.id) continue;
+      const d = dist(a.p, b.p);
+      if (d < bestD) {
+        best = b;
+        bestD = d;
+      }
+    }
+    return best && bestD <= AUTO_CORNER_GAP_SHARE * Math.min(a.reach, best.reach) ? best : null;
+  };
+  const done = new Set<End>();
+  for (const a of free) {
+    if (done.has(a)) continue;
+    const b = nearest(a);
+    if (!b || done.has(b) || nearest(b) !== a) continue;
+    done.add(a);
+    done.add(b);
+    suggest('coincident', [a.id, b.id], [a.i, b.i]);
+  }
 }
 
 export function deleteConstraintsForEntities(doc: CadDocument, entityIds?: readonly string[]): CadDocument {

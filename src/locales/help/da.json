@@ -913,7 +913,7 @@
         "Slå Live-bindinger (CONSTR) til på statuslinjen, på båndfanen Parametrisk, eller tryk F6 (eller skriv CONSTRAINTINFER).",
         "Tegn med LINE, PLINE, RECTANG, CIRCLE eller ARC — live-bindingsmærker (H, V, ⊥, ∥, T, ●, ◎) forhåndsviser og retter geometrien magnetisk ind, mens du bevæger markøren.",
         "Hold Ctrl nede under tegning for midlertidigt at slå bindingsudledning fra for et enkelt klik.",
-        "Skriv en nøjagtig længde, radius, diameter eller rektangelmål for automatisk at vedhæfte et styrende mål (tilvalget Auto-målsæt). Auto-bind er noget andet: det tilføjer de formregler, som eksisterende geometri allerede opfylder, uden dubletter.",
+        "Skriv en nøjagtig længde, radius, diameter eller rektangelmål for automatisk at vedhæfte et styrende mål (tilvalget Auto-målsæt). Auto-bind er noget andet: det tilføjer de formregler, som eksisterende geometri allerede opfylder, uden dubletter. Ender, der næsten mødes, mindre end 5 % af den korteste kant fra hinanden, samles også.",
         "Klik på et bindingsmærke på tegningen for at markere det og tryk Delete for kun at fjerne den ene; klik på et målmærke igen for at redigere værdien. Flere regler på samme sted samles i et \"+N\"-mærke.",
         "Parametre (fanen Parametrisk) viser variabler og hver binding med tilhørende objekt: ret en variabel i tabellen, så opdateres tegningen ved siden af panelet; klik på en række for at markere bindingen på tegningen.",
         "En målværdi kan være et tal, en variabel (bredde) eller en formel (bredde/2 + 10). Når en ny regel giver konflikt, nævner beskeden den regel der står i vejen, og tilbyder at fjerne den med ét klik.",

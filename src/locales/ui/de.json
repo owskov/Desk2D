@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} Markierungsobjekte auf Layer {v1} werden ausgelassen",
   "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: Der Bogen bleibt in seiner Kontur, daher wurde das andere Objekt in seinen Mittelpunkt verschoben.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: abgelehnt, weil ein Bogen aus seiner Kontur gerissen würde. Nichts wurde geändert. Wählen Sie einen freien Kreis oder Bogen als eines der beiden Objekte."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: abgelehnt, weil ein Bogen aus seiner Kontur gerissen würde. Nichts wurde geändert. Wählen Sie einen freien Kreis oder Bogen als eines der beiden Objekte.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Lässt sich nicht zusammen mit den Regeln erfüllen, die schon auf diesen Objekten liegen: {list}. Nichts wurde geändert."
 }

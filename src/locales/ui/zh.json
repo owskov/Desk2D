@@ -10997,5 +10997,6 @@
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
   "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}：圆弧保留在其轮廓中，因此另一个对象已移到其圆心。",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}：已拒绝，因为圆弧会被从其所在的轮廓中拉开。未做任何更改。请选择一个自由的圆或圆弧作为其中之一。"
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}：已拒绝，因为圆弧会被从其所在的轮廓中拉开。未做任何更改。请选择一个自由的圆或圆弧作为其中之一。",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "无法与这些对象上已有的规则同时满足：{list}。未做任何更改。"
 }

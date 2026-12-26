@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
   "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: bågen stannar i sin kontur, så det andra objektet flyttades till dess centrum.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: avvisat, eftersom en båge skulle slitas loss från konturen den sitter i. Inget har ändrats. Välj en fri cirkel eller båge som en av de två."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: avvisat, eftersom en båge skulle slitas loss från konturen den sitter i. Inget har ändrats. Välj en fri cirkel eller båge som en av de två.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan inte uppfyllas tillsammans med reglerna som redan finns på objekten: {list}. Inget har ändrats."
 }

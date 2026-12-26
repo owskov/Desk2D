@@ -891,7 +891,7 @@
         "Slå på Sanntidsbetingelser (CONSTR) på statuslinjen, på Parametrisk-fanen på båndet, eller trykk F6 (eller skriv CONSTRAINTINFER).",
         "Tegn med LINE, PLINE, RECTANG, CIRCLE eller ARC – merker for automatisk utledning (H, V, ⊥, ∥, T, ●, ◎) forhåndsviser og retter inn geometrien magnetisk mens du beveger markøren.",
         "Hold inne Ctrl mens du tegner for å sette utledning av betingelser midlertidig på pause for ett enkelt klikk.",
-        "Skriv inn en eksakt lengde, radius, diameter eller rektangelmål for å legge til en styrende målsetting automatisk (bryteren Auto-Dim). Auto-betingelse er noe annet: den legger til formreglene som eksisterende geometri allerede oppfyller, uten duplikater.",
+        "Skriv inn en eksakt lengde, radius, diameter eller rektangelmål for å legge til en styrende målsetting automatisk (bryteren Auto-Dim). Auto-betingelse er noe annet: den legger til formreglene som eksisterende geometri allerede oppfyller, uten duplikater. Ender som nesten møtes, mindre enn 5 % av den korteste kanten fra hverandre, samles også.",
         "Klikk på et betingelsesmerke på tegneflaten for å velge det og trykk Delete for å fjerne bare den; klikk en gang til på et målsettingsmerke for å redigere verdien. Flere regler på samme sted samles i et «+N»-merke.",
         "Parametere (Parametrisk-fanen) viser variabler og hver betingelse med objektet den hører til: rediger en variabel i tabellen, så oppdateres tegningen ved siden av panelet; klikk på en rad for å velge betingelsen på tegneflaten.",
         "En målverdi kan være et tall, en variabel (width) eller en formel (width/2 + 10). Når en ny regel er i konflikt, oppgir meldingen hvilken regel som står i veien og tilbyr å fjerne den med ett klikk.",

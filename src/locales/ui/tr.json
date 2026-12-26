@@ -10996,5 +10996,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
   "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: yay kendi konturunda kalır, bu yüzden diğer nesne onun merkezine taşındı.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: reddedildi, çünkü bir yay içinde bulunduğu konturdan koparılırdı. Hiçbir şey değişmedi. İkisinden biri olarak serbest bir daire veya yay seçin."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: reddedildi, çünkü bir yay içinde bulunduğu konturdan koparılırdı. Hiçbir şey değişmedi. İkisinden biri olarak serbest bir daire veya yay seçin.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Bu nesnelerde zaten bulunan kurallarla birlikte sağlanamıyor: {list}. Hiçbir şey değişmedi."
 }

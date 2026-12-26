@@ -1,7 +1,8 @@
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
+import { isAngleOnArc, normalizeAngleSigned } from '../geom/vec';
 import { evalParamExpr, resolveParameters } from './expressions';
-import { evalConstraintEquations, packFreeVariables, symmetricAxisSupported, type VarLayout } from './dofAnalyzer';
+import { evalConstraintEquations, packFreeVariables, readEdgeFromVars, readPtFromVars, symmetricAxisSupported, type VarLayout } from './dofAnalyzer';
 import { isPointFix, resolveSingleConstraintPointPair, solveConstraints } from './solver';
 
 /**
@@ -71,7 +72,57 @@ function wrapPi(a: number): number {
 }
 
 function evalRow(row: Row, layout: VarLayout, vars: readonly number[], entityMap: Map<string, CadEntity>): number[] | null {
-  return evalConstraintEquations(row.c, row.target, layout, vars, entityMap);
+  const eq = evalConstraintEquations(row.c, row.target, layout, vars, entityMap);
+  return eq && row.c.kind === 'tangent' ? withContactOnEdge(row.c, eq, layout, vars, entityMap) : eq;
+}
+
+/**
+ * A straight edge and a circle or arc touch ON the edge and ON the arc (the classic solver and the check measure it
+ * so). Two more equations: the distance by which the touching point lies beyond an end of the edge, and the length
+ * of arc by which it lies beyond an end of the arc; both are zero while it lies on them. Without them the bottom of a
+ * bracket stayed short while its end arc moved along, and the check refused the result as a conflict
+ * (bindinger-valg-01 K8). The choice of which free lengths to hold is made without them (`lengthKeepingRows`), as
+ * before, so they only add what the check already asks for.
+ */
+function withContactOnEdge(
+  c: ParametricConstraint,
+  eq: number[],
+  layout: VarLayout,
+  vars: readonly number[],
+  entityMap: Map<string, CadEntity>,
+): number[] {
+  const [id0, id1] = c.entityIds;
+  const e0 = entityMap.get(id0);
+  const e1 = id1 ? entityMap.get(id1) : undefined;
+  if (!e0 || !e1) return eq;
+  const round0 = e0.type === 'circle' || e0.type === 'arc';
+  const round1 = e1.type === 'circle' || e1.type === 'arc';
+  if (round0 === round1) return eq;
+  const roundId = round0 ? id0 : id1;
+  const curve = (round0 ? e0 : e1) as Extract<CadEntity, { type: 'circle' | 'arc' }>;
+  const s = readEdgeFromVars(round0 ? id1 : id0, round0 ? c.pointIndices?.[1] : c.pointIndices?.[0], undefined, layout, vars, entityMap);
+  const ctr = readPtFromVars(roundId, 2, layout, vars, entityMap);
+  if (!s || !ctr) return eq;
+  const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
+  const l = Math.hypot(dx, dy);
+  if (l < 1e-12) return eq;
+  const t = ((ctr.x - s.p.x) * dx + (ctr.y - s.p.y) * dy) / l;
+  const slot = layout.entityOffsets.get(roundId);
+  const r = slot ? vars[slot.start + 2] : curve.radius;
+  const offEdge = t < 0 ? t : t > l ? t - l : 0;
+  if (curve.type !== 'arc') return [...eq, offEdge];
+  const start = slot ? vars[slot.start + 3] : curve.startAngle;
+  const end = slot ? vars[slot.start + 4] : curve.endAngle;
+  // The direction from the centre to the touching point: square to the edge, towards it.
+  const cross = (dx * (ctr.y - s.p.y) - dy * (ctr.x - s.p.x)) / l;
+  const radial = Math.atan2(dy, dx) + (cross > 0 ? -Math.PI / 2 : Math.PI / 2);
+  let offArc = 0;
+  if (!isAngleOnArc(radial, start, end, curve.clockwise, 1e-12)) {
+    const a = normalizeAngleSigned(radial - start);
+    const b = normalizeAngleSigned(radial - end);
+    offArc = (Math.abs(a) < Math.abs(b) ? a : b) * r;
+  }
+  return [...eq, offEdge, offArc];
 }
 
 function unpack(layout: VarLayout, vars: readonly number[]): Map<string, CadEntity> {
@@ -515,7 +566,9 @@ function lengthKeepingRows(
     const cols = colsOf(r);
     const derivs = jacobianOf(r, cols, x, base);
     if (!derivs) return [];
-    for (const d of derivs) addIndependent(cols, d);
+    // Only the rule's own equations: the touching rows of a tangent (`withContactOnEdge`) do not decide what is held.
+    const own = r.c.kind === 'tangent' ? evalConstraintEquations(r.c, r.target, layout, x, entityMap)?.length ?? 0 : derivs.length;
+    for (const d of derivs.slice(0, own)) addIndependent(cols, d);
   }
   if (basis.length >= n) return [];
   const candidates: Row[] = [];

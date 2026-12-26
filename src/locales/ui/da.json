@@ -10988,5 +10988,6 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} mærkningsobjekter på lag {v1} er udeladt",
   "{v0} (select only marking to cut it).": "{v0} (vælg kun mærkning for at skære den).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: buen bliver i sin kontur, så det andet objekt blev flyttet til dens centrum.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: afvist, fordi en bue ville blive revet løs fra den kontur, den sidder i. Intet er ændret. Vælg en fri cirkel eller bue som en af de to."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: afvist, fordi en bue ville blive revet løs fra den kontur, den sidder i. Intet er ændret. Vælg en fri cirkel eller bue som en af de to.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan ikke opfyldes sammen med de bindinger, der allerede sidder på objekterne: {list}. Intet er ændret."
 }

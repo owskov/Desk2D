@@ -10929,5 +10929,6 @@
   "{v0} marking objects on layer {v1} are left out": "Se omiten {v0} objetos de marcado en la capa {v1}",
   "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: el arco se queda en su contorno, así que el otro objeto se movió a su centro.",
-  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: rechazado, porque un arco se separaría del contorno en el que está. No se ha cambiado nada. Elija un círculo o arco libre como uno de los dos."
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: rechazado, porque un arco se separaría del contorno en el que está. No se ha cambiado nada. Elija un círculo o arco libre como uno de los dos.",
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "No se puede cumplir junto con las reglas que ya tienen estos objetos: {list}. No se ha cambiado nada."
 }

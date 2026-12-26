@@ -789,7 +789,11 @@ export function explainConstraintFailure(
   } else if (fixedTouch) {
     message = paramMsg('fixedBlocks', { what: describeEntity(byId.get(fixedTouch.entityIds[0]), lang, withNew.settings.precision) }, lang);
   } else {
-    message = paramMsg('unstable', undefined, lang);
+    // No single rule is to blame: still name the rules already on the same objects, so the user sees what clashes.
+    const sameObjects = existing.filter((c) => c.entityIds.some((id) => touched.has(id))).sort((a, b) => rank(a) - rank(b));
+    message = sameObjects.length > 0
+      ? paramMsg('conflictAmong', { list: sameObjects.slice(0, 3).map((c) => `"${describeConstraint(c, withNew, lang)}"`).join(', ') }, lang)
+      : paramMsg('unstable', undefined, lang);
   }
   return { message, removableIds: removable.map((c) => c.id) };
 }
