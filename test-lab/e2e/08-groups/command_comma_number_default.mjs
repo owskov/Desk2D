@@ -86,7 +86,7 @@ export default {
         return 'DA: Enter accepted Decimal mark and created 80.5 x 45.25';
       });
 
-      await recordStep('DA: Separator refused on RECTANG & OFFSET', 'Choose separator on 80,5; OFFSET 12,5; CIRCLE 12,5', 'Number-only refused with text kept; CIRCLE point works', async () => {
+      await recordStep('DA: Separator refused on RECTANG & OFFSET', 'Choose separator on 80,5; OFFSET 12,5; CIRCLE 12,5', 'Number-only refused with text kept; OFFSET 12,5 picks the line; CIRCLE point works', async () => {
         await reloadCleanComma();
         await typeKeys('RECTANG');
         await typeKeys('0,0');
@@ -114,9 +114,12 @@ export default {
         await typeKeys('OFFSET');
         await typeKeys('12,5');
         const stOff = await summary();
+        // tastatur-valg-01: OFFSET's first step also picks an object, so with "separates x and y" chosen, 12,5 is the
+        // point on the line there (as a click), not a refused number. A distance is typed as 12.5.
         assert(stOff.activeCommand?.name === 'OFFSET', 'DA: OFFSET must stay active');
-        assert(!/side/i.test(stOff.activeCommand?.prompt ?? ''), `DA: OFFSET must NOT treat 12,5 as click (prompt: ${stOff.activeCommand?.prompt})`);
-        assert((await cli.inputValue()) === '12,5', `DA: OFFSET must keep 12,5 on line, got "${await cli.inputValue()}"`);
+        assert(stOff.activeCommand?.step === 1 && /side/i.test(stOff.activeCommand?.prompt ?? ''),
+          `DA: OFFSET 12,5 must pick the line at (12, 5) (state: ${JSON.stringify(stOff.activeCommand)})`);
+        await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
 
         // Point-capable step: CIRCLE radius with separator still works as real point (12,5)
@@ -125,7 +128,7 @@ export default {
         await typeKeys('12,5');
         const circ = (await entities()).find((e) => e.type === 'circle');
         assert(circ && near(circ.radius, POINT_RADIUS, 1e-3), `DA: CIRCLE radius in separator mode must still accept point (12,5), got ${circ?.radius}`);
-        return 'DA: RECTANG & OFFSET refused 80,5/12,5 with text kept; CIRCLE point radius worked';
+        return 'DA: RECTANG refused 80,5 with text kept; OFFSET 12,5 picked the line; CIRCLE point radius worked';
       });
 
       // === GERMAN (DE) ===
