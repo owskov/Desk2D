@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { measureWork, workOrigin } from './camWorkZero';
 import { createBlankDocument, makeBaseProps } from '@core/index';
-import { exportDocumentToGcode, simulateGcodeToolpath } from './camOps';
-import { cutExtent } from './nestSheetCut';
+import { applyKerfToolpathPlan, planKerfToolpaths, exportDocumentToGcode, simulateGcodeToolpath } from './camOps';
+import { nestParts2D } from './nestingEngine';
+import { cutExtent, sheetLocalCutDoc, splitCutByNestSheet } from './nestSheetCut';
 
 function plate() {
   const doc = createBlankDocument('Offset plate');
@@ -137,4 +138,49 @@ it('uses both size limits and holds every eligible cutout, leaving small holes u
   expect(result.gcode.match(/Holding tab/g)).toHaveLength(4);
   const raised = simulateGcodeToolpath(result.gcode).segments.filter(s => s.tab);
   expect([...new Set(raised.map(s => s.path))]).toEqual([4, 5]);
+});
+
+describe.each(['mm', 'in'] as const)('Holding tabs measured from the underside (%s)', units => {
+  const stockThickness = units === 'mm' ? 6 : 0.25;
+  const height = units === 'mm' ? 1.5 : 0.06;
+  const settings = { units, holdingTabs: 2, toolDiameter: units === 'mm' ? 3 : 3 / 25.4, stepDown: units === 'mm' ? 1.5 : 0.06 };
+  const doc = createBlankDocument('Plate', 'mm');
+  const vertices = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }];
+  doc.entities.push({ ...makeBaseProps(doc), type: 'polyline', id: 'p', closed: true, vertices });
+  const plan = planKerfToolpaths(doc, ['p'], 3);
+  const cut = applyKerfToolpathPlan(doc, plan);
+  const ids = plan.result.createdEntities.map(e => e.id);
+  const xy = (nc: string) => nc.split('\n').filter(l => /^G\d+ X/.test(l));
+  const tops = (nc: string) => [...nc.matchAll(/G1 Z(-?[\d.]+).*Holding tab/g)].map(m => Number(m[1]));
+  it.each([undefined, 'drawing', 'bottomLeft', 'bottomRight', 'topLeft', 'topRight', 'center'] as const)(
+    'preserves XY with datum %s across shallow, full and deeper cuts', name => {
+      const workZero = name && workOrigin({ minX: 0, minY: 0, maxX: 200, maxY: 100 }, name);
+      for (const cutDepth of units === 'mm' ? [3, 5, 6, 6.3, 7.5] : [0.12, 0.22, 0.25, 0.26, 0.31]) {
+        const opts = { ...settings, workZero, cutDepth };
+        const before = exportDocumentToGcode(cut, ids, opts);
+        const after = exportDocumentToGcode(cut, ids, { ...opts, stockThickness });
+        expect(after.error).toBeUndefined();
+        expect(xy(after.gcode)).toEqual(xy(before.gcode));
+        const z = tops(after.gcode);
+        if (cutDepth <= stockThickness - height) expect(z).toEqual([]);
+        else {
+          expect(z.length).toBeGreaterThanOrEqual(cutDepth > stockThickness ? 4 : 2);
+          for (const top of z) expect(top + stockThickness).toBeCloseTo(height, 6);
+        }
+      }
+    });
+  it('keeps both bridges in each local sheet program', () => {
+    const nested = nestParts2D(doc, ['p'], { sheetWidth: 240, sheetHeight: 140, spacing: 8, sheetMargin: 10, quantities: { p: 2 } }).doc;
+    const packed = nested.entities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
+    const paths = planKerfToolpaths(nested, packed, 3);
+    const job = applyKerfToolpathPlan(nested, paths);
+    const { sheets } = splitCutByNestSheet(job, paths.result.createdEntities.map(e => e.id));
+    expect(sheets).toHaveLength(2);
+    for (const sh of sheets) {
+      const local = sheetLocalCutDoc(job, sh.ids, sh.origin!);
+      const result = exportDocumentToGcode(local, sh.ids, { ...settings, stockThickness, cutDepth: units === 'mm' ? 7.5 : 0.31 });
+      expect(result.error).toBeUndefined();
+      expect(new Set(tops(result.gcode))).toEqual(new Set([units === 'mm' ? -4.5 : -0.19]));
+    }
+  });
 });

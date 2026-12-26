@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Het bestand bevat niets wat Desk2D kan importeren: geen lijnen, curven, vormen of tekst.",
   "The file states its own size, so it comes in at that size.": "Het bestand geeft zelf zijn grootte aan, dus het komt in die grootte binnen.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "De objecten hebben geen grootte om te schalen (alleen punten of tekst), dus ze komen binnen zoals ze zijn.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "De pagina toont meerdere schalen ({list}), dus wordt 1:1 voorgesteld. Kies de schaal van het deel dat je nodig hebt.",
+  "Choose a scale…": "Kies een schaal…",
   "The PDF says {scale}. Check a known length after the import.": "De pdf vermeldt {scale}. Controleer na het importeren een bekende lengte.",
   "This page could not be read: {error}": "De pagina kon niet worden gelezen: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Deze pagina heeft geen lijnen of tekst die Desk2D kan importeren. Een gescande pagina is een afbeelding: sla haar op als PNG of JPG en voeg haar in met Afbeeldingsonderlegger (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} punten om te controleren vóór verzenden of exporteren. Er verandert niets tot je een oplossing kiest.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} is beveiligd met een wachtwoord, dus Desk2D kan het niet lezen. Sla in een pdf-programma een kopie zonder wachtwoord op en importeer die kopie.",
   "{file}: the chosen page has no lines or text to import.": "{file}: de gekozen pagina heeft geen lijnen of tekst om te importeren.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} staat in een tekst en is misschien niet de tekeningschaal, dus wordt 1:1 voorgesteld.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "De schaal is onduidelijk ({list}). Kies een schaal en controleer na het importeren een bekende lengte.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Blok {name} bevat zichzelf via andere blokken. Elke kopie wordt één keer geteld; de lus wordt niet gevolgd.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Een blok dat andere blokken bevat, heeft een eigen rij, en elk blok daarin wordt één keer in een eigen rij geteld (kolom ‘In andere blokken’). Niets wordt dubbel geteld.",
   "Apply to {count} selected": "Toepassen op {count} geselecteerde",
@@ -11252,5 +11252,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Ook in het bestand: maten ({v0}) en bladen met inhoud ({v1}).",
   "Also in the file: sheets with content ({v0}).": "Ook in het bestand: bladen met inhoud ({v0}).",
   "Also in the file: dimensions ({v0}).": "Ook in het bestand: maten ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "De laser kan ze als lijnen snijden. De tekening blijft ongewijzigd."
+  "A laser may cut them as lines. Your drawing stays as it is.": "De laser kan ze als lijnen snijden. De tekening blijft ongewijzigd.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Zonder plaatdikte kunnen bruggen te dun zijn of ontbreken. Ik bevestig dat de plaat minstens zo dik is als de snijdiepte.",
+  "Use the kerf of the box or make the box again for this cutter.": "Kies de snijbreedte van de doos of maak de doos opnieuw voor dit gereedschap."
 }

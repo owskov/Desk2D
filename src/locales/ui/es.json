@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "El archivo no contiene nada que Desk2D pueda importar: ni líneas, ni curvas, ni formas, ni texto.",
   "The file states its own size, so it comes in at that size.": "El archivo indica su propio tamaño, así que se importa con ese tamaño.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Los objetos no tienen un tamaño que escalar (solo puntos o texto), así que se importan tal como están.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "La página muestra varias escalas ({list}), así que se propone 1:1. Elija la escala de la parte que necesita.",
+  "Choose a scale…": "Elija una escala…",
   "The PDF says {scale}. Check a known length after the import.": "El PDF indica {scale}. Compruebe una longitud conocida después de importar.",
   "This page could not be read: {error}": "No se pudo leer la página: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Esta página no tiene líneas ni texto que Desk2D pueda importar. Una página escaneada es una imagen: guárdela como PNG o JPG e insértela con Calco de imagen (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} elementos que revisar antes de enviar o exportar. No cambia nada hasta que elija una corrección.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} está protegido con contraseña, así que Desk2D no puede leerlo. Guarde una copia sin contraseña en un lector de PDF e importe esa copia.",
   "{file}: the chosen page has no lines or text to import.": "{file}: la página elegida no tiene líneas ni texto que importar.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} aparece dentro de un texto y puede que no sea la escala del dibujo, así que se propone 1:1.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "La escala no está clara ({list}). Elija una escala y compruebe una longitud conocida después de importar.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ El bloque {name} se contiene a sí mismo a través de otros bloques. Cada copia se cuenta una vez; el bucle no se sigue.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Un bloque que contiene otros bloques tiene su propia fila, y cada bloque que contiene se cuenta una vez en su propia fila (columna «Dentro de otros bloques»). Nada se cuenta dos veces.",
   "Apply to {count} selected": "Aplicar a {count} seleccionados",
@@ -11252,5 +11252,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "El archivo también incluye cotas ({v0}) y hojas con contenido ({v1}).",
   "Also in the file: sheets with content ({v0}).": "El archivo también incluye hojas con contenido ({v0}).",
   "Also in the file: dimensions ({v0}).": "El archivo también incluye cotas ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "El láser puede cortarlas como líneas. Su dibujo no cambia."
+  "A laser may cut them as lines. Your drawing stays as it is.": "El láser puede cortarlas como líneas. Su dibujo no cambia.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sin el espesor de la placa, las pestañas pueden quedar demasiado finas o faltar. Confirmo que el espesor es al menos igual a la profundidad de corte.",
+  "Use the kerf of the box or make the box again for this cutter.": "Use el ancho de corte de la caja o vuelva a crear la caja para esta herramienta."
 }

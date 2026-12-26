@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Filen indeholder intet, Desk2D kan importere: ingen linjer, kurver, figurer eller tekst.",
   "The file states its own size, so it comes in at that size.": "Filen angiver selv sin størrelse, så den kommer ind i den størrelse.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Objekterne har ingen størrelse at skalere (kun punkter eller tekst), så de kommer ind, som de er.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "Siden viser flere målestokke ({list}), så 1:1 foreslås. Vælg målestokken for den del, du skal bruge.",
+  "Choose a scale…": "Vælg målestok…",
   "The PDF says {scale}. Check a known length after the import.": "PDF'en angiver {scale}. Kontrollér et kendt mål efter importen.",
   "This page could not be read: {error}": "Siden kunne ikke læses: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Siden har ingen streger eller tekst, som Desk2D kan importere. En scannet side er et billede: gem den som PNG eller JPG, og indsæt den med Billedunderlag (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} punkter skal kontrolleres. Intet ændres, før du vælger en rettelse.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} er beskyttet med en adgangskode, så Desk2D kan ikke læse den. Gem en kopi uden adgangskode i et PDF-program, og importér kopien.",
   "{file}: the chosen page has no lines or text to import.": "{file}: Den valgte side har ingen streger eller tekst at importere.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} står inde i en tekst og er måske ikke tegningens målestok, så 1:1 foreslås.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Målestokken er usikker ({list}). Vælg en målestok, og kontrollér et kendt mål efter importen.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Blokken {name} indeholder sig selv gennem andre blokke. Hver kopi tælles én gang; løkken følges ikke.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "En blok, der indeholder andre blokke, har sin egen række, og hver blok inde i den tælles én gang i sin egen række (kolonnen “I andre blokke”). Intet tælles to gange.",
   "Apply to {count} selected": "Anvend på {count} markerede",
@@ -11311,5 +11311,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Filen får også mål ({v0}) og ark med indhold ({v1}).",
   "Also in the file: sheets with content ({v0}).": "Filen får også ark med indhold ({v0}).",
   "Also in the file: dimensions ({v0}).": "Filen får også mål ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "Laseren kan skære dem som streger. Din tegning ændres ikke."
+  "A laser may cut them as lines. Your drawing stays as it is.": "Laseren kan skære dem som streger. Din tegning ændres ikke.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Uden pladetykkelse kan tappene blive for tynde eller mangle. Jeg bekræfter, at pladen er mindst lige så tyk som skæredybden.",
+  "Use the kerf of the box or make the box again for this cutter.": "Vælg æskens skærebredde, eller lav æsken igen til dette værktøj."
 }

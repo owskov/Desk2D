@@ -45,11 +45,27 @@ describe('a Desk2D sheet with a material in its title block', () => {
     }
   });
 
-  it('a common ratio inside the material is never taken as the scale: 1:1 and the window says why', async () => {
+  it('the labelled scale wins over a common mixing ratio in the material', async () => {
     const doc = sheet('Concrete mix 1:2, C25/30');
     const guess = await detectPdfPageScale(exportDocumentToPdf(doc, doc.layouts[0]), 1);
-    expect(guess.suggestion).not.toBe(2);
-    expect(guess.status).not.toBe('found');
-    expect(guess.suggestion).toBe(1);
+    expect(guess).toMatchObject({ status: 'found', suggestion: 50, found: [50] });
+  });
+});
+
+describe('labelled scales in translated PDF text', () => {
+  it.each([
+    ['Målestok 1:40', 'Fald 1:50'],
+    ['Maßstab 1:40', 'Gefälle 1:50'],
+    ['Escala 1:40', 'Pendiente 1:50'],
+    ['Échelle 1:40', 'Pente 1:50'],
+    ['比例尺 1:40', '坡度 1:50'],
+  ])('reads %s from the actual exported page', async (scale, grade) => {
+    const doc = createBlankDocument('Drawing1', 'mm');
+    for (const [i, text] of [scale, grade].entries()) {
+      doc.entities.push({ ...makeBaseProps(doc), id: 'label-' + i, type: 'text', text,
+        position: { x: 0, y: i * 10 }, height: 3, rotation: 0, align: 'left' });
+    }
+    const pdf = exportDocumentToPdf(doc, { ...doc.layouts[0], scale: 1, showTitleBlock: false });
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'found', suggestion: 40, found: [40] });
   });
 });

@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Il file non contiene nulla che Desk2D possa importare: nessuna linea, curva, forma o testo.",
   "The file states its own size, so it comes in at that size.": "Il file indica la propria dimensione, quindi viene importato a quella dimensione.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Gli oggetti non hanno una dimensione da scalare (solo punti o testo), quindi vengono importati così come sono.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "La pagina mostra più scale ({list}), quindi viene proposto 1:1. Scegli la scala della parte che ti serve.",
+  "Choose a scale…": "Scegli una scala…",
   "The PDF says {scale}. Check a known length after the import.": "Il PDF indica {scale}. Controlla una lunghezza nota dopo l'importazione.",
   "This page could not be read: {error}": "Impossibile leggere la pagina: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Questa pagina non contiene linee né testo che Desk2D possa importare. Una pagina scansionata è un'immagine: salvala come PNG o JPG e inseriscila con Sottoposto immagine (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} elementi da controllare prima di inviare o esportare. Non cambia nulla finché non scegli una correzione.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} è protetto da password, quindi Desk2D non può leggerlo. Salva una copia senza password in un lettore PDF e importa quella copia.",
   "{file}: the chosen page has no lines or text to import.": "{file}: la pagina scelta non contiene linee né testo da importare.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} compare dentro un testo e potrebbe non essere la scala del disegno, quindi viene proposto 1:1.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Scala incerta ({list}). Scegli una scala e verifica una lunghezza nota dopo l’importazione.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Il blocco {name} contiene sé stesso tramite altri blocchi. Ogni copia viene contata una volta; il ciclo non viene seguito.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Un blocco che contiene altri blocchi ha la sua riga, e ogni blocco al suo interno viene contato una volta nella propria riga (colonna “Dentro altri blocchi”). Niente viene contato due volte.",
   "Apply to {count} selected": "Applica a {count} selezionati",
@@ -11252,5 +11252,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Il file include anche quote ({v0}) e fogli con contenuto ({v1}).",
   "Also in the file: sheets with content ({v0}).": "Il file include anche fogli con contenuto ({v0}).",
   "Also in the file: dimensions ({v0}).": "Il file include anche quote ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "Il laser può tagliare questi elementi come linee. Il disegno resta invariato."
+  "A laser may cut them as lines. Your drawing stays as it is.": "Il laser può tagliare questi elementi come linee. Il disegno resta invariato.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Senza lo spessore del pannello, i ponticelli possono essere troppo sottili o mancare. Confermo che lo spessore è almeno pari alla profondità di taglio.",
+  "Use the kerf of the box or make the box again for this cutter.": "Usa la larghezza di taglio della scatola o ricrea la scatola per questo utensile."
 }

@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Filen innehåller inget som Desk2D kan importera: inga linjer, kurvor, former eller text.",
   "The file states its own size, so it comes in at that size.": "Filen anger själv sin storlek, så den kommer in i den storleken.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Objekten har ingen storlek att skala (bara punkter eller text), så de kommer in som de är.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "Sidan visar flera skalor ({list}), så 1:1 föreslås. Välj skalan för den del du behöver.",
+  "Choose a scale…": "Välj skala…",
   "The PDF says {scale}. Check a known length after the import.": "PDF:en anger {scale}. Kontrollera ett känt mått efter importen.",
   "This page could not be read: {error}": "Sidan kunde inte läsas: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Sidan har inga linjer eller text som Desk2D kan importera. En skannad sida är en bild: spara den som PNG eller JPG och infoga den med Bildunderlag (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} punkter att kontrollera innan du skickar eller exporterar. Inget ändras förrän du väljer en åtgärd.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} är skyddad med lösenord, så Desk2D kan inte läsa den. Spara en kopia utan lösenord i ett PDF-program och importera kopian.",
   "{file}: the chosen page has no lines or text to import.": "{file}: Den valda sidan har inga linjer eller text att importera.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} står inne i en text och är kanske inte ritningens skala, så 1:1 föreslås.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Skalan är osäker ({list}). Välj en skala och kontrollera ett känt mått efter importen.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Blocket {name} innehåller sig självt via andra block. Varje kopia räknas en gång; slingan följs inte.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Ett block som innehåller andra block har en egen rad, och varje block i det räknas en gång på sin egen rad (kolumnen ”I andra block”). Inget räknas två gånger.",
   "Apply to {count} selected": "Tillämpa på {count} markerade",
@@ -11252,5 +11252,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Filen får också mått ({v0}) och ark med innehåll ({v1}).",
   "Also in the file: sheets with content ({v0}).": "Filen får också ark med innehåll ({v0}).",
   "Also in the file: dimensions ({v0}).": "Filen får också mått ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "Lasern kan skära dem som linjer. Ritningen ändras inte."
+  "A laser may cut them as lines. Your drawing stays as it is.": "Lasern kan skära dem som linjer. Ritningen ändras inte.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Utan skivtjocklek kan bryggorna bli för tunna eller saknas. Jag bekräftar att skivan är minst lika tjock som skärdjupet.",
+  "Use the kerf of the box or make the box again for this cutter.": "Välj lådans skärbredd eller skapa lådan på nytt för detta verktyg."
 }

@@ -98,7 +98,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Le fichier ne contient rien que Desk2D puisse importer : ni lignes, ni courbes, ni formes, ni texte.",
   "The file states its own size, so it comes in at that size.": "Le fichier indique sa propre taille ; il est importé à cette taille.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Les objets n’ont pas de taille à mettre à l’échelle (seulement des points ou du texte) ; ils sont importés tels quels.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "La page indique plusieurs échelles ({list}) : 1:1 est donc proposé. Choisissez l'échelle de la partie dont vous avez besoin.",
+  "Choose a scale…": "Choisir une échelle…",
   "The PDF says {scale}. Check a known length after the import.": "Le PDF indique {scale}. Vérifiez une longueur connue après l'importation.",
   "This page could not be read: {error}": "La page n'a pas pu être lue : {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Cette page ne contient ni lignes ni texte que Desk2D puisse importer. Une page numérisée est une image : enregistrez-la en PNG ou JPG et insérez-la avec Calque sous-jacent d'image (IMAGEATTACH).",
@@ -107,7 +107,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} points à vérifier avant l'envoi ou l'export. Rien ne change tant que vous ne choisissez pas de correction.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} est protégé par un mot de passe : Desk2D ne peut pas le lire. Enregistrez une copie sans mot de passe dans un lecteur PDF, puis importez cette copie.",
   "{file}: the chosen page has no lines or text to import.": "{file} : la page choisie ne contient ni lignes ni texte à importer.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} figure dans un texte et n'est peut-être pas l'échelle du dessin : 1:1 est donc proposé.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Échelle incertaine ({list}). Choisissez une échelle et vérifiez une longueur connue après l’importation.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Le bloc {name} se contient lui-même via d’autres blocs. Chaque copie est comptée une fois ; la boucle n’est pas suivie.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Un bloc qui contient d’autres blocs a sa propre ligne, et chaque bloc qu’il contient est compté une fois sur sa propre ligne (colonne « Dans d’autres blocs »). Rien n’est compté deux fois.",
   "Apply to {count} selected": "Appliquer aux {count} sélectionnés",
@@ -11252,5 +11252,7 @@
   "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Le fichier inclut aussi les cotes ({v0}) et les feuilles avec contenu ({v1}).",
   "Also in the file: sheets with content ({v0}).": "Le fichier inclut aussi les feuilles avec contenu ({v0}).",
   "Also in the file: dimensions ({v0}).": "Le fichier inclut aussi les cotes ({v0}).",
-  "A laser may cut them as lines. Your drawing stays as it is.": "Le laser peut les découper comme des lignes. Votre dessin reste intact."
+  "A laser may cut them as lines. Your drawing stays as it is.": "Le laser peut les découper comme des lignes. Votre dessin reste intact.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sans épaisseur de plaque, les attaches risquent d’être trop fines ou absentes. Je confirme que l’épaisseur est au moins égale à la profondeur de coupe.",
+  "Use the kerf of the box or make the box again for this cutter.": "Utilisez la largeur de coupe de la boîte ou recréez la boîte pour cet outil."
 }

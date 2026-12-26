@@ -1,5 +1,12 @@
 import type { CadDocument, CadEntity } from '@core/index';
 
+/** Only a complete outline with one positive, finite kerf is itself a compensated cut path. */
+export function includedKerf(entities: readonly (CadEntity | undefined)[]): number | undefined {
+  const width = entities[0]?.cutListMeta?.kerf;
+  return width !== undefined && Number.isFinite(width) && width > 0 &&
+    entities.every(e => e?.cutListMeta?.kerf === width) ? width : undefined;
+}
+
 /** Generated geometry keeps its identity across layer moves. A layer name alone is not evidence of an offset. */
 export function isKerfToolpath(entity: CadEntity): boolean {
   return Boolean(entity.camKerf);
