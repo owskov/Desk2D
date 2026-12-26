@@ -552,7 +552,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.styleName === undefined || typeof e.styleName === 'string') &&
         (e.styleOverrides === undefined || isValidDimStyleFields(e.styleOverrides, false)) &&
         (e.textOverride === undefined || typeof e.textOverride === 'string') &&
-        (e.breaks === undefined || isValidPointArray(e.breaks))
+        (e.breaks === undefined || isValidPointArray(e.breaks)) &&
+        (e.holeCountRefs === undefined || (Array.isArray(e.holeCountRefs) && e.holeCountRefs.every((id) => typeof id === 'string'))) &&
+        (e.holePartIds === undefined || (Array.isArray(e.holePartIds) && e.holePartIds.every((id) => typeof id === 'string')))
       );
     case 'tolerance':
       return (

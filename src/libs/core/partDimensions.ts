@@ -601,6 +601,17 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const omitted = alreadySelected ? nearby.filter(e => !alreadySelected(e)) : nearby;
   const partial = omitted.length > 0;
   const addedHoleCounts = options.interactive ? new Map<number,number>() : undefined;
+  const directCircles = new Set(
+    entities.filter((e) => e.type === 'circle').map((e) => e.id),
+  );
+  const directEntityIds = new Set(entities.map((e) => e.id));
+  const holePartIds = !partial
+    ? circularBlank && directCircles.has(circularBlank.id)
+      ? [circularBlank.id]
+      : selected
+          .filter((e) => e.type !== 'circle' && e.type !== 'insert' && directEntityIds.has(e.id))
+          .map((e) => e.id)
+    : [];
   if (options.holes !== false && circles.length > 0) {
     const ordered: Circle[][] = [];
     for (const c of [...circles].sort((a,b) => a.radius - b.radius)) {
@@ -693,12 +704,25 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       for (let tries = 0; tries < 8 && collides(boxAt(reach)); tries++) reach += textHeight * 3;
       placed.push(boxAt(reach));
       const before = created.length;
+      const trackDirect = group.every((h) => directCircles.has(h.id));
       push({
         type: 'dimension',
         dimType: 'diameter',
         p1: { ...anchor.center },
         p2: { x: anchor.center.x + anchor.radius * diag, y: anchor.center.y + anchor.radius * diag },
         textPos: { x: anchor.center.x + reach * diag, y: anchor.center.y + reach * diag },
+        ...(directCircles.has(anchor.id)
+          ? {
+              assocRef1: { entityId: anchor.id, pointRole: 'center' as const },
+              assocRef2: { entityId: anchor.id, pointRole: 'rim' as const, angle: Math.PI / 4 },
+            }
+          : {}),
+        ...(trackDirect
+          ? {
+              holeCountRefs: group.map((h) => h.id),
+              ...(holePartIds.length > 0 ? { holePartIds } : {}),
+            }
+          : {}),
         ...(group.length > 1 ? { textOverride: `${group.length}x <>` } : {}),
       });
       if (created.length > before && addedHoleCounts) {

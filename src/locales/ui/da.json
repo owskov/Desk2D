@@ -10665,5 +10665,21 @@
   "Match dimension style, text and grid to": "Tilpas målstil, tekst og gitter til",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhed sat til {units}. Eksisterende mål blev ikke ændret.",
   "Match sizes to {units}": "Tilpas størrelser til {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
+  "Hole counts": "Hulantal",
+  "preflightRemaining::Hole counts": "hulantal",
+  "All explicit hole counts match the holes in the drawing.": "Alle angivne hulantal stemmer med hullerne i tegningen.",
+  "Ø{dia}: counted holes are gone": "Ø{dia}: de talte huller er væk",
+  "Ø{dia}: says {declared}x, found {actual}": "Ø{dia}: der står {declared}x, men fundet {actual}",
+  "{list}. Check or update the dimension text before export — this warning can be skipped.": "{list}. Kontrollér eller ret målteksten før eksport — denne advarsel kan springes over.",
+  "Update hole counts": "Opdatér hulantal",
+  "1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 hul er ændret til Ø{dia} og tælles ikke længere med i Ø{prev}. Det mangler et diametermål.",
+  "{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} huller ændrede størrelse og tælles ikke længere med i Ø{prev}. De mangler diametermål.",
+  "1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 hul blev flyttet uden for emnet og tælles ikke længere med i Ø{prev}. Det mangler et diametermål.",
+  "{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} huller blev flyttet uden for emnet og tælles ikke længere med i Ø{prev}. De mangler diametermål.",
+  "New Ø{dia} hole in the part has no diameter dimension.": "Nyt Ø{dia}-hul i emnet mangler et diametermål.",
+  "{count} new holes in the part have no diameter dimension.": "{count} nye huller i emnet mangler diametermål.",
+  "Add Ø{dia} dimension": "Tilføj Ø{dia}-mål",
+  "Add {count}x Ø{dia} dimension": "Tilføj {count}x Ø{dia}-mål",
+  "Dimension {count} holes": "Målsæt {count} huller"
 }

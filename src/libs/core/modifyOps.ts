@@ -1785,11 +1785,20 @@ export function cloneEntitySetWithRemap(
         const mapped = idMap.get(ref.entityId);
         return mapped ? { ...ref, entityId: mapped } : undefined;
       };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
       return {
         ...e,
         assocRef1: remapRef(e.assocRef1),
         assocRef2: remapRef(e.assocRef2),
         assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
       };
     }
     if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeIds?.length) {
@@ -2505,6 +2514,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
     if (e.type === 'line' && e.wallJamb) linked.add(e.id);
     if (e.type === 'dimension') {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
+      for (const id of e.holeCountRefs ?? []) linked.add(id);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
   }

@@ -7663,12 +7663,43 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     }
     flush();
   }
+  const idMap = new Map<string, string>();
+  const duplicateIds = new Set<string>();
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
     const next = { ...c, id: createId() } as CadEntity;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+    if (idMap.has(c.id)) duplicateIds.add(c.id);
+    else idMap.set(c.id, next.id);
     return next;
   });
+  for (const dup of duplicateIds) idMap.delete(dup);
+  if (idMap.size > 0) {
+    entities = entities.map((e) => {
+      if (e.type !== 'dimension') return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      return {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+    });
+  }
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7707,12 +7738,44 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
     const paths = options?.blockPaths;
-    return children.map((c) => {
+    const idMap = new Map<string, string>();
+    const duplicateIds = new Set<string>();
+    const out = children.map((c) => {
       const next = { ...c, id: createId() } as CadEntity;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+      if (idMap.has(c.id)) duplicateIds.add(c.id);
+      else idMap.set(c.id, next.id);
       const path = paths?.get(c);
       if (path) paths!.set(next, path);
       return next;
+    });
+    for (const dup of duplicateIds) idMap.delete(dup);
+    return out.map((e) => {
+      if (e.type !== 'dimension') return e;
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      const nextDim = {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+      const path = paths?.get(e);
+      if (path) paths!.set(nextDim, path);
+      return nextDim;
     });
   }
 

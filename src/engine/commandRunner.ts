@@ -2068,7 +2068,11 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     case 'radius':
     case 'diameter':
     case 'jogged':
-      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+      return (
+        inSet(e.assocRef1) &&
+        (!e.assocRef2 || inSet(e.assocRef2)) &&
+        (!e.holeCountRefs?.length || e.holeCountRefs.every((id) => ids.has(id)))
+      );
     case 'arcLength':
       return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
     default:

@@ -10673,5 +10673,21 @@
   "Match dimension style, text and grid to": "Ölçü stili, metin ve ızgarayı şuna uyarla:",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Birimler {units} olarak ayarlandı. Mevcut ölçüler değiştirilmedi.",
   "Match sizes to {units}": "Boyutları {units} birimine uyarla",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
+  "Hole counts": "Delik sayıları",
+  "preflightRemaining::Hole counts": "delik sayıları",
+  "All explicit hole counts match the holes in the drawing.": "Belirtilen tüm delik sayıları çizimdeki deliklerle eşleşiyor.",
+  "Ø{dia}: counted holes are gone": "Ø{dia}: sayılan delikler artık yok",
+  "Ø{dia}: says {declared}x, found {actual}": "Ø{dia}: {declared}x yazıyor, {actual} bulundu",
+  "{list}. Check or update the dimension text before export — this warning can be skipped.": "{list}. Dışa aktarmadan önce ölçü metnini kontrol edin veya güncelleyin — bu uyarı atlanabilir.",
+  "Update hole counts": "Delik sayılarını güncelle",
+  "1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 delik Ø{dia} olarak değişti ve artık Ø{prev} sayımına dahil değil. Çap ölçüsü yok.",
+  "{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} delik boyut değiştirdi ve artık Ø{prev} sayımına dahil değil. Çap ölçüleri yok.",
+  "1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 delik parçanın dışına taşındı ve artık Ø{prev} sayımına dahil değil. Çap ölçüsü yok.",
+  "{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} delik parçanın dışına taşındı ve artık Ø{prev} sayımına dahil değil. Çap ölçüleri yok.",
+  "New Ø{dia} hole in the part has no diameter dimension.": "Parçadaki yeni Ø{dia} deliğin çap ölçüsü yok.",
+  "{count} new holes in the part have no diameter dimension.": "Parçadaki {count} yeni deliğin çap ölçüsü yok.",
+  "Add Ø{dia} dimension": "Ø{dia} ölçüsü ekle",
+  "Add {count}x Ø{dia} dimension": "{count}x Ø{dia} ölçüsü ekle",
+  "Dimension {count} holes": "{count} deliği ölçülendir"
 }

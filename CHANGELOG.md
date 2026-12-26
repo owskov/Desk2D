@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hole counts from Smart Dimension now follow the holes.** When a hole in a grouped callout (such as `2x Ø12`) is resized, deleted or moved outside the part, the count updates immediately on screen and in PDF, DXF and DWG, showing `Ø12` without `1x` when one hole remains, and Undo/Redo restores it. Adding an identical hole inside the same part updates the count automatically; resizing a hole to a new size or moving it outside shows a clear notice with one click to dimension it. The link survives saving and reopening `.f2d` files, Copy, Mirror, Array, blocks and pasting between drawings. Manually edited overrides and opened DXF/DWG files are never changed silently, and Pre-Export Check and Plot warn before export when a count clearly does not match.
+
 ### Changed
 
 - **2.5 mm dimension text in new blank mm drawings, unit-matched sizes for cm and m, DIMSCALE command, and too-large PDF check.** New blank metric (mm) drawings now start with 2.5 mm dimension text and matching arrows, extension gaps and text sizes (TEXT, MTEXT and LEADER). Floor-plan templates keep legible 1:50 paper sizes through the dimension style's overall scale. Quick setup now offers centimetres (cm) and metres (m); choosing cm or m, or changing units in an empty drawing, matches dimensions, text, grid and suggested lengths (OFFSET, LENGTHEN) to the unit, while drawings that already have dimensions stay unchanged until you choose the one-click notice. Type `DIMSCALE` on the command line to set the overall dimension scale. Before PDF export, Plot now also warns when printed dimensions would be too large on paper and offers the same one-click scale fix. Existing .f2d, DXF, DWG, recovery and inch drawings open unchanged.

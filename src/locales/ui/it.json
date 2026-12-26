@@ -10606,5 +10606,21 @@
   "Match dimension style, text and grid to": "Adatta stile di quota, testo e griglia a",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unità impostate su {units}. Le quote esistenti sono rimaste invariate.",
   "Match sizes to {units}": "Adatta le dimensioni a {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
+  "Hole counts": "Conteggio fori",
+  "preflightRemaining::Hole counts": "conteggi fori",
+  "All explicit hole counts match the holes in the drawing.": "Tutti i conteggi di fori indicati corrispondono ai fori nel disegno.",
+  "Ø{dia}: counted holes are gone": "Ø{dia}: i fori contati non ci sono più",
+  "Ø{dia}: says {declared}x, found {actual}": "Ø{dia}: indica {declared}x, trovati {actual}",
+  "{list}. Check or update the dimension text before export — this warning can be skipped.": "{list}. Controlla o aggiorna il testo della quota prima dell’esportazione — questo avviso può essere ignorato.",
+  "Update hole counts": "Aggiorna conteggio fori",
+  "1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 foro è cambiato a Ø{dia} e non è più contato in Ø{prev}. Non ha una quota di diametro.",
+  "{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} fori hanno cambiato dimensione e non sono più contati in Ø{prev}. Non hanno una quota di diametro.",
+  "1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 foro è stato spostato fuori dal pezzo e non è più contato in Ø{prev}. Non ha una quota di diametro.",
+  "{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} fori sono stati spostati fuori dal pezzo e non sono più contati in Ø{prev}. Non hanno una quota di diametro.",
+  "New Ø{dia} hole in the part has no diameter dimension.": "Il nuovo foro Ø{dia} nel pezzo non ha una quota di diametro.",
+  "{count} new holes in the part have no diameter dimension.": "{count} nuovi fori nel pezzo non hanno una quota di diametro.",
+  "Add Ø{dia} dimension": "Aggiungi quota Ø{dia}",
+  "Add {count}x Ø{dia} dimension": "Aggiungi quota {count}x Ø{dia}",
+  "Dimension {count} holes": "Quota {count} fori"
 }

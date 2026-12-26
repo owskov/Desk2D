@@ -1345,7 +1345,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         disabled={singleLocked}
                         placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
-                        onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
+                        onCommit={(v) => updateSingle((c) => {
+                          if (c.type === 'dimension') {
+                            const nextVal = v || undefined;
+                            if (nextVal !== c.textOverride) {
+                              c.textOverride = nextVal;
+                              delete c.holeCountRefs;
+                              delete c.holePartIds;
+                            }
+                          }
+                        })}
                       />
                     </div>
                     {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {

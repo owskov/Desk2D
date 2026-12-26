@@ -10674,5 +10674,21 @@
   "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
   "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
   "Match sizes to {units}": "将尺寸适配为 {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
+  "Hole counts": "孔数量",
+  "preflightRemaining::Hole counts": "孔数量",
+  "All explicit hole counts match the holes in the drawing.": "所有标明的孔数量均与图纸中的孔一致。",
+  "Ø{dia}: counted holes are gone": "Ø{dia}：计数的孔已不存在",
+  "Ø{dia}: says {declared}x, found {actual}": "Ø{dia}：标注为 {declared}x，实际找到 {actual} 个",
+  "{list}. Check or update the dimension text before export — this warning can be skipped.": "{list}。导出前请检查或更新标注文字——此警告可以跳过。",
+  "Update hole counts": "更新孔数量",
+  "1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 个孔已更改为 Ø{dia}，不再计入 Ø{prev}。该孔缺少直径标注。",
+  "{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} 个孔更改了尺寸，不再计入 Ø{prev}。它们缺少直径标注。",
+  "1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 个孔已移出零件外，不再计入 Ø{prev}。该孔缺少直径标注。",
+  "{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} 个孔已移出零件外，不再计入 Ø{prev}。它们缺少直径标注。",
+  "New Ø{dia} hole in the part has no diameter dimension.": "零件中新增的 Ø{dia} 孔缺少直径标注。",
+  "{count} new holes in the part have no diameter dimension.": "零件中新增的 {count} 个孔缺少直径标注。",
+  "Add Ø{dia} dimension": "添加 Ø{dia} 标注",
+  "Add {count}x Ø{dia} dimension": "添加 {count}x Ø{dia} 标注",
+  "Dimension {count} holes": "标注 {count} 个孔"
 }

@@ -10606,5 +10606,21 @@
   "Match dimension style, text and grid to": "Adapter le style de cote, le texte et la grille à",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unités définies sur {units}. Les cotes existantes n’ont pas été modifiées.",
   "Match sizes to {units}": "Adapter les tailles à {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}.",
+  "Hole counts": "Nombre de perçages",
+  "preflightRemaining::Hole counts": "nombres de perçages",
+  "All explicit hole counts match the holes in the drawing.": "Tous les nombres de perçages indiqués correspondent aux perçages du dessin.",
+  "Ø{dia}: counted holes are gone": "Ø{dia} : les perçages comptés ont disparu",
+  "Ø{dia}: says {declared}x, found {actual}": "Ø{dia} : indique {declared}x, trouvé {actual}",
+  "{list}. Check or update the dimension text before export — this warning can be skipped.": "{list}. Vérifiez ou mettez à jour le texte de cote avant l’export — cet avertissement peut être ignoré.",
+  "Update hole counts": "Mettre à jour les nombres de perçages",
+  "1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 perçage est passé à Ø{dia} et n’est plus compté dans Ø{prev}. Il n’a pas de cote de diamètre.",
+  "{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} perçages ont changé de taille et ne sont plus comptés dans Ø{prev}. Ils n’ont pas de cote de diamètre.",
+  "1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.": "1 perçage a été déplacé hors de la pièce et n’est plus compté dans Ø{prev}. Il n’a pas de cote de diamètre.",
+  "{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.": "{count} perçages ont été déplacés hors de la pièce et ne sont plus comptés dans Ø{prev}. Ils n’ont pas de cote de diamètre.",
+  "New Ø{dia} hole in the part has no diameter dimension.": "Le nouveau perçage Ø{dia} dans la pièce n’a pas de cote de diamètre.",
+  "{count} new holes in the part have no diameter dimension.": "{count} nouveaux perçages dans la pièce n’ont pas de cote de diamètre.",
+  "Add Ø{dia} dimension": "Ajouter la cote Ø{dia}",
+  "Add {count}x Ø{dia} dimension": "Ajouter la cote {count}x Ø{dia}",
+  "Dimension {count} holes": "Coter {count} perçages"
 }
