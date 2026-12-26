@@ -11071,5 +11071,12 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "标记图层上的 1 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "标记图层上的 {v0} 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "切割来自 CNC / CAM 的 1 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。"
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "作用于此图纸上的对象，单位为纸面毫米。模型不会被更改。",
+  "On the sheet · mm": "在图纸上 · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "图纸坐标，单位 mm（自纸张左下角起）",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE：已从图纸删除 1 个对象。（Ctrl+Z 撤销。）",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE：已从图纸删除 {count} 个对象。（Ctrl+Z 撤销。）",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "您正在图纸“{name}”上绘图（mm，{zoom}%）· 拖动以框选 · 按住中键或空格键拖动以平移 · 滚轮缩放",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "图纸上的新功能：在空白纸面上拖动即可框选，与模型中相同。要平移，请按住中键拖动，或按住空格键再拖动。"
 }

@@ -1390,6 +1390,11 @@ export interface LayoutConfig {
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
   monochrome: boolean;
   showTitleBlock: boolean;
+  /**
+   * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
+   * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
+   */
+  keepTitleBlock?: boolean;
   title: string;
   author: string;
   drawingNumber: string;

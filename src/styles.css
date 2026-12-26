@@ -1259,6 +1259,22 @@ body {
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
+/* papirrum-skriv trin 3: shown once, the first time a sheet is opened. */
+.canvas-command-banner:has(.sheet-mouse-hint) {
+  flex-wrap: wrap;
+}
+.sheet-mouse-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #fde68a;
+}
+
+/* papirrum-skriv: a command working on the sheet says so next to its name (cyan like the sheet frame). */
+.cmd-badge.sheet-badge {
+  background: #0e7490;
+  color: #ffffff;
+  font-family: inherit;
+}
 .cmd-cancel-x {
   border: none;
   background: transparent;

@@ -11070,5 +11070,12 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "İşaretleme katmanındaki 1 metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "İşaretleme katmanlarındaki {v0} metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Dış hattı yerine CNC / CAM'den 1 kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği ona yeniden eklenmez.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez.",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Bu sayfanın nesnelerine kâğıt üzerinde milimetre olarak uygulanır. Model değişmez.",
+  "On the sheet · mm": "Sayfada · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Sayfa koordinatları mm cinsinden (kâğıdın sol alt köşesinden)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan 1 nesne silindi. (Geri almak için Ctrl+Z.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan {count} nesne silindi. (Geri almak için Ctrl+Z.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "“{name}” sayfasına çiziyorsunuz (mm, %{zoom}) · Seçmek için sürükleyin · Kaydırmak için orta tuş veya Boşluk ile sürükleyin · Tekerlekle yakınlaştırın",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Sayfada yeni: modelde olduğu gibi, boş kâğıt üzerinde sürükleyerek bir kutuyla seçin. Görünümü kaydırmak için orta tuşla sürükleyin veya Boşluk tuşunu basılı tutup sürükleyin."
 }

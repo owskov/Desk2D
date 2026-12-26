@@ -13,6 +13,7 @@ import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { paperSpaceView } from '@core/paperSpaceView';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -448,6 +449,8 @@ function markPointerFocus(btn: HTMLElement) {
 
 export const Dialogs: React.FC<DialogsProps> = (props) => {
   const { dialog, doc, selectedIds, cursorWorld, onClose } = props;
+  // papirrum-skriv: MTEXT and INSERT place on the active sheet, so they see its view (paper mm, 3.5 mm text, no UCS).
+  const sheetDialogDoc = doc.activeSpace !== 'model' ? (paperSpaceView(doc) ?? doc) : doc;
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const openerWasKeyboardRef = useRef(false);
@@ -745,8 +748,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'insert' && (
           <BlockInsertModal
-            doc={doc}
-            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
+            doc={sheetDialogDoc}
+            defaultPos={dialogPointFromWorld(cursorWorld, sheetDialogDoc.ucs)}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
@@ -864,10 +867,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'mtext' && (
           <MTextModal
-            doc={doc}
-            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
-            defaultHeight={doc.settings.textHeight}
-            units={doc.settings.units}
+            doc={sheetDialogDoc}
+            defaultPos={dialogPointFromWorld(cursorWorld, sheetDialogDoc.ucs)}
+            defaultHeight={sheetDialogDoc.settings.textHeight}
+            units={sheetDialogDoc.settings.units}
             initialDraft={props.mtextDraft ?? null}
             onClose={onClose}
             onSwitchToModel={props.onSwitchSpace ? () => props.onSwitchSpace!('model') : undefined}

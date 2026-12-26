@@ -11062,5 +11062,12 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst på et mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav dem om til streger med TXTEXP, eller skriv dem som gravertekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skærer 1 kerf-bane fra CNC/CAM ({v0} {v1} snit) i stedet for dens omrids. Snitbredden her lægges ikke oven i igen.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen.",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Virker på arkets egne objekter i millimeter på papiret. Modellen bliver ikke ændret.",
+  "On the sheet · mm": "På arket · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Arkkoordinater i mm (fra papirets nederste venstre hjørne)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettede 1 objekt fra arket. (Ctrl+Z fortryder.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettede {count} objekter fra arket. (Ctrl+Z fortryder.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Du tegner på arket »{name}« (mm, {zoom} %) · Træk for at markere · Midterknap eller mellemrum og træk for at panorere · Zoom med hjulet",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nyt på arket: træk på tomt papir for at markere med en boks, som i modellen. Panorér ved at trække med midterknappen eller holde mellemrum nede og trække."
 }

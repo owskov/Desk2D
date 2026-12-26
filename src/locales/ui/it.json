@@ -11003,5 +11003,12 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 testo su un layer di marcatura non viene tagliato: CNC / CAM taglia solo linee. Trasformalo in linee con TXTEXP oppure scrivilo come testo da incisione (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} testi su layer di marcatura non vengono tagliati: CNC / CAM taglia solo linee. Trasformali in linee con TXTEXP oppure scrivili come testo da incisione (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Taglia 1 percorso kerf da CNC / CAM ({v0} {v1} di kerf) al posto del suo contorno. Il kerf impostato qui non viene aggiunto di nuovo.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Taglia {v2} percorsi kerf da CNC / CAM ({v0} {v1} di kerf) al posto dei loro contorni. Il kerf impostato qui non viene aggiunto di nuovo."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Taglia {v2} percorsi kerf da CNC / CAM ({v0} {v1} di kerf) al posto dei loro contorni. Il kerf impostato qui non viene aggiunto di nuovo.",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Agisce sugli oggetti di questo foglio, in millimetri sulla carta. Il modello non viene modificato.",
+  "On the sheet · mm": "Sul foglio · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Coordinate del foglio in mm (dall’angolo in basso a sinistra della carta)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: 1 oggetto cancellato dal foglio. (Ctrl+Z per annullare.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} oggetti cancellati dal foglio. (Ctrl+Z per annullare.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Stai disegnando sul foglio «{name}» (mm, {zoom}%) · Trascina per selezionare · Tasto centrale o Spazio e trascina per spostare · Rotella per lo zoom",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Novità sul foglio: trascina sulla carta vuota per selezionare con un riquadro, come nel modello. Per spostare la vista, trascina con il tasto centrale o tieni premuto Spazio e trascina."
 }
