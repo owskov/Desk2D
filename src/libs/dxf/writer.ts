@@ -40,6 +40,7 @@ import {
   Point2D,
   pointInsideAllPolygons,
   polarPoint,
+  polylineHasVertexWidths,
   RAD2DEG,
   rotatePoint,
   sampleArcWithClipIntersections,
@@ -1596,12 +1597,18 @@ function* writeEntity(
       b.pair(100, 'AcDbPolyline');
       b.pair(90, e.vertices.length);
       b.pair(70, e.closed ? 1 : 0);
-      if (e.width) b.pair(43, e.width);
+      // One width for the whole polyline is the constant width (43); tapered segments write 40/41 per vertex.
+      const vertexWidths = polylineHasVertexWidths(e);
+      if (e.width && !vertexWidths) b.pair(43, e.width);
       let vertexIndex = 0;
       for (const v of e.vertices) {
         if (++vertexIndex % 2048 === 0) yield;
         b.pair(10, v.x);
         b.pair(20, v.y);
+        if (vertexWidths) {
+          b.pair(40, v.startWidth ?? e.width ?? 0);
+          b.pair(41, v.endWidth ?? e.width ?? 0);
+        }
         if (v.bulge && Math.abs(v.bulge) > 1e-7) {
           b.pair(42, v.bulge);
         }

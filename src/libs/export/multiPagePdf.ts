@@ -16,6 +16,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
@@ -2049,6 +2051,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       break;
 
     case 'polyline':
+      if (polylineHasVertexWidths(entity)) {
+        // Start and end width per segment: the same filled outlines as on screen, a hairline where there is none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        solid();
+        for (const band of bands) ops.push(`${pathOps(band.map(tx))} h B`);
+        for (const [a, b, bulge] of hairlines) stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false));
+        ops.push(dashOp);
+        break;
+      }
       if (entity.width && entity.width > 0) ops.push(`${n(Math.max(lwPt, entity.width * ptPerUnit))} w`);
       stroke(polylinePoints(entity.vertices, entity.closed), entity.closed);
       break;

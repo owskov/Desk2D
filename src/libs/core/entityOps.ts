@@ -102,6 +102,7 @@ import {
   type TracedFace,
   TWO_PI,
   unitDir,
+  transferPolylineWidths,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -8953,9 +8954,14 @@ export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
 ): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  const { joined: rawJoined0, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
+  // Joined wide or tapered polylines keep the width each piece had (polylineWidth.ts).
+  const rawJoined = rawJoined0.map((poly, i) => {
+    const wide = [...(consumedIdsByChain[i] ?? [])].map((id) => byId.get(id)).filter((e): e is PolylineEntity => e?.type === 'polyline');
+    return wide.length ? transferPolylineWidths(wide, poly) : poly;
+  });
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
@@ -9071,6 +9077,7 @@ export function joinEntitiesForCommand(
       type: 'polyline',
       vertices: poly.vertices,
       closed: poly.closed,
+      ...(poly.width ? { width: poly.width } : {}),
     });
   }
 
