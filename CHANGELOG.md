@@ -269,6 +269,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
+- Closing a large drawing now frees its memory so there is room to open the next one.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
