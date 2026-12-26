@@ -33,6 +33,8 @@ import {
   extractClosedLoop,
   exactLoopMeasure,
   getDesignatorPrefix,
+  insertAttributeSlots,
+  relayRole,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
@@ -3096,11 +3098,26 @@ export function duplicateWireNumbers(doc: Pick<CadDocument, 'wireNets'>): string
   return [...seen].filter(([, count]) => count > 1).map(([number]) => number).sort(naturalWireCompare);
 }
 
-/** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
+/**
+ * Terminal number of a pin as the drawing shows it: the value of the pin's field (`labelTag`, e.g. 13 changed to 23),
+ * else the pin id. The wire list, CSV and the table on the drawing use it, so they say what the drawing says.
+ */
+export function pinTerminalLabel(doc: CadDocument, ins: InsertEntity | undefined, pinId: string): string {
+  const blk = ins ? doc.blocks[ins.blockName] : undefined;
+  const tag = blk?.connectionPins?.find((p) => p?.id === pinId)?.labelTag;
+  if (!ins || !blk || !tag) return pinId;
+  const value = insertAttributeSlots(ins, blk).find((slot) => slot.tag === tag)?.value.trim();
+  return value || pinId;
+}
+
+/**
+ * Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). A relay contact
+ * shares its coil's designation (K1) on purpose and never counts.
+ */
 export function findDuplicateDesignators(doc: CadDocument): string[] {
   const seen = new Map<string, number>();
   for (const e of doc.entities) {
-    if (e.type !== 'insert') continue;
+    if (e.type !== 'insert' || relayRole(doc.blocks[e.blockName]) === 'contact') continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
     if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
     seen.set(tag, (seen.get(tag) ?? 0) + 1);
@@ -3118,6 +3135,11 @@ export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; c
   for (const e of doc.entities) {
     if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
+    // A relay contact keeps its coil's designation (K1): it is not a second component named K1.
+    if (relayRole(doc.blocks[e.blockName]) === 'contact') {
+      if (tag && !tag.endsWith('?')) keep.add(e.id);
+      continue;
+    }
     if (tag && !tag.endsWith('?') && !used.has(tag)) {
       used.add(tag);
       keep.add(e.id);
@@ -3237,14 +3259,16 @@ export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string
   const end = resolvePinOnInsert(doc, target, to.pinId);
   if (!start || !end) return null;
   const tags = resolveComponentDesignators(doc);
+  const fromPin = pinTerminalLabel(doc, source, from.pinId);
+  const toPin = pinTerminalLabel(doc, target, to.pinId);
   return {
     number: wireNumber,
     terminals: [
-      { point: start.point, label: from.pinId },
-      { point: end.point, label: to.pinId },
+      { point: start.point, label: fromPin },
+      { point: end.point, label: toPin },
     ],
-    from: `${tags.get(source.id) ?? source.blockName}:${from.pinId}`,
-    to: `${tags.get(target.id) ?? target.blockName}:${to.pinId}`,
+    from: `${tags.get(source.id) ?? source.blockName}:${fromPin}`,
+    to: `${tags.get(target.id) ?? target.blockName}:${toPin}`,
   };
 }
 
@@ -3265,9 +3289,9 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
         netId: n.id,
         wireNumber: n.wireNumber,
         fromComponent,
-        fromPin: n.from.pinId,
+        fromPin: pinTerminalLabel(doc, fromIns, n.from.pinId),
         toComponent,
-        toPin: n.to.pinId,
+        toPin: pinTerminalLabel(doc, toIns, n.to.pinId),
         fromSymbol: symbolLabel(doc, fromIns),
         toSymbol: symbolLabel(doc, toIns),
         signal: n.signalName ?? '',

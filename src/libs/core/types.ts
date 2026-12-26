@@ -1241,6 +1241,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {

@@ -27,6 +27,10 @@ import {
   setWireNumber,
 } from '@niche/index';
 import { parseDxf } from '@dxf/parser';
+import { parseDwg } from '@dwg/reader';
+import { serializeDrawingDwg } from '@export/drawingDwg';
+import { exportDocumentToPdf } from '@export/index';
+import { applyInsertAttributeValues, getInsertAttributeRows } from '@core/index';
 import { writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { deserializeProject, serializeProject } from '@export/projectIO';
@@ -82,7 +86,7 @@ describe('el-numre-01: reproduction on udvikling', () => {
     expect(renumbered.wireNets!.map((n) => n.wireNumber)).toEqual(['1', '2']);
   });
 
-  it.skip('K5: a relay contact may carry its coil designation K1 without a duplicate warning or a rename to K2', () => {
+  it('K5: a relay contact may carry its coil designation K1 without a duplicate warning or a rename to K2', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     doc = stamp(doc, 'ELEC-RELAY-COIL', 0, 0);
     doc = stamp(doc, 'ELEC-CONTACT-NO', 0, -60);
@@ -92,14 +96,14 @@ describe('el-numre-01: reproduction on udvikling', () => {
     expect(fixComponentDesignators(doc).changed).toBe(0);
   });
 
-  it.skip('K5: the auxiliary contact terminals 13-14 can be changed to 23-24 and the wire list shows them', () => {
+  it('K5: the auxiliary contact terminals 13-14 can be changed to 23-24 and the wire list shows them', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     doc = stamp(doc, 'ELEC-CONTACT-NO', 0, 0);
     doc = stamp(doc, 'ELEC-LAMP-PILOT', 100, 0);
     const [k, h] = doc.entities.filter((e): e is InsertEntity => e.type === 'insert');
     const keys = Object.keys(k.attributes ?? {});
     expect(keys.filter((key) => key !== 'TAG').length).toBe(2);
-    doc = { ...doc, entities: doc.entities.map((e) => (e.id === k.id ? { ...k, attributes: { ...k.attributes, PIN_13: '23', PIN_14: '24' } } : e)) };
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === k.id ? { ...k, attributes: { ...k.attributes, TERMINAL1: '23', TERMINAL2: '24' } } : e)) };
     doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '14' }, { insertId: h.id, pinId: 'X1' }).doc;
     expect(generateElectricalCrossRefReport(doc).wires[0].fromPin).toBe('24');
   });
@@ -277,5 +281,81 @@ describe('2) Renumber keeps the numbers the user set', () => {
     const back = parseDxf(writeDxf(doc));
     expect(back.wireNets!.map((n) => [n.wireNumber, n.numberSetByUser])).toEqual([['1', true], ['2', true], ['W003', false]]);
     expect(autoNumberWireNets(back).kept).toBe(2);
+  });
+});
+
+const byDwg = async (doc: CadDocument) => (await parseDwg(serializeDrawingDwg(doc).bytes, 'Skema.dwg')).doc;
+const inserts = (doc: CadDocument) => doc.entities.filter((e): e is InsertEntity => e.type === 'insert');
+const shownTexts = (doc: CadDocument, ins: InsertEntity) =>
+  resolveInsertEntities(ins, doc).filter((e): e is TextEntity => e.type === 'text').map((t) => t.text);
+
+describe('3) terminal numbers of a contact and the relay designation', () => {
+  /** K1 coil, K1 holding contact 13-14 changed to 23-24, lamp H1 on 24. */
+  function relay() {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 0, 0);
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 0, -60);
+    doc = stamp(doc, 'ELEC-LAMP-PILOT', 100, -60);
+    const [, k, h] = inserts(doc);
+    const blk = doc.blocks[k.blockName];
+    // the user path: Properties › Block Attributes shows the two terminal fields with 13 and 14
+    const rows = getInsertAttributeRows(k, doc);
+    expect(rows.map((r) => [r.name, r.value])).toEqual([['TAG', 'K1'], ['TERMINAL1', '13'], ['TERMINAL2', '14']]);
+    const changed = applyInsertAttributeValues(k, blk, { TAG: 'K1', TERMINAL1: '23', TERMINAL2: '24' });
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === k.id ? changed : e)) };
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '14' }, { insertId: h.id, pinId: 'X1' }).doc;
+    return { doc, k: changed, h };
+  }
+
+  it('23-24 is shown on the drawing at the contact and named so in the wire list, CSV and PDF', () => {
+    const { doc, k } = relay();
+    expect(shownTexts(doc, k)).toEqual(['K1', '23', '24']);
+    const rep = generateElectricalCrossRefReport(doc);
+    expect(rep.wires[0]).toMatchObject({ fromComponent: 'K1', fromPin: '24', toComponent: 'H1', toPin: 'X1' });
+    expect(rep.csv.split('\r\n')[1]).toMatch(/^W001,K1,24,H1,X1,/);
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
+    for (const t of ['(23) Tj', '(24) Tj', '(W001) Tj']) expect(pdf).toContain(t);
+    expect(pdf).not.toContain('(13) Tj');
+  });
+
+  it('23-24 and the wire on 24 survive .f2d, DXF and DWG', async () => {
+    const { doc } = relay();
+    const rows = (d: CadDocument) => generateElectricalCrossRefReport(d).wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin]);
+    for (const back of [deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc)), await byDwg(doc)]) {
+      expect(rows(back)).toEqual([['W001', 'K1', '24', 'H1', 'X1']]);
+      const contact = inserts(back).find((i) => i.blockName.startsWith('ELEC-CONTACT-NO'))!;
+      expect(shownTexts(back, contact)).toEqual(['K1', '23', '24']);
+    }
+  });
+
+  it('a contact placed after a coil gets the coil\'s K1; two coils named K1 are still a duplicate; Fix keeps the contact', () => {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 0, 60); // no coil yet: next free K
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 0, 0);
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 0, -60);
+    expect(inserts(doc).map((i) => i.attributes?.TAG)).toEqual(['K1', 'K2', 'K2']);
+    // the user gives the coil K1 as well: the contacts may share it, a second coil may not
+    const [c0, coil] = inserts(doc);
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === coil.id ? { ...coil, attributes: { ...coil.attributes, TAG: 'K1' } } : e)) };
+    expect(findDuplicateDesignators(doc)).toEqual([]);
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 100, 0);
+    const third = inserts(doc).at(-1)!;
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === third.id ? { ...third, attributes: { ...third.attributes, TAG: 'K1' } } : e)) };
+    expect(findDuplicateDesignators(doc)).toEqual(['K1']);
+    const fixed = fixComponentDesignators(doc).doc;
+    expect(inserts(fixed).map((i) => i.attributes?.TAG)).toEqual(['K1', 'K1', 'K2', 'K2']);
+    expect(inserts(fixed)[0].id).toBe(c0.id);
+  });
+
+  it('old drawings keep their contact as it was: no new fields, the pin id in the wire list', () => {
+    let doc = createBlankDocument('Gammel', 'mm');
+    const old = { ...sym('ELEC-CONTACT-NO').block, attDefs: [{ tag: 'TAG', prompt: 'Designation', defaultValue: 'K?', position: { x: 0, y: 10.5 }, height: 3.5 }], connectionPins: sym('ELEC-CONTACT-NO').block.connectionPins!.map(({ labelTag: _t, ...p }) => p) };
+    doc.blocks[old.name] = old;
+    const k = { ...makeBaseProps(doc), id: createId(), type: 'insert' as const, blockName: old.name, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, attributes: { TAG: 'K1' } };
+    const h = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    doc.entities.push(k);
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '14' }, { insertId: h.id, pinId: 'X1' }).doc;
+    expect(shownTexts(doc, k)).toEqual(['K1']);
+    expect(generateElectricalCrossRefReport(doc).wires[0].fromPin).toBe('14');
   });
 });

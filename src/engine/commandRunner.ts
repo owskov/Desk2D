@@ -60,7 +60,7 @@ import {
 } from '@geom/index';
 import {
   getDesignatorPrefix,
-  nextFreeDesignator,
+  defaultDesignator,
   detectFillArea,
   insertFillInDrawOrder,
   resolveBuiltInHatchPattern,
@@ -5122,7 +5122,7 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const designator = designatorPrefix ? defaultDesignator(doc, blockDef, designatorPrefix) : null;
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),

@@ -45,6 +45,7 @@ import {
   findPinNearPoint,
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
+  pinTerminalLabel,
   isOpeningBlockInsert,
   resolveBlockPinWorldPosition,
   resolveComponentDesignators,
@@ -499,6 +500,16 @@ function pairOnly(state: ActiveCommandState): readonly string[] | null {
   return null;
 }
 
+/** The terminal number the drawing shows at a pin ("23"), else the pin id. */
+function terminalOf(doc: CadDocument, insertId: string, pinId: string): string {
+  return pinTerminalLabel(doc, doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert'), pinId);
+}
+
+/** "K1:23" — the designation and the terminal number as the drawing shows them. */
+function pinLabel(doc: CadDocument, insertId: string, pinId: string, designators?: Map<string, string>): string {
+  return `${componentLabel(doc, insertId, designators)}:${terminalOf(doc, insertId, pinId)}`;
+}
+
 function componentLabel(doc: CadDocument, insertId: string, designators?: Map<string, string>): string {
   const map = designators ?? resolveComponentDesignators(doc);
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
@@ -595,7 +606,7 @@ export function startSymbolDomainCommand(
         }
         // Noun-first: ask which pins (they light up under the cursor); Enter takes the closest free pair
         const designators = resolveComponentDesignators(doc);
-        const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${pair.from.pinId} → ${componentLabel(doc, pair.to.insertId, designators)}:${pair.to.pinId}`;
+        const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${terminalOf(doc, pair.from.insertId, pair.from.pinId)} → ${componentLabel(doc, pair.to.insertId, designators)}:${terminalOf(doc, pair.to.insertId, pair.to.pinId)}`;
         const busyNote =
           pair.usedPins > 0 ? historyPart(' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.') : '';
         const scanNote = selInserts.length > cand.length
@@ -787,7 +798,7 @@ export function handleSymbolDomainPoint(
       }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
       const designators = resolveComponentDesignators(doc);
-      const label = `${componentLabel(doc, hit.insertId, designators)}:${hit.pinId}`;
+      const label = `${componentLabel(doc, hit.insertId, designators)}:${terminalOf(doc, hit.insertId, hit.pinId)}`;
       if (state.step === 0) {
         return {
           nextState: wireState(count, {
@@ -818,7 +829,7 @@ export function handleSymbolDomainPoint(
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
-          wire: check.wireNet.wireNumber, from: `${componentLabel(doc, idA, designators)}:${pinA}`, to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+          wire: check.wireNet.wireNumber, from: pinLabel(doc, idA, pinA, designators), to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
         })],
       };
     }
@@ -910,8 +921,8 @@ export function handleSymbolDomainInput(
         logs: [
           historyLine('WIRECONNECT: {wire} {from} → {to} ({which}).{hidden} Click more pins, or Enter/Esc when done.', {
             wire: res.wireNet.wireNumber,
-            from: `${componentLabel(doc, idA, designators)}:${pinA}`,
-            to: `${componentLabel(doc, idB, designators)}:${pinB}`,
+            from: pinLabel(doc, idA, pinA, designators),
+            to: pinLabel(doc, idB, pinB, designators),
             which,
             hidden: hiddenLayerNote(doc, WIRE_LAYER),
           }),
