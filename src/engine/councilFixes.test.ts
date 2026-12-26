@@ -119,6 +119,7 @@ import { resolveUax9Bidi } from '../libs/export/multiPagePdf';
 import { runAutoLisp, runCadScript } from '@scripting/index';
 import { computeTiledViewportRects, drawIsometricGrid } from '@renderer/index';
 import { applyDraftingToggle, computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 describe('Council R1 Regression Suite — Core, Precision, Associative & Export', () => {
   it('honors rotated/translated 2D UCS in parseCadInput and # WCS override', () => {
@@ -10652,14 +10653,14 @@ describe('Council R40 Final Hardening Suite — Exclusive Analytical Linear×Ell
     };
     const brTop: CadEntity = { ...base, id: 'br_top', type: 'insert', blockName: 'BR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 };
     brDoc.entities.push(brTop);
-    const t0 = Date.now();
+    const t0 = cpuNow();
     expect(() => entityBBox(brTop, brDoc)).not.toThrow();
     expect(() => entityMatchesBox(brTop, { minX: -5, minY: -5, maxX: 5, maxY: 5 }, true, brDoc)).not.toThrow();
     expect(() => resolveSnap({ x: 0, y: 0 }, brDoc, 10)).not.toThrow();
     expect(() => exportDocumentToSvg(brDoc)).not.toThrow();
     expect(() => writeDxf(brDoc)).not.toThrow();
     expect(() => writeDwg(brDoc)).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(cpuNow() - t0).toBeLessThan(1000);
 
     // 3. Neon P2-3 + Opus P3-1/P3-2 + Fable P3-1: prototype-key blockName / tolerance.symbol / linetype & dimStyle.altSuffix validation
     const validBase = { id: 'e1', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
