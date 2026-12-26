@@ -128,14 +128,16 @@ function jsonForScript(value: unknown): string {
  * turned off later is still exported — the canvas keeps showing it too. */
 const REVIEW_MARKUP_LAYER = '__DESK2D_REVIEW_MARKUP__';
 
-/** The drawing plus visible Trace comment layers (in markup red) for the offline review page. */
-function docWithVisibleTraces(doc: CadDocument): CadDocument {
+// Strip the source overlays and custom SVG metadata before rendering. Only the
+// exact objects picked for this export may enter the offline page.
+function reviewDrawing(source: CadDocument, selected?: ReadonlySet<CadEntity>): CadDocument {
+  const doc = { ...source, traces: [], activeTraceId: null, customProperties: {} };
+  if (!selected?.size) return doc;
   const extra: CadEntity[] = [];
-  for (const tr of doc.traces ?? []) {
-    if (!tr.visible) continue;
+  for (const tr of source.traces ?? []) {
     for (const e of tr.entities) {
-      if (e.visible === false) continue;
-      extra.push({ ...e, layer: REVIEW_MARKUP_LAYER, ...(e.color === 'BYLAYER' || e.color === 'BYBLOCK' ? { color: MARKUP_RED } : {}) });
+      if (!selected.has(e)) continue;
+      extra.push({ ...e, visible: true, layer: REVIEW_MARKUP_LAYER, ...(e.color === 'BYLAYER' || e.color === 'BYBLOCK' ? { color: MARKUP_RED } : {}) });
     }
   }
   if (extra.length === 0) return doc;
@@ -151,14 +153,14 @@ function docWithVisibleTraces(doc: CadDocument): CadDocument {
  * browser language), asks for the reviewer's name and saves `<drawing>_redlines_<name>_<date>_<time>.json`, so
  * several reviewers never collide.
  */
-export function exportShareableRedlineHtml(doc: CadDocument, title?: string, lang?: string): string {
+export function exportShareableRedlineHtml(doc: CadDocument, title?: string, lang?: string, selected?: ReadonlySet<CadEntity>): string {
   const escapeHtml = (text: string) => text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const safeTitle = escapeHtml(title ?? doc.name);
   const fixedLang = lang && VIEWER_TEXTS[lang] ? lang : null;
   const pageTitle = escapeHtml(VIEWER_TEXTS[fixedLang ?? 'en'].title);
   const safeDrawingId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
   // Strip XML prolog for valid HTML5 inline SVG
-  const rawSvg = exportDocumentToSvg(docWithVisibleTraces(doc), { theme: 'dark', background: true, monochrome: false, underlays: true });
+  const rawSvg = exportDocumentToSvg(reviewDrawing(doc, selected), { theme: 'dark', background: true, monochrome: false, underlays: true });
   const svg = rawSvg.replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, '');
   const cfg = {
     texts: VIEWER_TEXTS,

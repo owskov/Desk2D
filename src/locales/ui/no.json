@@ -11299,5 +11299,7 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} skyer lagret på laget {v1}. Ctrl+Z fjerner dem.",
   "The clouds are already saved in the drawing.": "Skyene er allerede lagret i tegningen.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» er tegnet i {v1}. Den sammenlignes i riktig størrelse i {v2}, enheten i denne tegningen.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen.",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Merk bare kommentarene du vil dele. La alle feltene stå tomme for å dele bare tegningen.",
+  "Comments to share: {count} of {total}": "Kommentarer som deles: {count} av {total}"
 }

@@ -20,6 +20,7 @@ import {
   buildBom,
   BomGroupBy,
   CadDocument,
+  CadEntity,
   compareDocInUnits,
   compareDrawings,
   countDrawingObjects,
@@ -749,6 +750,54 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
 // =============================================================================================
 // Review Trace
 // =============================================================================================
+
+export function ShareReviewDialog({ doc, onClose, onSave }: {
+  doc: CadDocument;
+  onClose: () => void;
+  onSave: (selected: ReadonlySet<CadEntity>) => void;
+}) {
+  const { tr, lang } = useUiI18n();
+  const [selected, setSelected] = useState<Set<CadEntity>>(() => new Set());
+  const traces = (doc.traces ?? []).filter(layer => layer.entities.length > 0);
+  const comments = traces.flatMap(layer => layer.entities);
+  const count = comments.filter(e => selected.has(e)).length;
+  return <>
+    <div className="modal-header">
+      <h3 id="share-review-title">{tr('Share for Review')}</h3>
+      <button type="button" onClick={onClose} aria-label={tr('Close dialog')}>✕</button>
+    </div>
+    <div className="modal-body share-comments" data-testid="share-comments">
+      <p>{tr('Only tick the comments you want to share. Leave all unchecked to share just the drawing.')}</p>
+      <label className="check-row">
+        <input type="checkbox" checked={count === comments.length}
+          ref={box => { if (box) box.indeterminate = count > 0 && count < comments.length; }}
+          onChange={event => setSelected(new Set(event.target.checked ? comments : []))} />
+        {tr('Select all')}
+      </label>
+      {traces.map(layer => (
+        <fieldset key={layer.id}>
+          <legend><strong>{layer.name}</strong>{layer.author && layer.author !== 'Reviewer' && ' · ' + layer.author}</legend>
+          {layer.entities.map((entity, index) => (
+            <label key={index} className="check-row">
+              <input type="checkbox" checked={selected.has(entity)} onChange={event => {
+                const next = new Set(selected);
+                if (event.target.checked) next.add(entity);
+                else next.delete(entity);
+                setSelected(next);
+              }} />
+              <span>{index + 1}. {entity.type === 'text' || entity.type === 'mtext' ? entity.text : tr('Drawing')}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+    </div>
+    <div className="modal-footer">
+      <strong aria-live="polite">{trFmt('Comments to share: {count} of {total}', { count, total: comments.length }, lang)}</strong>
+      <button type="button" className="btn-secondary" onClick={onClose}>{tr('Cancel')}</button>
+      <button type="button" className="btn-primary" data-testid="share-save" onClick={() => { onClose(); onSave(selected); }}>{tr('Save')}</button>
+    </div>
+  </>;
+}
 
 function nextTraceName(traces: readonly TraceOverlay[]): string {
   const used = new Set(traces.map((t) => t.name));

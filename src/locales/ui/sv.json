@@ -11299,5 +11299,7 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} moln sparade på lagret {v1}. Ctrl+Z tar bort dem.",
   "The clouds are already saved in the drawing.": "Molnen är redan sparade i ritningen.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "”{v0}” är ritad i {v1}. Den jämförs i verklig storlek i {v2}, den här ritningens enhet.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "”{v0}” är bara sparad på den här datorn. Inget har skickats eller laddats upp. Skicka filen till den som ska granska ritningen."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "”{v0}” är bara sparad på den här datorn. Inget har skickats eller laddats upp. Skicka filen till den som ska granska ritningen.",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Markera bara de kommentarer du vill dela. Lämna alla rutor tomma för att bara dela ritningen.",
+  "Comments to share: {count} of {total}": "Kommentarer att dela: {count} av {total}"
 }

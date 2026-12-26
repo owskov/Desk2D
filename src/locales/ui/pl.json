@@ -11299,5 +11299,7 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "Zapisano chmurki ({v0}) na warstwie {v1}. Ctrl+Z je usuwa.",
   "The clouds are already saved in the drawing.": "Chmurki są już zapisane w rysunku.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "„{v0}” jest narysowany w {v1}. Porównanie odbywa się w rzeczywistym rozmiarze w {v2}, jednostce tego rysunku.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}” zapisano tylko na tym komputerze. Nic nie zostało wysłane ani przesłane. Wyślij plik osobie, która ma przejrzeć rysunek."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}” zapisano tylko na tym komputerze. Nic nie zostało wysłane ani przesłane. Wyślij plik osobie, która ma przejrzeć rysunek.",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Zaznacz tylko komentarze, które chcesz udostępnić. Bez zaznaczenia udostępnisz tylko rysunek.",
+  "Comments to share: {count} of {total}": "Wybrane komentarze: {count} z {total}"
 }

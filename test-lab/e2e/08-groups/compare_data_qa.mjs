@@ -679,6 +679,10 @@ export default {
         await clickRibbonTab(page, 'Tools');
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await clickRibbonTool(page, /^Share for Review$/i);
+        const choices = page.getByTestId('share-comments').getByRole('checkbox');
+        assert(await choices.count() > 1 && !(await choices.first().isChecked()), 'Old comments must be opt-in');
+        await choices.first().check();
+        await page.getByTestId('share-save').click();
         const dl = await dlP;
         const html = await readDownload(dl);
         assert(/_review\.html$/.test(dl.suggestedFilename()), 'Review page file name');
@@ -781,6 +785,18 @@ export default {
         const midpoint = expected[Math.floor(expected.length / 2)];
         await capture('08-importredlines');
         assert(await canvasInkAt(midpoint.x, midpoint.y, 'red', 8) > 0, 'Imported stroke did not visibly appear at the exported position');
+        // Send the same drawing to client B. Neither the old note nor the ink
+        // nor the reviewer's name may be in the downloaded file.
+        await clickRibbonTool(page, /^Share for Review$/i);
+        const box = page.getByTestId('share-comments');
+        assert(await box.getByRole('checkbox').count() === 4 && (await box.innerText()).includes('Test Client'),
+          'Missing author, original trace or imported comments');
+        assert(await box.locator('input:checked').count() === 0, 'Previous choices persisted');
+        const nextDownload = page.waitForEvent('download');
+        await page.getByTestId('share-save').click();
+        const second = await readDownload(await nextDownload);
+        assert(!/Flyt bordet|Test Client|Test_Client|<metadata|stroke="#f43f5e"/i.test(second), 'A comment leaked into the second file');
+        assert((await getActiveDoc(page)).traces.at(-1).entities.length === 2, 'Sharing removed original comments');
         // Another drawing: the Wave 1A in-app ConfirmDialog is cancelled → nothing imported, reason logged.
         await importFile(foreign);
         await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 3000 });

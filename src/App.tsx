@@ -8720,6 +8720,21 @@ export const App: React.FC = () => {
     }, after);
   }, [currentTab.tabId, uiLang, publishOutcome, handleZoomWindow]);
 
+  const saveReviewPage = useCallback((selected?: ReadonlySet<CadEntity>) => {
+    // In the app language; a visible notice says where the file is and that nothing left this computer.
+    const html = exportShareableRedlineHtml(doc, doc.name, uiLang, selected);
+    const fileName = `${doc.name}_review.html`;
+    void downloadBlobWithUsage(new Blob([html], { type: 'text/html' }), fileName, 'html').then((saved) => {
+      if (!saved.saved) return;
+      const shown = saved.path?.split(/[\\/]/).pop() || fileName;
+      setFileNotice(trFmt('"{v0}" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.', { v0: shown }, uiLang));
+      appendLogs([
+        `SHAREVIEWER: Saved "${shown}" on this computer (nothing is uploaded).`,
+        'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
+      ]);
+    });
+  }, [doc, uiLang, downloadBlobWithUsage, appendLogs]);
+
   const applyActionResult = useCallback(
     (
       res: CommandActionResult,
@@ -9031,18 +9046,8 @@ export const App: React.FC = () => {
         appendLogs([`SAVEGIT: Saved deterministic Git-friendly "${doc.name}.f2d".`]);
       }
       else if (res.exportAction === 'shareViewer') {
-        // In the app language; a visible notice says where the file is and that nothing left this computer.
-        const html = exportShareableRedlineHtml(doc, doc.name, uiLang);
-        const fileName = `${doc.name}_review.html`;
-        void downloadBlobWithUsage(new Blob([html], { type: 'text/html' }), fileName, 'html').then((saved) => {
-          if (!saved.saved) return;
-          const shown = saved.path?.split(/[\\/]/).pop() || fileName;
-          setFileNotice(trFmt('"{v0}" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.', { v0: shown }, uiLang));
-          appendLogs([
-            `SHAREVIEWER: Saved "${shown}" on this computer (nothing is uploaded).`,
-            'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
-          ]);
-        });
+        if (doc.traces?.some(trace => trace.entities.length)) openModal('shareViewer');
+        else saveReviewPage();
       }
       else if (res.exportAction === 'importRedlines') redlinesInputRef.current?.click();
       else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
@@ -9166,6 +9171,7 @@ export const App: React.FC = () => {
       handleDuplicateTab,
       handleExportETransmit,
       handleExportWBlock,
+      saveReviewPage,
       handleSaveTemplate,
       handleOops,
       handleCopyClip,
@@ -15302,6 +15308,7 @@ export const App: React.FC = () => {
           setDialog(null);
           setDialogTab(undefined);
         }}
+        onSaveReview={saveReviewPage}
         onExportPdf={handleExportPdfWithNestChoice}
         pendingPlotWindow={pendingPlotWindow?.tabId === currentTab.tabId ? pendingPlotWindow.box : null}
         onConsumePendingPlotWindow={() => setPendingPlotWindow(null)}

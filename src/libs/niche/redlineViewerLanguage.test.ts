@@ -54,3 +54,33 @@ describe('Share for Review page in the app language (sammenlign-panel-01)', () =
     expect(res.importedCount).toBe(2);
   });
 });
+
+describe('Sharing the same drawing with a second reviewer', () => {
+  it.each(['mm', 'in'] as const)('exports only explicitly chosen comments (%s)', (units) => {
+    const source = createBlankDocument('part', units);
+    source.id = 'shared-part';
+    source.entities.push(...drawing().entities);
+    const reply = JSON.stringify({
+      format: 'Desk2D-Redlines', version: 1, coordSpace: 'cad-world-v1', drawingId: source.id,
+      author: 'PrivateReviewerA', notes: [{ x: 1, y: 1, text: 'PrivateNoteA' }, { x: 8, y: 1, text: 'PublicNote' }],
+      strokes: [{ points: [{ x: 87654, y: 0 }, { x: 98765, y: 1 }] }],
+    });
+    const { doc, trace } = importRedlinesToTrace(source, reply, 'PrivateLayerA');
+    expect(trace?.entities).toHaveLength(3);
+    doc.customProperties = { review: 'PrivateNoteA' };
+    doc.activeTraceId = trace!.id;
+    const before = JSON.stringify(doc);
+    const clean = exportShareableRedlineHtml(doc, doc.name, 'da');
+    expect(clean).toBe(exportShareableRedlineHtml(source, source.name, 'da'));
+    expect(clean).not.toMatch(/PrivateNoteA|PrivateReviewerA|PrivateLayerA|PublicNote|<metadata|87654|98765/);
+    const chosen = exportShareableRedlineHtml(doc, doc.name, 'da', new Set([trace!.entities[2]]));
+    expect(chosen).toContain('PublicNote');
+    expect(chosen).not.toMatch(/PrivateNoteA|PrivateReviewerA|PrivateLayerA|<metadata|87654|98765/);
+    expect(JSON.stringify(doc)).toBe(before);
+    trace!.visible = false;
+    expect(exportShareableRedlineHtml(doc)).not.toContain('PublicNote');
+    const all = exportShareableRedlineHtml(doc, doc.name, 'da', new Set(trace!.entities));
+    expect(all).toContain('PrivateNoteA');
+    expect(all).toContain('87654');
+  });
+});

@@ -1,3 +1,4 @@
+import { ShareReviewDialog } from './CompareDataDialogs';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
@@ -222,6 +223,7 @@ export type ActiveDialog =
   | 'help'
   | 'feedback'
   | 'superhatch'
+  | 'shareViewer'
   | 'package'
   | 'update'
   | V3DialogName;
@@ -261,6 +263,7 @@ interface DialogsProps {
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
+  onSaveReview: (selected: ReadonlySet<CadEntity>) => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
   onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
@@ -683,7 +686,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={dialog === 'shareViewer' ? 'share-review-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -975,6 +978,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onLog={props.onLog}
             onClose={onClose}
           />
+        )}
+        {dialog === 'shareViewer' && (
+          <ShareReviewDialog key={doc.id} doc={doc} onClose={onClose} onSave={props.onSaveReview} />
         )}
         {dialog === 'package' && (
           <PackageExportDialog
