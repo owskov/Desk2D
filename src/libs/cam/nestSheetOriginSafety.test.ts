@@ -25,11 +25,16 @@ import { startCommand, handleCommandInput, handleCommandPoint } from '../../engi
 import { createRectangularArray } from '@core/modifyOps';
 import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './nestingEngine';
 import {
+  applyKerfToolpathPlan,
+  CAM_TOOL_LIBRARY,
   checkNestGap,
   exportDocumentToGcode,
   getContourDepths,
+  getDefaultCamParamsForUnits,
   isCamPartCandidate,
+  planKerfToolpaths,
   referenceLayerOutlines,
+  selectionIsMarkingOnly,
   simulateGcodeToolpath,
 } from './camOps';
 import { nestAgainRequest } from './nestAgain';
@@ -789,5 +794,221 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     const req4 = nestAgainRequest(dupSavedDoc, packedCutIds(dupSavedDoc), 10);
     expect(req4).not.toBeNull();
     expect(req4!.quantities).toEqual([{ sourceIds: [plate.id], count: 4 }]);
+  });
+
+  it('Point 1: marking (ENGRAVE/BEND closed, open line, strokes) is cut ONLY when the ENTIRE selection is marking — never on NEST Apply, window select, or Ctrl+A', () => {
+    const doc = createBlankDocument('ApplyMark', 'mm');
+    doc.layers.push(
+      { name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+      { name: 'BEND', color: '#ffaa00', linetype: 'DASHED', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    );
+    const b = makeBaseProps(doc);
+    const plate: PolylineEntity = {
+      ...b, id: createId(), type: 'polyline', layer: '0', closed: true,
+      vertices: [pt(0, 0), pt(160, 0), pt(160, 80), pt(0, 80)],
+    };
+    const bendLine: LineEntity = {
+      ...b, id: createId(), type: 'line', layer: 'BEND', p1: pt(25, 30), p2: pt(125, 30),
+    };
+    const engraveLoop: PolylineEntity = {
+      ...b, id: createId(), type: 'polyline', layer: 'ENGRAVE', closed: true,
+      vertices: [pt(20, 45), pt(40, 45), pt(40, 65), pt(20, 65)],
+    };
+    const engraveText = {
+      ...b, id: createId(), type: 'text' as const, layer: 'ENGRAVE',
+      position: pt(60, 50), text: 'O8', height: 12, rotation: 0, align: 'left' as const,
+    };
+    doc.entities.push(plate, bendLine, engraveLoop, engraveText);
+
+    // A) NEST -> Apply leaves ALL placed entities selected (plate + ENGRAVE + BEND).
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 300, sheetHeight: 250, spacing: 5, sheetMargin: 5,
+      quantities: { [plate.id]: 1 }, origin: { x: 500, y: 0 }, markTextAs: 'strokes', timeBudgetMs: 1500,
+    });
+    const placedIds = res.addedEntities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id);
+    const placedMarks = res.addedEntities.filter((e) => e.nestCopy?.role === 'part' && (e.nestCopy.mark || e.layer === 'ENGRAVE' || e.layer === 'BEND'));
+    expect(placedMarks.length).toBeGreaterThanOrEqual(3);
+
+    // Passing the full Apply selection into CAM must NOT cut any ENGRAVE or BEND entity!
+    expect(selectionIsMarkingOnly(res.doc, placedIds)).toBe(false);
+    const applyGcode = exportDocumentToGcode(res.doc, placedIds, { cutDepth: 6 });
+    expect(applyGcode.pathCount).toBe(1);
+    expect(applyGcode.gcode).not.toContain('Inner Cutout');
+
+    // Reference/skipped list names both ENGRAVE and BEND with counts (including open bend line!).
+    const refs = referenceLayerOutlines(res.doc);
+    expect(refs.find((r) => r.layer === 'BEND')?.count).toBeGreaterThanOrEqual(1);
+    expect(refs.find((r) => r.layer === 'ENGRAVE')?.count).toBeGreaterThanOrEqual(1);
+
+    // B) Without nesting: window-select / Ctrl+A selects plate + ENGRAVE + BEND -> still cuts ONLY the plate!
+    const allIds = doc.entities.map((e) => e.id);
+    expect(selectionIsMarkingOnly(doc, allIds)).toBe(false);
+    const winGcode = exportDocumentToGcode(doc, allIds, { cutDepth: 6 });
+    expect(winGcode.pathCount).toBe(1);
+
+    // C) Selecting ONLY marking entities -> cuts them deliberately!
+    const markOnlyIds = [bendLine.id, engraveLoop.id];
+    expect(selectionIsMarkingOnly(doc, markOnlyIds)).toBe(true);
+    const markGcode = exportDocumentToGcode(doc, markOnlyIds, { cutDepth: 0.5 });
+    expect(markGcode.pathCount).toBe(2);
+  });
+
+  it('Point 2: nestAgainRequest counts real outer contours accurately for engraved part, 4-line contour, block with 3 holes, and part with hole (with and without a copy)', () => {
+    const checkCase = (label: string, setup: (doc: CadDocument) => { partSourceKeyCount: number }) => {
+      const doc = createBlankDocument(label, 'mm');
+      doc.layers.push({ name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true });
+      setup(doc);
+      const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+        sheetWidth: 400, sheetHeight: 300, spacing: 2, sheetMargin: 5,
+        origin: { x: 500, y: 0 }, timeBudgetMs: 1500,
+      });
+      expect(res.placedCount, `${label}: placedCount`).toBe(1);
+      const req1 = nestAgainRequest(res.doc, packedCutIds(res.doc), 10);
+      expect(req1, `${label}: req1 must not be null`).not.toBeNull();
+      expect(req1!.quantities.reduce((a, q) => a + q.count, 0), `${label}: count=1`).toBe(1);
+
+      // Copy the single placed part (all its packed entities) to +180 in X: must count 2 parts!
+      const partEnts = res.doc.entities.filter((e) => e.nestCopy?.role === 'part');
+      const dupEnts = partEnts.map((e) => ({ ...translateEntity(e, 180, 0), id: createId() }));
+      const withCopy: CadDocument = { ...res.doc, entities: [...res.doc.entities, ...dupEnts] };
+      const req2 = nestAgainRequest(withCopy, packedCutIds(withCopy), 10);
+      expect(req2, `${label}: req2 must not be null`).not.toBeNull();
+      expect(req2!.quantities.reduce((a, q) => a + q.count, 0), `${label}: count=2`).toBe(2);
+    };
+
+    // 1) Part with engraving (sourceIds includes the engraving entity!)
+    checkCase('engraved-part', (doc) => {
+      const b = makeBaseProps(doc);
+      doc.entities.push(
+        { ...b, id: createId(), type: 'polyline', closed: true, vertices: [pt(0, 0), pt(120, 0), pt(120, 80), pt(0, 80)] } as CadEntity,
+        { ...b, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(20, 40), p2: pt(100, 40) } as CadEntity,
+      );
+      return { partSourceKeyCount: 1 };
+    });
+
+    // 2) Contour built from 4 loose lines (4 sourceIds -> 1 placed polyline)
+    checkCase('4-line-contour', (doc) => {
+      const b = makeBaseProps(doc);
+      doc.entities.push(
+        { ...b, id: createId(), type: 'line', p1: pt(0, 0), p2: pt(120, 0) } as CadEntity,
+        { ...b, id: createId(), type: 'line', p1: pt(120, 0), p2: pt(120, 80) } as CadEntity,
+        { ...b, id: createId(), type: 'line', p1: pt(120, 80), p2: pt(0, 80) } as CadEntity,
+        { ...b, id: createId(), type: 'line', p1: pt(0, 80), p2: pt(0, 0) } as CadEntity,
+      );
+      return { partSourceKeyCount: 1 };
+    });
+
+    // 3) Block with 1 outer + 3 holes (1 insert sourceId -> 4 placed contours!)
+    checkCase('block-3-holes', (doc) => {
+      const b = makeBaseProps(doc);
+      doc.blocks.PLATE3 = {
+        name: 'PLATE3',
+        basePoint: pt(0, 0),
+        entities: [
+          { ...b, id: createId(), type: 'polyline', closed: true, vertices: [pt(0, 0), pt(120, 0), pt(120, 80), pt(0, 80)] } as CadEntity,
+          { ...b, id: createId(), type: 'circle', center: pt(30, 40), radius: 8 } as CadEntity,
+          { ...b, id: createId(), type: 'circle', center: pt(60, 40), radius: 8 } as CadEntity,
+          { ...b, id: createId(), type: 'circle', center: pt(90, 40), radius: 8 } as CadEntity,
+        ],
+      };
+      doc.entities.push({
+        ...b, id: createId(), type: 'insert', blockName: 'PLATE3', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0,
+      } as CadEntity);
+      return { partSourceKeyCount: 1 };
+    });
+
+    // 4) Part with 1 hole + check broken multiplicity (copy only the hole -> must return null!)
+    checkCase('part-with-hole', (doc) => {
+      const b = makeBaseProps(doc);
+      doc.entities.push(
+        { ...b, id: createId(), type: 'polyline', closed: true, vertices: [pt(0, 0), pt(120, 0), pt(120, 80), pt(0, 80)] } as CadEntity,
+        { ...b, id: createId(), type: 'circle', center: pt(60, 40), radius: 10 } as CadEntity,
+      );
+      return { partSourceKeyCount: 1 };
+    });
+
+    const holeDoc = createBlankDocument('BrokenCopy', 'mm');
+    const hb = makeBaseProps(holeDoc);
+    holeDoc.entities.push(
+      { ...hb, id: createId(), type: 'polyline', closed: true, vertices: [pt(0, 0), pt(120, 0), pt(120, 80), pt(0, 80)] } as CadEntity,
+      { ...hb, id: createId(), type: 'circle', center: pt(60, 40), radius: 10 } as CadEntity,
+    );
+    const holeRes = nestParts2D(holeDoc, holeDoc.entities.map((e) => e.id), {
+      sheetWidth: 400, sheetHeight: 300, spacing: 2, sheetMargin: 5, origin: { x: 500, y: 0 }, timeBudgetMs: 1500,
+    });
+    const placedHole = holeRes.doc.entities.find((e) => e.nestCopy?.role === 'part' && e.type === 'circle')!;
+    const brokenHoleDoc: CadDocument = {
+      ...holeRes.doc,
+      entities: [...holeRes.doc.entities, { ...translateEntity(placedHole, 180, 0), id: createId() }],
+    };
+    expect(nestAgainRequest(brokenHoleDoc, packedCutIds(brokenHoleDoc), 10)).toBeNull();
+  });
+
+  it('Point 3: normal CAM jobs (standard margin, lead-in, G41/G42, largest router bit, mm & in) are NOT falsely blocked', () => {
+    const routerTools = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill');
+    const largest = routerTools.reduce((a, b) => (b.diameterMm > a.diameterMm ? b : a), routerTools[0]);
+    const reports: string[] = [];
+
+    for (const units of ['mm', 'in'] as const) {
+      const defaults = getDefaultCamParamsForUnits(units);
+      const k = units === 'in' ? 1 / 25.4 : 1;
+      const toolDiaOut = units === 'in' ? largest.diameterMm / 25.4 : largest.diameterMm;
+      const tol = units === 'in' ? 0.0005 : 0.01;
+      const doc = createBlankDocument(`Normal_${units}`, units);
+      const b = makeBaseProps(doc);
+      const plate: PolylineEntity = {
+        ...b, id: createId(), type: 'polyline', closed: true,
+        vertices: [pt(0, 0), pt(120 * k, 0), pt(120 * k, 80 * k), pt(0, 80 * k)],
+      };
+      const hole = { ...b, id: createId(), type: 'circle' as const, center: pt(60 * k, 40 * k), radius: 15 * k };
+      doc.entities.push(plate, hole);
+      const res = nestParts2D(doc, [plate.id, hole.id], {
+        sheetWidth: defaults.sheetW,
+        sheetHeight: defaults.sheetH,
+        spacing: defaults.partSpacing,
+        sheetMargin: defaults.partSpacing,
+        quantities: { [plate.id]: 1 },
+        origin: { x: 500 * k, y: 100 * k },
+        timeBudgetMs: 1500,
+      });
+
+      // Mode A: Kerf toolpaths for largest bit + GRBL
+      const ids = packedCutIds(res.doc);
+      const plan = planKerfToolpaths(res.doc, ids, toolDiaOut);
+      const withKerf = applyKerfToolpathPlan(res.doc, plan);
+      const kerfOf = new Map(withKerf.entities.filter((e) => e.camKerf).map((e) => [e.camKerf!.sourceId, e.id]));
+      const kerfCut = ids.map((id) => kerfOf.get(id) ?? id);
+      const depthById = new Map<string, number>();
+      const depths = getContourDepths(withKerf);
+      for (const id of ids) {
+        depthById.set(id, depths.get(id) ?? 0);
+        if (kerfOf.has(id)) depthById.set(kerfOf.get(id)!, depths.get(id) ?? 0);
+      }
+      const splitKerf = splitCutByNestSheet(withKerf, kerfCut);
+      const gKerf = exportDocumentToGcode(sheetLocalCutDoc(withKerf, splitKerf.sheets[0].ids, splitKerf.sheets[0].origin), splitKerf.sheets[0].ids, {
+        cutDepth: defaults.cutDepth, units, toolDiameter: toolDiaOut, postProcessor: 'grbl', cutterComp: 'none', depthById,
+      });
+      const extKerf = cutExtent(simulateGcodeToolpath(gKerf.gcode).segments);
+      const safeKerf = checkCamExportSafety([{
+        sheet: 1, origin: splitKerf.sheets[0].origin, size: splitKerf.sheets[0].size,
+        extent: extKerf, unitScale: 1, cutterRadius: toolDiaOut * 0.5, roundingTol: tol,
+      }]);
+      if (!safeKerf.ok) reports.push(`${units} kerf(${largest.name}): ${JSON.stringify({ margin: defaults.partSpacing, r: toolDiaOut / 2, ext: extKerf, issues: safeKerf.issues })}`);
+
+      // Mode B: G41 and G42 on LinuxCNC with largest bit
+      const splitPlain = splitCutByNestSheet(res.doc, ids);
+      for (const comp of ['G41', 'G42'] as const) {
+        const gComp = exportDocumentToGcode(sheetLocalCutDoc(res.doc, splitPlain.sheets[0].ids, splitPlain.sheets[0].origin), splitPlain.sheets[0].ids, {
+          cutDepth: defaults.cutDepth, units, toolDiameter: toolDiaOut, postProcessor: 'linuxcnc', cutterComp: comp, depthById: getContourDepths(res.doc),
+        });
+        const extComp = cutExtent(simulateGcodeToolpath(gComp.gcode).segments);
+        const safeComp = checkCamExportSafety([{
+          sheet: 1, origin: splitPlain.sheets[0].origin, size: splitPlain.sheets[0].size,
+          extent: extComp, unitScale: 1, cutterRadius: toolDiaOut * 0.5, roundingTol: tol,
+        }]);
+        if (!safeComp.ok) reports.push(`${units} ${comp}(${largest.name}): ${JSON.stringify({ margin: defaults.partSpacing, r: toolDiaOut / 2, ext: extComp, issues: safeComp.issues })}`);
+      }
+    }
+    expect(reports).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ import {
   moveToDefpoints,
   densifyCurvesForCutFile,
   referenceLayerOutlines,
+  selectionIsMarkingOnly,
   isDrillableDiameter,
   planKerfToolpaths,
   simulateGcodeToolpath,
@@ -361,14 +362,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const kerfInfo = getKerfPaths(doc);
     const partOfKerf = new Map<string, string>();
     for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
+    // Marking / engraving entities are included ONLY when the entire selection is marking (never after NEST -> Apply,
+    // crossing-window selection, or Ctrl+A alongside normal cut parts).
+    const allowSelectedMarking = selectionIsMarkingOnly(doc, selectedIds);
     const selParts = new Set<string>();
     const selOpen: string[] = [];
     for (const e of doc.entities) {
       if (!selectedIds.has(e.id)) continue;
       if (depthMap.has(e.id)) selParts.add(e.id);
       else if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
-      else if (isCamPartCandidate(doc, e, true) && camClosedRing(e, doc)) selParts.add(e.id);
-      else if (isOpenPath(e, true)) selOpen.push(e.id);
+      else if (allowSelectedMarking && isCamPartCandidate(doc, e, true) && camClosedRing(e, doc)) selParts.add(e.id);
+      else if (isOpenPath(e, allowSelectedMarking)) selOpen.push(e.id);
     }
     // A selected part always brings its holes along
     const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
