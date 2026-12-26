@@ -9,6 +9,7 @@
 import { bboxFromPoints, dist, Point2D, pointInPolygon, polygonArea } from '@geom/index';
 import { CadDocument, CadEntity, isEntityVisible } from '@core/index';
 import { extractNestableParts, type NestSheetContour } from './nestingEngine';
+import { isKerfToolpath } from './kerfSources';
 
 export type NestRemnantProblem = 'not-found' | 'not-contour' | 'open' | 'self-intersecting' | 'too-small';
 
@@ -124,7 +125,7 @@ function pickedOutline(
 export function resolveNestRemnant(doc: CadDocument, pickedId: string): NestRemnantResolution {
   const ent = doc.entities.find((e) => e.id === pickedId);
   if (!ent || !isEntityVisible(ent, doc)) return fail(pickedId, 'not-found');
-  if (!CONTOUR_TYPES.has(ent.type)) return fail(pickedId, 'not-contour');
+  if (isKerfToolpath(ent) || !CONTOUR_TYPES.has(ent.type)) return fail(pickedId, 'not-contour');
 
   const picked = pickedOutline(doc, ent);
   if ('ok' in picked) return picked;
@@ -204,7 +205,7 @@ export function pickRemnantFromSelection(doc: CadDocument, selectedIds: Iterable
   let firstContour: string | null = null;
   for (const id of selectedIds) {
     const e = byId.get(id);
-    if (!e || !CONTOUR_TYPES.has(e.type)) continue;
+    if (!e || isKerfToolpath(e) || !CONTOUR_TYPES.has(e.type)) continue;
     firstContour ??= id;
     const size = closedContourSize(e);
     if (size > bestSize) {

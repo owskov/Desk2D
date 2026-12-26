@@ -2,6 +2,7 @@ import { COMMAND_CATALOG, resolveCommandName, searchCommands } from '../core/com
 import { documentBBox, type CadDocument } from '@core/index';
 import { startCommand } from '../../engine/commandRunner';
 import { nestParts2D } from '../cam/nestingEngine';
+import { isKerfToolpath } from '../cam/kerfSources';
 import { analyzeSplitParts, buildSplitPartsExportBatch, createDefaultSplitProfile, resolveSplitPartsForExport } from '../export/partSplitter';
 import type { AgentHostIO, AgentToolResult } from './types';
 
@@ -75,6 +76,7 @@ export async function runWorkshopTool(name: string, args: Record<string, unknown
     const doubtful = doubtfulLayers.filter((d) => d.closed > 0).map((d) => d.layer);
     return { doc: apply ? result.doc : undefined, reply: { ok: true, mutated: apply,
       summary: (apply ? 'Added beside original: ' : 'Preview only: ') + placedCount + ' placed on ' + sheetsUsed + ' sheets, ' + unplacedIds.length + ' unplaced, ' + skippedEntities.length + ' skipped.'
+        + (doc.entities.some(isKerfToolpath) ? ' Run KERFCOMP on the packed parts before GCODEOUT.' : '')
         + (doubtful.length ? ' Closed shapes on layer ' + doubtful.join(', ') + ' are cut as holes; if they are engraving, choose Keep as marking in 2D Nesting.' : ''),
       data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers } } };
   }

@@ -10374,6 +10374,7 @@
   "cmd.history::Exported \"{file}\".": "已导出“{file}”。",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST（余料）：已在余料上排布 {count} 个零件（利用率 {pct}%，{unplaced} 个放不下）。按 Ctrl+Z 撤销。",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST（余料）：已在余料上排布 {count} 个零件（利用率 {pct}%）。按 Ctrl+Z 撤销。",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "在运行 GCODEOUT 之前，对已排样的零件运行 KERFCOMP。",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST：已在 {sheets} 张板材上排布 {count} 个零件（利用率 {pct}%）。",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST：已在 {sheets} 张板材上排布 {count} 个零件（利用率 {pct}%，{unplaced} 个未排布）。",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "余料 — {count} 个零件 · 余料利用率 {pct}%",

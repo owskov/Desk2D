@@ -10306,6 +10306,7 @@
   "cmd.history::Exported \"{file}\".": "Eksporterte \"{file}\".",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (restplate): Plasserte {count} del(er) på restplaten — {pct}% brukt, {unplaced} fikk ikke plass. Ctrl+Z angrer.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (restplate): Plasserte {count} del(er) på restplaten — {pct}% brukt. Ctrl+Z angrer.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Kjør KERFCOMP på de plasserte delene før GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: Plasserte {count} del(er) på {sheets} plate(r) ({pct}% brukt).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: Plasserte {count} del(er) på {sheets} plate(r) ({pct}% brukt, {unplaced} ikke plassert).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RESTPLATE — {count} deler · {pct}% av restplaten brukt",
