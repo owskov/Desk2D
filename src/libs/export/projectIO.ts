@@ -38,6 +38,7 @@ export function serializeProject(doc: CadDocument, compact = false, sourceFileNa
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
   };
@@ -73,6 +74,7 @@ export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: strin
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
   });
@@ -1294,8 +1296,9 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const rawUcs = isPlainObject(src.ucs) && isValidPoint(src.ucs.origin) && isFiniteNum(src.ucs.rotation)
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
-  // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
+  // Attribute keys of a repeated field saved by beta.38 or a development build after it (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
+  const backfillRepeatedTags = !(isPlainObject(raw) && raw.attributeKeyFormat === 2);
   return withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
@@ -1338,5 +1341,5 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         })()
       : undefined,
     camera: validCamera,
-  }));
+  }, { backfillRepeatedTags }));
 }

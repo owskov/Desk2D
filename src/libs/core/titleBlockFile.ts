@@ -213,8 +213,10 @@ export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Sheet
     const v = layout[k];
     if (v !== undefined && v !== READER_DEFAULTS[k]) (print as Record<string, unknown>)[k] = v;
   }
-  if (layout.showTitleBlock !== false && filledTitleFields(layout, docName).length === 0 && !Object.keys(print).length) return null;
-  const userTitle = isUserSheetTitle(layout, docName);
+  const userTitle = isStoredUserSheetTitle(layout.title, layout.autoTitle);
+  if (layout.showTitleBlock !== false && !userTitle && filledTitleFields(layout, docName).length === 0 && !Object.keys(print).length) {
+    return null;
+  }
   return {
     showTitleBlock: layout.showTitleBlock !== false,
     title: userTitle ? (layout.title ?? '') : '',

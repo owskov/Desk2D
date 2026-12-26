@@ -1318,7 +1318,11 @@ export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | unde
  * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
  * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
  */
-function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+function upgradeInsertAttributeKeys(
+  ins: InsertEntity,
+  defs: readonly BlockAttributeDef[] | undefined,
+  backfillRepeatedTags = false,
+): InsertEntity {
   const values = ins.attributes;
   if (!values) return ins;
   const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
@@ -1337,44 +1341,68 @@ function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttri
     const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
     return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
   });
-  if (plan.every(p => p.key === p.k)) return ins;
-  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
-  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
-  const next = new Map<string, number>();
-  const renamed = plan.map(p => {
-    if (p.key) return { ...p, key: p.key };
-    let n = (next.get(p.tag) ?? 0) + 1;
-    while (used.has(attributeKey(p.tag, n))) n++;
-    next.set(p.tag, n);
-    const key = attributeKey(p.tag, n);
-    used.add(key);
-    return { ...p, key };
-  });
-  const attributes: Record<string, string> = {};
-  const attributeTags: Record<string, string> = {};
-  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
-  for (const { k, tag, key } of renamed) {
-    attributes[key] = values[k];
-    if (key !== tag) attributeTags[key] = tag;
-    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  let out: InsertEntity = ins;
+  if (!plan.every(p => p.key === p.k)) {
+    // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+    const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+    const next = new Map<string, number>();
+    const renamed = plan.map(p => {
+      if (p.key) return { ...p, key: p.key };
+      let n = (next.get(p.tag) ?? 0) + 1;
+      while (used.has(attributeKey(p.tag, n))) n++;
+      next.set(p.tag, n);
+      const key = attributeKey(p.tag, n);
+      used.add(key);
+      return { ...p, key };
+    });
+    const attributes: Record<string, string> = {};
+    const attributeTags: Record<string, string> = {};
+    const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+    for (const { k, tag, key } of renamed) {
+      attributes[key] = values[k];
+      if (key !== tag) attributeTags[key] = tag;
+      if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+    }
+    for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+    out = { ...ins, attributes };
+    if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+    else delete out.attributeTags;
+    if (ins.attributeOverrides) out.attributeOverrides = overrides;
   }
-  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
-  const out: InsertEntity = { ...ins, attributes };
-  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
-  else delete out.attributeTags;
-  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+
+  // Legacy .f2d saved by beta.38 or older stored one shared value under `def.tag` for repeated non-constant fields.
+  // Backfill field #2+ with that value only when the file predates per-repeat keys and this copy has none of them yet.
+  if (backfillRepeatedTags && !out.exactAttributes && out.attributes) {
+    const cur = out.attributes;
+    const hasNewKeys = Object.keys(cur).some(k => k.includes(ATTRIBUTE_KEY_MARK)) ||
+      (out.attributeTags !== undefined && Object.keys(out.attributeTags).length > 0);
+    if (!hasNewKeys) {
+      let backfilled: Record<string, string> | undefined;
+      for (const { key, def } of attributeDefKeys(defs)) {
+        if (def.constant || key === def.tag) continue;
+        if (!own(cur, key) && own(cur, def.tag)) {
+          (backfilled ??= { ...cur })[key] = cur[def.tag];
+        }
+      }
+      if (backfilled) out = { ...out, attributes: backfilled };
+    }
+  }
   return out;
 }
 
-/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
-export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space, blocks and traces). */
+export function upgradeLegacyAttributeKeys(
+  doc: CadDocument,
+  options?: { backfillRepeatedTags?: boolean },
+): CadDocument {
+  const backfill = Boolean(options?.backfillRepeatedTags);
   let changed = false;
   const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
     let any = false;
     const out = ents.map(e => {
       if (e.type !== 'insert' || !e.attributes) return e;
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs, backfill);
       if (up !== e) any = true;
       return up as T;
     });
@@ -1392,7 +1420,11 @@ export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
       return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
     }),
   ) as CadDocument['blocks'];
-  return changed ? { ...doc, entities, layouts, blocks } : doc;
+  const traces = doc.traces?.map(tr => {
+    const ents = upgrade(tr.entities);
+    return ents !== tr.entities ? { ...tr, entities: ents } : tr;
+  });
+  return changed ? { ...doc, entities, layouts, blocks, ...(traces ? { traces } : {}) } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */

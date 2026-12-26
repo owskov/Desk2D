@@ -92,7 +92,7 @@ import {
   sheetPrintsNothing,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
-import { isUserSheetTitle } from '@core/titleBlockFile';
+import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
@@ -976,7 +976,7 @@ const PlotModal: React.FC<{
       name: autoLayoutNameForPaper(initial.name, initial.paperSize),
       title: resolveSheetTitle(initial, doc.name),
       // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
-      autoTitle: isUserSheetTitle(initial, doc.name) ? initial.autoTitle : resolveSheetTitle(initial, doc.name),
+      autoTitle: isStoredUserSheetTitle(initial.title, initial.autoTitle) ? undefined : resolveSheetTitle(initial, doc.name),
       includeLayers: initial.includeLayers ?? false,
       pdfA: initial.pdfA ?? false,
       tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
@@ -1365,7 +1365,7 @@ const PlotModal: React.FC<{
           </label>
           <label>
             {tr("Drawing Title")}
-            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
+            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value, autoTitle: undefined })} />
           </label>
           <label>
             {tr("Drawing Number")}

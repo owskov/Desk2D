@@ -38,6 +38,7 @@ import {
   computeMLineOutlineSegments,
   createDefaultLayouts,
   constructionLinesOf,
+  insertAttributeSlots,
   constructionLineStarts,
   effectiveTextHeight,
   entityBBox,
@@ -3699,10 +3700,14 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
           }
         }
       } else if (e.type === 'insert') {
-        if (e.attributes) {
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        if (blk) {
+          for (const slot of insertAttributeSlots(e, blk)) {
+            if (slot.shown) texts.push(slot.value);
+          }
+        } else if (e.attributes) {
           for (const val of Object.values(e.attributes)) texts.push(val);
         }
-        const blk = doc.blocks[e.blockName];
         if (blk && !visitedBlocks.has(blk.name)) {
           visitedBlocks.add(blk.name);
           collectEntities(blk.entities);
