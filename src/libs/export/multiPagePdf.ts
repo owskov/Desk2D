@@ -2173,7 +2173,10 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
           // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
-          const spColor = sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
+          // A `\C256;` / `\C0;` run prints like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+          const spColor = sp.colorBy
+            ? resolvePlotInlineTextColor(entity, doc, ctx, sp, parentColor, parentIsColor7)
+            : sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
