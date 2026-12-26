@@ -81,6 +81,9 @@ export default {
         assert.equal((await row.locator('.preflight-badge').innerText()).trim(), '5');
         assert.match(await row.innerText(), /5 sketch dimensions only show on screen and are left out of PDF, DXF and DWG/);
         assert.doesNotMatch(await page.getByTestId('preflight-summary').innerText(), /ready|passed/i, 'The check still says the drawing is ready');
+        // The long label wraps inside its button; it must not run out of it.
+        const fits = await page.getByTestId('preflight-fix-unexportedSketchDims').evaluate((b) => b.scrollHeight <= b.clientHeight + 1 && b.scrollWidth <= b.clientWidth + 1);
+        assert.ok(fits, 'The text of »Show sketch dimensions as dimensions« runs out of its button');
         await page.getByTestId('preflight-fix-unexportedSketchDims').click();
         await waitRaf(page);
         const made = await dims();

@@ -12077,6 +12077,8 @@ body {
 .preflight-badge { min-width: 22px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--bg-panel-alt); }
 .preflight-list li.has-issue .preflight-badge { background: #f59e0b; color: #1b1f24; }
 .preflight-text { color: var(--text-muted); font-size: 12px; margin: 3px 0 4px; }
+/* A long fix label (»Show sketch dimensions as dimensions«) wraps inside its button instead of running out of it. */
+.preflight-list li .mini-row .mini-btn { height: auto; min-height: 20px; padding: 2px 7px; line-height: 1.25; white-space: normal; }
 @media (max-width: 720px) {
   .compare-results-panel { top: auto; bottom: 12px; right: 12px; max-height: 45%; }
 }
