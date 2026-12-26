@@ -530,3 +530,88 @@ export function detectStraightSlit(input: readonly Point2D[], maxWidthMm: number
   const at = (u: number): Point2D => ({ x: ox + u * ux - midV * uy, y: oy + u * uy + midV * ux });
   return { a: at(midU - half), b: at(midU + half), widthMm: width, lengthMm: length };
 }
+
+/**
+ * Ends closer than this (mm) touch: rounding drift of an import, not a gap. Laser-Heal's gap rule turned off still
+ * joins ends this close, and only ends farther apart count as a gap the rule closed (council R4, bank-f-002-05).
+ */
+export const LASER_JOIN_CONTACT_MM = 0.01;
+
+/** A gap between the free ends of two different paths. */
+export interface HealEndGap {
+  mid: Point2D;
+  /** Distance between the two ends (mm). */
+  d: number;
+}
+
+/**
+ * Gaps between the free ends of different open paths, before joining: two ends that are each other's nearest end,
+ * more than `contactMm` and at most `maxGapMm` apart. An end with another end in contact is a junction, not free; an
+ * end whose nearest end is its own path's other end is left to the near-closed (micro-gap) check.
+ */
+export function findEndGaps(ends: readonly { p: Point2D; owner: number }[], contactMm: number, maxGapMm: number): HealEndGap[] {
+  if (ends.length < 2 || !(maxGapMm > contactMm)) return [];
+  const cell = maxGapMm;
+  const grid = new Map<string, number[]>();
+  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  ends.forEach((e, i) => {
+    const k = key(e.p.x, e.p.y);
+    const list = grid.get(k);
+    if (list) list.push(i);
+    else grid.set(k, [i]);
+  });
+  const nearest = new Int32Array(ends.length).fill(-1);
+  const nearestD = new Float64Array(ends.length).fill(Infinity);
+  const inContact = new Uint8Array(ends.length);
+  ends.forEach((e, i) => {
+    const cx = Math.floor(e.p.x / cell);
+    const cy = Math.floor(e.p.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const j of grid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (j === i) continue;
+          const d = Math.hypot(ends[j].p.x - e.p.x, ends[j].p.y - e.p.y);
+          if (d <= contactMm) inContact[i] = 1;
+          if (d < nearestD[i]) {
+            nearestD[i] = d;
+            nearest[i] = j;
+          }
+        }
+      }
+    }
+  });
+  const out: HealEndGap[] = [];
+  for (let i = 0; i < ends.length; i++) {
+    const j = nearest[i];
+    if (j <= i || nearest[j] !== i || inContact[i] || inContact[j] || ends[i].owner === ends[j].owner) continue;
+    const d = nearestD[i];
+    if (d <= contactMm || d > maxGapMm) continue;
+    out.push({ mid: { x: (ends[i].p.x + ends[j].p.x) / 2, y: (ends[i].p.y + ends[j].p.y) / 2 }, d });
+  }
+  return out;
+}
+
+/** The gaps that are closed in the output: no open end of any output path is left at the gap. */
+export function closedEndGaps(gaps: readonly HealEndGap[], openEndsAfter: readonly Point2D[], contactMm: number): HealEndGap[] {
+  if (gaps.length === 0) return [];
+  const reach = Math.max(...gaps.map((g) => g.d / 2 + contactMm));
+  const grid = new Map<string, Point2D[]>();
+  const key = (x: number, y: number) => `${Math.floor(x / reach)},${Math.floor(y / reach)}`;
+  for (const p of openEndsAfter) {
+    const k = key(p.x, p.y);
+    const list = grid.get(k);
+    if (list) list.push(p);
+    else grid.set(k, [p]);
+  }
+  return gaps.filter((g) => {
+    const r = g.d / 2 + contactMm;
+    const cx = Math.floor(g.mid.x / reach);
+    const cy = Math.floor(g.mid.y / reach);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const p of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (Math.hypot(p.x - g.mid.x, p.y - g.mid.y) <= r) return false;
+      }
+    }
+    return true;
+  });
+}

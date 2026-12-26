@@ -1388,7 +1388,9 @@ export default {
           await page.locator('[data-testid="ailaser-heal-on-dust"]').click();
           await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-heal-row-dust"]')?.getAttribute('data-on') === '0', null, { timeout: 4000 });
           await waitHealReady();
-          assert(/skipped/.test(await page.locator('[data-testid="ailaser-heal-found-dust"]').innerText()), 'Ticked-off rule with findings must say "skipped"');
+          // The label follows the re-run plan, which may land a moment after the tick: wait for it, don't sample once.
+          await page.waitForFunction(() => /skipped/.test(document.querySelector('[data-testid="ailaser-heal-found-dust"]')?.textContent || ''), null, { timeout: 6000 })
+            .catch(async () => { throw new Error(`Ticked-off rule with findings must say "skipped" → ${await page.locator('[data-testid="ailaser-heal-found-dust"]').innerText()}`); });
           assert((await healCount('dust')) === 3, 'Findings stay visible when a rule is off');
 
           // 1-click Apply plan → studio closes, result is visible, one Undo step.

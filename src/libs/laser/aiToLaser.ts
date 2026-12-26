@@ -57,8 +57,12 @@ import {
   LASER_HEAL_SHARP_CORNER_DEG,
   type HealDustItem,
   closedDustRings,
+  closedEndGaps,
   createParityIndex,
+  findEndGaps,
   insideByParity,
+  LASER_JOIN_CONTACT_MM,
+  type HealEndGap,
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 import { sheetThicknessMm } from './cutPathCheck';
@@ -330,7 +334,7 @@ export interface AiLaserStats {
   openCutsAfter: number;
   joinedSegments: number;
   microGapsClosed: number;
-  /** Places where the ends of loose paths were apart (more than exact contact) and were joined anyway. */
+  /** Laser-Heal: gaps between the ends of two loose paths (more than contact apart) that the run closed. 0 in Core. */
   gapsJoined: number;
   openRoutedToScore: number;
   openRoutedToEngrave: number;
@@ -399,6 +403,8 @@ export type AiLaserChangeSub =
   | 'duplicate'
   | 'ignored'
   | 'gap'
+  /** Laser-Heal: a gap between the ends of two loose paths, closed when they were joined. */
+  | 'gap-join'
   | 'join'
   | 'open-in-score'
   | 'open-out-score'
@@ -2460,6 +2466,9 @@ function joinOpenEntities(
   tolMm: number,
   curveTolMm: number,
   closeMicroGapMm = 0,
+  /** Tolerance for telling duplicate / collinear retraces apart (default `tolMm`). Laser-Heal keeps the usual join
+   * distance here when its gap rule narrows `tolMm`, so the duplicates rule acts the same either way. */
+  shapeTolMm?: number,
 ): {
   joined: Array<{ entity: CadEntity; sourceLayer: string }>;
   joinedCount: number;
@@ -2467,18 +2476,16 @@ function joinOpenEntities(
   joinedSegKinds: Map<string, JoinSegKind[]>;
   /** Output ids that really join 2+ original entities (provenance for the "Show changes" join spots). */
   joinedOutIds: Set<string>;
-  /** Ends that were apart (Tier 2, beyond exact contact) and were snapped together. */
-  gapJoins: number;
 } {
   const curvedSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
   const joinedOutIds = new Set<string>();
+  const shapeTol = shapeTolMm ?? tolMm;
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds, gapJoins: 0 };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds };
   }
 
   let used = new Uint8Array(items.length);
-  let gapJoins = 0;
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   const origIdByEntId = new Map<string, string>();
   const origGeoKey = new Map<string, string>();
@@ -2626,7 +2633,7 @@ function joinOpenEntities(
       } else if (dot > -0.9999) {
         return false;
       }
-      const colTol = exactVtx ? 1e-3 : Math.min(tolMm * 0.5, 0.02);
+      const colTol = exactVtx ? 1e-3 : Math.min(shapeTol * 0.5, 0.02);
       const midNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
       const midPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
       return (
@@ -2636,7 +2643,7 @@ function joinOpenEntities(
           (pointToSegDist(prevA, nextA, nextB).d <= colTol || pointToSegDist(nextB, prevA, prevB).d <= colTol))
       );
     }
-    const arcDupTol = Math.min(tolMm, 0.05);
+    const arcDupTol = Math.min(shapeTol, 0.05);
     if (dist(nextB, prevA) <= arcDupTol && dist(segMidpoint(prevA, prevB), segMidpoint(nextA, nextB)) <= arcDupTol) {
       return true;
     }
@@ -2751,8 +2758,8 @@ function joinOpenEntities(
   // identical / collinear duplicates (distinguishes duplicate straight/curved edges from distinct parallel edges
   // like 2-arc almonds, narrow slots, or 2-polyline diamonds!).
   const areParallelDuplicateEdges = (idxA: number, idxB: number): boolean => {
-    const dupTol = Math.min(tolMm, 0.05);
-    const colTol = Math.min(tolMm * 0.5, 0.02);
+    const dupTol = Math.min(shapeTol, 0.05);
+    const colTol = Math.min(shapeTol * 0.5, 0.02);
     const va = getOpenVerts(idxA);
     const vb = getOpenVerts(idxB);
     if (va.length === 2 && vb.length === 2) {
@@ -2763,8 +2770,8 @@ function joinOpenEntities(
         const mB = segMidpoint(vb[0], vb[1]);
         return pointToSegDist(mA, vb[0], vb[1]).d <= colTol && pointToSegDist(mB, va[0], va[1]).d <= colTol;
       }
-      const fwd = dist(va[0], vb[0]) <= tolMm && dist(va[1], vb[1]) <= tolMm;
-      const rev = dist(va[0], vb[1]) <= tolMm && dist(va[1], vb[0]) <= tolMm;
+      const fwd = dist(va[0], vb[0]) <= shapeTol && dist(va[1], vb[1]) <= shapeTol;
+      const rev = dist(va[0], vb[1]) <= shapeTol && dist(va[1], vb[0]) <= shapeTol;
       if (!fwd && !rev) return false;
       const mA = segMidpoint(va[0], va[1]);
       const vbOrient = fwd ? vb : reversePolylineVertices(vb);
@@ -3334,8 +3341,8 @@ function joinOpenEntities(
               const rb = findPhysRep(b);
               if (ra === rb) continue;
               const epB = endpoints[b]!;
-              const fwd = dist(epA.start, epB.start) <= tolMm && dist(epA.end, epB.end) <= tolMm;
-              const rev = dist(epA.start, epB.end) <= tolMm && dist(epA.end, epB.start) <= tolMm;
+              const fwd = dist(epA.start, epB.start) <= shapeTol && dist(epA.end, epB.end) <= shapeTol;
+              const rev = dist(epA.start, epB.end) <= shapeTol && dist(epA.end, epB.start) <= shapeTol;
               if (!fwd && !rev) continue;
               if (!areParallelDuplicateEdges(a, b)) continue;
               const mA = physGroupMembers.get(ra)!;
@@ -4011,7 +4018,6 @@ function joinOpenEntities(
       }
       for (let c = 0; c < clusterPts.length; c++) {
         if (parent[c] === c && clusterMembers[c].length > 1) {
-          gapJoins++;
           if (exactAnchor[c]) {
             clusterSnapPt[c] = exactAnchor[c];
           } else {
@@ -4897,7 +4903,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds, gapJoins };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -6610,6 +6616,11 @@ function prepareAiForLaserPass(
   const simplifiedEntities = new Set<CadEntity>();
   /** Ids of loops the engine made itself (stencil-bridged outlines): re-fitting them is not a source finding. */
   const engineMadeIds = new Set<string>();
+  // Laser-Heal: per bridge loop, the straight-line parts it was built from (hole and islands), so the smooth rule
+  // counts an over-detailed part once, whatever else is in its group and however many loops it became (council R4).
+  const vertexKey = (p: Point2D) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+  const bridgeLoopSources = new Map<string, { parts: Set<string>[]; counted: Set<number> }>();
+  let healSmoothedParts = 0;
   const changeList: AiLaserChange[] = [];
   const changeCounts: Record<AiLaserChangeKind, number> = {
     removed: 0,
@@ -6872,12 +6883,23 @@ function prepareAiForLaserPass(
   let joinedSegments = 0;
   const curvedSourceIds = new Set<string>();
   let joinedSegKinds = new Map<string, JoinSegKind[]>();
-  // Laser-Heal may narrow the join distance (its gap rule off = exact contact only); Core uses joinToleranceMm.
+  // Laser-Heal may narrow the join distance (its gap rule off = ends in contact only); Core uses joinToleranceMm.
   const joinTol = options.joinGapMm ?? options.joinToleranceMm;
-  let gapsJoined = 0;
+  // Laser-Heal only: gaps between the free ends of different paths, measured before joining; after the run, the ones
+  // no longer open are the gaps the rule closed (counted and located, whichever stage closed them).
+  const healEndGaps: HealEndGap[] =
+    options.laserHeal && cutOpen.length > 1
+      ? findEndGaps(
+          cutOpen.flatMap((c, owner) => {
+            const ep = entityEndpoints(c.entity);
+            return ep ? [{ p: ep.start, owner }, { p: ep.end, owner }] : [];
+          }),
+          LASER_JOIN_CONTACT_MM,
+          Math.max(joinTol, options.closeMicroGapMm),
+        )
+      : [];
   if (cutOpen.length > 1 && joinTol > 0) {
-    const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm);
-    gapsJoined = jRes.gapJoins;
+    const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
     joinedSegments = jRes.joinedCount;
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
@@ -7151,6 +7173,7 @@ function prepareAiForLaserPass(
 
   // Auto-close micro-gaps on near-closed open paths (rejecting zero-area back-and-forth hairpins!)
   let microGapsClosed = 0;
+  const microGapSpots: Point2D[] = [];
   if (options.closeMicroGapMm > 0 && cutOpen.length > 0) {
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutOpen) {
@@ -7171,6 +7194,7 @@ function prepareAiForLaserPass(
         const closedFrom = cutClosed.length;
         const gapAt = ep ? { x: (ep.start.x + ep.end.x) / 2, y: (ep.start.y + ep.end.y) / 2 } : undefined;
         const gapBox = ep && gapAt ? pointBox(gapAt, Math.max(gap, 0.25) * 2) : undefined;
+        if (gapAt) microGapSpots.push(gapAt);
         const e = item.entity;
         retireTag(e);
         if (e.type === 'polyline') {
@@ -7895,6 +7919,12 @@ function prepareAiForLaserPass(
             bridgedLoops = bridgedLoops
               .filter((loop) => isValidBooleanLoop(loop, bridgeCurved))
               .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
+            const straightParts = options.laserHeal
+              ? [hole.entity, ...islandIdxs.map((iIdx) => hierarchy[iIdx].entity)]
+                  .filter((e): e is PolylineEntity => e.type === 'polyline' && e.vertices.length >= 4 && !entityHasCurvedSource(e))
+                  .map((e) => new Set(e.vertices.map(vertexKey)))
+              : [];
+            const loopGroup = straightParts.length > 0 ? { parts: straightParts, counted: new Set<number>() } : null;
             if (bridgedLoops.length > 0) {
               // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.
@@ -8097,6 +8127,7 @@ function prepareAiForLaserPass(
                 const newId = createId();
                 engineMadeIds.add(newId);
                 if (bridgeCurved) curvedSourceIds.add(newId);
+                if (loopGroup) bridgeLoopSources.set(newId, loopGroup);
                 const bridgedEnt: CadEntity = {
                   id: newId,
                   type: 'polyline',
@@ -8135,10 +8166,25 @@ function prepareAiForLaserPass(
   const markSmoothed = (src: CadEntity, r: { entity: CadEntity; arcsFitted: number }, out: CadEntity) => {
     if (r.arcsFitted <= 0) return;
     smoothedEntities.add(out);
-    // Converting an exact curve (circle, Bézier) to arcs is format work, not a repair — also when it became a bridge
-    // loop. A bridge loop made only from straight lines is over-detailed like its source (user test bank-f-002-05).
-    const exactCurveBridgeLoop = engineMadeIds.has(src.id) && curvedSourceIds.has(src.id);
-    if (!exactCurveBridgeLoop && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
+    // Converting an exact curve (circle, Bézier) or an engine-made bridge loop to arcs is format work, not a repair.
+    // Laser-Heal: a straight-line part inside a bridge loop whose nodes the fit removes is over-detailed (user test
+    // bank-f-002-05): counted once per part, also when the loop holds an exact circle or the part became two loops.
+    const group = bridgeLoopSources.get(src.id);
+    if (group && src.type === 'polyline') {
+      const inKeys = new Set(src.vertices.map(vertexKey));
+      const outKeys = r.entity.type === 'polyline' ? new Set(r.entity.vertices.map(vertexKey)) : new Set<string>();
+      group.parts.forEach((part, k) => {
+        if (group.counted.has(k)) return;
+        let removed = 0;
+        for (const key of part) if (inKeys.has(key) && !outKeys.has(key) && ++removed >= 3) break;
+        if (removed < 3) return;
+        group.counted.add(k);
+        healSmoothedParts++;
+        simplifiedEntities.add(out);
+      });
+      return;
+    }
+    if (!engineMadeIds.has(src.id) && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
   };
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
@@ -8393,6 +8439,23 @@ function prepareAiForLaserPass(
   const cutEntities: CadEntity[] = [...orderedCutClosed, ...optCutOpen];
   const allEntities: CadEntity[] = [...optEngrave, ...optScore, ...cutEntities];
 
+  // Laser-Heal: gaps between loose ends that the run closed. One a near-closed path closed is already counted and
+  // marked as a micro-gap; the others get their own spot, so the plan can zoom to every gap it counts.
+  let gapsJoined = 0;
+  if (healEndGaps.length > 0) {
+    const openEndsAfter: Point2D[] = [];
+    for (const e of allEntities) {
+      if (isEntityClosed(e)) continue;
+      const ep = entityEndpoints(e);
+      if (ep) openEndsAfter.push(ep.start, ep.end);
+    }
+    for (const g of closedEndGaps(healEndGaps, openEndsAfter, LASER_JOIN_CONTACT_MM)) {
+      if (microGapSpots.some((m) => dist(m, g.mid) <= g.d / 2 + LASER_JOIN_CONTACT_MM)) continue;
+      gapsJoined++;
+      pushChange({ kind: 'closed', sub: 'gap-join', at: g.mid, bbox: pointBox(g.mid, Math.max(g.d, 0.25) * 2) });
+    }
+  }
+
   // Build After preview & vertex count
   const afterPreview: AiLaserPreviewPath[] = [];
   const afterOpenEnds: Point2D[] = [];
@@ -8417,7 +8480,8 @@ function prepareAiForLaserPass(
     if (smooth) {
       const box = entBox();
       const simplified = simplifiedEntities.has(e);
-      if (simplified) curvesSimplified++;
+      // Bridge loops are counted per straight part (healSmoothedParts), not per loop.
+      if (simplified && !engineMadeIds.has(e.id)) curvesSimplified++;
       if (box) pushChange({ kind: 'smoothed', sub: simplified ? 'simplified' : 'arcs', at: bboxCenter(box), bbox: box });
       else changeCounts.smoothed++;
     }
@@ -8715,7 +8779,7 @@ function prepareAiForLaserPass(
     notchesRemoved,
     cornersBlunted,
     slitsToScore,
-    curvesSimplified,
+    curvesSimplified: curvesSimplified + healSmoothedParts,
     smallHolesCount,
     smallHoleSizesMm: [...smallHoleSizes].sort((a, b) => a - b),
     holeLimitMm: Math.round(holeLimitMm * 1000) / 1000,

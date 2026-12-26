@@ -522,7 +522,17 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
     const res = prepareAiForLaser(docWith([plate(), rect(20, 10, 60, 40), poly(ring, true)]), all);
     expect(res.stats.islandsBridged).toBe(1);
     expect(res.stats.arcsFitted).toBeGreaterThan(0);
-    expect(laserHealFindings(res).smooth).toBeGreaterThanOrEqual(1);
+    // One part, counted once — even when its bridges split it into more than one loop (council R4).
+    expect(laserHealFindings(res).smooth).toBe(1);
+  });
+
+  it('smooth: a dense straight-line part inside a round opening counts too; the exact circle does not (council R4)', () => {
+    const ring: Array<[number, number]> = [];
+    for (let i = 0; i < 120; i++) ring.push([50 + 12 * Math.cos((2 * Math.PI * i) / 120), 30 + 8 * Math.sin((2 * Math.PI * i) / 120)]);
+    const res = prepareAiForLaser(docWith([plate(), circle(50, 30, 25), poly(ring, true)]), all);
+    expect(res.stats.islandsBridged).toBe(1);
+    expect(laserHealFindings(res).smooth).toBe(1);
+    // Exact circles alone (coaster) stay at zero — see the smooth test above.
   });
 
   it('gaps: a corner gap that joining loose lines closes is a finding, and unticking the rule leaves it open', () => {
@@ -541,6 +551,37 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
     expect(prepareAiForLaser(exact, applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false))).stats.cutCount).toBe(1);
     // Core (no plan) joins the gap exactly as before.
     expect(prepareAiForLaser(loose(), getAiLaserPreset('auto')).stats.cutCount).toBe(1);
+    // The plan can zoom to it: a located gap spot at the corner (council R4).
+    const spots = found.preview.changes.filter((c) => c.kind === 'closed' && c.sub === 'gap-join');
+    expect(spots).toHaveLength(1);
+    expect(Math.hypot(spots[0].at.x, spots[0].at.y - 0.025)).toBeLessThan(0.01);
+  });
+
+  it('gaps: ends only rounding drift apart still join with the rule off, and are no finding (council R4)', () => {
+    for (const drift of [0.0002, 0.0005, 0.003]) {
+      const doc = docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, drift)]);
+      expect(laserHealFindings(prepareAiForLaser(doc, all)).gaps).toBe(0);
+      const off = prepareAiForLaser(doc, applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
+      expect(off.stats.cutCount).toBe(1);
+    }
+  });
+
+  it('gaps: two loose lines meeting across a gap are joined and counted, not left out (council R4)', () => {
+    const corner = () => docWith([line(0, 0, 50, 0), line(50, 0.05, 50, 30)]);
+    const on = prepareAiForLaser(corner(), applyLaserHealPlan(getAiLaserPreset('auto'), plan));
+    expect(laserHealFindings(prepareAiForLaser(corner(), all)).gaps).toBe(1);
+    expect(on.allEntities.filter((e) => !('closed' in e) || !e.closed)).toHaveLength(1);
+    const off = prepareAiForLaser(corner(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
+    expect(off.allEntities).toHaveLength(2);
+  });
+
+  it('the duplicates rule acts the same whether the gap rule is on or off (council R4)', () => {
+    // A plate of loose lines plus a second copy of one edge lying 0.02 mm beside it.
+    const doc = () => docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0), line(0, 0.02, 120, 0.02)]);
+    const on = prepareAiForLaser(doc(), applyLaserHealPlan(getAiLaserPreset('auto'), plan));
+    const off = prepareAiForLaser(doc(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
+    expect(laserHealRepaired(off).duplicates).toBe(laserHealRepaired(on).duplicates);
+    expect(off.stats.cutCount).toBe(on.stats.cutCount);
   });
 });
 

@@ -1238,7 +1238,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       case 'gaps':
         return {
           label: tr("Close small gaps up to"),
-          title: tr("Closes an almost closed CUT contour when the gap between its own ends is at most the value."),
+          title: trFmt("Closes an almost closed CUT contour when the gap between its own ends is at most the value, and joins loose ends of two paths up to {v0} mm apart (never more than the value). Off: only ends that touch are joined.", { v0: fmtMm(options.joinToleranceMm) }, uiLang),
         };
       case 'microHoles':
         return {
@@ -1525,7 +1525,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan, da, focus, uiLang, decSep, rangeNote],
+    [plan, da, focus, uiLang, decSep, rangeNote, options.joinToleranceMm],
   );
 
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(

@@ -510,7 +510,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           n.delete(id);
           return n;
         });
-        setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the plan again.") });
+        setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the result again.") });
       } else if (rec.after !== undefined && tok === rec.after && !applied.has(id)) {
         // Redone: it is in the drawing again — and the "Undone" banner no longer applies.
         // Read the refs now, not inside the updater (React runs it later).

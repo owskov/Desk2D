@@ -10,7 +10,7 @@
  * Laser-Heal stages in the engine (dust, micro-holes, notches/sharp corners, thin slits → SCORE).
  */
 import type { AiLaserChangeKind, AiLaserChangeSub, AiLaserOptions, AiLaserResult } from './aiToLaser';
-import { LASER_HEAL_SHARP_CORNER_DEG } from './laserHealGeometry';
+import { LASER_HEAL_SHARP_CORNER_DEG, LASER_JOIN_CONTACT_MM } from './laserHealGeometry';
 
 export const LASER_HEAL_RULE_IDS = ['dust', 'gaps', 'microHoles', 'duplicates', 'corners', 'smooth', 'slits', 'bridges'] as const;
 export type LaserHealRuleId = (typeof LASER_HEAL_RULE_IDS)[number];
@@ -137,8 +137,8 @@ export function applyLaserHealPlan(base: AiLaserOptions, plan: LaserHealPlan, al
     laserHeal: true,
     healDustMm: on('dust') ? v.dust : 0,
     closeMicroGapMm: on('gaps') ? v.gaps : 0,
-    // Loose ends join within the usual distance, never beyond the rule's value; with the rule off only on contact.
-    joinGapMm: on('gaps') ? Math.min(base.joinToleranceMm, v.gaps) : 1e-4,
+    // Loose ends join within the usual distance, never beyond the rule's value; with the rule off only when they touch.
+    joinGapMm: on('gaps') ? Math.min(base.joinToleranceMm, v.gaps) : LASER_JOIN_CONTACT_MM,
     healMicroHoleMm: on('microHoles') ? v.microHoles : 0,
     removeDuplicates: on('duplicates'),
     mergeOverlappingCuts: on('duplicates') ? (base.mergeOverlappingCuts === 'off' ? 'all-cut' : base.mergeOverlappingCuts) : 'off',
@@ -201,7 +201,7 @@ export function laserHealRepaired(res: AiLaserResult): Record<LaserHealRuleId, n
 /** The "Show changes" spots that belong to a rule (to zoom from the plan). */
 export const LASER_HEAL_RULE_SPOTS: Record<LaserHealRuleId, { kind: AiLaserChangeKind; subs: AiLaserChangeSub[] }[]> = {
   dust: [{ kind: 'removed', subs: ['dust'] }],
-  gaps: [{ kind: 'closed', subs: ['gap'] }],
+  gaps: [{ kind: 'closed', subs: ['gap', 'gap-join'] }],
   microHoles: [{ kind: 'removed', subs: ['micro-hole'] }],
   duplicates: [
     { kind: 'removed', subs: ['duplicate'] },
