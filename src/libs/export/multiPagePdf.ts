@@ -3216,8 +3216,8 @@ function deterministicHexIdFromPages(title: string, pages: readonly RenderedPdfP
   return `${a}${b}${((h1 ^ h2) >>> 0).toString(16).padStart(8, '0')}${((h1 + h2) >>> 0).toString(16).padStart(8, '0')}`.toUpperCase();
 }
 
-function encodePdfOcgName(name: string): string {
-  // Use UTF-16BE hex string for non-ASCII layer names so Danish/international characters display accurately
+function encodePdfNameString(name: string): string {
+  // Use UTF-16BE hex string for non-ASCII layer and bookmark names so Danish/international characters display accurately
   let hasNonAscii = false;
   for (let i = 0; i < name.length; i++) {
     if (name.charCodeAt(i) > 0x7e || name.charCodeAt(i) < 0x20) {
@@ -3228,7 +3228,7 @@ function encodePdfOcgName(name: string): string {
   if (hasNonAscii) {
     return `<FEFF${encodePdfUtf16BeHex(name)}>`;
   }
-  return `(${pdfEscapeWinAnsi(name) || 'Layer'})`;
+  return `(${pdfEscapeWinAnsi(name)})`;
 }
 
 export interface RenderedPdfPage {
@@ -3242,6 +3242,7 @@ function assemblePdfBinary(
   imageRegistry: PdfImageRegistry,
   ocgEntries: readonly OcgLayerEntry[],
   options: PdfExportOptions,
+  sheetNames?: readonly string[],
 ): Uint8Array {
   const includeLayers = Boolean(options.includeLayers && ocgEntries.length > 0);
   const pdfA = Boolean(options.pdfA);
@@ -3336,7 +3337,7 @@ function assemblePdfBinary(
   if (includeLayers) {
     for (const ocg of ocgEntries) {
       const ocgNum = pdfObjects.length + 1;
-      const nameToken = encodePdfOcgName(ocg.name || ocg.key);
+      const nameToken = encodePdfNameString(ocg.name || ocg.key || 'Layer');
       pdfObjects.push(asciiBytes(`<< /Type /OCG /Name ${nameToken} >>`));
       const ref = `${ocgNum} 0 R`;
       ocgPropEntries.push(`/${ocg.key} ${ref}`);
@@ -3404,6 +3405,21 @@ function assemblePdfBinary(
   }
 
   const catalogParts = ['/Type /Catalog', '/Pages 2 0 R'];
+  // One flat outline in printed order. A copied sheet can have the same title as its source.
+  if (sheetNames?.length) {
+    const root = pdfObjects.length + 1;
+    const count = sheetNames.length;
+    catalogParts.push(`/Outlines ${root} 0 R`);
+    pdfObjects.push(asciiBytes(`<< /Type /Outlines /First ${root + 1} 0 R /Last ${root + count} 0 R /Count ${count} >>`));
+    sheetNames.forEach((name, i) => {
+      const item = root + 1 + i;
+      const prev = i > 0 ? ` /Prev ${item - 1} 0 R` : '';
+      const next = i + 1 < count ? ` /Next ${item + 1} 0 R` : '';
+      pdfObjects.push(asciiBytes(
+        `<< /Title ${encodePdfNameString(name)} /Parent ${root} 0 R${prev}${next} /Dest [${pageObjNums[i]} 0 R /Fit] >>`,
+      ));
+    });
+  }
   if (includeLayers) {
     const onPart = ocgOnRefs.length > 0 ? ` /ON [${ocgOnRefs.join(' ')}]` : '';
     const offPart = ocgOffRefs.length > 0 ? ` /OFF [${ocgOffRefs.join(' ')}]` : '';
@@ -3502,7 +3518,7 @@ function exportMultiLayoutPdfPages(
     includeLayers,
     pdfA,
     title: options?.title ?? doc.name,
-  });
+  }, layouts.map((layout) => layout.name));
 }
 
 /**
@@ -3533,7 +3549,7 @@ function exportMultiDocumentPdfPages(
     includeLayers,
     pdfA,
     title: options?.title ?? 'Desk2D Sheet Set',
-  });
+  }, sheets.map((sheet) => sheet.layout.name));
 }
 
 // ============================================================================

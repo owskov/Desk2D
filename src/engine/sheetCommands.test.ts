@@ -447,14 +447,14 @@ describe('RAPPORT 2.5 + 2.9 — Sheet Set & Publish never invent sheets or "UNTI
     expect(set.projectNumber).toBe('');
   });
 
-  it('a renamed sheet keeps its own name as title; untouched auto-sheets are skipped', () => {
+  it('a renamed sheet keeps the drawing title; untouched auto-sheets are skipped', () => {
     const d = createBlankDocument('Anneks', 'mm');
     d.layouts[0] = { ...d.layouts[0], name: 'A3 Oversigt' };
-    expect(resolveSheetTitle(d.layouts[0], 'Anneks.dxf')).toBe('A3 Oversigt');
+    expect(resolveSheetTitle(d.layouts[0], 'Anneks.dxf')).toBe('Anneks');
     expect(defaultPublishLayouts(d.layouts).map((l) => l.name)).toEqual(['A3 Oversigt']);
     const set = createSheetSetProject('Anneks');
     addDocumentToSheetSet(set, 'Anneks.f2d', d);
-    expect(set.sheets.map((s) => s.sheetTitle)).toEqual(['A3 Oversigt']);
+    expect(set.sheets.map((s) => [s.layoutName, s.sheetTitle])).toEqual([['A3 Oversigt', 'Anneks']]);
   });
 
   it('re-syncs the current drawing so edits after opening the studio are published', () => {
