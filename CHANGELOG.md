@@ -373,6 +373,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Copied fillets and locked layers in FILLETRAD and RESTORECORNER.** Copying a fillet or chamfer (COPY, MIRROR, ROTATE/SCALE Copy, ARRAY, Clipboard, blocks, exploded blocks, and AI copy) now links the copy's remembered corner to the copy's own lines, or clears the memory when its lines were not copied (including OFFSET). In drawings saved earlier with stale corner links, FILLETRAD and RESTORECORNER leave the drawing unchanged and explain how to round the corner again with FILLET. Both commands now refuse corners whose arc or lines lie on a locked layer with the same unlock notice as FILLET, and FILLETRAD keeps the arc on its own layer.
 - **CI and release smoke checks no longer count as users.** GitHub workflow steps that launch Desk2D or run launcher and browser checks now set `DESK2D_NO_TELEMETRY=1`, guarded by a static workflow check in `npm run release:check`; real user builds and reporting are unchanged.
 - The nesting and constraint tests now wait for the command history to show the result of an edit.
+- Copying objects (COPY, ROTATE/SCALE with Copy, ARRAY, MIRROR keeping originals, Clipboard across tabs, and AI copy) now brings along internal constraints, wire connections, and wall openings with their own links, adapting constraints when rotated, scaled, or mirrored and leaving originals unchanged.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
