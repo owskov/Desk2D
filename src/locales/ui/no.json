@@ -11041,5 +11041,10 @@
   "Originals": "Originaler",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Følger originalene sine: rediger dem, og flytt eller slett hele visningen fritt.",
   "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: Dette er en del av en koblet iso-visning — velg Bryt kobling (Koblet iso-visning) for å gjøre den om til vanlige linjer.",
-  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "På en koblet iso-visning: viser den tegnede (projiserte) lengden, ikke delens sanne lengde."
+  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "På en koblet iso-visning: viser den tegnede (projiserte) lengden, ikke delens sanne lengde.",
+  "Add iso originals": "Legg til iso-originaler",
+  "Remove iso originals": "Fjern iso-originaler",
+  "Break iso link": "Bryt iso-kobling",
+  "Switch iso projection": "Bytt iso-projeksjon",
+  "cmd.history::objects to project or a linked iso view": "objekter som skal projiseres, eller en koblet iso-visning"
 }

@@ -384,17 +384,18 @@ export function handleIsoLinkInput(
     }
     const ids = state.entityIds ?? [];
     if (ids.length === 0) return manageResult(doc, link, [isoLinkText('nothingChosen')]);
-    const res = state.mode === 'ADD' ? addIsoLinkSources(doc, link.id, ids) : removeIsoLinkSources(doc, link.id, ids);
+    const adding = state.mode === 'ADD';
+    const res = adding ? addIsoLinkSources(doc, link.id, ids) : removeIsoLinkSources(doc, link.id, ids);
     const refusedLog = res.refused;
     if (res.changed === 0) return manageResult(doc, link, refusedLog.length ? refusedLog : [isoLinkText('nothingChanged')]);
     const next = getIsoLink(res.doc, link.id)!;
     return {
       nextState: null,
-      docPatch: (d) => (d === doc ? res.doc : (state.mode === 'ADD' ? addIsoLinkSources(d, link.id, ids) : removeIsoLinkSources(d, link.id, ids)).doc),
+      docPatch: (d) => (d === doc ? res.doc : (adding ? addIsoLinkSources(d, link.id, ids) : removeIsoLinkSources(d, link.id, ids)).doc),
       pushUndo: true,
-      undoLabel: state.mode === 'ADD' ? 'Add iso originals' : 'Remove iso originals',
+      undoLabel: adding ? 'Add iso originals' : 'Remove iso originals',
       selection: new Set(isoLinkMemberIds(res.doc, link.id)),
-      logs: [...refusedLog, isoLinkText(state.mode === 'ADD' ? 'added' : 'removed', { n: res.changed, total: next.sourceIds.length })],
+      logs: [...refusedLog, isoLinkText(adding ? 'added' : 'removed', { n: res.changed, total: next.sourceIds.length })],
     };
   }
   return null;

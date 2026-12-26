@@ -11041,5 +11041,10 @@
   "Originals": "Originais",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Segue os seus originais: edite-os, e mova ou elimine a vista inteira livremente.",
   "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: Isto faz parte de uma vista iso ligada — escolha Quebrar ligação (Vista iso ligada) para a transformar em linhas normais.",
-  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "Numa vista iso ligada: mostra o comprimento desenhado (projetado), não o comprimento real da peça."
+  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "Numa vista iso ligada: mostra o comprimento desenhado (projetado), não o comprimento real da peça.",
+  "Add iso originals": "Adicionar originais iso",
+  "Remove iso originals": "Remover originais iso",
+  "Break iso link": "Quebrar ligação iso",
+  "Switch iso projection": "Trocar projeção iso",
+  "cmd.history::objects to project or a linked iso view": "objetos a projetar ou uma vista iso ligada"
 }

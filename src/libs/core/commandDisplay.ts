@@ -819,6 +819,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Clean & prepare$/, 'Clean & prepare', []],
   [/^Point style$/, 'Point style', []],
   [/^Point size$/, 'Point size', []],
+  // Linked Iso View (ISOLINK): placing a view, Break link and Switch projection.
+  [/^(Linked iso view|Break iso link|Switch iso projection|Add iso originals|Remove iso originals)$/, (m) => m[1], ['']],
   // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
   [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],

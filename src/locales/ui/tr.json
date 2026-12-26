@@ -11108,5 +11108,10 @@
   "Originals": "Orijinaller",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Orijinallerini izler: onları düzenleyin; görünümün tamamını serbestçe taşıyıp silebilirsiniz.",
   "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: Bu, bağlantılı bir izo görünümün parçası — sıradan çizgilere dönüştürmek için Bağı kopar’ı (Bağlı izometrik görünüm) seçin.",
-  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "Bağlantılı izo görünümde: parçanın gerçek uzunluğunu değil, çizilen (izdüşüm) uzunluğu gösterir."
+  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "Bağlantılı izo görünümde: parçanın gerçek uzunluğunu değil, çizilen (izdüşüm) uzunluğu gösterir.",
+  "Add iso originals": "İzo orijinalleri ekle",
+  "Remove iso originals": "İzo orijinallerini kaldır",
+  "Break iso link": "İzo bağını kopar",
+  "Switch iso projection": "İzo projeksiyonunu değiştir",
+  "cmd.history::objects to project or a linked iso view": "izdüşümü alınacak nesneler veya bağlantılı bir izo görünüm"
 }
