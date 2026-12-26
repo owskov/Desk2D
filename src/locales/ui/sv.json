@@ -10950,5 +10950,14 @@
   "prompt.underlay.corner": "Klicka där hörnet av \"{t0}\" ska sitta (OSNAP på) eller skriv x,y · Enter = mitt i vyn · Esc avbryter:",
   "prompt.underlay.width": "Dra eller skriv bredden på \"{t0}\" <{v0}> · Enter behåller den · Esc avbryter:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" är inte en punkt. Skriv x,y (t.ex. 100,50) eller klicka på hörnet.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" är inte en bredd. Skriv ett tal (t.ex. 250) eller tryck Enter för att behålla {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" är inte en bredd. Skriv ett tal (t.ex. 250) eller tryck Enter för att behålla {width}.",
+  "Tab": "Tabb",
+  "Spaces": "Blanksteg",
+  "Other character…": "Annat tecken…",
+  "Other character": "Annat tecken",
+  "Delimiter used: {name}": "Använd avgränsare: {name}",
+  "Delimiter found: {name}": "Hittad avgränsare: {name}",
+  "Points read: {count}": "Lästa punkter: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Inga punkter kunde läsas. Varje rad behöver ett tal för X och ett för Y. Välj den avgränsare och det koordinatformat som passar filen.",
+  "Point no.": "Punktnr"
 }

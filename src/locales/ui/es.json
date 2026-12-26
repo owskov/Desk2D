@@ -10950,5 +10950,14 @@
   "prompt.underlay.corner": "Haga clic donde va la esquina de \"{t0}\" (REFENT activado) o escriba x,y · Enter = centro de la vista · Esc cancela:",
   "prompt.underlay.width": "Arrastre o escriba el ancho de \"{t0}\" <{v0}> · Enter lo mantiene · Esc cancela:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" no es un punto. Escriba x,y (p. ej. 100,50) o haga clic en la esquina.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" no es un ancho. Escriba un número (p. ej. 250) o pulse Enter para mantener {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" no es un ancho. Escriba un número (p. ej. 250) o pulse Enter para mantener {width}.",
+  "Tab": "Tabulador",
+  "Spaces": "Espacios",
+  "Other character…": "Otro carácter…",
+  "Other character": "Otro carácter",
+  "Delimiter used: {name}": "Delimitador usado: {name}",
+  "Delimiter found: {name}": "Delimitador encontrado: {name}",
+  "Points read: {count}": "Puntos leídos: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "No se pudo leer ningún punto. Cada línea necesita un número X y un número Y. Elija el delimitador y el formato de coordenadas que correspondan al archivo.",
+  "Point no.": "N.º de punto"
 }

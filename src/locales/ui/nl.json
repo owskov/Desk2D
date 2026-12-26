@@ -10950,5 +10950,14 @@
   "prompt.underlay.corner": "Klik waar de hoek van \"{t0}\" komt (OSNAP aan) of typ x,y · Enter = midden van het beeld · Esc annuleert:",
   "prompt.underlay.width": "Sleep of typ de breedte van \"{t0}\" <{v0}> · Enter houdt deze aan · Esc annuleert:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" is geen punt. Typ x,y (bijv. 100,50) of klik op de hoek.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" is geen breedte. Typ een getal (bijv. 250) of druk op Enter om {width} te houden."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" is geen breedte. Typ een getal (bijv. 250) of druk op Enter om {width} te houden.",
+  "Tab": "Tab",
+  "Spaces": "Spaties",
+  "Other character…": "Ander teken…",
+  "Other character": "Ander teken",
+  "Delimiter used: {name}": "Gebruikt scheidingsteken: {name}",
+  "Delimiter found: {name}": "Gevonden scheidingsteken: {name}",
+  "Points read: {count}": "Gelezen punten: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Er konden geen punten worden gelezen. Elke regel heeft een getal voor X en een voor Y nodig. Kies het scheidingsteken en de coördinaatindeling die bij het bestand passen.",
+  "Point no.": "Puntnr."
 }

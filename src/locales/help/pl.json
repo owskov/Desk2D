@@ -1274,7 +1274,8 @@
         "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD.",
         "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach.",
         "IMAGEATTACH (Wstaw › Obraz) zawiesza obraz przy kursorze. Kliknij, gdzie ma być narożnik (OSNAP włączony), a potem przeciągnij lub wpisz szerokość; Enter zachowuje proponowany rozmiar. A = kąt, S = skala, R = +90°, Esc anuluje. Obrazy wybrane lub upuszczone razem są umieszczane jeden po drugim. Bez myszy wpisz x,y i szerokość albo naciśnij dwa razy Enter, aby umieścić obraz na środku widoku.",
-        "PDFATTACH umieszcza stronę PDF w ten sam sposób: wisi przy kursorze w rzeczywistym rozmiarze, klikasz narożnik i przeciągasz lub wpisujesz szerokość. Po Image Clip lub PDF Clip uchwyty i niebieska ramka leżą na przyciętej krawędzi."
+        "PDFATTACH umieszcza stronę PDF w ten sam sposób: wisi przy kursorze w rzeczywistym rozmiarze, klikasz narożnik i przeciągasz lub wpisujesz szerokość. Po Image Clip lub PDF Clip uchwyty i niebieska ramka leżą na przyciętej krawędzi.",
+        "IMPORTPOINTS pokazuje pięć pierwszych odczytanych punktów z numerem, X, Y i Z oraz znaleziony separator. Jeśli kolumny wyglądają źle, wybierz inny separator (także kreskę pionową, ukośnik lub inny znak) albo inny format współrzędnych; lista od razu się aktualizuje."
       ]
     },
     "split-parts-to-files": {

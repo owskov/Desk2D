@@ -10950,5 +10950,14 @@
   "prompt.underlay.corner": "Cliquez à l’emplacement du coin de \"{t0}\" (OSNAP activé) ou tapez x,y · Enter = milieu de la vue · Esc pour annuler :",
   "prompt.underlay.width": "Faites glisser ou tapez la largeur de \"{t0}\" <{v0}> · Enter la garde · Esc pour annuler :",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd} : \"{input}\" n’est pas un point. Tapez x,y (p. ex. 100,50) ou cliquez sur le coin.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd} : \"{input}\" n’est pas une largeur. Tapez un nombre (p. ex. 250) ou appuyez sur Enter pour garder {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd} : \"{input}\" n’est pas une largeur. Tapez un nombre (p. ex. 250) ou appuyez sur Enter pour garder {width}.",
+  "Tab": "Tabulation",
+  "Spaces": "Espaces",
+  "Other character…": "Autre caractère…",
+  "Other character": "Autre caractère",
+  "Delimiter used: {name}": "Délimiteur utilisé : {name}",
+  "Delimiter found: {name}": "Délimiteur trouvé : {name}",
+  "Points read: {count}": "Points lus : {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Aucun point n’a pu être lu. Chaque ligne doit contenir un nombre X et un nombre Y. Choisissez le délimiteur et le format de coordonnées qui correspondent au fichier.",
+  "Point no.": "N° de point"
 }

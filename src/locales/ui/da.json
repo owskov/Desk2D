@@ -11009,5 +11009,14 @@
   "prompt.underlay.corner": "Klik, hvor hjørnet af \"{t0}\" skal sidde (OSNAP til), eller skriv x,y · Enter = midt i visningen · Esc annullerer:",
   "prompt.underlay.width": "Træk eller skriv bredden af \"{t0}\" <{v0}> · Enter beholder den · Esc annullerer:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" er ikke et punkt. Skriv x,y (fx 100,50), eller klik, hvor hjørnet skal sidde.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" er ikke en bredde. Skriv et tal (fx 250), eller tryk Enter for at beholde {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" er ikke en bredde. Skriv et tal (fx 250), eller tryk Enter for at beholde {width}.",
+  "Tab": "Tabulator",
+  "Spaces": "Mellemrum",
+  "Other character…": "Andet tegn…",
+  "Other character": "Andet tegn",
+  "Delimiter used: {name}": "Brugt separator: {name}",
+  "Delimiter found: {name}": "Fundet separator: {name}",
+  "Points read: {count}": "Læste punkter: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Der kunne ikke læses nogen punkter. Hver linje skal have et tal for X og et for Y. Vælg den separator og det koordinatformat, der passer til filen.",
+  "Point no.": "Punktnr."
 }

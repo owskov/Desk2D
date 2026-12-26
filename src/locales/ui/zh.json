@@ -11018,5 +11018,14 @@
   "prompt.underlay.corner": "单击放置“{t0}”的角点（对象捕捉已开启），或输入 x,y · Enter = 视图中央 · 按 Esc 取消：",
   "prompt.underlay.width": "拖动或输入“{t0}”的宽度 <{v0}> · Enter 保留该宽度 · 按 Esc 取消：",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}：“{input}”不是点。请输入 x,y（例如 100,50），或单击角点。",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}：“{input}”不是宽度。请输入数字（例如 250），或按 Enter 保留 {width}。"
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}：“{input}”不是宽度。请输入数字（例如 250），或按 Enter 保留 {width}。",
+  "Tab": "制表符",
+  "Spaces": "空格",
+  "Other character…": "其他字符…",
+  "Other character": "其他字符",
+  "Delimiter used: {name}": "使用的分隔符：{name}",
+  "Delimiter found: {name}": "找到的分隔符：{name}",
+  "Points read: {count}": "已读取的点：{count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "无法读取任何点。每行都需要一个 X 数值和一个 Y 数值。请选择与文件相符的分隔符和坐标格式。",
+  "Point no.": "点号"
 }

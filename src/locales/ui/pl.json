@@ -10950,5 +10950,14 @@
   "prompt.underlay.corner": "Kliknij, gdzie ma być narożnik \"{t0}\" (OSNAP włączony), lub wpisz x,y · Enter = środek widoku · Esc anuluje:",
   "prompt.underlay.width": "Przeciągnij lub wpisz szerokość \"{t0}\" <{v0}> · Enter ją zachowuje · Esc anuluje:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" nie jest punktem. Wpisz x,y (np. 100,50) lub kliknij narożnik.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" nie jest szerokością. Wpisz liczbę (np. 250) lub naciśnij Enter, aby zachować {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" nie jest szerokością. Wpisz liczbę (np. 250) lub naciśnij Enter, aby zachować {width}.",
+  "Tab": "Tabulator",
+  "Spaces": "Spacje",
+  "Other character…": "Inny znak…",
+  "Other character": "Inny znak",
+  "Delimiter used: {name}": "Użyty separator: {name}",
+  "Delimiter found: {name}": "Znaleziony separator: {name}",
+  "Points read: {count}": "Odczytane punkty: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Nie udało się odczytać żadnych punktów. Każdy wiersz musi zawierać liczbę X i liczbę Y. Wybierz separator i format współrzędnych pasujące do pliku.",
+  "Point no.": "Nr punktu"
 }

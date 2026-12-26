@@ -11017,5 +11017,14 @@
   "prompt.underlay.corner": "\"{t0}\" köşesinin geleceği yere tıklayın (OSNAP açık) veya x,y yazın · Enter = görünümün ortası · Esc iptal eder:",
   "prompt.underlay.width": "\"{t0}\" genişliğini sürükleyin veya yazın <{v0}> · Enter korur · Esc iptal eder:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" bir nokta değil. x,y yazın (ör. 100,50) veya köşeye tıklayın.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" bir genişlik değil. Bir sayı yazın (ör. 250) veya {width} değerini korumak için Enter'a basın."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" bir genişlik değil. Bir sayı yazın (ör. 250) veya {width} değerini korumak için Enter'a basın.",
+  "Tab": "Sekme",
+  "Spaces": "Boşluklar",
+  "Other character…": "Başka karakter…",
+  "Other character": "Başka karakter",
+  "Delimiter used: {name}": "Kullanılan ayırıcı: {name}",
+  "Delimiter found: {name}": "Bulunan ayırıcı: {name}",
+  "Points read: {count}": "Okunan noktalar: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Hiç nokta okunamadı. Her satırda bir X ve bir Y sayısı olmalıdır. Dosyaya uyan ayırıcıyı ve koordinat biçimini seçin.",
+  "Point no.": "Nokta no."
 }

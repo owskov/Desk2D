@@ -1331,7 +1331,8 @@
         "LANGUAGE skifter brugerfladesproget mellem de understøttede sprog, mens alle internationale CAD-kommandoer forbliver aktive.",
         "Et billede fra IMAGEATTACH vises dæmpet på skærmen, så de streger, du tegner ovenpå, stadig kan ses. Vil du se et foto eller logo i fuld styrke, som det bliver udskrevet, så markér det og fjern fluebenet i Vis som underlag i Egenskaber.",
         "IMAGEATTACH (Indsæt › Billede) hænger billedet ved markøren. Klik, hvor hjørnet skal sidde (OSNAP til), og træk eller skriv bredden; Enter beholder den foreslåede størrelse. A = vinkel, S = skala, R = +90°, Esc annullerer. Billeder, der vælges eller trækkes ind sammen, placeres efter hinanden. Uden mus skriver du x,y og en bredde, eller trykker Enter to gange for midten af visningen.",
-        "PDFATTACH placerer PDF-siden på samme måde: den hænger ved markøren i rigtig størrelse, du klikker hjørnet og trækker eller skriver bredden. Efter Image Clip eller PDF Clip sidder grebene og den blå ramme på den beskårne kant."
+        "PDFATTACH placerer PDF-siden på samme måde: den hænger ved markøren i rigtig størrelse, du klikker hjørnet og trækker eller skriver bredden. Efter Image Clip eller PDF Clip sidder grebene og den blå ramme på den beskårne kant.",
+        "IMPORTPOINTS viser de første fem læste punkter med nummer, X, Y og Z samt den fundne separator. Ser kolonnerne forkerte ud, så vælg en anden separator (også lodret streg, skråstreg eller et andet tegn) eller et andet koordinatformat; listen opdateres med det samme."
       ]
     },
     "split-parts-to-files": {
