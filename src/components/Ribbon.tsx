@@ -1424,7 +1424,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
-                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                       </div>
                     </div>
                   )}
@@ -1437,7 +1437,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     >
                       <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
-                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                     </RibbonSlideOut>
                   )}
                 </div>

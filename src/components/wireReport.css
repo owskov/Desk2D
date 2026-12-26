@@ -156,3 +156,22 @@
   font: inherit;
   padding: 2px 4px;
 }
+
+.wire-renumber-ask {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  font-size: 12.5px;
+}
+
+.wire-renumber-ask p {
+  margin: 0 0 6px;
+}
+
+.wire-renumber-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

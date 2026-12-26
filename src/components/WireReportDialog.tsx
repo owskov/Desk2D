@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { autoNumberWireNets, duplicateWireNumbers, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, setWireNumber, wireReportToTableEntity } from '@niche/index';
-import { historyLine } from '@core/historyMessage';
+import { historyLine, historyLineCount } from '@core/historyMessage';
 import { useUiI18n } from './UiLanguageContext';
 import './wireReport.css';
 
@@ -68,7 +68,25 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
     };
   }, [rows.length]);
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
-  const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
+  // What Renumber would do: the user's own numbers are kept unless the user chooses to renumber every wire.
+  const plan = useMemo(() => autoNumberWireNets(doc), [doc]);
+  const planChanges = plan.count > 0 && (plan.doc.wireNets ?? []).some((n, i) => n.wireNumber !== doc.wireNets?.[i]?.wireNumber);
+  const needsRenumber = planChanges || plan.kept > 0;
+  const [askRenumber, setAskRenumber] = useState(false);
+  const renumber = (all: boolean) => {
+    setAskRenumber(false);
+    const res = autoNumberWireNets(doc, undefined, 1, undefined, { all });
+    if (res.count === 0) return;
+    onCommitDoc((d) => autoNumberWireNets(d, undefined, 1, undefined, { all }).doc, true);
+    onLog([
+      historyLineCount(res.count,
+        'AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).',
+        'AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).', { first: res.first, last: res.last }),
+      ...(res.kept > 0 && !all ? [historyLineCount(res.kept,
+        'AUTOWIRENUM: Kept 1 wire number you set yourself.',
+        'AUTOWIRENUM: Kept {count} wire numbers you set yourself.')] : []),
+    ]);
+  };
 
   // By connection, not by number: two wires may have the same number (the list warns, it does not refuse).
   const wires = useMemo(() => {
@@ -315,19 +333,38 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
           </>
         )}
       </div>
+      {askRenumber && (
+        <div className="wire-renumber-ask" role="group" aria-label={__tr("Renumber wires")} data-testid="wire-renumber-ask">
+          <p>
+            {plan.kept === 1
+              ? __tr("1 wire number you set yourself is kept.")
+              : __tr("{count} wire numbers you set yourself are kept.").replace('{count}', String(plan.kept))}
+          </p>
+          <div className="wire-renumber-actions">
+            {planChanges && (
+              <button type="button" className="btn-primary" data-autofocus="" data-testid="wire-renumber-others" onClick={() => renumber(false)}>
+                {__tr("Renumber the others")} ({plan.count})
+              </button>
+            )}
+            <button type="button" className="btn-secondary" data-autofocus={planChanges ? undefined : ''} data-testid="wire-renumber-all" onClick={() => renumber(true)}>
+              {__tr("Renumber all wires")}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setAskRenumber(false)}>{__tr("Cancel")}</button>
+          </div>
+        </div>
+      )}
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{__tr("Close")}</button>
         {rows.length > 0 && needsRenumber && (
           <button
             type="button"
             className="btn-secondary"
-            title={__tr("Renumber all wires W001, W002 … in drawing order (AUTOWIRENUM)")}
-            onClick={() => {
-              onCommitDoc((d) => autoNumberWireNets(d).doc, true);
-              onLog([`AUTOWIRENUM: Renumbered ${rows.length} wire(s).`]);
-            }}
+            data-testid="wire-renumber"
+            aria-expanded={plan.kept > 0 ? askRenumber : undefined}
+            title={__tr("Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.")}
+            onClick={() => (plan.kept > 0 ? setAskRenumber((v) => !v) : renumber(false))}
           >
-            {__tr("Renumber W001…")}
+            {__tr("Renumber…")}
           </button>
         )}
         {rows.length > 0 && (

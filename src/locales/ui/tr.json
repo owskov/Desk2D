@@ -11002,5 +11002,22 @@
   "⚠ Several wires have the same number:": "⚠ Birden fazla kablo aynı numaraya sahip:",
   "✎ changes a wire number.": "✎ bir kablo numarasını değiştirir.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: {old} kablosu artık {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Not: başka bir kablo da {new} numarasına sahip."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Not: başka bir kablo da {new} numarasına sahip.",
+  "Renumber wires": "Kabloları yeniden numaralandır",
+  "1 wire number you set yourself is kept.": "Kendi belirlediğiniz 1 kablo numarası korunur.",
+  "{count} wire numbers you set yourself are kept.": "Kendi belirlediğiniz {count} kablo numarası korunur.",
+  "Renumber the others": "Diğerlerini yeniden numaralandır",
+  "Renumber all wires": "Tüm kabloları yeniden numaralandır",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Kabloları çizim sırasına göre yeniden numaralandırır. Tümünü seçmezseniz kendi belirlediğiniz numaralar korunur.",
+  "Renumber…": "Yeniden numaralandır…",
+  "option::Keep my numbers (Enter)": "Numaralarımı koru (Enter)",
+  "option::Renumber all wires": "Tüm kabloları yeniden numaralandır",
+  "prompt.autowirenum.ownNumbersKept": "Kendi belirlediğiniz kablo numaraları: {v0} (korunur). Enter = diğerlerini yeniden numaralandır ({v1}) veya {o0} seçin:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: Yeniden numaralandırılacak bir şey yok. Kendi belirlediğiniz kablo numarası korunur.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: Yeniden numaralandırılacak bir şey yok. Kendi belirlediğiniz {count} kablo numarasının tümü korunur.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 kablo yeniden numaralandırıldı {first}…{last} (çizimdeki numaralar güncellendi).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} kablo yeniden numaralandırıldı {first}…{last} (çizimdeki numaralar güncellendi).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Kendi belirlediğiniz 1 kablo numarası korundu.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Kendi belirlediğiniz {count} kablo numarası korundu.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Kendi numaralarınızı korumak için Enter'a basın veya tüm kabloları yeniden numaralandırmak için ALL yazın (Esc = iptal)."
 }

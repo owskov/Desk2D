@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Vários fios têm o mesmo número:",
   "✎ changes a wire number.": "✎ altera um número de fio.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: o fio {old} agora é {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: nota: outro fio também tem o número {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: nota: outro fio também tem o número {new}.",
+  "Renumber wires": "Renumerar fios",
+  "1 wire number you set yourself is kept.": "1 número de fio definido por você é mantido.",
+  "{count} wire numbers you set yourself are kept.": "{count} números de fio definidos por você são mantidos.",
+  "Renumber the others": "Renumerar os outros",
+  "Renumber all wires": "Renumerar todos os fios",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Renumera os fios na ordem do desenho. Os números definidos por você são mantidos, a menos que escolha todos.",
+  "Renumber…": "Renumerar…",
+  "option::Keep my numbers (Enter)": "Manter os meus números (Enter)",
+  "option::Renumber all wires": "Renumerar todos os fios",
+  "prompt.autowirenum.ownNumbersKept": "Números de fio definidos por você: {v0} (mantidos). Enter = renumerar os outros ({v1}), ou escolha {o0}:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: nada para renumerar. O número de fio definido por você é mantido.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: nada para renumerar. Os {count} números de fio definidos por você são mantidos.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 fio renumerado {first}…{last} (números no desenho atualizados).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} fios renumerados {first}…{last} (números no desenho atualizados).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: 1 número de fio definido por você foi mantido.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: {count} números de fio definidos por você foram mantidos.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: prima Enter para manter os seus números, ou escreva ALL para renumerar todos os fios (Esc = cancelar)."
 }

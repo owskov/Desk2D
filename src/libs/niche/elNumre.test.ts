@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { commandChoiceLabel, commandPrompt } from '../core/commandDisplay';
+import { loadAppLanguage } from '../core/i18n';
 import {
   type CadDocument,
   createBlankDocument,
@@ -19,11 +21,15 @@ import {
   fixComponentDesignators,
   generateElectricalCrossRefReport,
   rerouteConnectedWires,
+  isUserWireNumber,
+  nextWireNumber,
   resolveBlockPinWorldPosition,
   setWireNumber,
 } from '@niche/index';
+import { parseDxf } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { deserializeProject, serializeProject } from '@export/projectIO';
-import { createPlaceBlockCommandState, handleCommandPoint } from '../../engine/commandRunner';
 
 const sym = (id: string) => {
   const s = getAllBuiltInSymbols().find((x) => x.id === id);
@@ -60,7 +66,7 @@ function stamp(doc: CadDocument, id: string, x: number, y: number): CadDocument 
 }
 
 describe('el-numre-01: reproduction on udvikling', () => {
-  it.skip('K5: Renumber puts numbers the user typed on the drawing back to W001 without asking', () => {
+  it('K5: Renumber puts numbers the user typed on the drawing back to W001 without asking', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     const s1 = addInsert(doc, 'ELEC-PUSHBUTTON', 0, 0);
     const k1 = addInsert(doc, 'ELEC-RELAY-COIL', 100, 0);
@@ -185,5 +191,91 @@ describe('1) a wire number is changed in the wire list', () => {
     const { doc } = circuit();
     const edited = { ...doc, entities: doc.entities.map((e) => (e.id === labelOf(doc, 0).id ? { ...e, text: '3' } : e)) };
     expect(rerouteConnectedWires(edited).doc.wireNets![0]).toMatchObject({ wireNumber: '3', numberSetByUser: true });
+  });
+});
+
+describe('2) Renumber keeps the numbers the user set', () => {
+  /** Wires 1 and 2 typed by the user, the third still W003. */
+  const mixed = () => {
+    const { doc, s1, k1, h1 } = circuit();
+    let d = setWireNumber(doc, doc.wireNets![0].id, '1')!;
+    d = setWireNumber(d, d.wireNets![1].id, '2')!;
+    return { doc: d, s1, k1, h1 };
+  };
+
+  it('keeps the user\'s numbers and their labels in place, numbers the rest in the same style and says how many', () => {
+    const { doc } = mixed();
+    const res = autoNumberWireNets(doc);
+    expect(res).toMatchObject({ count: 1, kept: 2, first: '3', last: '3' });
+    expect(res.doc.wireNets!.map((n) => n.wireNumber)).toEqual(['1', '2', '3']);
+    for (const i of [0, 1]) expect(labelOf(res.doc, i)).toEqual(labelOf(doc, i));
+    expect(labelOf(res.doc, 2).text).toBe('3');
+    expect(res.doc.wireNets![2].numberSetByUser).toBe(false);
+  });
+
+  it('All renumbers every wire again', () => {
+    const { doc } = mixed();
+    const res = autoNumberWireNets(doc, undefined, 1, undefined, { all: true });
+    expect(res).toMatchObject({ count: 3, kept: 0 });
+    expect(res.doc.wireNets!.map((n) => n.wireNumber)).toEqual(['1', '2', '3']);
+    expect(res.doc.wireNets!.every((n) => n.numberSetByUser === false)).toBe(true);
+    // a drawing that has only W numbers stays W001 …
+    const plain = circuit().doc;
+    expect(autoNumberWireNets(plain, undefined, 1, undefined, { all: true }).doc.wireNets!.map((n) => n.wireNumber)).toEqual(['W001', 'W002', 'W003']);
+  });
+
+  it('a kept number is never given to another wire', () => {
+    const { doc } = circuit();
+    const d = setWireNumber(doc, doc.wireNets![2].id, 'W001')!;
+    const res = autoNumberWireNets(d);
+    expect(res.doc.wireNets!.map((n) => n.wireNumber)).toEqual(['W002', 'W003', 'W001']);
+  });
+
+  it('AUTOWIRENUM asks first when there are own numbers; Enter keeps them, ALL renumbers all, each in one Undo step', () => {
+    const { doc } = mixed();
+    const start = startCommand('AUTOWIRENUM', doc, new Set());
+    expect(start.docPatch).toBeUndefined();
+    expect(start.nextState?.prompt).toBe('AUTOWIRENUM: Wire numbers you set yourself: 2 (kept). Enter = renumber the others (1), or choose [Keep/All]:');
+    expect(start.nextState?.options.map((o) => o.keyword)).toEqual(['KEEP', 'ALL']);
+    const keep = handleCommandInput(start.nextState!, '', doc, null, 2);
+    expect(keep.pushUndo).toBe(true);
+    expect(keep.nextState).toBeNull();
+    expect(keep.docPatch!(doc).wireNets!.map((n) => n.wireNumber)).toEqual(['1', '2', '3']);
+    expect(keep.logs?.join(' ')).toContain('Kept 2 wire numbers you set yourself');
+    const all = handleCommandInput(start.nextState!, 'ALL', doc, null, 2);
+    expect(all.docPatch!(doc).wireNets!.every((n) => n.numberSetByUser === false)).toBe(true);
+    // without own numbers it renumbers at once, as before
+    const plain = circuit().doc;
+    const direct = startCommand('AUTOWIRENUM', plain, new Set());
+    expect(direct.nextState).toBeNull();
+    expect(direct.pushUndo).toBe(true);
+  });
+
+  it('the question is shown in the user\'s language (Danish) with translated choices', async () => {
+    await loadAppLanguage('da');
+    const { doc } = mixed();
+    const st = startCommand('AUTOWIRENUM', doc, new Set()).nextState!;
+    expect(commandPrompt(st, 'da')).toBe('AUTOWIRENUM: Ledningsnumre, du selv har sat: 2 (bevares). Enter = omnummerér de andre (1), eller vælg [Bevar mine numre (Enter)/Omnummerér alle ledninger (ALL)]:');
+    expect(st.options.map((o) => commandChoiceLabel(o, 'AUTOWIRENUM', 'da'))).toEqual(['Bevar mine numre (Enter)', 'Omnummerér alle ledninger']);
+  });
+
+  it('a new wire continues the user\'s style: 4 after 1 … 3', () => {
+    let { doc, s1, k1 } = mixed();
+    doc = setWireNumber(doc, doc.wireNets![2].id, '3')!;
+    expect(nextWireNumber(doc)).toBe('4');
+    doc = connectBlockPinsWithWire(doc, { insertId: s1.id, pinId: '1' }, { insertId: k1.id, pinId: 'A1' }).doc;
+    expect(doc.wireNets!.at(-1)).toMatchObject({ wireNumber: '4', numberSetByUser: false });
+    expect(nextWireNumber(circuit().doc)).toBe('W004');
+  });
+
+  it('older drawings: only W001, W002 … count as automatic; the flag survives .f2d and DXF', () => {
+    expect(isUserWireNumber({ wireNumber: 'W004' })).toBe(false);
+    expect(isUserWireNumber({ wireNumber: '4' })).toBe(true);
+    expect(isUserWireNumber({ wireNumber: '4', numberSetByUser: false })).toBe(false);
+    expect(isUserWireNumber({ wireNumber: 'W004', numberSetByUser: true })).toBe(true);
+    const { doc } = mixed();
+    const back = parseDxf(writeDxf(doc));
+    expect(back.wireNets!.map((n) => [n.wireNumber, n.numberSetByUser])).toEqual([['1', true], ['2', true], ['W003', false]]);
+    expect(autoNumberWireNets(back).kept).toBe(2);
   });
 });

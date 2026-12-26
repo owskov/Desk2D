@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Plusieurs fils ont le même numéro :",
   "✎ changes a wire number.": "✎ modifie un numéro de fil.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT : le fil {old} est maintenant {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT : remarque : un autre fil porte aussi le numéro {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT : remarque : un autre fil porte aussi le numéro {new}.",
+  "Renumber wires": "Renuméroter les fils",
+  "1 wire number you set yourself is kept.": "1 numéro de fil que vous avez défini vous-même est conservé.",
+  "{count} wire numbers you set yourself are kept.": "{count} numéros de fil que vous avez définis vous-même sont conservés.",
+  "Renumber the others": "Renuméroter les autres",
+  "Renumber all wires": "Renuméroter tous les fils",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Renumérote les fils dans l’ordre du dessin. Les numéros que vous avez définis vous-même sont conservés, sauf si vous choisissez tous.",
+  "Renumber…": "Renuméroter…",
+  "option::Keep my numbers (Enter)": "Garder mes numéros (Enter)",
+  "option::Renumber all wires": "Renuméroter tous les fils",
+  "prompt.autowirenum.ownNumbersKept": "Numéros de fil définis par vous : {v0} (conservés). Enter = renuméroter les autres ({v1}), ou choisissez {o0} :",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM : rien à renuméroter. Le numéro de fil que vous avez défini est conservé.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM : rien à renuméroter. Les {count} numéros de fil que vous avez définis sont conservés.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM : 1 fil renuméroté {first}…{last} (numéros du dessin mis à jour).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM : {count} fils renumérotés {first}…{last} (numéros du dessin mis à jour).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM : 1 numéro de fil que vous avez défini a été conservé.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM : {count} numéros de fil que vous avez définis ont été conservés.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM : appuyez sur Enter pour garder vos numéros, ou tapez ALL pour renuméroter tous les fils (Esc = annuler)."
 }

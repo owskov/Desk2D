@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Flera ledningar har samma nummer:",
   "✎ changes a wire number.": "✎ ändrar ett ledningsnummer.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: Ledning {old} heter nu {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Obs! En annan ledning har också nummer {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Obs! En annan ledning har också nummer {new}.",
+  "Renumber wires": "Numrera om ledningar",
+  "1 wire number you set yourself is kept.": "1 ledningsnummer som du själv har satt behålls.",
+  "{count} wire numbers you set yourself are kept.": "{count} ledningsnummer som du själv har satt behålls.",
+  "Renumber the others": "Numrera om de andra",
+  "Renumber all wires": "Numrera om alla ledningar",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Numrerar om ledningarna i ritningsordning. Nummer som du själv har satt behålls, om du inte väljer alla.",
+  "Renumber…": "Numrera om…",
+  "option::Keep my numbers (Enter)": "Behåll mina nummer (Enter)",
+  "option::Renumber all wires": "Numrera om alla ledningar",
+  "prompt.autowirenum.ownNumbersKept": "Ledningsnummer som du själv har satt: {v0} (behålls). Enter = numrera om de andra ({v1}), eller välj {o0}:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: Inget att numrera om. Ledningsnumret som du själv har satt behålls.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: Inget att numrera om. Alla {count} ledningsnummer som du själv har satt behålls.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Numrerade om 1 ledning {first}…{last} (numren på ritningen är uppdaterade).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Numrerade om {count} ledningar {first}…{last} (numren på ritningen är uppdaterade).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Behöll 1 ledningsnummer som du själv har satt.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Behöll {count} ledningsnummer som du själv har satt.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Tryck Enter för att behålla dina egna nummer, eller skriv ALL för att numrera om alla ledningar (Esc = avbryt)."
 }

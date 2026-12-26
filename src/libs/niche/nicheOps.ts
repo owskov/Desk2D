@@ -2727,6 +2727,30 @@ export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): str
   return label;
 }
 
+/** A number Desk2D gives by itself: W001, W002 … */
+const AUTO_WIRE_NUMBER = /^W\d{3,}$/;
+
+/**
+ * True when the user set this wire's number (wire list or the label on the drawing). Renumber keeps it. A drawing
+ * from before this was recorded has no flag: there only Desk2D's own W001, W002 … count as automatic.
+ */
+export function isUserWireNumber(net: Pick<WireNet, 'wireNumber' | 'numberSetByUser'>): boolean {
+  return net.numberSetByUser ?? !AUTO_WIRE_NUMBER.test(net.wireNumber);
+}
+
+/** Plain numbers 1, 2, 3 … when at least half the wires already have plain numbers, else W001, W002 … */
+export function wireNumberScheme(doc: Pick<CadDocument, 'wireNets'>): { prefix: string; pad: number } {
+  const nets = doc.wireNets ?? [];
+  const plain = nets.filter((n) => /^\d+$/.test(n.wireNumber)).length;
+  return plain > 0 && plain * 2 >= nets.length ? { prefix: '', pad: 1 } : { prefix: 'W', pad: 3 };
+}
+
+/** The number a new wire gets: the next free one in the drawing's own scheme (8 after 1 … 7, W008 after W007). */
+export function nextWireNumber(doc: CadDocument): string {
+  const { prefix, pad } = wireNumberScheme(doc);
+  return nextFreeWireNumber(doc, prefix, pad);
+}
+
 /** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
 function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
@@ -2787,12 +2811,17 @@ function placeWireLabel(
   return fallback ?? midpointLabel ?? label;
 }
 
-function layoutWireLabels(doc: CadDocument): CadDocument {
+/**
+ * Place the wire-number labels clear of each other. With `only`, just the labels of those connections move; every
+ * other label stays where it is and is kept clear of (Renumber keeps the user's numbers in place).
+ */
+function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocument {
   const nets = doc.wireNets ?? [];
-  if (nets.length === 0) return doc;
+  if (nets.length === 0 || only?.size === 0) return doc;
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const wires: { label: TextEntity; route: PolylineEntity['vertices'] }[] = [];
   const wireSegments: BBox[] = [];
+  const fixed: BBox[] = [];
   for (const net of nets) {
     const wire = entitiesById.get(net.entityId);
     if (wire?.type !== 'polyline') continue;
@@ -2802,9 +2831,11 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
       wireSegments.push(bboxFromPoints([a, b]));
     }
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
-    if (label?.type === 'text') wires.push({ label, route: wire.vertices });
+    if (label?.type !== 'text') continue;
+    if (!only || only.has(net.id)) wires.push({ label, route: wire.vertices });
+    else fixed.push(entityBBox(label, doc));
   }
-  const occupied: BBox[] = [];
+  const occupied: BBox[] = fixed;
   const updates = new Map<string, TextEntity>();
   for (const { label, route } of wires) {
     const placed = placeWireLabel(doc, route, label, wireSegments, occupied);
@@ -2843,7 +2874,7 @@ export function connectBlockPinsWithWire(
     closed: false,
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
-  const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
+  const nextNum = options?.wireNumber ?? nextWireNumber(doc);
   const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
@@ -2864,6 +2895,7 @@ export function connectBlockPinsWithWire(
     signalName: options?.signalName,
     gauge: options?.gauge,
     labelEntityId: labelEnt.id,
+    numberSetByUser: options?.wireNumber !== undefined,
   };
 
   return {
@@ -2949,41 +2981,55 @@ export function rerouteConnectedWires(
   return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
 }
 
-/** Renumber all wire nets W001, W002 … in drawing order and update the wire-number labels on the drawing. */
+/**
+ * Renumber the wires in drawing order and update the labels on the drawing. Numbers the user set (see
+ * isUserWireNumber) are kept, with their labels in place, unless `all` is set; the others get the free numbers of the
+ * drawing's scheme (wireNumberScheme), so no two wires read the same. `count` is how many were numbered, `kept` how
+ * many of the user's own stayed.
+ */
 export function autoNumberWireNets(
   doc: CadDocument,
-  prefix = 'W',
+  prefix?: string,
   start = 1,
-  pad = 3,
-): { doc: CadDocument; count: number; last: string; skipped: string[] } {
+  pad?: number,
+  options: { all?: boolean } = {},
+): { doc: CadDocument; count: number; kept: number; first: string; last: string; skipped: string[] } {
   const nets = doc.wireNets ?? [];
+  const scheme = prefix === undefined ? wireNumberScheme(doc) : { prefix, pad: pad ?? 3 };
   const labels = new Map<string, TextEntity>();
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const newLabels: TextEntity[] = [];
   let layers = doc.layers;
+  const keep = new Set(options.all ? [] : nets.filter(isUserWireNumber).map((n) => n.id));
   // A number already written as plain text (e.g. the label of a wire released on opening a DWG/DXF) is skipped,
-  // so no two wires on the drawing read the same.
+  // so no two wires on the drawing read the same. So is a number the user set on a kept wire.
   const netLabelIds = new Set(nets.map((n) => n.labelEntityId).filter((id): id is string => !!id));
   const taken = new Set<string>();
   for (const e of doc.entities) if (e.type === 'text' && !netLabelIds.has(e.id)) taken.add(e.text.trim());
+  const keptNumbers = new Set(nets.filter((n) => keep.has(n.id)).map((n) => n.wireNumber));
   const skipped: string[] = [];
+  const renumbered = new Set<string>();
   let next = start;
+  let first = '';
   let last = '';
   const updated = nets.map((n) => {
-    let wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
-    while (taken.has(wireNumber)) {
-      skipped.push(wireNumber);
-      wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    if (keep.has(n.id)) return n;
+    let wireNumber = `${scheme.prefix}${String(next++).padStart(scheme.pad, '0')}`;
+    while (taken.has(wireNumber) || keptNumbers.has(wireNumber)) {
+      if (taken.has(wireNumber)) skipped.push(wireNumber);
+      wireNumber = `${scheme.prefix}${String(next++).padStart(scheme.pad, '0')}`;
     }
+    first ||= wireNumber;
     last = wireNumber;
+    renumbered.add(n.id);
     const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
     const wire = entitiesById.get(n.entityId);
     if (existing?.type === 'text') {
       labels.set(existing.id, { ...existing, text: wireNumber });
-      return { ...n, wireNumber };
+      return { ...n, wireNumber, numberSetByUser: false };
     }
     // Wire from an older drawing without a visible number: add the label now
-    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
+    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber, numberSetByUser: false };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
     const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
     const label: TextEntity = {
@@ -2997,14 +3043,15 @@ export function autoNumberWireNets(
       align: 'left',
     };
     newLabels.push(label);
-    return { ...n, wireNumber, labelEntityId: label.id };
+    return { ...n, wireNumber, numberSetByUser: false, labelEntityId: label.id };
   });
   const relabeled =
     labels.size > 0
       ? doc.entities.map((e) => labels.get(e.id) ?? e)
       : doc.entities;
   const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
-  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length, last, skipped };
+  const out = renumbered.size === 0 ? doc : layoutWireLabels({ ...doc, layers, entities, wireNets: updated }, renumbered);
+  return { doc: out, count: renumbered.size, kept: keep.size, first, last, skipped };
 }
 
 /**

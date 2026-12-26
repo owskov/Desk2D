@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Several wires have the same number:",
   "✎ changes a wire number.": "✎ changes a wire number.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: Wire {old} is now {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Note: another wire also has number {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Note: another wire also has number {new}.",
+  "Renumber wires": "Renumber wires",
+  "1 wire number you set yourself is kept.": "1 wire number you set yourself is kept.",
+  "{count} wire numbers you set yourself are kept.": "{count} wire numbers you set yourself are kept.",
+  "Renumber the others": "Renumber the others",
+  "Renumber all wires": "Renumber all wires",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.",
+  "Renumber…": "Renumber…",
+  "option::Keep my numbers (Enter)": "Keep my numbers (Enter)",
+  "option::Renumber all wires": "Renumber all wires",
+  "prompt.autowirenum.ownNumbersKept": "Wire numbers you set yourself: {v0} (kept). Enter = renumber the others ({v1}), or choose {o0}:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: Kept 1 wire number you set yourself.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: Kept {count} wire numbers you set yourself.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel)."
 }

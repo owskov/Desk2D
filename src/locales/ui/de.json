@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Mehrere Leiter haben dieselbe Nummer:",
   "✎ changes a wire number.": "✎ ändert eine Leiternummer.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: Leiter {old} heißt jetzt {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Hinweis: Ein anderer Leiter hat ebenfalls die Nummer {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Hinweis: Ein anderer Leiter hat ebenfalls die Nummer {new}.",
+  "Renumber wires": "Leiter neu nummerieren",
+  "1 wire number you set yourself is kept.": "1 Leiternummer, die Sie selbst vergeben haben, bleibt erhalten.",
+  "{count} wire numbers you set yourself are kept.": "{count} Leiternummern, die Sie selbst vergeben haben, bleiben erhalten.",
+  "Renumber the others": "Übrige neu nummerieren",
+  "Renumber all wires": "Alle Leiter neu nummerieren",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Leiter in Zeichnungsreihenfolge neu nummerieren. Nummern, die Sie selbst vergeben haben, bleiben erhalten, außer Sie wählen alle.",
+  "Renumber…": "Neu nummerieren…",
+  "option::Keep my numbers (Enter)": "Meine Nummern behalten (Enter)",
+  "option::Renumber all wires": "Alle Leiter neu nummerieren",
+  "prompt.autowirenum.ownNumbersKept": "Selbst vergebene Leiternummern: {v0} (bleiben). Enter = übrige neu nummerieren ({v1}), oder wählen Sie {o0}:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: Nichts neu zu nummerieren. Die 1 selbst vergebene Leiternummer bleibt erhalten.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: Nichts neu zu nummerieren. Alle {count} selbst vergebenen Leiternummern bleiben erhalten.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 Leiter neu nummeriert {first}…{last} (Nummern in der Zeichnung aktualisiert).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} Leiter neu nummeriert {first}…{last} (Nummern in der Zeichnung aktualisiert).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: 1 selbst vergebene Leiternummer beibehalten.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: {count} selbst vergebene Leiternummern beibehalten.",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: Drücken Sie Enter, um Ihre eigenen Nummern zu behalten, oder geben Sie ALL ein, um alle Leiter neu zu nummerieren (Esc = Abbrechen)."
 }

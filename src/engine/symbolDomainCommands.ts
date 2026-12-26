@@ -64,6 +64,7 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W', 'U']),
   WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A', 'U']),
   WIREREPORT: new Set(['DONE', 'D']),
+  AUTOWIRENUM: new Set(['KEEP', 'K', 'ALL', 'A']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
   FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
@@ -617,21 +618,13 @@ export function startSymbolDomainCommand(
       return { nextState: wireState(0) };
     }
     case 'AUTOWIRENUM': {
-      const res = autoNumberWireNets(doc);
-      if (res.count === 0) {
+      if (!doc.wireNets?.length) {
         return { nextState: null, logs: ['AUTOWIRENUM: No wires yet. Connect Electrical symbols with WIRECONNECT first.'] };
       }
-      return {
-        nextState: null,
-        docPatch: (d) => autoNumberWireNets(d).doc,
-        pushUndo: true,
-        logs: [historyLineCount(res.count,
-          'AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).',
-          'AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).', { last: res.last.slice(1) }),
-          ...(res.skipped.length ? [historyLineCount(res.skipped.length,
-            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.',
-            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.', { numbers: res.skipped.join(', ') })] : [])],
-      };
+      const res = autoNumberWireNets(doc);
+      // The user's own numbers are never changed without asking: Enter keeps them, All renumbers every wire.
+      if (res.kept > 0) return { nextState: renumberAskState(res.kept, res.count) };
+      return renumberWires(doc, false);
     }
     case 'WIREREPORT': {
       const rep = generateElectricalCrossRefReport(doc);
@@ -651,6 +644,52 @@ export function startSymbolDomainCommand(
     default:
       return null;
   }
+}
+
+const RENUMBER_KEEP = 'KEEP';
+const RENUMBER_ALL = 'ALL';
+
+function renumberAskState(keptCount: number, otherCount: number): ActiveCommandState {
+  return {
+    name: 'AUTOWIRENUM',
+    step: 0,
+    mode: 'ASK',
+    prompt: `AUTOWIRENUM: Wire numbers you set yourself: ${keptCount} (kept). Enter = renumber the others (${otherCount}), or choose [Keep/All]:`,
+    options: [
+      { label: 'Keep my numbers (Enter)', keyword: RENUMBER_KEEP },
+      { label: 'Renumber all wires', keyword: RENUMBER_ALL },
+    ],
+    points: [],
+  };
+}
+
+/** One Undo step: the other wires get free numbers, or with `all` every wire is numbered again. */
+function renumberWires(doc: CadDocument, all: boolean): CommandActionResult {
+  const res = autoNumberWireNets(doc, undefined, 1, undefined, { all });
+  if (res.count === 0) {
+    return {
+      nextState: null,
+      logs: [historyLineCount(res.kept,
+        'AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.',
+        'AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.')],
+    };
+  }
+  return {
+    nextState: null,
+    docPatch: (d) => autoNumberWireNets(d, undefined, 1, undefined, { all }).doc,
+    pushUndo: true,
+    logs: [
+      historyLineCount(res.count,
+        'AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).',
+        'AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).', { first: res.first, last: res.last }),
+      ...(res.kept > 0 && !all ? [historyLineCount(res.kept,
+        'AUTOWIRENUM: Kept 1 wire number you set yourself.',
+        'AUTOWIRENUM: Kept {count} wire numbers you set yourself.')] : []),
+      ...(res.skipped.length ? [historyLineCount(res.skipped.length,
+        'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.',
+        'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.', { numbers: res.skipped.join(', ') })] : []),
+    ],
+  };
 }
 
 export function handleSymbolDomainPoint(
@@ -800,6 +839,13 @@ export function handleSymbolDomainInput(
       if (parsed.kind === 'point') return handleSymbolDomainPoint(state, parsed.point, doc, 0);
     }
     return { nextState: state, logs: ['WIREREPORT: Click on the drawing to place the table, or Esc to cancel.'] };
+  }
+  if (state.name === 'AUTOWIRENUM' && state.mode === 'ASK') {
+    const up = rawInput.trim().toUpperCase();
+    if (!doc || !doc.wireNets?.length) return { nextState: null };
+    if (!up || up === RENUMBER_KEEP || up === 'K') return renumberWires(doc, false);
+    if (up === RENUMBER_ALL || up === 'A') return renumberWires(doc, true);
+    return { nextState: state, logs: ['AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).'] };
   }
   if (state.name !== 'WALLOPENING' && state.name !== 'ROOMTAG' && state.name !== 'WIRECONNECT') return null;
   const trimmed = rawInput.trim();

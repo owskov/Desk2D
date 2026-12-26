@@ -10935,5 +10935,22 @@
   "⚠ Several wires have the same number:": "⚠ Kilka przewodów ma ten sam numer:",
   "✎ changes a wire number.": "✎ zmienia numer przewodu.",
   "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: przewód {old} ma teraz numer {new}.",
-  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: uwaga: inny przewód też ma numer {new}."
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: uwaga: inny przewód też ma numer {new}.",
+  "Renumber wires": "Ponumeruj przewody",
+  "1 wire number you set yourself is kept.": "1 numer przewodu ustawiony przez Ciebie zostaje zachowany.",
+  "{count} wire numbers you set yourself are kept.": "Numery przewodów ustawione przez Ciebie ({count}) zostają zachowane.",
+  "Renumber the others": "Ponumeruj pozostałe",
+  "Renumber all wires": "Ponumeruj wszystkie przewody",
+  "Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all.": "Numeruje przewody w kolejności rysunku. Numery ustawione przez Ciebie zostają, chyba że wybierzesz wszystkie.",
+  "Renumber…": "Ponumeruj…",
+  "option::Keep my numbers (Enter)": "Zachowaj moje numery (Enter)",
+  "option::Renumber all wires": "Ponumeruj wszystkie przewody",
+  "prompt.autowirenum.ownNumbersKept": "Numery przewodów ustawione przez Ciebie: {v0} (zostają). Enter = ponumeruj pozostałe ({v1}) albo wybierz {o0}:",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.": "AUTOWIRENUM: nie ma nic do ponumerowania. Numer przewodu ustawiony przez Ciebie zostaje.",
+  "cmd.history::AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.": "AUTOWIRENUM: nie ma nic do ponumerowania. Wszystkie numery przewodów ustawione przez Ciebie ({count}) zostają.",
+  "cmd.history::AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: ponumerowano 1 przewód {first}…{last} (numery na rysunku zaktualizowane).",
+  "cmd.history::AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).": "AUTOWIRENUM: ponumerowano przewody ({count}) {first}…{last} (numery na rysunku zaktualizowane).",
+  "cmd.history::AUTOWIRENUM: Kept 1 wire number you set yourself.": "AUTOWIRENUM: zachowano 1 numer przewodu ustawiony przez Ciebie.",
+  "cmd.history::AUTOWIRENUM: Kept {count} wire numbers you set yourself.": "AUTOWIRENUM: zachowano numery przewodów ustawione przez Ciebie ({count}).",
+  "cmd.history::AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).": "AUTOWIRENUM: naciśnij Enter, aby zachować swoje numery, lub wpisz ALL, aby ponumerować wszystkie przewody (Esc = anuluj)."
 }
