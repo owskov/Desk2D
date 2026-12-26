@@ -354,6 +354,8 @@ import {
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
+  isoLinkDisplayText,
+  isoLinkShowsOnDrawing,
   isoLinkText,
   syncIsoLinks,
 } from '@core/index';
@@ -3628,7 +3630,10 @@ export const App: React.FC = () => {
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
     const onScreen = allWarnings.filter((w) => screenWarningsRef.current.has(w));
-    if (onScreen.length) setEditNotice(onScreen[onScreen.length - 1]);
+    if (onScreen.length) {
+      const last = onScreen[onScreen.length - 1];
+      setEditNotice(isoLinkDisplayText(last, editLangRef.current) ?? last);
+    }
     // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
     const isoManage = pendingIsoLinkManageRef.current;
     pendingIsoLinkManageRef.current = null;
@@ -3952,7 +3957,10 @@ export const App: React.FC = () => {
             // ISOLINK: regenerate linked iso views from their originals in this same undo step.
             const isoSync = syncIsoLinks(tab.doc, nextDoc);
             nextDoc = isoSync.doc;
-            for (const w of isoSync.warnings) warningSet.add(w);
+            for (const w of isoSync.warnings) {
+              warningSet.add(w);
+              if (isoLinkShowsOnDrawing(w)) screenWarningsRef.current.add(w);
+            }
             const blockedManage = isoSync.blockedLinkId ? isoLinkBlockedManage(nextDoc, isoSync.blockedLinkId) : null;
             if (blockedManage) pendingIsoLinkManageRef.current = { tabId: targetTabId, result: blockedManage };
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
@@ -7505,6 +7513,11 @@ export const App: React.FC = () => {
     );
     const isoSynced = syncIsoLinks(sess.savedDoc, updatedDoc);
     if (isoSynced.warnings.length > 0) appendLogs(isoSynced.warnings);
+    const isoOnDrawing = isoSynced.warnings.filter(isoLinkShowsOnDrawing);
+    if (isoOnDrawing.length > 0) {
+      const last = isoOnDrawing[isoOnDrawing.length - 1];
+      setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
+    }
     const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
@@ -7525,7 +7538,7 @@ export const App: React.FC = () => {
     clearAllCommands();
     const savedBlock = updatedDoc.blocks[sess.blockName];
     appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
-  }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
+  }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs, uiLang]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
   useEffect(() => {

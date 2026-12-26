@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine, commandOptionLabel, commandPrompt } from './commandDisplay';
-import { ISOLINK_MODE_NAMES, ISOLINK_TEXT, isoLinkDisplayText, isoLinkText, type IsoLinkTextId } from './isoLinkText';
+import { ISOLINK_MODE_NAMES, ISOLINK_TEXT, isoLinkDisplayText, isoLinkShowsOnDrawing, isoLinkText, type IsoLinkTextId } from './isoLinkText';
 import { loadAppLanguage, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 
 const LANGS = Object.keys(UI_TRANSLATIONS).filter((l) => l !== 'en') as AppLanguage[];
@@ -80,5 +80,23 @@ describe('ISOLINK texts in every UI language', () => {
     expect(isoLinkDisplayText('LINE Specify first point:', 'da')).toBeNull();
     expect(isoLinkDisplayText(isoLinkText('staysLinked'), 'en')).toBeNull();
     expect(commandPrompt({ prompt: isoLinkText('staysLinked') }, 'en')).toBe('ISOLINK: The view stays linked.');
+  });
+});
+
+describe('ISOLINK messages shown on the drawing', () => {
+  it('a deleted original, a new hole outside the view, a plain copy and a loop are shown on the drawing', () => {
+    expect(isoLinkShowsOnDrawing(isoLinkText('originalsDropped', { n: 1 }))).toBe(true);
+    expect(isoLinkShowsOnDrawing(isoLinkText('originalsDropped', { n: 3 }))).toBe(true);
+    expect(isoLinkShowsOnDrawing(isoLinkText('notInView'))).toBe(true);
+    expect(isoLinkShowsOnDrawing(isoLinkText('sourcesDeleted'))).toBe(true);
+    expect(isoLinkShowsOnDrawing(isoLinkText('copyPlain', { n: 2 }))).toBe(true);
+    expect(isoLinkShowsOnDrawing(isoLinkText('cycle'))).toBe(true);
+  });
+
+  it('prompts, the refusal with its own actions and other commands stay in the command line only', () => {
+    expect(isoLinkShowsOnDrawing(isoLinkText('blocked'))).toBe(false);
+    expect(isoLinkShowsOnDrawing(isoLinkText('viewDeleted'))).toBe(false);
+    expect(isoLinkShowsOnDrawing(isoLinkText('placed', { mode: 'Iso Top', n: 3 }))).toBe(false);
+    expect(isoLinkShowsOnDrawing('ERASE: Deleted 1 object. (Type OOPS to restore.)')).toBe(false);
   });
 });

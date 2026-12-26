@@ -195,6 +195,39 @@ export default {
           return 'FILLET on the view is undone completely (no arc left), with the explanation';
         });
 
+        await recordStep('Linked Iso View', 'New hole inside the part, then erase an original', `Message on the drawing, not only in the history (${tag})`, async () => {
+          await esc();
+          const notice = page.locator('[data-testid="file-notice"]');
+          const cli = page.locator('#cli-prompt');
+          const onDrawing = async (re, what) => {
+            await notice.waitFor({ state: 'visible', timeout: 4000 });
+            const text = await notice.innerText();
+            assert(re.test(text), `${what} is shown on the drawing: "${text}"`);
+            const a = await notice.boundingBox();
+            const b = await cli.boundingBox();
+            assert(a && b && (a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x),
+              'the message does not cover the command line');
+          };
+          for (const c of ['CIRCLE', '70,25', '4']) await submitCli(page, c);
+          await waitRaf(page);
+          await onDrawing(/new object is not in the linked iso view/i, 'a new hole that the view does not show');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          await page.keyboard.press('Escape');
+          await notice.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {});
+          const before = await doc();
+          const hole = before.entities.find((e) => e.type === 'circle' && !e.isoLinkId);
+          await clickWorld(hole.center.x + hole.radius, hole.center.y);
+          await submitCli(page, 'ERASE');
+          await waitRaf(page);
+          await onDrawing(/deleted original is no longer shown/i, 'an erased original that the view no longer shows');
+          assert(members(await doc()).length === members(before).length - 1, 'the view dropped the erased hole');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert(members(await doc()).length === members(before).length, 'Undo brings the hole and its view back');
+          return 'A new hole outside the view and an erased original are both explained on the drawing, beside the command line';
+        });
+
         await recordStep('Linked Iso View', 'Select view > Linked Iso View', `Noun-First Break link + Undo (${tag})`, async () => {
           await esc();
           const before = await doc();

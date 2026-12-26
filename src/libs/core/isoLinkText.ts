@@ -157,6 +157,20 @@ function compile() {
   return compiled;
 }
 
+/**
+ * ISOLINK messages about something that changed or is missing in the drawing (a deleted original, a new hole that is
+ * not in the view, a plain copy, views that are not updated). They are shown on the drawing as well as in the history.
+ */
+const ON_DRAWING: readonly IsoLinkTextId[] = ['sourcesDeleted', 'originalsDropped', 'notInView', 'copyPlain', 'cycle'];
+
+/** True when this ISOLINK line (English, as logged) is one of the messages shown on the drawing. */
+export function isoLinkShowsOnDrawing(line: string): boolean {
+  if (!line.startsWith('ISOLINK')) return false;
+  const all = compile();
+  const ids = Object.keys(ISOLINK_TEXT) as IsoLinkTextId[];
+  return ON_DRAWING.some((id) => all[ids.indexOf(id)].re.test(line));
+}
+
 /** ISOLINK prompt or log line in `lang`, or null when the line is not an ISOLINK text or has no translation. */
 export function isoLinkDisplayText(line: string, lang: AppLanguage): string | null {
   if (lang === 'en' || !line.startsWith('ISOLINK')) return null;
