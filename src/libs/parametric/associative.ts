@@ -647,6 +647,7 @@ export function repairDimensionVertexRefs(
       if (!(ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) return ent;
       let lostArc = false;
       let lostRegionLink = false;
+      let reshapedRim: { prev: ArcShape; next: ArcShape; angle: number } | undefined;
       const reshapedSegment = (id: string, vi: number): { prev: ArcShape; next: ArcShape } | undefined => {
         nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
         const prev = segmentArcShape(prevById.get(id), vi);
@@ -673,6 +674,7 @@ export function repairDimensionVertexRefs(
           // A radius or diameter on an arc that STRETCH reshaped (one end moved): keep its arrow at the same place
           // along the arc, so it never points past the new arc end.
           const angle = remapArcAngle(ref.angle!, reshaped.prev, reshaped.next);
+          reshapedRim = { ...reshaped, angle };
           if (angle === ref.angle) return ref;
           anyUpdated = true;
           return { ...ref, angle };
@@ -743,6 +745,12 @@ export function repairDimensionVertexRefs(
         onDetach?.(detached);
         return detached;
       }
+      if (reshapedRim && (ent.dimType === 'radius' || ent.dimType === 'diameter')) {
+        // A radius or diameter dimension draws its arrow toward its value: move the value with the arc too, to the
+        // same place along it and the same distance from it, so the arrow stays on the reshaped arc.
+        anyUpdated = true;
+        return { ...placeOnReshapedArc(ent, reshapedRim), assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+      }
       if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
         return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
       }
@@ -788,6 +796,34 @@ function segmentArcShape(source: CadEntity | undefined, vi: number): ArcShape | 
   };
 }
 
+/**
+ * A radius or diameter dimension on an arc STRETCH reshaped: center and rim on the new arc, and the value (and a
+ * moved value) at the same place along the arc and the same distance outside it (or the same share of the radius
+ * inside it). A value at the center stays at the center. A diameter whose value stands on the far side follows the
+ * arc with its other arrow, the one on the arc.
+ */
+function placeOnReshapedArc(
+  dim: DimensionEntity, { prev, next, angle }: { prev: ArcShape; next: ArcShape; angle: number },
+): DimensionEntity {
+  const r0 = Math.max(prev.radius, 1e-12);
+  const move = (p: Point2D): Point2D => {
+    const d = dist(dim.p1, p);
+    if (d <= Math.max(r0, 1) * 1e-6) return { ...next.center };
+    const toward = angleBetweenPoints(dim.p1, p);
+    const onArc = (t: number | null) => t !== null && t >= -1e-9 && t <= 1 + 1e-9;
+    const farSide = dim.dimType === 'diameter' && !onArc(arcFraction(toward, prev)) && onArc(arcFraction(toward + Math.PI, prev));
+    const a = farSide ? remapArcAngle(toward + Math.PI, prev, next) + Math.PI : remapArcAngle(toward, prev, next);
+    return polarPoint(next.center, d >= r0 ? next.radius + (d - r0) : d * (next.radius / r0), a);
+  };
+  return {
+    ...dim,
+    p1: { ...next.center },
+    p2: polarPoint(next.center, next.radius, angle),
+    textPos: move(dim.textPos),
+    ...(dim.userTextPos ? { userTextPos: move(dim.userTextPos) } : {}),
+  };
+}
+
 /** Signed travel sweep of an arc from its start (negative for a clockwise arc). */
 function arcTravelSweep(a: ArcShape): number {
   return a.clockwise ? -arcSweepCCW(a.endAngle, a.startAngle) : arcSweepCCW(a.startAngle, a.endAngle);
@@ -804,16 +840,21 @@ function isOneEndArcReshape(
   return !eqPt(prev.center, next.center, tol) || Math.abs(prev.radius - next.radius) > tol;
 }
 
-/** The angle at the same fraction along `next` as `angle` was along `prev` (both measured from the arc start). */
-function remapArcAngle(angle: number, prev: ArcShape, next: ArcShape): number {
-  const prevSweep = arcTravelSweep(prev);
-  if (!(Math.abs(prevSweep) > 1e-12)) return angle;
-  let off = prev.clockwise ? arcSweepCCW(angle, prev.startAngle) : arcSweepCCW(prev.startAngle, angle);
+/** How far along `arc` the direction `angle` lies: 0 at its start, 1 at its end (null for an arc without sweep). */
+function arcFraction(angle: number, arc: ArcShape): number | null {
+  const sweep = Math.abs(arcTravelSweep(arc));
+  if (!(sweep > 1e-12)) return null;
+  let off = arc.clockwise ? arcSweepCCW(angle, arc.startAngle) : arcSweepCCW(arc.startAngle, angle);
   if (off >= Math.PI * 2 - 1e-12) off = 0;
   // A point on the arc's extension before its start counts as a small negative offset, not almost a full turn.
-  if (off > (Math.abs(prevSweep) + Math.PI * 2) / 2) off -= Math.PI * 2;
-  const t = off / Math.abs(prevSweep);
-  return next.startAngle + t * arcTravelSweep(next);
+  if (off > (sweep + Math.PI * 2) / 2) off -= Math.PI * 2;
+  return off / sweep;
+}
+
+/** The angle at the same fraction along `next` as `angle` was along `prev` (both measured from the arc start). */
+function remapArcAngle(angle: number, prev: ArcShape, next: ArcShape): number {
+  const t = arcFraction(angle, prev);
+  return t === null ? angle : next.startAngle + t * arcTravelSweep(next);
 }
 
 type Sources = (id: string) => CadEntity | undefined;

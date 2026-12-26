@@ -575,6 +575,10 @@ describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skraver
       expect(onArc(arc, get(radId).p2, tol)).toBe(true);
       expect(val(diaId)).toBeCloseTo(2 * arc.radius, 6);
       expect(onArc(arc, get(diaId).p2, tol)).toBe(true);
+      // The drawn arrows (toward the value) touch the visible arc, not only the stored rim point.
+      expect(onArc(arc, computeDimensionGeometry(get(radId), after).dimLineEnd, tol)).toBe(true);
+      const diaGeom = computeDimensionGeometry(get(diaId), after);
+      expect(onArc(arc, diaGeom.dimLineEnd, tol) || onArc(arc, diaGeom.dimLineStart, tol)).toBe(true);
       const { sweep } = arcSweep(arc);
       expect(val(arcLenId)).toBeCloseTo(arc.radius * sweep, 6);
       expect(dist(get(endLinId).p2, P(120, 50))).toBeLessThan(tol * 10);
@@ -622,9 +626,13 @@ describe('STRETCH one end of a rounded polyline corner: its dimensions stay on t
       doc = addCurveDim(doc, 'DIMDIAMETER', rim, P(160, 60), px);
       doc = addCurveDim(doc, 'DIMARC', rim, P(205, 110), px);
       doc = addCurveDim(doc, 'DIMRADIUS', P(15 - 15 * Math.SQRT1_2, 15 - 15 * Math.SQRT1_2), P(-20, -20), px);
+      // A second radius whose value stands at another angle than the picked rim point (label placed up-right).
+      const deg = Math.PI / 180;
+      doc = addCurveDim(doc, 'DIMRADIUS', P(185 + 15 * Math.cos(60 * deg), 85 + 15 * Math.sin(60 * deg)),
+        P(185 + 40 * Math.cos(15 * deg), 85 + 40 * Math.sin(15 * deg)), px);
       const dimIds = doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id);
-      expect(dimIds).toHaveLength(4);
-      const [radId, diaId, arcLenId, otherRadId] = dimIds;
+      expect(dimIds).toHaveLength(5);
+      const [radId, diaId, arcLenId, otherRadId, rad2Id] = dimIds;
       const before = new Map(doc.entities.map((e) => [e.id, e]));
 
       const after = stretchBy(doc, P(180, 95), P(190, 105), P(185, 100), P(225, 100), px);
@@ -641,9 +649,15 @@ describe('STRETCH one end of a rounded polyline corner: its dimensions stay on t
       expect(onArc(arc, get(radId).p2, tol)).toBe(true);
       expect(val(diaId)).toBeCloseTo(2 * arc.radius, 6);
       expect(onArc(arc, get(diaId).p2, tol)).toBe(true);
+      // The drawn arrows (toward the value) touch the visible arc, not only the stored rim point.
+      expect(onArc(arc, computeDimensionGeometry(get(radId), after).dimLineEnd, tol)).toBe(true);
+      const diaGeom = computeDimensionGeometry(get(diaId), after);
+      expect(onArc(arc, diaGeom.dimLineEnd, tol) || onArc(arc, diaGeom.dimLineStart, tol)).toBe(true);
       expect(val(arcLenId)).toBeCloseTo(arc.radius * arcSweep(arc).sweep, 6);
+      expect(val(rad2Id)).toBeCloseTo(arc.radius, 6);
+      expect(onArc(arc, computeDimensionGeometry(get(rad2Id), after).dimLineEnd, tol)).toBe(true);
       const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
-      expect(changed).toEqual(['plate', radId, diaId, arcLenId].sort());
+      expect(changed).toEqual(['plate', radId, diaId, arcLenId, rad2Id].sort());
       expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
     });
   }
