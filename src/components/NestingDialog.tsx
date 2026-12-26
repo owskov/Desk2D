@@ -4499,7 +4499,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 aria-label={__tr('Sheet overview', 'nestOverview')}
               >
                 {sheetOverview.rows.length > 0 && (
-                  <div className="nest-overview-table-scroll">
+                  <div className="nest-overview-table-scroll" data-testid="nest-sheet-parts">
                     <table
                       className={`nest-overview-table${sheetOverview.hasAnyMaterial || sheetOverview.hasAnyThickness ? ' has-material' : ''}`}
                       aria-label={__tr('Sheet overview', 'nestOverview')}
