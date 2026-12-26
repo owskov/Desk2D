@@ -111,6 +111,10 @@ export interface CutListReport {
   thickness: number;
   /** Panels listed with their own thickness from the drawing (e.g. Box Maker plates). */
   ownThicknessCount: number;
+  /** The different thicknesses of the listed panels in mm, thinnest first (a 3 mm and a 6 mm box give [3, 6]). */
+  thicknessesMm: number[];
+  /** Panels of another own thickness that did not get the chosen material (only when the panels' own thicknesses differ). */
+  otherThicknessCount: number;
 }
 
 export interface CutListOptions {
@@ -257,6 +261,17 @@ export function generateWoodworkingCutList(
   const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0
     ? opts.thickness
     : allOwn && commonThickness !== undefined ? commonThickness : stock.thickness;
+  // When the panels' own thicknesses differ (a 6 mm birch box and a 3 mm MDF box), the chosen material belongs to the
+  // chosen thickness: "Birch 6" names the 6 mm panels, so the 3 mm panels keep their material open instead of "Birch".
+  const mixedOwn = new Set(ownThickness.map((t) => Number(t.toPrecision(6)))).size >= 2;
+  const otherThickness = (meta: NonNullable<CadEntity['cutListMeta']>) =>
+    mixedOwn && typeof meta.thickness === 'number' && Math.abs(meta.thickness - defaultThickness) > Math.max(1e-9, defaultThickness * 1e-6);
+  let otherThicknessCount = 0;
+  const rowMaterial = (meta: NonNullable<CadEntity['cutListMeta']>): string => {
+    if (!defaultMaterial || !otherThickness(meta)) return defaultMaterial;
+    otherThicknessCount++;
+    return '';
+  };
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
   const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
@@ -311,7 +326,7 @@ export function generateWoodworkingCutList(
     rows.push({
       entityId: e.id,
       partName: meta.partName?.trim() || e.nestCopy?.partName || `Panel ${idx++}`,
-      material: meta.material ?? e.nestCopy?.material ?? defaultMaterial,
+      material: meta.material ?? e.nestCopy?.material ?? rowMaterial(meta),
       thicknessMm,
       length,
       width,
@@ -345,6 +360,8 @@ export function generateWoodworkingCutList(
     thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
     thickness: defaultThickness,
     ownThicknessCount: ownThickness.length,
+    thicknessesMm: [...new Set(rows.map((r) => r.thicknessMm))].sort((a, b) => a - b),
+    otherThicknessCount,
   };
 }
 
@@ -392,7 +409,10 @@ function cutListCells(report: CutListReport, doc: CadDocument, language: AppLang
     displayArea(r.areaM2),
   ]);
   const kerfs = [...new Set(report.rows.map((r) => r.kerfMm).filter((k): k is number => k !== undefined))];
-  const stock = [report.material, `${len(report.thicknessMm)} ${lu}`].filter(Boolean).join(' ');
+  // The title names what the rows hold: one material only when every row has it, and every thickness (3 / 6 mm).
+  const materials = [...new Set(report.rows.map((r) => r.material))];
+  const thicknesses = report.thicknessesMm.length > 0 ? report.thicknessesMm : [report.thicknessMm];
+  const stock = [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
   const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
   const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
   return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };

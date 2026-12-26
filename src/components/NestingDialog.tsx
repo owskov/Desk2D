@@ -3922,7 +3922,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 {visibleParts.length === 0 ? (
                   <div className="nest-empty-parts">
                     <p style={{ margin: 0 }}>{__tr("No parts match \"")}{partFilter}".</p>
-                    <button type="button" className="mini-btn" onClick={() => setPartFilter('')}>
+                    <button type="button" className="mini-btn" onClick={() => { setPartFilter(''); setActiveMaterialFilter('all'); }}>
                       {__tr("Clear Filter")}
                     </button>
                   </div>
@@ -4073,12 +4073,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       </>
                                     )}
                                   </div>
-                                  <div className="nest-part-sub">
+                                  <div className={`nest-part-sub${nestPartKerf(part) !== undefined ? ' nest-part-sub-wrap' : ''}`}>
                                     {nestPartKerf(part) !== undefined ? (
                                       <span className="nest-part-dims nest-part-finished-cut" data-testid="nest-part-finished-cut">
-                                        {/* Finished size and cut size wrap in a narrow column, but never inside "252.15 × 172.15". */}
+                                        {/* Finished size and cut size each on their own line; in a narrow column they wrap
+                                            between words and never run under the tags below them. */}
                                         {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)
-                                          .replace(/ × /g, '\u00a0×\u00a0')}
+                                          .split(' · ')
+                                          .map((line, i) => <span key={i} className="nest-part-size-line">{line}</span>)}
                                       </span>
                                     ) : (
                                     <span className="nest-part-dims">

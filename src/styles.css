@@ -5659,10 +5659,19 @@ body {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.nest-part-sub.nest-part-sub-wrap {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+}
 .nest-part-finished-cut {
   white-space: normal;
-  flex-shrink: 1;
+  flex: 1 0 100%;
   min-width: 0;
+}
+.nest-part-size-line {
+  display: block;
+  overflow-wrap: anywhere;
 }
 .nest-tag {
   font-family: var(--font-sans);
@@ -6027,7 +6036,8 @@ body {
 }
 .nest-overview-row td {
   padding: 4px 7px;
-  vertical-align: middle;
+  /* Top: a row that is partly scrolled out of view still shows its sheet, material, size and yield on its first line. */
+  vertical-align: top;
   color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;

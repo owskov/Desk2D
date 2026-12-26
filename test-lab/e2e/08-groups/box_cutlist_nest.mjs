@@ -64,6 +64,33 @@ export default {
       await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 8000 });
     };
     const sizes = {};
+    // Finished and cut size in the nesting part list: every line inside the part column, at full width and at 1280 px,
+    // and no tag (Thickness 6 mm, holes …) drawn over it (User Test r1 B2, r2 bug 2).
+    const assertSizesReadable = async () => {
+      const wide = page.viewportSize();
+      for (const size of [wide, { width: 1280, height: 800 }]) {
+        if (size) await page.setViewportSize(size);
+        await waitRaf(page);
+        const bad = await page.evaluate(() => [...document.querySelectorAll('[data-testid="nest-part-finished-cut"]')].flatMap((el) => {
+          const td = el.closest('td');
+          const cell = td.getBoundingClientRect();
+          // The text the user reads (each line of it), not the box around it.
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+          const out = [];
+          const right = Math.max(...lines.map((r) => r.right));
+          if (right > cell.right + 0.5) out.push(`${el.textContent}: ${Math.round(right)} > ${Math.round(cell.right)}`);
+          for (const tag of td.querySelectorAll('.nest-tag')) {
+            const t = tag.getBoundingClientRect();
+            if (lines.some((r) => r.left < t.right && t.left < r.right && r.top < t.bottom && t.top < r.bottom)) out.push(`${tag.textContent} over "${el.textContent}"`);
+          }
+          return out;
+        }));
+        assert(bad.length === 0, `${bad.length} finished/cut sizes not readable at ${size?.width} px: ${bad[0]}`);
+      }
+      if (wide) await page.setViewportSize(wide);
+    };
 
     try {
       await recordStep('Box Maker 6 mm', 'Ribbon › Output › Box Maker', 'Fixed grain is off by default; tick it, place the box', async () => {
@@ -151,27 +178,12 @@ export default {
         assert((await rows.count()) === 6, `6 parts in nesting, got ${await rows.count()}`);
         const names = (await page.locator('.nest-part-name').allTextContents()).map((t) => t.replace(/^#\d+/, '').trim()).sort();
         assert(JSON.stringify(names) === JSON.stringify([...PLATES].sort()), `nesting names: ${names.join(', ')}`);
-        const dims = await page.getByTestId('nest-part-finished-cut').allTextContents();
-        assert(dims.some((t) => /finished 252\s×\s172 · cut size 252\.15\s×\s172\.15 mm/.test(t)), `finished/cut size in nesting: ${dims.join(' | ')}`);
+        const dims = await page.getByTestId('nest-part-finished-cut').allInnerTexts();
+        assert(dims.some((t) => /^finished 252 × 172\s*\ncut size 252\.15 × 172\.15 mm$/.test(t.trim())), `finished/cut size in nesting: ${dims.join(' | ')}`);
         // Nothing of the two sizes is cut off in the part list (User Test r1 / own film review).
         const thick = await page.getByTestId('nest-part-thickness').allTextContents();
         assert(thick.length === 6 && thick.every((t) => /^Thickness 6 mm$/.test(t.trim())), `thickness in the part rows: ${thick.join(' | ')}`);
-        const clippedAt = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="nest-part-finished-cut"]')].map((el) => {
-          const cell = el.closest('td').getBoundingClientRect();
-          // The text the user reads (each line of it), not the box around it.
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
-          return right > cell.right + 0.5 ? `${el.textContent}: ${Math.round(right)} > ${Math.round(cell.right)}` : '';
-        }).filter(Boolean));
-        const wide = page.viewportSize();
-        for (const size of [wide, { width: 1280, height: 800 }]) {
-          if (size) await page.setViewportSize(size);
-          await waitRaf(page);
-          const clipped = await clippedAt();
-          assert(clipped.length === 0, `${clipped.length} finished/cut sizes run past the part column at ${size?.width} px: ${clipped[0]}`);
-        }
-        if (wide) await page.setViewportSize(wide);
+        await assertSizesReadable();
         const grain = page.getByTestId('nest-sheet-grain');
         assert(/6 parts have a fixed grain/.test(await grain.innerText()), `grain line: ${await grain.innerText()}`);
         assert((await grain.locator('select').inputValue()) === 'x', 'sheet grain must start along X');
@@ -265,6 +277,65 @@ export default {
         await waitNoCommand();
         await submitCli(page, 'LANGUAGE en');
         return `${csv.name}: BOM, ";" and decimal commas; Bottom 252 × 172 finished, 252,15 × 172,15 cut`;
+      });
+
+      await recordStep('Second box 3 mm', 'Ribbon › Output › Box Maker (3 mm, no grain) › 2D Nesting › material chips', 'Two thicknesses: separate groups, chips filter, sizes readable at 1280 px', async () => {
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-100,-900');
+        await submitCli(page, '1600,600');
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Box Maker$/i);
+        await page.waitForSelector('.modal-card .fbox-preview', { timeout: 4000 });
+        await field(/^Width \(X\)/).fill('100');
+        await field(/^Depth \(Y\)/).fill('60');
+        await field(/^Height \(Z\)/).fill('40');
+        await field(/^Material thickness/).fill('3');
+        await field(/^Kerf/).fill('0.15');
+        await field(/^Finger width/).fill('8');
+        await dialog().getByLabel(/Fixed grain direction \(wood\)/).uncheck();
+        await dialog().locator('.modal-footer .btn-primary', { hasText: /Place on Canvas/i }).click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PLACEENTITIES', null, { timeout: 5000 });
+        const at = await worldToPagePoint(page, 0, -800);
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.click(at.x, at.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitNoCommand();
+        const thin = (await plates()).filter((p) => p.cutListMeta.thickness === 3);
+        assert(thin.length === 6 && thin.every((p) => p.cutListMeta.grainAngleDeg === undefined), `6 plates of 3 mm without grain: ${JSON.stringify(thin.map((p) => p.cutListMeta))}`);
+        await openNest();
+        const rows = page.getByTestId('nest-part-row');
+        assert((await rows.count()) === 12, `12 parts in nesting, got ${await rows.count()}`);
+        const chip3 = page.locator('.nest-mat-pill', { hasText: /^3 mm \(6\)$/ });
+        assert((await chip3.count()) === 1 && (await page.locator('.nest-mat-pill', { hasText: /^6 mm \(6\)$/ }).count()) === 1, 'material chips "6 mm (6)" and "3 mm (6)" missing');
+        await chip3.click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 6, null, { timeout: 4000 });
+        const thick3 = await page.getByTestId('nest-part-thickness').allTextContents();
+        assert(thick3.length === 6 && thick3.every((t) => /^Thickness 3 mm$/.test(t.trim())), `the 3 mm chip lists: ${thick3.join(' | ')}`);
+        await page.getByTestId('nest-mat-filter-all').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 12, null, { timeout: 4000 });
+        await assertSizesReadable();
+        // The sheet table at 1280 × 800: the second sheet's material, size and yield are in view, not under the totals (r2 bug 3).
+        const wide = page.viewportSize();
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-overview-row"]').length === 2, null, { timeout: 15000 });
+        await waitRaf(page);
+        const hidden = await page.evaluate(() => {
+          const box = document.querySelector('.nest-overview-table-scroll').getBoundingClientRect();
+          return [...document.querySelectorAll('[data-testid="nest-overview-row"]')].flatMap((row, i) => [...row.cells].filter((td) => !td.querySelector('.nest-ov-parts-list')).map((td) => {
+            const range = document.createRange();
+            range.selectNodeContents(td);
+            const first = [...range.getClientRects()].find((r) => r.width > 0);
+            return first && first.bottom > box.bottom + 0.5 ? `row ${i + 1} "${td.textContent.trim()}": ${Math.round(first.bottom)} > ${Math.round(box.bottom)}` : '';
+          })).filter(Boolean);
+        });
+        if (wide) await page.setViewportSize(wide);
+        assert(hidden.length === 0, `sheet table at 1280 × 800 hides ${hidden.length} cells: ${hidden[0]}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
+        return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet rows show material, size and yield at 1280 × 800';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

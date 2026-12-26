@@ -348,7 +348,11 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     },
     logs: [
       historyLine('CUTLIST: Found {found}{open}.', { found, open: openPart }),
-      ...(report.ownThicknessCount === 0 ? [] : report.ownThicknessCount >= report.rows.length
+      ...(report.ownThicknessCount === 0 ? [] : report.thicknessesMm.length >= 2 && report.ownThicknessCount >= report.rows.length
+        ? [historyLine('CUTLIST: The panels have their own thicknesses ({thicknesses} {units}), and they are kept. A material you type goes to the panels of the thickness you type, e.g. "Birch {thickness}".', {
+          thicknesses: report.thicknessesMm.map((mm) => Number((mm / UNIT_TO_MM[u]).toPrecision(4))).join(' / '), units: u, thickness: stock.thickness,
+        })]
+        : report.ownThicknessCount >= report.rows.length
         ? [historyLine('CUTLIST: Every panel has its own thickness ({thickness} {units}), and it is kept. The material stays open unless you type one.', { thickness: stock.thickness, units: u })]
         : [historyLine('CUTLIST: {count} panels keep their own thickness. The material and thickness you choose apply to the other {rest}.', { count: report.ownThicknessCount, rest: report.rows.length - report.ownThicknessCount })]),
     ],
@@ -432,7 +436,7 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
       return {
         nextState: state,
         downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang) },
-        logs: [historyLine('CUTLIST: Saved the cut list as {file}. Click where to place the table, or press Esc.', { file: name })],
+        logs: [historyLine('CUTLIST: Saved the cut list as {file}. Click where to place the table, or press Esc.', { file: name }), ...otherThicknessNote(report, doc)],
       };
     }
     const xy = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw);
@@ -472,8 +476,18 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
         units: doc.settings.units,
         note: openNote,
       }),
+      ...otherThicknessNote(report, doc),
     ],
   };
+}
+
+/** Says which panels did not get the typed material because their own thickness is another one. */
+function otherThicknessNote(report: CutListReport, doc: CadDocument): string[] {
+  if (report.otherThicknessCount === 0) return [];
+  return [historyLineCount(report.otherThicknessCount,
+    'CUTLIST: {material} goes to the panels of {thickness} {units}. 1 panel of another thickness keeps the material open.',
+    'CUTLIST: {material} goes to the panels of {thickness} {units}. {count} panels of another thickness keep the material open.',
+    { material: report.material, thickness: report.thickness, units: doc.settings.units })];
 }
 
 function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {

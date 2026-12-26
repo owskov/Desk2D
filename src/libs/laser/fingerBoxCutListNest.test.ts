@@ -11,7 +11,7 @@ import { parseSpreadsheetPaste } from '@cam/nestingBatch';
 import { detectNestMaterialGroups } from '@cam/nestMaterials';
 import { commandFileHistoryLine, writtenHistoryLine } from '@core/historyMessage';
 import { catalogPrompt, promptTemplate } from '@core/commandPromptText';
-import { startCommand } from '../../engine/commandRunner';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { buildSheetLocalExportDocument, extractNestableParts, grainRotationsDeg, nestParts2D } from '@cam/nestingEngine';
 import { exportDocumentToGcode, planKerfToolpaths } from '@cam/camOps';
 import { parseDxf } from '@dxf/parser';
@@ -287,7 +287,42 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     });
     const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'en' });
     expect(ov.rows.map((r) => [r.material, r.thicknessLabel])).toEqual([['6 mm', '6 mm'], ['3 mm', '3 mm']]);
+    // The material chips filter the part list by the group key: every part of a chip is found again (User Test r2 bug 4).
+    for (const g of found.groups) {
+      expect(g.partIds.filter((id) => found.materialByPartId.get(id)?.toLowerCase() === g.key)).toHaveLength(g.partIds.length);
+    }
     const one = boxDoc();
     expect(detectNestMaterialGroups(extractNestableParts(one, one.entities.map((e) => e.id)).parts, 'mm').hasMultipleMaterials).toBe(false);
+  });
+
+  it('a cut list of a 6 mm and a 3 mm box names both thicknesses, and "Birke 6" goes to the 6 mm plates only (User Test r2 bug 6)', () => {
+    const doc = boxDoc();
+    const mdf = buildFingerBox({ ...defaultFingerBoxParams('mm'), width: 100, depth: 60, height: 40, thickness: 3, kerf: 0.15, fingerWidth: 8 }, 'mm');
+    doc.entities.push(...fingerBoxEntities(mdf, doc, { x: 0, y: -600 }));
+    const s0 = startCommand('CUTLIST', doc, new Set());
+    const logs = (s0.logs ?? []).join(' ');
+    expect(logs).toContain('The panels have their own thicknesses (3 / 6 mm)');
+    expect(logs).not.toContain('Every panel has its own thickness');
+    const mixed = (s0.logs ?? []).find((l) => l.startsWith('CUTLIST: The panels have'))!;
+    expect(writtenHistoryLine(mixed, 'da')).toBe('CUTLIST: Pladerne har deres egne tykkelser (3 / 6 mm), og de beholdes. Et materiale, du skriver, gælder pladerne med den tykkelse, du skriver, fx "Birk 6".');
+    const plain = generateWoodworkingCutList(doc);
+    expect(plain.thicknessesMm).toEqual([3, 6]);
+    expect(cutListToExcelCsv(plain, doc, 'en')).toContain('Cut list — 3 / 6 mm · 12 parts');
+    const birch = generateWoodworkingCutList(doc, undefined, { material: 'Birke', thickness: 6 });
+    expect(birch.rows.map((r) => [r.thicknessMm, r.material])).toEqual([...Array(6).fill([6, 'Birke']), ...Array(6).fill([3, ''])]);
+    expect(birch.otherThicknessCount).toBe(6);
+    expect(cutListToExcelCsv(birch, doc, 'en').split('\r\n')[0]).toContain('Cut list — 3 / 6 mm');
+    // Typed on the command line: the table is placed and the history says which plates kept the material open.
+    const s1 = handleCommandInput(s0.nextState!, 'Birke 6', doc, null, 2);
+    const s2 = handleCommandPoint(s1.nextState!, { x: 1500, y: 0 }, doc, 2);
+    const note = (s2.logs ?? []).find((l) => l.includes('of another thickness'))!;
+    expect(note).toBe('CUTLIST: Birke goes to the panels of 6 mm. 6 panels of another thickness keep the material open.');
+    expect(writtenHistoryLine(note, 'da')).toBe('CUTLIST: Birke gælder pladerne på 6 mm. 6 plader med en anden tykkelse beholder materialet åbent.');
+    // One box: the typed material goes to every plate, as before.
+    const one = boxDoc();
+    const oneBirch = generateWoodworkingCutList(one, undefined, { material: 'Birke', thickness: 6 });
+    expect(oneBirch.rows.every((r) => r.material === 'Birke')).toBe(true);
+    expect(oneBirch.otherThicknessCount).toBe(0);
+    expect(cutListToExcelCsv(oneBirch, one, 'en')).toContain('Cut list — Birke 6 mm');
   });
 });

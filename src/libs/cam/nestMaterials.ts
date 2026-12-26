@@ -132,7 +132,8 @@ export function detectNestMaterialGroups(
   for (const p of parts) {
     const stock = byStock ? stocks.get(p.id) ?? '' : '';
     const clean = stock || nestLayerName(p.layer).trim() || '0';
-    const key = stock ? `stock:${stock.toLowerCase()}` : clean.toLowerCase();
+    // The key is the lower-case name: the material chips in NEST filter the part list by it.
+    const key = clean.toLowerCase();
     let grp = byKey.get(key);
     if (!grp) {
       grp = {
