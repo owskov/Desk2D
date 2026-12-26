@@ -63,6 +63,7 @@ import {
   plotPointMarkSizeMm,
   pointMarkerShape,
   POINT_DOT_MM,
+  POINT_SCREEN_MIN_PX,
   parseRichMText,
   PlotAreaChoice,
   plotExtents,
@@ -1750,6 +1751,7 @@ function renderModelPaneScene(
       zoom: camera.zoom,
       theme: overlay.theme,
       viewDiagWorld,
+      viewHeightPx: height,
       screenImageDim: true,
     },
     camera.x,
@@ -1791,6 +1793,7 @@ function renderModelPaneScene(
       hovered: false,
       ghost: false,
       viewDiagWorld,
+      viewHeightPx: height,
       parentColor: overrideColor,
       forceColor: overrideColor,
     });
@@ -1820,6 +1823,7 @@ function renderModelPaneScene(
         hovered: false,
         ghost: false,
         viewDiagWorld,
+        viewHeightPx: height,
         parentColor: overrideColor,
         forceColor: overrideColor,
       });
@@ -1844,6 +1848,7 @@ function renderModelPaneScene(
         hovered: false,
         ghost: false,
         viewDiagWorld,
+        viewHeightPx: height,
         parentColor: overrideColor,
         forceColor: overrideColor,
       });
@@ -1909,6 +1914,7 @@ function renderModelPaneOverlay(
               hovered: true,
               ghost: false,
               viewDiagWorld,
+              viewHeightPx: height,
             },
             batcher,
             viewMinWorld.x,
@@ -1927,6 +1933,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          viewHeightPx: height,
           highlightOnly: true,
         });
       }
@@ -1952,6 +1959,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          viewHeightPx: height,
           parentColor: '#facc15',
         });
       }
@@ -2442,6 +2450,8 @@ interface DrawCtx {
    * `windowHeightMm` is the height of the model area, viewport or sheet the point is printed in.
    */
   pointPlot?: { pxPerMm: number; windowHeightMm: number };
+  /** Height of the drawing area on screen (px): PDSIZE 0 and negative are a percent of it. */
+  viewHeightPx?: number;
   /**
    * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
    * selected objects are highlighted in batched strokes without the per-object glow and spline
@@ -2836,15 +2846,18 @@ function drawEntity(
     }
 
     case 'point': {
-      // One mark for screen, PNG, plot preview, PDF and SVG (pointMarkerShape). On screen it keeps a
-      // fixed size in pixels; drawn as on paper it takes the printed size (plotPointMarkSizeMm).
+      // One mark for screen, PNG, plot preview, PDF and SVG (pointMarkerShape). On screen it follows
+      // PDSIZE as on paper: a positive size in drawing units, 0 and negative a percent of the view height
+      // (plotPointMarkSizeMm with pixels for millimetres), never below POINT_SCREEN_MIN_PX.
       const shape = pointMarkerShape(doc.settings.pdmode);
       if (!shape) break;
       const p = toScreen(entity.position);
       const plot = dc.pointPlot;
       const sz = plot
         ? plotPointMarkSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm) * plot.pxPerMm
-        : Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
+        : dc.viewHeightPx
+          ? plotPointMarkSizeMm(doc.settings.pdsize, zoom, dc.viewHeightPx, POINT_SCREEN_MIN_PX)
+          : Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
       ctx.setLineDash([]);
       ctx.beginPath();
       for (const [a, b] of shape.lines) {

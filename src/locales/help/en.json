@@ -33,7 +33,10 @@
         "beginner",
         "intro",
         "tabs",
-        "command line"
+        "command line",
+        "keep selected",
+        "keep selection",
+        "point size"
       ],
       "steps": [
         "Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.",

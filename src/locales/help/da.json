@@ -32,7 +32,9 @@
         "begynder",
         "intro",
         "faner",
-        "kommandolinje"
+        "kommandolinje",
+        "behold markering",
+        "punktstørrelse"
       ],
       "steps": [
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",

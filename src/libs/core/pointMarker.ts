@@ -59,6 +59,8 @@ export function pointMarkerReach(shape: Readonly<PointMarkerShape>): number {
 export const POINT_RELATIVE_DEFAULT_PERCENT = 5;
 /** On paper a mark is never smaller than this (mm): the screen likewise never draws one below 4 px. */
 export const POINT_MARK_MIN_MM = 1;
+/** On screen a mark is never smaller than this (px), whatever PDSIZE says. */
+export const POINT_SCREEN_MIN_PX = 4;
 /** Diameter of the PDMODE 0 dot on paper (mm). */
 export const POINT_DOT_MM = 0.5;
 

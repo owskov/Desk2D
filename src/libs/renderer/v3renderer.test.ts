@@ -1713,3 +1713,41 @@ describe('a dimension value moved outside its dimension line, zoomed out and on 
     expect(sel.length).toBeGreaterThan(0);
   });
 });
+
+// ---------- POINT SIZE ON SCREEN (tastatur-valg-01) ----------
+
+describe('PDSIZE on the model canvas', () => {
+  // PDMODE 34 = plus with a circle: the circle radius is S/2, where S is the mark size in pixels.
+  const circleRadius = (pdsize: number, zoom = 2): number | undefined => {
+    resetCtx();
+    const doc = createBlankDocument('Points', 'mm');
+    doc.camera = { x: 0, y: 0, zoom };
+    doc.settings.pdmode = 34;
+    doc.settings.pdsize = pdsize;
+    doc.entities.push({ ...makeBaseProps(doc), id: 'p1', type: 'point', position: { x: 0, y: 0 } } as CadEntity);
+    renderCadScene(ctx, 800, 600, doc, {
+      theme: 'dark', selectedIds: new Set(),
+      hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
+      rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, showCrosshair: false,
+    });
+    const arc = rec.named('arc').find((c) => Math.abs(Number(c.args[0]) - 400) < 0.5 && Math.abs(Number(c.args[1]) - 300) < 0.5);
+    return arc ? Number(arc.args[2]) : undefined;
+  };
+
+  it('a positive PDSIZE is a size in drawing units, so it grows with the zoom', () => {
+    expect(circleRadius(20)).toBeCloseTo(20, 5); // S = 20 units × 2 px = 40 px
+    expect(circleRadius(200)).toBeCloseTo(200, 5);
+    expect(circleRadius(20, 4)).toBeCloseTo(40, 5);
+  });
+
+  it('PDSIZE 0 is 5 % and a negative PDSIZE that percent of the view height', () => {
+    expect(circleRadius(0)).toBeCloseTo(7.5, 5); // S = 5 / 200 × 600 px = 15 px
+    expect(circleRadius(-20)).toBeCloseTo(30, 5); // S = 20 / 200 × 600 px = 60 px
+    expect(circleRadius(-20, 8)).toBeCloseTo(30, 5); // relative sizes do not follow the zoom
+  });
+
+  it('a very small mark is still drawn 4 px across', () => {
+    expect(circleRadius(0.1)).toBeCloseTo(2, 5);
+  });
+});

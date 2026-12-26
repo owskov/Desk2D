@@ -141,7 +141,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Workspace Overview & Getting Started',
     summary: 'Learn the main areas of the 2D CAD workspace: Ribbon tabs, drawing tabs, canvas, Properties, Layers, Command Line, and Status Bar.',
-    keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line'],
+    keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line', 'keep selected', 'keep selection', 'point size'],
     steps: [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
       'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
