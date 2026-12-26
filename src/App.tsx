@@ -5091,8 +5091,7 @@ export const App: React.FC = () => {
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
     async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin, example = tabsRef.current.find(t=>t.tabId===currentTabIdRef.current)?.example) => {
-      // An export (for example PDF) can follow an unanswered download without going through runSave.
-      if (pendingDownloadRef.current) setFileNotice(null);
+      // Only a new save supersedes a pending save. A PDF export still needs the drawing's answer.
       const res = await downloadBlobFile(blob, filename, { origin, renewActivation: origin?.choose ? renewActivation : undefined });
       progressExport(res,formatHint??filename,!!example);
       // A cancelled save dialog is not a finished export.
@@ -5773,8 +5772,7 @@ export const App: React.FC = () => {
       }
       const dxf = writeDxf(targetDoc, { xrefsAsBlocks: true });
       const result = await downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf',
-        undefined, hasLinkedImages ? { ...snapshotTab.saveOrigin, copy: true, choose: true, protectExisting: true }
-          : arrayNotice ? { copy: true } : undefined);
+        undefined, arrayNotice ? { copy: true, protectExisting: hasLinkedImages } : undefined);
       if (!result.saved) {
         if (!result.cancelled) setFileNotice(saveFailedMessage(`${targetDoc.name}.dxf`, result, uiLang));
         return false;
