@@ -3681,6 +3681,9 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
+        // ISOLINK: a direct edit of a linked view was undone in this commit. It counts as refused, so the command does
+        // not first log that it was applied (only the reason and the link actions are shown).
+        let isoLinkRefused = false;
         // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
         let detachedFills = 0;
         let detachedLine = '';
@@ -3963,6 +3966,7 @@ export const App: React.FC = () => {
             }
             const blockedManage = isoSync.blockedLinkId ? isoLinkBlockedManage(nextDoc, isoSync.blockedLinkId) : null;
             if (blockedManage) pendingIsoLinkManageRef.current = { tabId: targetTabId, result: blockedManage };
+            if (isoSync.blockedLinkId) isoLinkRefused = true;
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
@@ -3999,7 +4003,7 @@ export const App: React.FC = () => {
           const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
-        recordOutcome(true, Array.from(warningSet), false, nextDoc);
+        recordOutcome(true, Array.from(warningSet), isoLinkRefused, nextDoc);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);

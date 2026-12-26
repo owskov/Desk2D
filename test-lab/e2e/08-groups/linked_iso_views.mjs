@@ -152,6 +152,7 @@ export default {
             'view edit was undone, not half-applied');
           const s = await summary();
           assert(s.lastLogs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'clear explanation in the history');
+          assert(!s.lastLogs.some((l) => /Grip edit applied/.test(l)), `the history never first says the refused grip edit was applied: ${s.lastLogs.slice(-4).join(' | ')}`);
           assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');
           const prompt = await page.locator('#cli-prompt').innerText();
           assert(/Edit undone/.test(prompt), `the reason is in the prompt bar: "${prompt}"`);
@@ -190,7 +191,9 @@ export default {
           const after = await doc();
           assert(after.entities.length === before.entities.length, `no stray fillet arc (${before.entities.length} -> ${after.entities.length})`);
           assert(JSON.stringify(members(after)) === JSON.stringify(members(before)), 'view unchanged');
-          assert((await summary()).lastLogs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'explained');
+          const logs = (await summary()).lastLogs;
+          assert(logs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'explained');
+          assert(!logs.some((l) => /FILLET: Applied radius/.test(l)), `the history never first says the refused fillet was applied: ${logs.slice(-4).join(' | ')}`);
           await esc();
           return 'FILLET on the view is undone completely (no arc left), with the explanation';
         });
