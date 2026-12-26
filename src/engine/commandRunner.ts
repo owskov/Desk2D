@@ -410,6 +410,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
+  /** CUTLIST: the format of the last saved CSV (';' + decimal commas, or ',' + points); the other is one click away. */
+  cutListCsvFormat?: 'semicolon' | 'comma';
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /**

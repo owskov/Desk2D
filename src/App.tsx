@@ -522,6 +522,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import type { NestAgainRequest } from './libs/cam/nestAgain';
 import {
   applySuperHatchFill,
@@ -5574,7 +5575,7 @@ export const App: React.FC = () => {
   // drawing" is used for that one export, so the next file asks again (nest-eksport-rest User Test R1 B4).
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
-  const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  const nestSheetsNotice = useRef<{ notice: string; tabId: string; replaced?: boolean } | null>(null);
   // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
   const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
@@ -14434,6 +14435,14 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === nestSheetsNotice.current?.notice && nestSheetsNotice.current.tabId === currentTab.tabId && nestSheetsNotice.current.replaced && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="file-notice-nest-undo"
+                        onClick={() => {
+                          nestSheetsNotice.current = null;
+                          setFileNotice(null);
+                          handleUndo();
+                        }}>{trUi('Undo', uiLang, 'nestPrior')}</button>
+                    )}
                     {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
                         onClick={() => {
@@ -15328,6 +15337,7 @@ export const App: React.FC = () => {
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
           onApplyDoc={(updater, logs, nextSel, onOutcome, zoomExtents) => {
             const nestTabId = currentTab.tabId;
+            const runsBefore = nestRunsInDrawing(doc);
             commitDocChange(updater, true, {
               onOutcome: (applied, _rejected, nestedDoc) => {
                 if (applied) {
@@ -15341,9 +15351,24 @@ export const App: React.FC = () => {
                   // How many sheets, the parts on each, and what is not on them (nesting-alle-plader-01).
                   const sheetsSummary = nestInfo ? nestAppliedSummary(nestInfo, uiLang) : '';
                   if (sheetsSummary) appendLogs([sheetsSummary]);
-                  if (nestInfo?.ask) {
-                    const notice = [nestAppliedNotice(uiLang, nestInfo.doubled), sheetsSummary].filter(Boolean).join(' ');
-                    nestSheetsNotice.current = { notice, tabId: nestTabId };
+                  // An earlier nest of the same parts that Apply replaced, and every nest the drawing now holds: the
+                  // counts are those "Sheets only" writes (User Test r2 bug 5).
+                  const runsAfter = nestedDoc ? nestRunsInDrawing(nestedDoc) : [];
+                  const replacedSheets = runsBefore.filter((r) => !runsAfter.some((a) => a.run === r.run)).reduce((n, r) => n + r.sheets, 0);
+                  const replacedNote = replacedSheets === 0 ? ''
+                    : replacedSheets === 1
+                      ? trUi('The earlier nest of the same parts (1 sheet) was replaced.', uiLang, 'nestPrior')
+                      : trFmt('The earlier nest of the same parts ({count} sheets) was replaced.', { count: replacedSheets }, uiLang, 'nestPrior');
+                  const allNote = nestInfo && runsAfter.length > 1
+                    ? trFmt('The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.', {
+                      nests: runsAfter.length,
+                      sheets: nestInfo.sheetParts.length || runsAfter.reduce((n, r) => n + r.sheets, 0),
+                      parts: nestInfo.packedParts,
+                    }, uiLang, 'nestPrior')
+                    : '';
+                  if (nestInfo?.ask || replacedNote || allNote) {
+                    const notice = [replacedNote, nestInfo ? nestAppliedNotice(uiLang, nestInfo.doubled) : '', allNote, sheetsSummary].filter(Boolean).join(' ');
+                    nestSheetsNotice.current = { notice, tabId: nestTabId, replaced: replacedSheets > 0 };
                     setFileNotice(notice);
                   }
                 }

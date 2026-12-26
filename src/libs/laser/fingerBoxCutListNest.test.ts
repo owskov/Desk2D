@@ -5,7 +5,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadAppLanguage } from '@core/i18n';
 import { createBlankDocument, mirrorEntity, rotateEntity, type CadDocument, type PolylineEntity } from '@core/index';
-import { cutListCsvFileName, cutListToExcelCsv, generateWoodworkingCutList } from '@niche/nicheOps';
+import { cutListCsvFileName, cutListTableToExcelCsv, cutListToExcelCsv, cutListToTableEntity, excelCsvFormatFor, generateWoodworkingCutList, otherExcelCsvFormat } from '@niche/nicheOps';
+import { parseCsvToTableData } from '@scripting/fieldsAndFormulas';
+import { parseDelimitedTable } from '@export/dataLinkOps';
 import { buildNestSheetOverview, formatFinishedAndCutSize } from '@cam/nestSheetOverview';
 import { parseSpreadsheetPaste } from '@cam/nestingBatch';
 import { detectNestMaterialGroups } from '@cam/nestMaterials';
@@ -234,6 +236,56 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     const place = 'CUTLIST (6 mm): Click where to place the table (top-left corner) [Save CSV/Cancel]:';
     expect(promptTemplate(place)?.key).toBe('prompt.cutlist.clickWherePlace');
     expect(catalogPrompt(place, 'da')).not.toBeNull();
+  });
+
+  it('saves the cut list for Excel by the app language or the PC language, says which, and the other format is one click away (B1)', () => {
+    // A Danish PC with the app in English gets ';' and decimal commas; an English PC gets ',' and points.
+    expect(excelCsvFormatFor('en', ['da-DK'])).toBe('semicolon');
+    expect(excelCsvFormatFor('en', ['en-US', 'en'])).toBe('comma');
+    expect(excelCsvFormatFor('da', ['en-US'])).toBe('semicolon');
+    expect(excelCsvFormatFor('en', ['en-GB', 'de-DE'])).toBe('semicolon');
+    expect(excelCsvFormatFor('zh', [])).toBe('comma');
+    const doc = boxDoc();
+    const report = generateWoodworkingCutList(doc);
+    const cellsOf = (csv: string, sep: string) => csv.slice(1).split('\r\n').filter(Boolean).slice(2).flatMap((l) => l.split(sep));
+    const semi = cutListToExcelCsv(report, doc, 'en', 'semicolon');
+    expect(semi.charCodeAt(0)).toBe(0xfeff);
+    expect(semi.split('\r\n')[1]).toBe('Part;Material;Thk (mm);Finished length (mm);Finished width (mm);Cut length (mm);Cut width (mm);Grain;Qty;Holes;m²');
+    expect(semi).toContain('Bund;;6;252;172;252,15;172,15;0°;1;0;');
+    // No number with a point that a Danish or German Excel could read as a date (12.5 → 12 May): 12,5 stays a number.
+    expect(cellsOf(semi, ';').filter((c) => /^\d+\.\d+$/.test(c))).toEqual([]);
+    const comma = cutListToExcelCsv(report, doc, 'da', 'comma');
+    expect(comma.split('\r\n')[1].split(',')).toHaveLength(11);
+    expect(cellsOf(comma, ',').filter((c) => /^\d+,\d+$/.test(c))).toEqual([]);
+    expect(comma).toContain('Bund,,6,252,172,252.15,172.15,0°,1,0,');
+    // A placed table (Properties › Export Table CSV) in both formats.
+    const table = { ...cutListToTableEntity(report, doc, { x: 0, y: 0 }, 'en'), cutList: { language: 'en' as const } };
+    expect(cutListTableToExcelCsv(table, 'semicolon')).toContain('Bund;;6;252;172;252,15;172,15;0°;1;0;');
+    expect(cutListTableToExcelCsv(table, 'comma')).toContain('Bund,,6,252,172,252.15,172.15,0°,1,0,');
+    // Desk2D reads both back (table CSV import and Data Link): 11 columns, the BOM gone.
+    for (const csv of [semi, comma]) {
+      const t = parseCsvToTableData(csv);
+      expect(t.cols).toBe(11);
+      expect(['Part', 'Emne']).toContain(t.cells[1][0]);
+      expect(t.cells[0][0].startsWith('\uFEFF')).toBe(false);
+      const linked = parseDelimitedTable(csv);
+      expect(linked.rows[1]).toHaveLength(11);
+    }
+    // On the command line: Save CSV writes the format for this PC and says which; the second chip writes the other.
+    const s0 = startCommand('CUTLIST', doc, new Set());
+    const s1 = handleCommandInput(s0.nextState!, '', doc, null, 2);
+    const first = handleCommandInput(s1.nextState!, 'CSV', doc, null, 2);
+    const auto = excelCsvFormatFor('en');
+    expect(first.downloadFile!.text.split('\r\n')[1].includes(auto === 'semicolon' ? ';' : ',')).toBe(true);
+    expect((first.logs ?? []).join(' ')).toContain(auto === 'semicolon' ? 'with semicolons and decimal commas' : 'with commas and decimal points');
+    const chip = first.nextState!.options.find((o) => o.keyword === 'CSVOTHER')!;
+    expect(chip.label).toBe(auto === 'semicolon' ? 'Save CSV with , and .' : 'Save CSV with ; and ,');
+    const second = handleCommandInput(first.nextState!, 'CSVOTHER', doc, null, 2);
+    const other = otherExcelCsvFormat(auto);
+    expect(second.downloadFile!.text.split('\r\n')[1].includes(other === 'semicolon' ? ';' : ',')).toBe(true);
+    expect((second.logs ?? []).join(' ')).toContain(other === 'semicolon' ? 'with semicolons and decimal commas' : 'with commas and decimal points');
+    const line = (first.logs ?? [])[0];
+    expect(writtenHistoryLine(line, 'da')).toMatch(/^CUTLIST: Skærelisten er gemt som .+ med /);
   });
 
   it('reads the part and quantity columns of the cut list CSV back into the nesting part list (Danish and English)', () => {

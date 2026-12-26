@@ -155,11 +155,27 @@ export default {
         const csv = await download(() => page.locator('.cli-opt-chip', { hasText: /^Save CSV$/ }).click());
         assert(/Cut list\.csv$/.test(csv.name), `CSV file name: ${csv.name}`);
         assert(csv.bytes[0] === 0xef && csv.bytes[1] === 0xbb && csv.bytes[2] === 0xbf, 'CSV must start with a UTF-8 BOM for Excel');
-        const rows = csv.bytes.toString('utf8').slice(1).split('\r\n');
-        assert(rows[1] === 'Part,Material,Thk (mm),Finished length (mm),Finished width (mm),Cut length (mm),Cut width (mm),Grain,Qty,Holes,m²', `CSV header: ${rows[1]}`);
-        const bottom = rows.find((r) => r.startsWith('Bottom,'));
-        assert(bottom?.startsWith('Bottom,,6,252,172,252.15,172.15,0°,1,0,'), `CSV Bottom row: ${bottom}`);
-        assert(/Saved the cut list as/.test(await lastLogs()), 'no log line for the saved CSV');
+        // ';' and decimal commas when the app's or the PC's language writes a decimal comma, else ',' and points; the
+        // history names the format, and the other one is one click away (B1).
+        const header = ['Part', 'Material', 'Thk (mm)', 'Finished length (mm)', 'Finished width (mm)', 'Cut length (mm)', 'Cut width (mm)', 'Grain', 'Qty', 'Holes', 'm²'];
+        const checkCsv = (file, semi) => {
+          const sep = semi ? ';' : ',';
+          const rows = file.bytes.toString('utf8').slice(1).split('\r\n');
+          assert(rows[1] === header.join(sep), `CSV header (${semi ? 'semicolons' : 'commas'}): ${rows[1]}`);
+          const bottom = rows.find((r) => r.startsWith(`Bottom${sep}`));
+          const want = ['Bottom', '', '6', '252', '172', semi ? '252,15' : '252.15', semi ? '172,15' : '172.15', '0°', '1', '0', ''].join(sep);
+          assert(bottom?.startsWith(want), `CSV Bottom row: ${bottom}`);
+          // No decimal number Excel could read as a date in the other convention (12.5 in a Danish Excel).
+          const cells = rows.slice(2).flatMap((r) => r.split(sep));
+          assert(!cells.some((c) => (semi ? /^\d+\.\d+$/ : /^\d+,\d+$/).test(c)), `a number with the wrong decimal mark: ${rows.slice(2).join(' | ')}`);
+        };
+        const logs = await lastLogs();
+        const semi = /Saved the cut list as .* with semicolons and decimal commas/.test(logs);
+        assert(semi || /Saved the cut list as .* with commas and decimal points/.test(logs), `the history must name the CSV format: ${logs}`);
+        checkCsv(csv, semi);
+        const other = await download(() => page.locator('.cli-opt-chip', { hasText: semi ? /^Save CSV with , and \.$/ : /^Save CSV with ; and ,$/ }).click());
+        checkCsv(other, !semi);
+        assert(new RegExp(`Saved the cut list as .* with ${semi ? 'commas and decimal points' : 'semicolons and decimal commas'}`).test(await lastLogs()), 'the history must name the other format');
         const at = await worldToPagePoint(page, 650, 300);
         await page.mouse.move(at.x, at.y, { steps: 3 });
         await page.mouse.click(at.x, at.y);
@@ -169,7 +185,7 @@ export default {
         const trow = table.cells.find((r) => r[0] === 'Bottom');
         assert(trow && trow[1] === '' && trow[2] === '6' && trow[3] === '252' && trow[5] === '252.15' && trow[7] === '0°', `table Bottom row: ${JSON.stringify(trow)}`);
         assert(/cut size = finished size \+ kerf 0\.15 mm/.test(table.title), `table title: ${table.title}`);
-        return `${csv.name}: BOM, "," and points (English); Bottom finished 252 × 172, cut 252.15 × 172.15, grain 0°; table 7 × 11 placed`;
+        return `${csv.name}: BOM, ${semi ? '";" and decimal commas' : '"," and points'} as the history says, the other format one click away; Bottom finished 252 × 172, cut 252.15 × 172.15, grain 0°; table 7 × 11 placed`;
       });
 
       await recordStep('2D Nesting', 'Ribbon › Output › 2D Nesting › Apply', 'Same names, finished/cut size, grain count, no 90° turns', async () => {
@@ -336,6 +352,54 @@ export default {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
         return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet rows show material, size and yield at 1280 × 800';
+      });
+
+      await recordStep('Nest again', 'Ribbon › Output › 2D Nesting (whole drawing) › Apply › notice › Export sheets only; Ctrl+Z / Ctrl+Y; a moved part', 'The untouched earlier nest is replaced, counts match the file, a changed nest asks', async () => {
+        const copies = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length;
+        assert((await copies()) === 6, `before: the 6 packed plates of the first nest, got ${await copies()}`);
+        const firstSheets = new Set((await getActiveDoc(page)).entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.nestCopy.sheet)).size;
+        const sheetWord = firstSheets === 1 ? '1 sheet' : `${firstSheets} sheets`;
+        await openNest();
+        await page.waitForFunction(() => /Apply 12 Part/i.test(document.querySelector('[data-testid="nest-apply-btn"]')?.textContent || '')
+          && !document.querySelector('[data-testid="nest-apply-btn"]').disabled, null, { timeout: 20000 });
+        const chip = page.getByTestId('nest-prior-replace');
+        assert((await chip.innerText()).includes(`Apply replaces the earlier nest of the same parts (${sheetWord}).`), `no note that Apply replaces the earlier nest (${sheetWord}): ${await chip.innerText()}`);
+        assert((await page.getByTestId('nest-prior-ask').count()) === 0, 'an untouched earlier nest must not ask');
+        await page.getByTestId('nest-apply-btn').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+        assert((await copies()) === 12, `after Apply: 12 packed plates (6 mm and 3 mm), the old 6 not kept, got ${await copies()}`);
+        const notice = page.getByText(`The earlier nest of the same parts (${sheetWord}) was replaced.`, { exact: false });
+        await notice.first().waitFor({ state: 'visible', timeout: 5000 });
+        assert(await page.getByTestId('file-notice-nest-undo').isVisible(), 'the notice must offer Undo');
+        const file = await download(() => page.getByTestId('file-notice-nest-sheets').click());
+        const polys = dxfPolylines(file.bytes.toString('utf8')).filter((p) => !/NEST_SHEET|NEST_LABELS/i.test(p.layer));
+        assert(polys.length === 12, `Sheets only after nesting again: 12 plates, got ${polys.length}`);
+        // One Apply = one Undo: the earlier nest comes back, Redo brings the new one again.
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 6, null, { timeout: 5000 });
+        await page.keyboard.press('Control+y');
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 12, null, { timeout: 5000 });
+        // A packed plate moved by hand: nesting again asks first, and the choice can be made in the window.
+        await submitCli(page, 'MOVE');
+        const moved = (await getActiveDoc(page)).entities.find((e) => e.type === 'polyline' && e.nestedOutput && e.nestCopy?.role === 'part');
+        const xs = moved.vertices.map((v) => v.x), ys = moved.vertices.map((v) => v.y);
+        const pick = await worldToPagePoint(page, xs[0], ys[0]);
+        await page.mouse.click(pick.x, pick.y);
+        await page.keyboard.press('Enter');
+        await submitCli(page, '0,0');
+        await submitCli(page, '3,0');
+        await waitNoCommand();
+        await openNest();
+        await page.waitForFunction(() => /Apply 12 Part/i.test(document.querySelector('[data-testid="nest-apply-btn"]')?.textContent || ''), null, { timeout: 20000 });
+        const ask = page.getByTestId('nest-prior-ask');
+        await ask.waitFor({ state: 'visible', timeout: 5000 });
+        assert(/already nested on 2 sheets in the drawing, and that nest was changed by hand/.test(await ask.innerText()), `ask: ${await ask.innerText()}`);
+        await page.getByTestId('nest-prior-replace-btn').click();
+        assert(/Apply replaces the earlier nest \(2 sheets\)\. Objects you drew yourself stay\./.test(await ask.innerText()), `after Replace: ${await ask.innerText()}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
+        return 'Nesting the whole drawing again replaces the untouched 6 mm nest (said before and after Apply, with Undo): 12 plates in the drawing and in Sheets only; Ctrl+Z brings the earlier nest back, Ctrl+Y the new one; after moving a plate by hand the window asks and offers Replace';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

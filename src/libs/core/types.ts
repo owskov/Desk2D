@@ -440,6 +440,12 @@ export interface NestCopyTag {
   mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
   left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
+  /**
+   * The object's geometry signature when Apply made it, and how many objects the run had then. A later nest of the
+   * same parts replaces this run only when both still match (nothing moved, turned, edited or deleted).
+   */
+  fp?: string;
+  members?: number;
 }
 
 export interface BaseEntity {

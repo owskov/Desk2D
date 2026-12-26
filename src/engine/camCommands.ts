@@ -32,6 +32,8 @@ import {
 import {
   cutListCsvFileName,
   cutListToExcelCsv,
+  excelCsvFormatFor,
+  otherExcelCsvFormat,
   cutListToTableEntity,
   generateWoodworkingCutList,
   getDefaultCutListStock,
@@ -427,16 +429,33 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
   }
   if (state.mode === 'PLACE') {
     if (up === '') return { nextState: null, logs: ['CUTLIST: Cancelled (no table placed).'] };
-    if (up === 'CSV' || up === 'SAVE CSV' || up === 'S') {
-      // The same rows as the table, as a file Excel opens right in the user's language (BOM, ; and decimal commas).
+    if (up === 'CSV' || up === 'SAVE CSV' || up === 'S' || up === 'CSVOTHER') {
+      // The same rows as the table, as a file Excel opens right (BOM, CRLF): ';' and decimal commas when the app's
+      // language or the PC's language writes a decimal comma, else ',' and points. The history names the format, and
+      // the other format is one click away.
       const report = cutListReport(doc, scopeIds, material, thickness);
       if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
       const lang = state.cutListLanguage ?? readAppLanguage();
+      const auto = excelCsvFormatFor(lang);
+      const format = up === 'CSVOTHER' ? otherExcelCsvFormat(state.cutListCsvFormat ?? auto) : auto;
       const name = cutListCsvFileName(doc, lang);
       return {
-        nextState: state,
-        downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang) },
-        logs: [historyLine('CUTLIST: Saved the cut list as {file}. Click where to place the table, or press Esc.', { file: name }), ...otherThicknessNote(report, doc)],
+        nextState: {
+          ...state,
+          cutListCsvFormat: format,
+          options: [
+            { label: 'Save CSV', keyword: 'CSV' },
+            { label: format === 'semicolon' ? 'Save CSV with , and .' : 'Save CSV with ; and ,', keyword: 'CSVOTHER' },
+            { label: 'Cancel', keyword: 'CANCEL' },
+          ],
+        },
+        downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang, format) },
+        logs: [
+          format === 'semicolon'
+            ? historyLine('CUTLIST: Saved the cut list as {file} with semicolons and decimal commas (Excel in Danish, German and other languages with a decimal comma). Click where to place the table, or press Esc.', { file: name })
+            : historyLine('CUTLIST: Saved the cut list as {file} with commas and decimal points (Excel in English). Click where to place the table, or press Esc.', { file: name }),
+          ...otherThicknessNote(report, doc),
+        ],
       };
     }
     const xy = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw);

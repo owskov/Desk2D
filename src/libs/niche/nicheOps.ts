@@ -370,11 +370,16 @@ export function generateWoodworkingCutList(
  * size along / across the grain, grain ("—" = none), quantity, holes and area. A panel whose outline already holds the
  * kerf (Box Maker) shows its finished size and its cut size in separate columns, so the kerf is added only once.
  */
-function cutListCells(report: CutListReport, doc: CadDocument, language: AppLanguage): { header: string[]; rows: string[][]; title: string } {
+function cutListCells(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage,
+  decimalComma = decimalMarkForLang(language) === ',',
+): { header: string[]; rows: string[][]; title: string } {
   const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
   const lu = inch ? 'in' : 'mm';
   const au = inch ? 'ft²' : 'm²';
-  const comma = decimalMarkForLang(language) === ',';
+  const comma = decimalComma;
   const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
   // Never round a kerf away: 252.15 stays 252.15 even at one decimal, so the cut size never reads like the finished one.
   const kerfDec = inch ? 4 : 2;
@@ -444,19 +449,72 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
  * `;` between columns and decimal commas where the language writes decimals with a comma (da, de …), `,` and points
  * otherwise. Same columns and numbers as the table. `report.csv` (scripts, MCP) keeps its own fixed format.
  */
-export function cutListToExcelCsv(report: CutListReport, doc: CadDocument, language: AppLanguage = 'en'): string {
-  const { header, rows, title } = cutListCells(report, doc, language);
-  return excelCsv([[title], header, ...rows], language);
+export function cutListToExcelCsv(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage = 'en',
+  format: ExcelCsvFormat = excelCsvFormatOfLang(language),
+): string {
+  const { header, rows, title } = cutListCells(report, doc, language, format === 'semicolon');
+  return excelCsv([[title], header, ...rows], format);
 }
 
-/** The placed cut-list table (as the user may have edited it) as the same Excel CSV, in the language it was made in. */
-export function cutListTableToExcelCsv(table: TableEntity): string {
+/**
+ * The placed cut-list table (as the user may have edited it) as the same Excel CSV, with the headers in the language
+ * it was made in. The numbers get the decimal mark of `format` (12.5 becomes 12,5 for ';').
+ */
+export function cutListTableToExcelCsv(table: TableEntity, format?: ExcelCsvFormat): string {
   const lang = (table.cutList?.language ?? 'en') as AppLanguage;
-  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells], lang);
+  const f = format ?? excelCsvFormatOfLang(lang);
+  const want = f === 'semicolon' ? ',' : '.';
+  const num = (c: string) => {
+    const m = /^(-?\d+)[.,](\d+)(°?)$/.exec(c.trim());
+    return m ? `${m[1]}${want}${m[2]}${m[3]}` : c;
+  };
+  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells.map((row) => row.map(num))], f);
 }
 
-function excelCsv(lines: readonly (readonly string[])[], language: AppLanguage): string {
-  const sep = csvDelimiterForLang(language);
+/**
+ * How a CSV opens right in Excel: ';' with decimal commas (Excel in Danish, German and other decimal-comma languages)
+ * or ',' with decimal points (Excel in English). Excel reads a file with the list separator and decimal mark of the
+ * PC, so "12.5" in a Danish Excel can become a date.
+ */
+export type ExcelCsvFormat = 'semicolon' | 'comma';
+
+const excelCsvFormatOfLang = (lang: AppLanguage): ExcelCsvFormat => (csvDelimiterForLang(lang) === ';' ? 'semicolon' : 'comma');
+
+function localeUsesDecimalComma(locale: string): boolean {
+  try {
+    return new Intl.NumberFormat(locale).format(1.5).includes(',');
+  } catch {
+    return false;
+  }
+}
+
+/** The languages of the browser and the PC that number formats follow (empty outside a browser). */
+export function browserNumberLocales(): string[] {
+  const out: string[] = [];
+  if (typeof navigator !== 'undefined') out.push(...(navigator.languages ?? []), navigator.language);
+  try {
+    out.push(Intl.DateTimeFormat().resolvedOptions().locale);
+  } catch {
+    /* no Intl locale */
+  }
+  return [...new Set(out.filter((l): l is string => typeof l === 'string' && l.length > 0))];
+}
+
+/**
+ * The format a saved cut list gets: ';' and decimal commas when the app's language or the browser's / PC's language
+ * writes a decimal comma (a Danish user with the app in English gets a file that opens right), else ',' and points.
+ */
+export function excelCsvFormatFor(language: AppLanguage, systemLocales: readonly string[] = browserNumberLocales()): ExcelCsvFormat {
+  return excelCsvFormatOfLang(language) === 'semicolon' || systemLocales.some(localeUsesDecimalComma) ? 'semicolon' : 'comma';
+}
+
+export const otherExcelCsvFormat = (f: ExcelCsvFormat): ExcelCsvFormat => (f === 'semicolon' ? 'comma' : 'semicolon');
+
+function excelCsv(lines: readonly (readonly string[])[], format: ExcelCsvFormat): string {
+  const sep = format === 'semicolon' ? ';' : ',';
   const cell = (v: string) => {
     let c = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(c) && !/^-?\d/.test(c)) c = `'${c}`;

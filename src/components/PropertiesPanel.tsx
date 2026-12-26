@@ -38,7 +38,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { cutListCsvFileName, cutListTableToExcelCsv, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
+import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { dimensionTextMovable } from '@core/entityOps';
@@ -1503,9 +1503,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       className="mini-btn"
                       style={{ width: '100%' }}
                       onClick={() => {
-                        // A cut list opens right in Excel in the language it was made in; other tables as before.
+                        // A cut list opens right in Excel: ';' and decimal commas when the app's or the PC's language
+                        // writes a decimal comma, else ',' and points (the line below says which); other tables as before.
                         if (single.cutList) {
-                          const blob = new Blob([cutListTableToExcelCsv(single)], { type: 'text/csv;charset=utf-8' });
+                          const blob = new Blob([cutListTableToExcelCsv(single, excelCsvFormatFor(uiLang))], { type: 'text/csv;charset=utf-8' });
                           downloadBlob(blob, cutListCsvFileName(doc, single.cutList.language as AppLanguage));
                           return;
                         }
@@ -1516,6 +1517,26 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     >
                       {tr("Export Table CSV")}
                     </button>
+                    {single.cutList && (
+                      <div className="prop-hint" data-testid="cutlist-csv-format">
+                        {excelCsvFormatFor(uiLang) === 'semicolon'
+                          ? tr('For Excel with semicolons and decimal commas (Danish, German and other languages with a decimal comma).', 'cutListCsv')
+                          : tr('For Excel with commas and decimal points (English).', 'cutListCsv')}{' '}
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ marginTop: 4 }}
+                          data-testid="cutlist-csv-other"
+                          onClick={() => {
+                            const other = otherExcelCsvFormat(excelCsvFormatFor(uiLang));
+                            const blob = new Blob([cutListTableToExcelCsv(single, other)], { type: 'text/csv;charset=utf-8' });
+                            downloadBlob(blob, cutListCsvFileName(doc, single.cutList!.language as AppLanguage));
+                          }}
+                        >
+                          {excelCsvFormatFor(uiLang) === 'semicolon' ? tr('Save CSV with , and .') : tr('Save CSV with ; and ,')}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
 

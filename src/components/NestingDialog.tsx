@@ -96,7 +96,7 @@ import {
   type NestExportScope,
 } from '@cam/index';
 import { formatPrepNumber, NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
-import { historyCount, historyJoin, historyLine } from '@core/historyMessage';
+import { historyCount, historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
 import { createZipArchive } from '@export/zipPackager';
 import { bboxFromPoints, type Point2D } from '@geom/index';
@@ -107,7 +107,8 @@ import {
 } from './nestingFileLoader';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
-import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
+import { type NestAgainRequest } from '../libs/cam/nestAgain';
+import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutNestRuns, type PriorNest } from '../libs/cam/nestReplace';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText } from './camStudioText';
 
@@ -1868,6 +1869,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const isPreviewFresh = Boolean(
     previewSnapshot && !busy && previewInvalidReason === null && previewSnapshot.signature === configSignature,
   );
+  // Nests of the same parts already in the drawing (User Test r2 bug 5): an untouched one is replaced by Apply, one
+  // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
+  const [replaceChangedNest, setReplaceChangedNest] = useState(false);
+  const againRun = again?.run;
+  const priorNests = useMemo(
+    () => (previewResult ? planPriorNests(doc, nestSourceIdsOf(previewResult.addedEntities), againRun) : null),
+    [againRun, doc, previewResult],
+  );
+  const sheetsOf = (list: readonly PriorNest[]) => list.reduce((s, r) => s + r.sheets, 0);
 
   const partColorMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -2386,6 +2396,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }
     }
     const labelIdSet = new Set(res.labelEntityIds);
+    const replacedSheets = priorNests ? sheetsOf([...priorNests.replace, ...(replaceChangedNest ? priorNests.ask : [])]) : 0;
 
     onApplyDoc(
       (d) => {
@@ -2399,8 +2410,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         }
 
         const existingIds = new Set(d.entities.map((e) => e.id));
-        // Nest again (from CNC / CAM Studio): the earlier nest and its kerf toolpaths give way to the new one
-        const base = again ? withoutNestRun(d, again.run).entities : d.entities;
+        // Nest again (from CNC / CAM Studio), and an earlier nest of the same parts: it gives way to the new one with
+        // its sheet frames, labels and kerf toolpaths. Nothing the user drew is removed (one Apply = one Undo).
+        const prior = planPriorNests(d, nestSourceIdsOf(res.addedEntities), again?.run);
+        const replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
+        const base = withoutNestRuns(d, again ? [again.run, ...replaceRuns] : replaceRuns).entities;
         const kept = withoutSourcesAndKerf(base, removeSourceIds);
         const freshRaw = res.addedEntities
           .filter((e) => !existingIds.has(e.id))
@@ -2436,16 +2450,25 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           snap.compositeDoc.layers,
         );
 
+        const newRun = res.addedEntities.find((e) => e.nestCopy)?.nestCopy?.run;
         return {
           ...d,
           layers: prepared.layers,
-          entities: [...kept, ...prepared.entities],
+          entities: [...kept, ...(newRun ? stampNestRun(prepared.entities, newRun) : prepared.entities)],
           modifiedAt: new Date().toISOString(),
         };
       },
-      (includeBaseDoc && doc.entities.some(isKerfToolpath)) || externalSources.some(s => s.doc.entities.some(isKerfToolpath))
-        ? [logMsg, historyLine('Run KERFCOMP on the packed parts before GCODEOUT.')]
-        : [logMsg],
+      [
+        logMsg,
+        ...(replacedSheets > 0
+          ? [historyLineCount(replacedSheets,
+            'NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.',
+            'NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.')]
+          : []),
+        ...((includeBaseDoc && doc.entities.some(isKerfToolpath)) || externalSources.some(s => s.doc.entities.some(isKerfToolpath))
+          ? [historyLine('Run KERFCOMP on the packed parts before GCODEOUT.')]
+          : []),
+      ],
       placedSelectionIds,
       (applied) => {
         if (!mountedRef.current) return;
@@ -5102,6 +5125,36 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
+            {priorNests && priorNests.ask.length > 0 && (
+              <div className="nest-layer-pending-callout nest-prior-callout" data-testid="nest-prior-ask" role="alert">
+                <span>
+                  ⚠{' '}
+                  {replaceChangedNest
+                    ? sheetsOf(priorNests.ask) === 1
+                      ? __tr('Apply replaces the earlier nest (1 sheet). Objects you drew yourself stay.', 'nestPrior')
+                      : __trFmt('Apply replaces the earlier nest ({count} sheets). Objects you drew yourself stay.', { count: sheetsOf(priorNests.ask) }, 'nestPrior')
+                    : sheetsOf(priorNests.ask) === 1
+                      ? __tr('These parts are already nested on 1 sheet in the drawing, and that nest was changed by hand or also holds other parts. Apply adds new sheets, and Sheets only writes them all.', 'nestPrior')
+                      : __trFmt('These parts are already nested on {count} sheets in the drawing, and that nest was changed by hand or also holds other parts. Apply adds new sheets, and Sheets only writes them all.', { count: sheetsOf(priorNests.ask) }, 'nestPrior')}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="nest-prior-replace-btn"
+                  aria-pressed={replaceChangedNest}
+                  onClick={() => setReplaceChangedNest((v) => !v)}
+                >
+                  {replaceChangedNest ? __tr('Keep the earlier nest', 'nestPrior') : __tr('Replace the earlier nest', 'nestPrior')}
+                </button>
+              </div>
+            )}
+            {priorNests && priorNests.replace.length > 0 && (
+              <span className="nest-prep-chip" data-testid="nest-prior-replace" role="status">
+                {sheetsOf(priorNests.replace) === 1
+                  ? __tr('Apply replaces the earlier nest of the same parts (1 sheet).', 'nestPrior')
+                  : __trFmt('Apply replaces the earlier nest of the same parts ({count} sheets).', { count: sheetsOf(priorNests.replace) }, 'nestPrior')}
+              </span>
+            )}
             {!groupHoles && (
               <span className="nest-prep-chip" data-testid="nest-holes-off-chip" role="status">
                 ⚠{' '}
