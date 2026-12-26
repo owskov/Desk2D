@@ -378,6 +378,7 @@
       ],
       "steps": [
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
+        "MIRROR, COPY og ROTATE med kopi viser, hvor mange kopier der ligger præcis oven på eksisterende objekter på samme lag. Kopierne bliver i tegningen, indtil du fortryder med Ctrl+Z.",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
         "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",

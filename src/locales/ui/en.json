@@ -59,6 +59,8 @@
   "Apply to selection": "Apply to selection",
   "Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.": "Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.",
   "Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.": "Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.",
+  "cmd.history::{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.": "{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.",
+  "cmd.history::{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.": "{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.",
   "cmd.history::COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.": "COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.",
   "cmdDesc::Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry": "Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry",
   "Count blocks inside other blocks": "Count blocks inside other blocks",

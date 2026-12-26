@@ -108,6 +108,8 @@
   "({loose} in the drawing, {nested} inside other blocks)": "（图中 {loose} 个，其他块内 {nested} 个）",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ 块 {name} 通过其他块包含了自身。每个副本只计一次，不会沿循环继续计数。",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "包含其他块的块有自己的一行，其中的每个块在自己的行中只计一次（“其他块内”列）。不会重复计数。",
+  "cmd.history::{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.": "{cmd}: 1 个副本与已有对象完全重合。 按 Ctrl+Z 撤销。",
+  "cmd.history::{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.": "{cmd}: {count} 个副本与已有对象完全重合。 按 Ctrl+Z 撤销。",
   "cmd.history::COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.": "COUNT：已选择 {loose} × 块 {name}，以及包含其余 {nested} 个的块：{hosts}。",
   "Count blocks inside other blocks": "统计其他块内的块",
   "Inside other blocks": "其他块内",

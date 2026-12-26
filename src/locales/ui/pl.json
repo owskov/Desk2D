@@ -59,6 +59,8 @@
   "Apply to selection": "Zastosuj do zaznaczenia",
   "Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.": "Obie granice używają tego samego zaokrąglonego pomiaru i w razie potrzeby zachowują dodatkowe miejsce po przecinku. Dodatkowe cyfry zachowują wpisane tolerancje.",
   "Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.": "Kliknij linię, krawędź polilinii, okrąg lub łuk (albo dwie linie dla kąta), umieść wymiar i wpisz wartość: geometria się dopasuje. Później kliknij dwukrotnie wymiar, aby go zmienić.",
+  "cmd.history::{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.": "{cmd}: 1 kopia dokładnie pokrywa się z istniejącym obiektem. Naciśnij Ctrl+Z, aby cofnąć.",
+  "cmd.history::{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.": "{cmd}: Liczba kopii, które dokładnie pokrywają się z istniejącymi obiektami: {count}. Naciśnij Ctrl+Z, aby cofnąć.",
   "cmd.history::COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.": "COUNT: Zaznaczono {loose} × blok {name} oraz bloki zawierające pozostałe {nested}: {hosts}.",
   "cmdDesc::Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry": "Kliknij linię, krawędź polilinii, okrąg lub łuk (albo dwie linie dla kąta), umieść wymiar i wpisz wartość: wymiar steruje geometrią",
   "Count blocks inside other blocks": "Licz bloki wewnątrz innych bloków",

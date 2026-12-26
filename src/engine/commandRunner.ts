@@ -135,7 +135,9 @@ import {
   midBetween2Points,
   mirrorEntity,
   offsetEntityDetailed,
+  countOverlappingCopies,
   overkillDocument,
+  OVERKILL_TOLERANCE,
   ParametricConstraint,
   parseCadInput,
   ucsRotation,
@@ -2154,6 +2156,32 @@ function alignSelection(
   };
 }
 
+function copyResultLine(cmd: 'MIRROR' | 'COPY' | 'ROTATE', doc: CadDocument, copies: CadEntity[], normal: string): string {
+  const count = countOverlappingCopies(doc, copies);
+  return count === 0 ? normal : historyLineCount(count,
+    '{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.',
+    '{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.', { cmd });
+}
+
+function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: number, degrees: string): CommandActionResult {
+  const center = state.points[0];
+  const ids = new Set(state.entityIds ?? []);
+  const isCopy = state.pendingText === 'COPY';
+  const logs = rotateResultLogs(doc, ids, isCopy, degrees);
+  const copies = isCopy
+    ? cloneEntitySetWithRemap(doc.entities.filter((e) => ids.has(e.id)), (e) => rotateEntity(e, center, angle))
+    : null;
+  if (copies) logs[0] = copyResultLine('ROTATE', doc, copies, logs[0]);
+  else logs.push(...rotateSelection(doc, ids, center, angle).logs);
+  return {
+    nextState: null,
+    docPatch: (d) => copies ? { ...d, entities: [...d.entities, ...copies] } : rotateSelection(d, ids, center, angle).doc,
+    pushUndo: true,
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+    logs,
+  };
+}
+
 /**
  * ROTATE result lines. gns-rediger-01 (G4): a table cannot turn (it stays horizontal and only moves with the rotation),
  * so it is not counted as rotated, and one extra line says so.
@@ -2396,7 +2424,7 @@ function startCommandInner(
     case 'OVERKILL': {
       const hasSel = selEntities.length > 0;
       const scopeIds = hasSel ? new Set(selEntities.map((e) => e.id)) : undefined;
-      const res = overkillDocument(doc, 1e-3, scopeIds);
+      const res = overkillDocument(doc, OVERKILL_TOLERANCE, scopeIds);
       const changed = res.removedCount > 0 || res.mergedCount > 0;
       const scopeText = overkillScope(hasSel ? selEntities.length : null);
       // Hidden objects are not checked: count them separately so "checked" plus "skipped" adds up to the scope.
@@ -6231,7 +6259,7 @@ function handleCommandPointInner(
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),
         pushUndo: true,
-        logs: [`COPY: Placed ${copies.length} copied object(s).`],
+        logs: [copyResultLine('COPY', doc, copies, `COPY: Placed ${copies.length} copied object(s).`)],
       };
     }
 
@@ -6252,24 +6280,8 @@ function handleCommandPointInner(
           },
         };
       }
-      const center = state.points[0];
       const ang = rotationFromDirection(state, worldPt);
-      const ids = new Set(state.entityIds ?? []);
-      const isCopy = state.pendingText === 'COPY';
-      return {
-        nextState: null,
-        docPatch: (d) => {
-          if (isCopy) {
-            const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
-            return { ...d, entities: [...d.entities, ...copies] };
-          }
-          return rotateSelection(d, ids, center, ang).doc;
-        },
-        pushUndo: true,
-        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs)],
-      };
+      return executeRotate(state, doc, ang, (ang * RAD2DEG).toFixed(2));
     }
 
     case 'SCALE': {
@@ -10168,25 +10180,8 @@ function handleCommandInputInner(
       };
     }
     if (parsed.kind === 'number') {
-      const center = state.points[0];
       const deltaDeg = state.mode === 'REF_NEW' ? parsed.value - (state.numbers?.[0] ?? 0) : parsed.value;
-      const angRad = deltaDeg * DEG2RAD;
-      const ids = new Set(state.entityIds ?? []);
-      const isCopy = state.pendingText === 'COPY';
-      return {
-        nextState: null,
-        docPatch: (d) => {
-          if (isCopy) {
-            const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
-            return { ...d, entities: [...d.entities, ...copies] };
-          }
-          return rotateSelection(d, ids, center, angRad).doc;
-        },
-        pushUndo: true,
-        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs)],
-      };
+      return executeRotate(state, doc, deltaDeg * DEG2RAD, deltaDeg.toFixed(2));
     }
   }
 
@@ -10717,7 +10712,7 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
     },
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
+    logs: [copyResultLine('MIRROR', doc, mirrored, `MIRROR: Mirrored ${mirrored.length} object(s).`)],
   };
 }
 
