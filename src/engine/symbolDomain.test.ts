@@ -44,6 +44,7 @@ import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
 import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
+import { cpuNow } from '../test-support/cpuTime';
 
 const sym = (id: string) => {
   const s = getAllBuiltInSymbols().find((x) => x.id === id);
@@ -1686,9 +1687,9 @@ describe('Symbol library & smart domain tools', () => {
     const f = createBlankDocument('Dense', 'mm');
     const of = rect(f, 0, 0, 10000, 10000);
     for (let i = 0; i < 2000; i++) lineAt(f, 200 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210, 300 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const rf = tag(f, of.id);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(cpuNow() - t0).toBeLessThan(3000);
     expect(rf.logs?.[0]).toContain('100.00 m²');
   });
 
@@ -1712,9 +1713,9 @@ describe('Symbol library & smart domain tools', () => {
       lineAt(d, x, y + 200, x + 200, y);
       lineAt(d, x + 100, y - 20, x + 100, y + 220);
     }
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const rd = tag(d, od.id);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(cpuNow() - t0).toBeLessThan(3000);
     expect(rd.logs?.[0]).toContain('100.00 m²');
     // a door selected first, then two lamps: the lamps are wired
     const e = createBlankDocument('Elec', 'mm');
