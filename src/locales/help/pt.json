@@ -1166,7 +1166,7 @@
         "r12"
       ],
       "steps": [
-        "Abra Saída -> Limpeza laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado.",
+        "Abra Saída -> Limpeza laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado. Depois do aninhamento 2D, o desenho aberto é limpo como Só chapas (as peças encaixadas com sua gravação), sem os originais, as molduras das chapas e a sobra; escolha Desenho inteiro para limpar tudo.",
         "Clique em + Adicionar arquivos… ou + Adicionar pasta… (ou solte arquivos/pastas na janela) para limpar vários arquivos DXF/DWG de uma vez — nada é gravado ainda.",
         "Navegue pela lista com ↑/↓ (ou Anterior/Próximo) e compare Antes/Depois lado a lado ou com o controle deslizante; objetos removidos aparecem tracejados em cores por categoria e pontos vermelhos marcam contornos abertos.",
         "Digite uma observação na coluna Nota, desmarque Salvar nos arquivos que deseja pular e use Exceções para ativar ou desativar uma regra apenas para um arquivo específico.",
@@ -1183,7 +1183,7 @@
         "Se um arquivo terminar com “Nenhuma geometria de corte restante”, adicione a camada da peça em Manter camadas ou desative a regra correspondente para aquele arquivo.",
         "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser.",
         "Para manter as linhas de dobra como marcação, desmarque Linhas de dobra em Remover ou adicione a camada de dobra em Manter camadas. Elas nunca são cortadas: ficam na própria camada (BEND ou o nome da própria camada) em Depois, depois de Aplicar ao desenho e no DXF salvo, para que o programa de corte possa pular essa camada. Se um objeto em uma camada de dobra não for uma linha reta, o Laser Clean pergunta antes de você salvar se ele é uma linha de dobra ou um corte.",
-        "Acima da lista de arquivos, a limpeza para laser mostra quais camadas são cortadas, gravadas e omitidas, em todos os arquivos de uma vez. Ela lê os nomes de camada nos 13 idiomas do app, também sem acentos. Uma camada de corte com nome desconhecido é marcada com ⚠: escolha Cortar, Gravar ou Omitir com um clique. O arquivo salvo coloca todas as camadas de corte em uma só camada; Aplicar ao desenho mantém os nomes."
+        "Acima da lista de arquivos, a limpeza para laser mostra quais camadas são cortadas, gravadas e omitidas, em todos os arquivos de uma vez. Ela lê os nomes de camada nos 13 idiomas do app, também sem acentos. Uma camada de corte com nome desconhecido é marcada com ⚠: escolha Cortar, Gravar ou Omitir com um clique. O arquivo salvo coloca todas as camadas de corte em uma só camada; Aplicar ao desenho mantém os nomes. Os arquivos com uma camada assim aparecem em A verificar, e uma busca pelo nome da camada os encontra."
       ]
     },
     "finger-joint-box": {

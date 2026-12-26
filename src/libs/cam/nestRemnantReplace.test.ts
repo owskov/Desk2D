@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, makeBaseProps, type CadDocument, type CadEntity } from '@core/index';
 import { buildFingerBox, defaultFingerBoxParams, fingerBoxEntities } from '../laser/fingerBox';
+import { laserDrawingScope } from '../laser/laserNestScope';
+import { cleanDocumentForLaser, getDefaultLaserProfile, parseDxfForLaser, writeLaserDxf } from '../laser/laserCleanup';
 import { extractNestableParts, nestParts2D } from './nestingEngine';
 import { findRemnantSuspects, nestRemnantStockIds } from './nestPrep';
 import { resolveNestRemnant } from './nestRemnant';
@@ -54,7 +56,8 @@ function nest(doc: CadDocument, ids: string[], remnantId?: string, replaceAsked 
   const gone = [...new Set([...plan.replace, ...(replaceAsked ? plan.ask : [])].map((r) => r.run).concat(after.runs))];
   const base = withoutPriorNests(doc, gone, new Set([...sources, ...selected]));
   const next: CadDocument = { ...base, entities: [...base.entities, ...stampNestRun(res.addedEntities, run)] };
-  return { doc: next, plan, run, placed: res.placedCount, remnant: remnant?.ok ? remnant : null };
+  const selection = new Set(res.placements.flatMap((p) => p.placedEntityIds));
+  return { doc: next, plan, run, selection, placed: res.placedCount, remnant: remnant?.ok ? remnant : null };
 }
 
 const boxOf = (doc: CadDocument, ents: CadEntity[]) => {
@@ -96,6 +99,17 @@ describe('a box nested on a remnant and nested again', () => {
     expect(second.doc.entities.some((e) => e.id === rest.id)).toBe(true);
     expect(inside(second.doc, partsOf(second.doc, second.run), rest)).toBe(true);
     expect([...nestRemnantStockIds(second.doc)]).toContain(rest.id);
+
+    // Laser Clean immediately after the second transfer: only the six current copies reach the cutting file.
+    const scope = laserDrawingScope(second.doc, second.selection);
+    expect(scope).toEqual(partsOf(second.doc, second.run).map((e) => e.id));
+    expect(laserDrawingScope(second.doc, new Set())).toEqual(scope);
+    const profile = getDefaultLaserProfile();
+    const clean = cleanDocumentForLaser(second.doc, profile, { scopeIds: new Set(scope) });
+    const file = writeLaserDxf(clean, profile.output, 'box');
+    const cuts = parseDxfForLaser(file.text, 'box.dxf').doc.entities;
+    expect(cuts).toHaveLength(6);
+    expect(cuts.every((e) => e.layer === 'CUT' && e.type === 'polyline' && e.closed)).toBe(true);
   });
 });
 

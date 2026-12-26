@@ -1136,7 +1136,7 @@
         "r12"
       ],
       "steps": [
-        "Apri Output -> Pulizia laser (oppure digita LASERCLEAN / DXFCLEAN). Con oggetti selezionati viene ripulita solo la selezione; senza selezione viene caricato l'intero disegno aperto.",
+        "Apri Output -> Pulizia laser (oppure digita LASERCLEAN / DXFCLEAN). Con oggetti selezionati viene ripulita solo la selezione; senza selezione viene caricato l'intero disegno aperto. Dopo il nesting 2D il disegno aperto viene pulito come Solo lamiere (i pezzi disposti con la loro incisione), senza gli originali, le cornici delle lamiere e il ritaglio; scegli Intero disegno per pulire tutto.",
         "Fai clic su + Aggiungi file… o + Aggiungi cartella… (oppure trascina file o cartelle sulla finestra) per ripulire molti file DXF/DWG in una volta sola: nulla viene scritto subito.",
         "Scorri l'elenco con ↑/↓ (o Prec./Succ.) e confronta Prima/Dopo affiancati o con lo slider; gli oggetti rimossi sono mostrati tratteggiati a colori per categoria, mentre i punti rossi segnalano i contorni aperti.",
         "Scrivi un'annotazione nella colonna Nota, deseleziona Salva per i file da saltare e usa Eccezioni per disattivare o attivare una regola solo per un singolo file.",
@@ -1153,7 +1153,7 @@
         "Se un file termina con \"Nessuna geometria di taglio rimasta\", aggiungi il layer delle parti a Mantieni layer oppure disattiva la regola corrispondente per quel file.",
         "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser.",
         "Per mantenere le linee di piega come marcature, togli la spunta a Linee di piega in Rimuovi oppure aggiungi il layer di piega a Mantieni layer. Non vengono mai tagliate: restano sul loro layer (BEND o il nome del layer stesso) in Dopo, dopo Applica al disegno e nel DXF salvato, così il programma di taglio può saltare quel layer. Se un oggetto su un layer di piega non è una linea retta, Laser Clean ti chiede prima di salvare se è una linea di piega o un taglio.",
-        "Sopra l’elenco dei file, la pulizia per laser mostra quali layer vengono tagliati, incisi o esclusi, per tutti i file insieme. Legge i nomi dei layer in tutte le 13 lingue dell’app, anche senza accenti. Un layer di taglio con un nome sconosciuto è segnato con ⚠: scegli Taglia, Incidi o Escludi con un clic. Il file salvato mette tutti i layer di taglio su un solo layer; Applica al disegno mantiene i loro nomi."
+        "Sopra l’elenco dei file, la pulizia per laser mostra quali layer vengono tagliati, incisi o esclusi, per tutti i file insieme. Legge i nomi dei layer in tutte le 13 lingue dell’app, anche senza accenti. Un layer di taglio con un nome sconosciuto è segnato con ⚠: scegli Taglia, Incidi o Escludi con un clic. Il file salvato mette tutti i layer di taglio su un solo layer; Applica al disegno mantiene i loro nomi. I file con un layer simile sono elencati in Da controllare, e cercando il nome del layer li trovi."
       ]
     },
     "finger-joint-box": {

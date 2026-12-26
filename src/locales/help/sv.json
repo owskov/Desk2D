@@ -1180,7 +1180,7 @@
         "r12"
       ],
       "steps": [
-        "Öppna Utdata → Laserrensning (eller skriv LASERCLEAN / DXFCLEAN). Med objekt markerade rensas bara markeringen; utan markering listas hela den öppna ritningen.",
+        "Öppna Utdata → Laserrensning (eller skriv LASERCLEAN / DXFCLEAN). Med objekt markerade rensas bara markeringen; utan markering listas hela den öppna ritningen. Efter 2D-nästling rensas den öppna ritningen som Bara skivor (de packade delarna med sin gravyr), utan originalen, skivramarna och plåtresten; välj Hela ritningen för att rensa allt.",
         "Klicka på + Lägg till filer… eller + Lägg till mapp… (eller släpp filer/mappar i fönstret) för att rensa många DXF-/DWG-filer samtidigt — ingenting skrivs ännu.",
         "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
         "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",
@@ -1197,7 +1197,7 @@
         "Om en fil slutar med ”Ingen skärgeometri kvar”, lägg till dess detaljlager under Behåll lager eller slå av den matchande regeln för den filen.",
         "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning.",
         "Vill du behålla bockningslinjer som markering avmarkerar du Bockningslinjer under Ta bort eller lägger till bockningslagret under Behåll lager. De skärs aldrig: de stannar på sitt eget lager (BEND eller lagrets eget namn) i Efter, efter Tillämpa på ritning och i den sparade DXF-filen, så att skärprogrammet kan hoppa över lagret. Är ett objekt på ett bockningslager inte en rak linje frågar Laser Clean om det är en bockningslinje eller ett skär innan du sparar.",
-        "Ovanför fillistan visar laserrensningen vilka lager som skärs, graveras och utelämnas, för alla filer på en gång. Lagernamn läses på alla 13 språk i appen, även utan accenter. Ett skärlager med ett okänt namn är markerat med ⚠: välj Skär, Gravera eller Utelämna med ett klick. Den sparade filen lägger alla skärlager på ett lager; Tillämpa på ritning behåller namnen."
+        "Ovanför fillistan visar laserrensningen vilka lager som skärs, graveras och utelämnas, för alla filer på en gång. Lagernamn läses på alla 13 språk i appen, även utan accenter. Ett skärlager med ett okänt namn är markerat med ⚠: välj Skär, Gravera eller Utelämna med ett klick. Den sparade filen lägger alla skärlager på ett lager; Tillämpa på ritning behåller namnen. Filer med ett sådant lager står under Att kontrollera, och en sökning på lagernamnet hittar dem."
       ]
     },
     "finger-joint-box": {

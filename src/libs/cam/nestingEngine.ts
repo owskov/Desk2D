@@ -20,7 +20,7 @@ import {
   samplePolyline,
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
-import { addLeftOut, addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
+import { addLeftOut, addLeftOutLayers, entityCentre, isNestSheetFrameTrace, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
 import { parsePartTextNameAndQty } from './nestMaterials';
 import { fitPartLabelInContour } from './nestSheetOverview';
 import {
@@ -5508,10 +5508,7 @@ function extractPartsOnce(
   // and marked "x2" lie on no sheet frame and keep 2 each: too few parts is as wrong as too many.
   const sheetFrames: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   for (const ent of doc.entities) {
-    if (ent.type !== 'polyline' || !ent.closed || ent.vertices.length !== 4) continue;
-    if (nestLayerName(ent.layer).toUpperCase() !== 'DEFPOINTS' || String(ent.linetype ?? '').toUpperCase() !== 'DASHED') continue;
-    if (ent.vertices.some((v) => v.bulge)) continue;
-    sheetFrames.push(bboxFromPoints(ent.vertices));
+    if (ent.type === 'polyline' && isNestSheetFrameTrace(ent)) sheetFrames.push(bboxFromPoints(ent.vertices));
   }
   const onSheet = (part: ExtractedNestPart): boolean => {
     const b = bboxFromPoints(part.outerPolygon);

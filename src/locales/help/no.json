@@ -1169,7 +1169,7 @@
         "r12"
       ],
       "steps": [
-        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen.",
+        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen. Etter 2D-nesting renses den åpne tegningen som Bare plater (de pakkede delene med gravering), uten originalene, platerammene og plateresten; velg Hele tegningen for å rense alt.",
         "Klikk + Legg til filer… eller + Legg til mappe… (eller slipp filer/mapper i vinduet) for å rydde mange DXF-/DWG-filer samtidig – ingenting skrives ennå.",
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",
@@ -1186,7 +1186,7 @@
         "Hvis en fil ender med «Ingen skjæregeometri igjen», legger du dellaget til i Behold lag eller slår av den aktuelle regelen for den filen.",
         "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding.",
         "Vil du beholde bøyelinjer som markering, fjerner du haken ved Bøyelinjer under Fjern, eller legger bøyelaget til under Behold lag. De skjæres aldri: de blir på sitt eget lag (BEND eller lagets eget navn) i Etter, etter Bruk på tegning og i den lagrede DXF-filen, så skjæreprogrammet kan hoppe over laget. Er et objekt på et bøyelag ikke en rett linje, spør Laser Clean om det er en bøyelinje eller et skjær før du lagrer.",
-        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene."
+        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene. Filer med et slikt lag står under Til kontroll, og et søk på lagnavnet finner dem."
       ]
     },
     "finger-joint-box": {

@@ -1203,7 +1203,7 @@
         "r12"
       ],
       "steps": [
-        "Open Uitvoer → Laser-opsch. (of typ LASERCLEAN / DXFCLEAN). Met geselecteerde objecten wordt alleen de selectie opgeschoond; zonder selectie wordt de hele geopende tekening opgenomen.",
+        "Open Uitvoer → Laser-opsch. (of typ LASERCLEAN / DXFCLEAN). Met geselecteerde objecten wordt alleen de selectie opgeschoond; zonder selectie wordt de hele geopende tekening opgenomen. Na 2D Nesting wordt de open tekening opgeschoond als Alleen platen (de geplaatste onderdelen met hun gravure), zonder de originelen, plaatkaders en restplaat; kies Hele tekening om alles op te schonen.",
         "Klik op + Bestanden toevoegen… of + Map toevoegen… (of sleep bestanden/mappen naar het venster) om veel DXF/DWG-bestanden tegelijk op te schonen — er wordt nog niets weggeschreven.",
         "Blader door de lijst met ↑/↓ (of Vorige/Volgende) en vergelijk Voor/Na naast elkaar of met de schuifregelaar; verwijderde objecten worden per categorie in kleur gestreept weergegeven en rode stippen markeren open contouren.",
         "Typ een opmerking in de kolom Notitie, vink Opslaan uit voor bestanden die je wilt overslaan en gebruik Uitzonderingen om een regel voor één enkel bestand uit of aan te zetten.",
@@ -1220,7 +1220,7 @@
         "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
         "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning.",
         "Wil je buiglijnen als markering houden, vink dan Buiglijnen uit onder Verwijderen of zet de buiglaag bij Lagen behouden. Ze worden nooit gesneden: ze blijven op een eigen laag (BEND of de eigen naam van de laag) in Na, na Toepassen op tekening en in de opgeslagen DXF, zodat het snijprogramma die laag kan overslaan. Is een object op een buiglaag geen rechte lijn, dan vraagt Laser Clean voordat je opslaat of het een buiglijn of een snede is.",
-        "Boven de bestandslijst laat de laser-opschoning zien welke lagen gesneden, gegraveerd en weggelaten worden, voor alle bestanden tegelijk. Laagnamen worden in alle 13 talen van de app gelezen, ook zonder accenten. Een snijlaag met een onbekende naam is gemarkeerd met ⚠: kies met één klik Snijden, Graveren of Weglaten. Het opgeslagen bestand zet alle snijlagen op één laag; Toepassen op tekening houdt hun namen."
+        "Boven de bestandslijst laat de laser-opschoning zien welke lagen gesneden, gegraveerd en weggelaten worden, voor alle bestanden tegelijk. Laagnamen worden in alle 13 talen van de app gelezen, ook zonder accenten. Een snijlaag met een onbekende naam is gemarkeerd met ⚠: kies met één klik Snijden, Graveren of Weglaten. Het opgeslagen bestand zet alle snijlagen op één laag; Toepassen op tekening houdt hun namen. Bestanden met zo’n laag staan onder Te controleren, en zoeken op de laagnaam vindt ze."
       ]
     },
     "finger-joint-box": {
