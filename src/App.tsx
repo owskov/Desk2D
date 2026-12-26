@@ -1445,6 +1445,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       ? {
           ...tab.doc.settings,
           units: previous.settings.units,
+          linetypePatterns: previous.settings.linetypePatterns,
           precision: previous.settings.precision,
           gridSpacing: previous.settings.gridSpacing,
           snapSpacing: previous.settings.snapSpacing,
@@ -1475,7 +1476,8 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
-        camera: granular && !placementView ? tab.doc.camera : previous.camera,
+        // The camera centre and zoom belong to the coordinate units of the snapshot.
+        camera: granular && !placementView && !unitsChanged ? tab.doc.camera : previous.camera,
         settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
@@ -3907,6 +3909,7 @@ export const App: React.FC = () => {
           ? {
               ...tab.doc.settings,
               units: next.settings.units,
+              linetypePatterns: next.settings.linetypePatterns,
               precision: next.settings.precision,
               gridSpacing: next.settings.gridSpacing,
               snapSpacing: next.settings.snapSpacing,
@@ -3936,7 +3939,7 @@ export const App: React.FC = () => {
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
-          camera: granularRedo && !placementView ? tab.doc.camera : next.camera,
+          camera: granularRedo && !placementView && !unitsChangedRedo ? tab.doc.camera : next.camera,
           settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,

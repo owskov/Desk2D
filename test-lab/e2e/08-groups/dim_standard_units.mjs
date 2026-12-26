@@ -54,6 +54,7 @@ export default {
         await waitRaf(page);
         assert((await getActiveDoc(page)).settings.units === 'mm' && !(await adaptBtn.isVisible()), 'Undo must dismiss the old unit offer');
 
+        const mmView = (await getActiveDoc(page)).camera;
         await submitCli(page, 'UNITS');
         await page.getByTestId('settings-units-select').selectOption('in');
         await page.getByTestId('settings-convert-drawing').check();
@@ -63,9 +64,16 @@ export default {
         const dim = doc.entities.find(e => e.type === 'dimension');
         assert(doc.settings.units === 'in' && Math.abs(dim.p2.x * 25.4 - 90) < 1e-6 &&
           Math.abs(doc.dimStyle.textHeight * 25.4 - 2.5) < 1e-6, 'Conversion scales coordinates and style together');
-        await page.keyboard.press('Control+z');
-        await waitRaf(page);
-        assert((await getActiveDoc(page)).settings.units === 'mm', 'One Undo must reverse conversion');
+        const inchView = doc.camera;
+        assert(Math.abs(inchView.zoom / mmView.zoom - 25.4) < 1e-8, 'Keep the same framing in inches');
+        for (const [key, unit, view] of [['z', 'mm', mmView], ['y', 'in', inchView], ['z', 'mm', mmView]]) {
+          await page.keyboard.press('Control+' + key);
+          await waitRaf(page);
+          const restored = await getActiveDoc(page);
+          assert(restored.settings.units === unit &&
+            ['x', 'y', 'zoom'].every(k => Math.abs(restored.camera[k] - view[k]) < 1e-8),
+            'Undo and Redo must restore the view in ' + unit);
+        }
 
         await submitCli(page, 'UNITS');
         await page.getByTestId('settings-units-select').selectOption('m');
