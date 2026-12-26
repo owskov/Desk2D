@@ -155,6 +155,7 @@
         "Click any entity directly to select it. Hold Shift while clicking to add or remove items from the selection.",
         "Click empty space and drag Left-to-Right for a blue Window box (selects only objects completely inside the box).",
         "Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).",
+        "At a step that picks one object, for example in FILLET, CHAMFER, OFFSET, TRIM or EXTEND, type L for the last object, P for the previous selection or x,y for a point on the object, instead of clicking. ALL is refused there with a reason, because the step needs one object. Where the command has its own option with the same letter, the option wins: FILLET P is Polyline, OFFSET L is Layer and LENGTHEN P is Percent.",
         "Use QSELECT to filter entities by type, layer, or color.",
         "Use SELECTSIMILAR to select matching objects automatically.",
         "Use GROUP / UNGROUP to lock related objects into a single selectable set.",

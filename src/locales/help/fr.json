@@ -159,6 +159,7 @@
         "Cliquez directement sur une entité pour la sélectionner. Maintenez Shift en cliquant pour ajouter ou retirer des éléments de la sélection.",
         "Cliquez dans une zone vide et faites glisser de gauche à droite pour tracer un cadre de sélection Fenêtre bleu (sélectionne uniquement les objets entièrement inclus dans le cadre).",
         "Cliquez dans une zone vide et faites glisser de droite à gauche pour tracer un cadre de sélection Capture vert (sélectionne les objets inclus dans le cadre ou coupés par celui-ci).",
+        "À une étape où vous choisissez un objet, par exemple dans FILLET, CHAMFER, OFFSET, TRIM ou EXTEND, tapez L pour le dernier objet, P pour la sélection précédente ou x,y pour un point sur l’objet, au lieu de cliquer. ALL y est refusé avec une raison, car l’étape demande un seul objet. Si la commande a sa propre option avec la même lettre, l’option l’emporte : dans FILLET P est Polyligne, dans OFFSET L est Calque et dans LENGTHEN P est Pourcentage.",
         "Utilisez QSELECT pour filtrer les entités par type, calque ou couleur.",
         "Utilisez SELECTSIMILAR pour sélectionner automatiquement les objets similaires.",
         "Utilisez GROUP / UNGROUP pour regrouper des objets liés en un jeu de sélection unique.",

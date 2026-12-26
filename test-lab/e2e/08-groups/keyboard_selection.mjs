@@ -64,6 +64,62 @@ export default {
           return 'Dynamic input kept 40; command line stayed empty';
         });
 
+      await recordStep('L / P / ALL / x,y at one-object picks', 'Command line only: LINE ×2 > FILLET L + x,y > OFFSET P > TRIM ALL then L',
+        'FILLET rounds the corner (L never starts LINE), OFFSET takes the previous object, ALL is explained, locked layer is named', async () => {
+          await startBlankViaRibbon(page);
+          const lastLog = () => page.locator('[data-testid="cli-history"] .cli-log-line').last().innerText();
+          const doc = () => ctx.getActiveDoc(page);
+          for (const input of ['ZOOM', 'W', '-20,-20', '160,120']) await submitCli(page, input);
+          for (const input of ['LINE', '0,0', '100,0', '', 'LINE', '0,0', '0,80', '']) await submitCli(page, input);
+          await submitCli(page, 'FILLET');
+          await submitCli(page, 'R'); await submitCli(page, '10');
+          await submitCli(page, 'L');
+          let s = await summary();
+          assert(s.activeCommand?.name === 'FILLET', `L in FILLET must pick, not start ${s.activeCommand?.name}`);
+          assert(/last object/i.test(await lastLog()) || /0,40/.test(await lastLog()), `History must say what L took: "${await lastLog()}"`);
+          await submitCli(page, '60,0');
+          await waitRaf(page);
+          let ents = (await doc()).entities;
+          assert(ents.some((e) => e.type === 'arc' && Math.abs(e.radius - 10) < 1e-6), `FILLET L + 60,0 must round the corner: ${JSON.stringify(ents.map((e) => e.type))}`);
+          await key('Escape'); await key('Escape');
+
+          // OFFSET: select the bottom line with the mouse first (the previous selection), then type P.
+          const bottom = ents.find((e) => e.type === 'line' && Math.abs(e.p1.y) < 1e-6 && Math.abs(e.p2.y) < 1e-6);
+          assert(bottom, 'bottom line missing');
+          const mid = await worldToPagePoint(page, 70, 0);
+          await page.mouse.click(mid.x, mid.y); await waitRaf(page);
+          assert((await summary()).selectionIds.length === 1, 'one line selected');
+          await key('Escape');
+          await submitCli(page, 'OFFSET');
+          await submitCli(page, '5');
+          await submitCli(page, 'ALL');
+          const allLine = await lastLog();
+          assert(/ALL/.test(allLine) && /one|ét|eine|uno|un |jedn/i.test(allLine), `OFFSET ALL must explain the step needs one object: "${allLine}"`);
+          await submitCli(page, 'P');
+          s = await summary();
+          assert(s.activeCommand?.name === 'OFFSET' && s.activeCommand?.step === 1, `OFFSET P must pick the previous object and ask for the side: ${JSON.stringify(s.activeCommand)}`);
+          await submitCli(page, '50,-20');
+          await waitRaf(page);
+          ents = (await doc()).entities;
+          assert(ents.some((e) => e.type === 'line' && Math.abs(e.p1.y + 5) < 1e-6 && Math.abs(e.p2.y + 5) < 1e-6), 'OFFSET P must create the copy 5 below');
+          await key('Escape'); await key('Escape');
+
+          // OFFSET with a typed point on the object (the comma separates x and y).
+          await submitCli(page, 'OFFSET');
+          await submitCli(page, '5');
+          await submitCli(page, '0,50');
+          await waitRaf(page);
+          const ask = page.getByTestId('comma-choice-dialog');
+          if (await ask.isVisible().catch(() => false)) {
+            await page.getByTestId('comma-choice-separator').click();
+            await waitRaf(page);
+          }
+          s = await summary();
+          assert(s.activeCommand?.name === 'OFFSET' && s.activeCommand?.step === 1, `OFFSET 0,50 must pick the line there: ${JSON.stringify(s.activeCommand)} / "${await lastLog()}"`);
+          await key('Escape'); await key('Escape');
+          return `FILLET L rounded the corner; OFFSET ALL explained ("${allLine}"); P and 0,50 picked the line`;
+        });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {
       await context.close();

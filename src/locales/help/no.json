@@ -157,6 +157,7 @@
         "Klikk direkte på et objekt for å velge det. Hold inne Shift mens du klikker for å legge til eller fjerne objekter fra utvalget.",
         "Klikk i tomt område og dra fra venstre mot høyre for en blå vindusramme (velger bare objekter som ligger helt inne i rammen).",
         "Klikk i tomt område og dra fra høyre mot venstre for en grønn kryssingsramme (velger objekter som ligger inne i eller berører rammen).",
+        "På et trinn der du velger ett objekt, for eksempel i FILLET, CHAMFER, OFFSET, TRIM eller EXTEND, kan du skrive L for det siste objektet, P for det forrige valget eller x,y for et punkt på objektet i stedet for å klikke. ALL avvises der med en forklaring, fordi trinnet trenger ett objekt. Har kommandoen et eget valg med samme bokstav, gjelder det: FILLET P er Polylinje, OFFSET L er Lag og LENGTHEN P er Prosent.",
         "Bruk QSELECT for å filtrere objekter etter type, lag eller farge.",
         "Bruk SELECTSIMILAR for å velge tilsvarende objekter automatisk.",
         "Bruk GROUP / UNGROUP for å samle beslektede objekter i én enkelt valgbar gruppe.",

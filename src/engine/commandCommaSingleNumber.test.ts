@@ -125,16 +125,19 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     expect(created.vertices[2].y).toBeCloseTo(45.25, 9);
   });
 
-  it('OFFSET distance: 12,5 in separator mode must NOT be read as a click at (12,5), while scripts keep point picks', () => {
+  it('OFFSET distance: 12,5 picks the object at (12,5) when the comma separates x and y, asks when unset, is 12.5 with the decimal mark', () => {
     const doc = createBlankDocument();
-    // Place a line passing right through (12, 5) — previously 12,5 clicked this line and kept old Dist=10!
+    // A line passing right through (12, 5). The step asks for a distance OR the object to offset, so a point typed
+    // with the separator comma picks the object there, as a click would (tastatur-valg-01).
     doc.entities = [{ ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 5 }, p2: { x: 50, y: 5 } } as CadEntity];
     const { state } = walkToState(doc, 'OFFSET', []);
-    expect(commandStepCommaRole(state)).toBe('number-only');
+    expect(commandStepCommaRole(state)).toBe('number-or-point');
     const sep = runTyped(state, doc, '12,5', 'separator');
-    expect(sep.result.nextState?.step).toBe(0);
-    expect(sep.result.nextState?.entityIds?.length ?? 0).toBe(0);
+    expect(sep.result.nextState?.step).toBe(1);
+    expect(sep.result.nextState?.entityIds?.length).toBe(1);
     expect(sep.readings[0]).toMatchObject({ raw: '12,5', as: 'point', ambiguous: true });
+    // Not chosen yet: the one-time question opens instead of guessing.
+    expect(decideTypedComma(sep.readings, null, commandStepCommaRole(state))).toEqual({ kind: 'ask' });
 
     const dec = runTyped(state, doc, '12,5', 'decimal');
     expect(dec.result.nextState?.numbers?.[0]).toBeCloseTo(12.5, 9);

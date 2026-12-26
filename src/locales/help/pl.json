@@ -157,6 +157,7 @@
         "Kliknij dowolny obiekt bezpośrednio, aby go zaznaczyć. Przytrzymaj Shift podczas klikania, aby dodać lub usunąć obiekty z zaznaczenia.",
         "Kliknij puste miejsce i przeciągnij od lewej do prawej, aby utworzyć niebieskie Okno (zaznacza tylko obiekty mieszczące się całkowicie wewnątrz ramki).",
         "Kliknij puste miejsce i przeciągnij od prawej do lewej, aby utworzyć zielone okno Przecinające (zaznacza obiekty wewnątrz ramki i stykające się z nią).",
+        "W kroku, w którym wybiera się jeden obiekt, na przykład w FILLET, CHAMFER, OFFSET, TRIM lub EXTEND, zamiast klikać wpisz L dla ostatniego obiektu, P dla poprzedniego wyboru albo x,y dla punktu na obiekcie. ALL jest tam odrzucane z podaniem powodu, bo krok wymaga jednego obiektu. Jeśli polecenie ma własną opcję z tą samą literą, ona ma pierwszeństwo: w FILLET P to Polilinia, w OFFSET L to Warstwa, a w LENGTHEN P to Procent.",
         "Użyj QSELECT, aby filtrować obiekty według typu, warstwy lub koloru.",
         "Użyj SELECTSIMILAR, aby automatycznie zaznaczyć pasujące obiekty.",
         "Użyj GROUP / UNGROUP, aby połączyć powiązane obiekty w jeden wspólnie zaznaczany zbiór.",

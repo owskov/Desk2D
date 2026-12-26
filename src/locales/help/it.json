@@ -154,6 +154,7 @@
         "Fai clic direttamente su qualsiasi entità per selezionarla. Tieni premuto Shift mentre fai clic per aggiungere o rimuovere elementi dalla selezione.",
         "Fai clic in un punto vuoto e trascina da sinistra a destra per una finestra blu (seleziona solo gli oggetti interamente compresi nel riquadro).",
         "Fai clic in un punto vuoto e trascina da destra a sinistra per un riquadro verde di intersezione (seleziona gli oggetti compresi o toccati dal riquadro).",
+        "In un passo in cui scegli un oggetto, per esempio in FILLET, CHAMFER, OFFSET, TRIM o EXTEND, digita L per l’ultimo oggetto, P per la selezione precedente o x,y per un punto sull’oggetto, invece di fare clic. Lì ALL viene rifiutato con un motivo, perché il passo richiede un oggetto. Se il comando ha una propria opzione con la stessa lettera, vale l’opzione: in FILLET P è Polilinea, in OFFSET L è Layer e in LENGTHEN P è Percentuale.",
         "Usa QSELECT per filtrare le entità per tipo, layer o colore.",
         "Usa SELECTSIMILAR per selezionare automaticamente oggetti con proprietà corrispondenti.",
         "Usa GROUP / UNGROUP per raccogliere oggetti correlati in un unico gruppo selezionabile.",

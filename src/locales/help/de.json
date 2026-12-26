@@ -156,6 +156,7 @@
         "Klicken Sie ein Objekt direkt an, um es auszuwählen. Halten Sie Shift beim Klicken gedrückt, um Objekte zur Auswahl hinzuzufügen oder daraus zu entfernen.",
         "Klicken Sie in eine freie Fläche und ziehen Sie von links nach rechts für ein blaues Auswahlfenster (wählt nur Objekte aus, die vollständig innerhalb des Rahmens liegen).",
         "Klicken Sie in eine freie Fläche und ziehen Sie von rechts nach links für ein grünes Kreuzen-Fenster (wählt alle Objekte innerhalb oder am Rand des Rahmens aus).",
+        "Bei einem Schritt, in dem Sie ein Objekt wählen, zum Beispiel in FILLET, CHAMFER, OFFSET, TRIM oder EXTEND, können Sie statt zu klicken L für das letzte Objekt, P für die vorherige Auswahl oder x,y für einen Punkt auf dem Objekt eingeben. ALL wird dort mit einer Begründung abgelehnt, weil der Schritt ein Objekt braucht. Hat der Befehl eine eigene Option mit demselben Buchstaben, gilt diese: FILLET P ist Polylinie, OFFSET L ist Layer und LENGTHEN P ist Prozent.",
         "Verwenden Sie QSELECT, um Objekte nach Typ, Layer oder Farbe zu filtern.",
         "Verwenden Sie SELECTSIMILAR, um automatisch passende Objekte auszuwählen.",
         "Verwenden Sie GROUP / UNGROUP, um zusammengehörige Objekte zu einer gemeinsam auswählbaren Gruppe zu verbinden.",

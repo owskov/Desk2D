@@ -164,6 +164,7 @@
         "Klik rechtstreeks op een object om het te selecteren. Houd Shift ingedrukt tijdens het klikken om objecten aan de selectie toe te voegen of eruit te verwijderen.",
         "Klik in een leeg gebied en sleep van links naar rechts voor een blauw Venster-kader (selecteert alleen objecten die volledig binnen het kader liggen).",
         "Klik in een leeg gebied en sleep van rechts naar links voor een groen Kruisend kader (selecteert objecten die binnen het kader liggen of de rand raken).",
+        "Bij een stap waarin u één object kiest, bijvoorbeeld in FILLET, CHAMFER, OFFSET, TRIM of EXTEND, typt u L voor het laatste object, P voor de vorige selectie of x,y voor een punt op het object, in plaats van te klikken. ALL wordt daar met een reden geweigerd, omdat de stap één object nodig heeft. Heeft de opdracht een eigen optie met dezelfde letter, dan geldt die: bij FILLET is P Polylijn, bij OFFSET is L Laag en bij LENGTHEN is P Procent.",
         "Gebruik QSELECT om objecten te filteren op type, laag of kleur.",
         "Gebruik SELECTSIMILAR om automatisch vergelijkbare objecten te selecteren.",
         "Gebruik GROUP / UNGROUP om bij elkaar horende objecten als één selecteerbare groep te koppelen of de groep op te heffen.",

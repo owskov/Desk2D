@@ -159,6 +159,7 @@
         "Klicka direkt på ett objekt för att markera det. Håll ned Shift medan du klickar för att lägga till eller ta bort objekt ur markeringen.",
         "Klicka på en tom yta och dra från vänster till höger för en blå fönstermarkering (markerar bara objekt som ligger helt innanför ramen).",
         "Klicka på en tom yta och dra från höger till vänster för en grön korsande markering (markerar objekt som ligger innanför eller vidrör ramen).",
+        "I ett steg där du väljer ett objekt, till exempel i FILLET, CHAMFER, OFFSET, TRIM eller EXTEND, kan du skriva L för det senaste objektet, P för det förra urvalet eller x,y för en punkt på objektet i stället för att klicka. ALL avvisas där med en förklaring, eftersom steget behöver ett objekt. Har kommandot ett eget alternativ med samma bokstav gäller det: FILLET P är Polylinje, OFFSET L är Lager och LENGTHEN P är Procent.",
         "Använd QSELECT för att filtrera objekt efter typ, lager eller färg.",
         "Använd SELECTSIMILAR för att automatiskt markera matchande objekt.",
         "Använd GROUP / UNGROUP för att samla tillhörande objekt i en gemensamt markerbar grupp.",

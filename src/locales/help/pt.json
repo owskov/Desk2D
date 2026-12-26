@@ -156,6 +156,7 @@
         "Clique diretamente em qualquer entidade para selecioná-la. Mantenha Shift pressionado ao clicar para adicionar ou remover itens da seleção.",
         "Clique em um espaço vazio e arraste da esquerda para a direita para criar uma caixa de Janela azul (seleciona apenas objetos totalmente dentro da caixa).",
         "Clique em um espaço vazio e arraste da direita para a esquerda para criar uma caixa de Cruzamento verde (seleciona objetos que estejam dentro ou tocando a caixa).",
+        "Num passo em que escolhe um objeto, por exemplo em FILLET, CHAMFER, OFFSET, TRIM ou EXTEND, escreva L para o último objeto, P para a seleção anterior ou x,y para um ponto no objeto, em vez de clicar. ALL é aí recusado com um motivo, porque o passo precisa de um objeto. Se o comando tiver uma opção própria com a mesma letra, vale a opção: em FILLET P é Polilinha, em OFFSET L é Camada e em LENGTHEN P é Percentagem.",
         "Use QSELECT para filtrar entidades por tipo, camada ou cor.",
         "Use SELECTSIMILAR para selecionar objetos correspondentes automaticamente.",
         "Use GROUP / UNGROUP para vincular objetos relacionados em um único conjunto selecionável.",

@@ -4,6 +4,7 @@ import { isMutantActive } from '@core/testHooks';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
+import { PICK_WORD_COMMANDS, pickPointsOn, readPickWord } from './pickWords';
 import {
   angleBetweenPoints,
   angleOf,
@@ -1330,6 +1331,64 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     default:
       return false;
   }
+}
+
+const PICK_ALL_ONE = '{cmd}: ALL takes every object, but this step needs one. Type L for the last object, P for the previous selection, or x,y, or click the object.';
+const PICK_PREVIOUS_MANY = '{cmd}: The previous selection has {count} objects, but this step needs one. Click the object, or type L or x,y.';
+const PICK_NO_PREVIOUS = '{cmd}: There is no previous selection. Click the object, or type L or x,y.';
+const PICK_NO_OBJECTS = '{cmd}: No unlocked visible objects in this space.';
+const PICK_NOT_ALONE = '{cmd}: That object lies under another one here. Click it, or type x,y on it.';
+const PICK_USED_LAST = '{cmd}: Took the last object ({type}) at {point}.';
+const PICK_USED_PREVIOUS = '{cmd}: Took the previous selection ({type}) at {point}.';
+
+/**
+ * L / P / ALL at a step that picks one object (FILLET, CHAMFER, OFFSET, TRIM, EXTEND … see pickWords.ts). The word
+ * chooses the object by the same rules as ERASE and MOVE (visible, unlocked, in this space; locked layers are named),
+ * and a point on it is handed to the step as a typed click. A word the command has as its own option is left to it.
+ */
+function tryHandlePickWordInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+): CommandActionResult | null {
+  const word = readPickWord(rawInput);
+  if (!word || !PICK_WORD_COMMANDS.has(state.name) || !isObjectPickStep(state)) return null;
+  if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C' || isPowerEditSelectState(state)) return null;
+  const up = rawInput.trim().toUpperCase();
+  // The command's own option wins: FILLET P = Polyline, LENGTHEN P = Percent, OFFSET L = Layer, and any option chip.
+  if (state.options?.some((o) => o.keyword.toUpperCase() === up)) return null;
+  if (state.name === 'FILLET' && (up === 'P' || up === 'POLYLINE')) return null;
+  if (state.name === 'LENGTHEN' && lengthenModeKeyword(rawInput)) return null;
+  if (state.name === 'OFFSET' && (isOffsetLayerOptionKeyword(rawInput) || offsetLayerKeyword(rawInput))) return null;
+  const cmd = state.name;
+  if (word === 'ALL') return { nextState: state, logs: [historyLine(PICK_ALL_ONE, { cmd })] };
+  const visible = spaceEntities(doc).filter((e) => isEntityVisible(e, doc));
+  let target: CadEntity | undefined;
+  if (word === 'LAST') {
+    target = [...visible].reverse().find((e) => !isEntityLocked(e, doc));
+    if (!target) {
+      const split = splitLocked(doc, visible);
+      return split.locked.length > 0 ? lockedRefusal(state, cmd, split) : { nextState: state, logs: [historyLine(PICK_NO_OBJECTS, { cmd })] };
+    }
+  } else {
+    const chosen = visible.filter((e) => prevSelectionIds?.has(e.id));
+    const usable = chosen.filter((e) => !isEntityLocked(e, doc));
+    if (usable.length === 0) {
+      return chosen.length > 0 ? lockedRefusal(state, cmd, splitLocked(doc, chosen)) : { nextState: state, logs: [historyLine(PICK_NO_PREVIOUS, { cmd })] };
+    }
+    if (usable.length > 1) return { nextState: state, logs: [historyLine(PICK_PREVIOUS_MANY, { cmd, count: usable.length })] };
+    target = usable[0];
+  }
+  const chosenTarget = target;
+  const at = pickPointsOn(chosenTarget).find((p) => pickEntityAt(doc, p, pickTol)?.id === chosenTarget.id);
+  if (!at) return { nextState: state, logs: [historyLine(PICK_NOT_ALONE, { cmd })] };
+  const res = handleCommandPoint(state, at, doc, pickTol, { typedPoint: true });
+  const prec = Math.max(0, Math.min(6, doc.settings.precision ?? 2));
+  const point = `${Number(at.x.toFixed(prec))},${Number(at.y.toFixed(prec))}`;
+  const said = historyLine(word === 'LAST' ? PICK_USED_LAST : PICK_USED_PREVIOUS, { cmd, type: chosenTarget.type, point });
+  return { ...res, logs: [said, ...(res.logs ?? [])] };
 }
 
 export interface HatchGapRepairOffer {
@@ -8453,6 +8512,8 @@ function handleCommandInputInner(
       };
     }
   }
+  const pickWordIn = tryHandlePickWordInput(state, rawInput, doc, pickTol, prevSelectionIds);
+  if (pickWordIn) return pickWordIn;
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
     if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };

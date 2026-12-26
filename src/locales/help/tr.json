@@ -155,6 +155,7 @@
         "Seçmek için herhangi bir nesneye doğrudan tıklayın. Seçime öğe eklemek veya seçimden öğe çıkarmak için Shift'i basılı tutarak tıklayın.",
         "Mavi bir Pencere kutusu için boş alana tıklayıp soldan sağa sürükleyin (yalnızca tamamen kutunun içinde kalan nesneleri seçer).",
         "Yeşil bir Kesişen kutu için boş alana tıklayıp sağdan sola sürükleyin (kutunun içindeki veya kutuya değen nesneleri seçer).",
+        "Tek bir nesne seçilen bir adımda, örneğin FILLET, CHAMFER, OFFSET, TRIM veya EXTEND içinde, tıklamak yerine son nesne için L, önceki seçim için P ya da nesne üzerindeki bir nokta için x,y yazın. Adım tek bir nesne istediği için ALL orada bir gerekçeyle reddedilir. Komutun aynı harfle kendi seçeneği varsa seçenek geçerli olur: FILLET'te P Çoklu çizgi, OFFSET'te L Katman ve LENGTHEN'de P Yüzde'dir.",
         "Nesneleri türe, katmana veya renge göre filtrelemek için QSELECT komutunu kullanın.",
         "Eşleşen nesneleri otomatik olarak seçmek için SELECTSIMILAR komutunu kullanın.",
         "İlişkili nesneleri tek bir seçilebilir küme halinde bir arada tutmak için GROUP / UNGROUP komutlarını kullanın.",
