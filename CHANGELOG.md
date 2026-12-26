@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Horizontal and Vertical distance now take a click on the centre of a circle or arc, so a hole can be placed from its centre. Before, the click was refused and only the rim worked. A smaller or larger value keeps the hole on the same side of the edge.
 - Speed tests no longer fail just because the PC is busy. They count the work where they can, and otherwise time only the processor time the test itself uses, so slow code that grows too fast with the drawing still fails.
 - Illustrator → Laser: **Apply to drawing** keeps the drawing's unit (inches, feet, cm or m) also when nothing is left out. Laser-Heal's **Apply plan to drawing** does the same. The part keeps its size, and dimensions, texts, arrows, grid and hatch scale still fit. Before, the drawing silently changed to mm.
 - Notes layers in all 13 languages (for example NOTITIES, NOTIZEN, UWAGI, 备注) are left out in Illustrator → Laser and Laser Clean, like NOTES. Before, their notes and guide lines could be engraved.

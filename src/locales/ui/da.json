@@ -33,7 +33,7 @@
   "Masks": "Masker",
   "Not imported: {list}.": "Ikke importeret: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} kan ikke bruges på {type}, så intet blev ændret. Klik på en linje, polylinjekant, cirkelkant, bue eller et punkt (Esc fortryder).",
-  "param::{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.": "{cmd}: du klikkede inde i en cirkel, så intet blev valgt. Klik direkte på cirklens kant, eller tryk Esc for at fortryde.",
+  "param::{cmd}: clicked inside a circle, so nothing was selected. Click the circle edge or its centre, or press Esc to cancel.": "{cmd}: du klikkede inde i en cirkel, så intet blev valgt. Klik på cirklens kant eller dens centrum, eller tryk Esc for at fortryde.",
   "param::{cmd}: no second object is picked yet, so nothing changed. Click the second object first, or press Esc to cancel.": "{cmd}: der er ikke valgt et andet objekt endnu, så intet blev ændret. Klik først på det andet objekt, eller tryk Esc for at fortryde.",
   "param::{cmd}: nothing was selected here, so nothing changed. Click directly on the second object edge, or press Esc to cancel.": "{cmd}: intet objekt her, så intet blev ændret. Klik direkte på det andet objekts kant, eller tryk Esc for at fortryde.",
   "param::{cmd}: nothing was selected here. Click directly on a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: intet objekt her. Klik direkte på en linje, polylinjekant, cirkelkant, bue eller et punkt (Esc fortryder).",

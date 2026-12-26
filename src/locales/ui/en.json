@@ -33,7 +33,7 @@
   "Masks": "Masks",
   "Not imported: {list}.": "Not imported: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).",
-  "param::{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.": "{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.",
+  "param::{cmd}: clicked inside a circle, so nothing was selected. Click the circle edge or its centre, or press Esc to cancel.": "{cmd}: clicked inside a circle, so nothing was selected. Click the circle edge or its centre, or press Esc to cancel.",
   "param::{cmd}: no second object is picked yet, so nothing changed. Click the second object first, or press Esc to cancel.": "{cmd}: no second object is picked yet, so nothing changed. Click the second object first, or press Esc to cancel.",
   "param::{cmd}: nothing was selected here, so nothing changed. Click directly on the second object edge, or press Esc to cancel.": "{cmd}: nothing was selected here, so nothing changed. Click directly on the second object edge, or press Esc to cancel.",
   "param::{cmd}: nothing was selected here. Click directly on a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: nothing was selected here. Click directly on a line, polyline edge, circle edge, arc or point (Esc cancels).",

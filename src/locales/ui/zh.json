@@ -32,7 +32,7 @@
   "Masks": "蒙版",
   "Not imported: {list}.": "未导入：{list}。",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}：{label}无法用于{type}，因此未作任何更改。请点击直线、多段线边、圆边、圆弧或点（按 Esc 取消）。",
-  "param::{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.": "{cmd}：您点击了圆的内部，因此未选中任何对象。请直接点击圆的边缘，或按 Esc 取消。",
+  "param::{cmd}: clicked inside a circle, so nothing was selected. Click the circle edge or its centre, or press Esc to cancel.": "{cmd}：您点击了圆的内部，因此未选中任何对象。请点击圆的边缘或圆心，或按 Esc 取消。",
   "param::{cmd}: no second object is picked yet, so nothing changed. Click the second object first, or press Esc to cancel.": "{cmd}：尚未选择第二个对象，因此未作任何更改。请先点击第二个对象，或按 Esc 取消。",
   "param::{cmd}: nothing was selected here, so nothing changed. Click directly on the second object edge, or press Esc to cancel.": "{cmd}：此处未选中任何对象，因此未作任何更改。请直接点击第二个对象的边缘，或按 Esc 取消。",
   "param::{cmd}: nothing was selected here. Click directly on a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}：此处未选中任何对象。请直接点击直线、多段线边、圆边、圆弧或点（按 Esc 取消）。",

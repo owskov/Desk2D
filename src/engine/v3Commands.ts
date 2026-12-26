@@ -1567,6 +1567,29 @@ function figureSpanTarget(
   };
 }
 
+/** The click is on the centre of this circle or arc (within the pick distance). */
+function isRoundCentreClick(e: CadEntity, pt: Point2D, tol: number): boolean {
+  return (e.type === 'circle' || e.type === 'arc') && Math.hypot(pt.x - e.center.x, pt.y - e.center.y) <= tol;
+}
+
+/**
+ * The visible, unlocked circle or arc whose centre was clicked, nearest first (bindinger-valg-01): a hole is placed
+ * from its centre, and there is nothing drawn there to hit.
+ */
+function roundCentreAt(doc: CadDocument, pt: Point2D, tol: number, ok: (e: CadEntity) => boolean): CadEntity | null {
+  let best: CadEntity | null = null;
+  let bestD = Infinity;
+  for (const e of doc.entities) {
+    if ((e.type !== 'circle' && e.type !== 'arc') || !isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+    const d = Math.hypot(pt.x - e.center.x, pt.y - e.center.y);
+    if (d <= tol && d < bestD && ok(e)) {
+      best = e;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
 /** "Vertical distance · height, left edge": the tool name plus the part of the figure it binds. */
 function figurePartLabel(kind: DimensionalConstraintKind, part: 'height' | 'width'): string {
   return `${constraintKindName(kind)} · ${paramMsg(part === 'height' ? 'figHeight' : 'figWidth')}`;
@@ -3793,7 +3816,24 @@ export function tryHandleV3CommandPoint(
           pickTol,
           (e) => !isEntityLocked(e, doc) &&
             (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
-        );
+        ) ?? (dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist'
+          ? roundCentreAt(doc, pt, pickTol, (e) => isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts))
+          : null);
+        if (hit && !prevIds.length && hit.type === 'arc' && isRoundCentreClick(hit, pt, pickTol)) {
+          // The centre of an arc is a point, not the arc's own width or height: measure from it to a second object.
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: 'PICK',
+              entityIds: [hit.id],
+              clickPoints: [hit.center],
+              numbers: [],
+              options: [],
+              prompt: paramMsg('dcSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+            },
+          };
+        }
         if (hit && radial && hit.type === 'polyline') {
           // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
           const pair = closestPolylineEdgeIndices(hit, pt);
