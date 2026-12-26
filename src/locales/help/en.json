@@ -429,7 +429,7 @@
         "symbol"
       ],
       "steps": [
-        "Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).",
+        "Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I). A standard part or symbol drawn in mm is proposed at the scale that gives its real size in an inch, cm or m drawing; a scale you type is used as typed.",
         "Insert › Block Editor (BEDIT) › Edit Geometry in Canvas opens the block. You can draw, erase or move a field label on the canvas. Save Block (BSAVE) updates every copy. Add Grips (DYNBLOCKEDITOR) adds stretch, flip or rotate grips. Click the block where the grip should go. The preview shows what moves.",
         "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Without a block, the field is placed on the drawing and shows its name; select it with the drawing and use BLOCK to make it a field of the block. INSERT asks for the values before you place the copy, and in a small box at each further copy (Enter keeps the last values). Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
         "WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.",

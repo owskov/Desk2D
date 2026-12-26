@@ -455,7 +455,7 @@
         "symbol"
       ],
       "steps": [
-        "Markera objekt och kör BLOCK (B) för att spara en återanvändbar blockdefinition med baspunkt, och placera sedan instanser med INSERT (I).",
+        "Markera objekt och kör BLOCK (B) för att spara en återanvändbar blockdefinition med baspunkt, och placera sedan instanser med INSERT (I). En standarddel eller en symbol ritad i mm föreslås i den skala som ger verklig storlek i en ritning i tum, cm eller m; en skala du skriver själv används som du skrev den.",
         "Infoga › Blockredigerare (BEDIT) › Redigera geometri på ritytan öppnar blocket. Du kan rita, radera eller flytta en fältetikett på ritytan. Spara block (BSAVE) uppdaterar varje kopia. Lägg till grepp (DYNBLOCKEDITOR) lägger till sträck-, vänd- eller rotationsgrepp. Klicka på blocket där greppet ska sitta. Förhandsvisningen visar vad som rör sig.",
         "Infoga › Lägg till fält (ATTDEF) placerar ett gemensamt fält i blocket med dess texthöjd. Utan block placeras fältet på ritningen och visar sitt namn; markera det tillsammans med ritningen och använd BLOCK, så blir det ett fält i blocket. INSERT frågar efter värdena innan du placerar kopian, och i en liten ruta vid varje ny kopia (Enter behåller de senaste värdena). Redigera värden (ATTEDIT) eller Egenskaper ändrar värdet på en kopia och lägger till ett saknat värde automatiskt. Synka fält (ATTSYNC) förhandsgranskar vilka kopior som får eller förlorar fält innan du tillämpar uppdateringen.",
         "WBlock sparar ett block (med dess fält och grepp), markerade objekt eller hela ritningen som en .DWG-fil (R2000-format, öppnas i andra CAD-program); utan markering frågar kommandot vad som ska sparas, baspunkt och filnamn.",

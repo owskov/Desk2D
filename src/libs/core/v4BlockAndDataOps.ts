@@ -631,7 +631,8 @@ export function switchDocumentUnits(
   const scalePrecise = (v: number) => (v * fromMm) / toMm;
   const factorStr = String(factor);
 
-  const scaledBlockNames = new Set(Object.keys(doc.blocks));
+  // A definition with its own unit (standard parts, library symbols) keeps its numbers: its copies change scale instead.
+  const scaledBlockNames = new Set(Object.keys(doc.blocks).filter((n) => !doc.blocks[n].units));
 
   // Scale an entity once in its own coordinate space: inserts referencing a rescaled
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
@@ -675,7 +676,7 @@ export function switchDocumentUnits(
     ? Object.fromEntries(
         Object.entries(doc.blocks).map(([bName, blk]) => [
           bName,
-          {
+          !scaledBlockNames.has(bName) ? blk : {
             ...blk,
             basePoint: pt(blk.basePoint.x * factor, blk.basePoint.y * factor),
             entities: blk.entities.map(scaleEntityForUnitSwitch),
