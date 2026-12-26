@@ -113,14 +113,14 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Dosyada Desk2D'nin içe aktarabileceği hiçbir şey yok: çizgi, eğri, şekil veya metin yok.",
   "The file states its own size, so it comes in at that size.": "Dosya kendi boyutunu belirtiyor, bu yüzden bu boyutta içe aktarılır.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Nesnelerin ölçeklenecek bir boyutu yok (yalnızca noktalar veya metin), bu yüzden oldukları gibi içe aktarılır.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "Sayfada birden fazla ölçek var ({list}), bu yüzden 1:1 öneriliyor. İhtiyacınız olan bölümün ölçeğini seçin.",
+  "Choose a scale…": "Ölçek seçin…",
   "The PDF says {scale}. Check a known length after the import.": "PDF {scale} ölçeğini belirtiyor. İçe aktardıktan sonra bilinen bir uzunluğu kontrol edin.",
   "This page could not be read: {error}": "Sayfa okunamadı: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Bu sayfada Desk2D'nin içe aktarabileceği çizgi veya metin yok. Taranmış bir sayfa bir resimdir: PNG veya JPG olarak kaydedin ve Görüntü altlığı (IMAGEATTACH) ile ekleyin.",
   "This PDF has {count} pages. Choose the page to import.": "Bu PDF'de {count} sayfa var. İçe aktarılacak sayfayı seçin.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} parolayla korunuyor, bu yüzden Desk2D onu okuyamıyor. Bir PDF okuyucuda parolasız bir kopya kaydedin ve o kopyayı içe aktarın.",
   "{file}: the chosen page has no lines or text to import.": "{file}: Seçilen sayfada içe aktarılacak çizgi veya metin yok.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} bir metnin içinde geçiyor ve çizim ölçeği olmayabilir, bu yüzden 1:1 öneriliyor.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Çizim ölçeği belirsiz ({list}). Bir ölçek seçin ve içe aktardıktan sonra bilinen bir uzunluğu kontrol edin.",
   "— default sheet": "— varsayılan pafta",
   "— drawing updated.": "— çizim güncellendi.",
   "— Enter or Save stores the values as one undo step; Esc cancels.": "— Enter veya Kaydet, değerleri tek bir geri alma adımı olarak saklar; Esc iptal eder.",
@@ -11334,5 +11334,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Parçanın yanında dosya ölçüleri ({v0}) ve üzerindeki yazılarla birlikte paftaları ({v1}) da alırdı.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Parçanın yanında dosya, üzerindeki yazılarla birlikte paftaları ({v0}) da alırdı.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Parçanın yanında dosya ölçüleri ({v0}) de alırdı.",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Bir lazer bunları çizgi olarak kesebilir. Dışarıda bırakırsanız dosyada yalnızca parça olur. Çiziminiz olduğu gibi kalır."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Bir lazer bunları çizgi olarak kesebilir. Dışarıda bırakırsanız dosyada yalnızca parça olur. Çiziminiz olduğu gibi kalır.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Levha kalınlığı girilmezse köprüler çok ince olabilir veya hiç kalmayabilir. Levhanın en az kesme derinliği kadar kalın olduğunu onaylıyorum.",
+  "Use the kerf of the box or make the box again for this cutter.": "Kutunun kesim genişliğini kullanın veya kutuyu bu takıma göre yeniden oluşturun."
 }

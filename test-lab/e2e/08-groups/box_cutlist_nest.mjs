@@ -457,6 +457,55 @@ export default {
         return 'Nesting the whole drawing again replaces the untouched 6 mm nest (said before and after Apply, with Undo): 12 plates in the drawing and in Sheets only; Ctrl+Z brings the earlier nest back, Ctrl+Y the new one; after moving a plate by hand the window asks and offers Replace; nesting only the 3 mm box with Replace takes only its earlier copies (the 6 mm sheet stays), 12 plates in Sheets only';
       });
 
+      await recordStep('Box plus rectangle', 'Box Maker › CNC / CAM › Apply Kerf Offset › NC, DXF and SVG', 'One kerf per outline', async () => {
+        await startBlankViaRibbon(page);
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Box Maker$/i);
+        await field(/^Width \(X\)/).fill('240');
+        await field(/^Depth \(Y\)/).fill('160');
+        await field(/^Height \(Z\)/).fill('100');
+        await field(/^Material thickness/).fill('6');
+        await field(/^Finger width/).fill('12');
+        await field(/^Kerf/).fill('3');
+        await dialog().locator('.modal-footer .btn-primary', { hasText: /Place on Canvas/i }).click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PLACEENTITIES');
+        await submitCli(page, '0,0');
+        await page.keyboard.press('Escape');
+        await waitNoCommand();
+        for (const t of ['RECTANG', '900,10', '1000,60']) await submitCli(page, t);
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const cam = name => page.getByTestId('cam-' + name);
+        await cam('scope-all').check();
+        await cam('bit').selectOption('em-3mm');
+        assert(await cam('kerf-blocker').isVisible(), 'plain contour missing its path was allowed');
+        await cam('apply-kerf').click();
+        await cam('kerf-blocker').waitFor({ state: 'detached', timeout: 5000 });
+        assert(/6 .*Box Maker/.test(await cam('included-kerf').innerText()), 'plate kerf not explained');
+        await cam('sheet-thickness').fill('6');
+        await page.locator('#cam-cut-depth').fill('7.5');
+        await cam('confirm-tool-depth').check();
+        if (await cam('check-travel').isVisible()) await cam('check-travel').check();
+        const nc = (await download(() => cam('export-gcode').click())).bytes.toString('utf8');
+        assert((nc.match(/; Path \d+ /g) ?? []).length === 7, 'expected seven paths');
+        const z = [...nc.matchAll(/G1 Z(-?[0-9.]+).*Holding tab/g)].map(m => Number(m[1]));
+        assert(z.length >= 14 && z.every(n => n === -4.5), 'holding tabs cut into stock');
+        const dxf = (await download(() => cam('export-dxf').click())).bytes.toString('utf8');
+        const sizes = dxfPolylines(dxf).map(p => Math.round(p.w) + 'x' + Math.round(p.h)).sort();
+        assert(sizes.join() === '103x53,175x115,175x115,255x115,255x115,255x175,255x175', sizes.join());
+        const svg = (await download(() => cam('export-svg').click())).bytes.toString('utf8');
+        assert((svg.match(/<(path|polygon|polyline)\b/g) ?? []).length === 7, 'expected seven SVG contours');
+        await cam('bit').selectOption('em-6mm');
+        assert(/make the box again/.test(await cam('gcode-blocker').innerText()), 'mismatched kerf lacks guidance');
+        assert(!await cam('reapply-kerf-for-bit').count(), 'reapply cannot resize a box');
+        await cam('export-dxf').click();
+        assert(/Export blocked/.test(await cam('status').innerText()), 'wrong cutter allowed for DXF');
+        await cam('export-gcode').click();
+        assert(/export blocked/i.test(await cam('status').innerText()), 'wrong cutter allowed for NC');
+        return '7 paths, Z -4.5 on 6 mm stock, mismatched bit blocked';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {

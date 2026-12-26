@@ -114,7 +114,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "The file has nothing Desk2D can import: no lines, curves, shapes or text.",
   "The file states its own size, so it comes in at that size.": "The file states its own size, so it comes in at that size.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "The objects have no size to scale (only points or text), so they come in as they are.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.",
+  "Choose a scale…": "Choose a scale…",
   "The PDF says {scale}. Check a known length after the import.": "The PDF says {scale}. Check a known length after the import.",
   "This page could not be read: {error}": "This page could not be read: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).",
@@ -123,7 +123,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "{count} items to check before you send or export. Nothing changes until you choose a fix.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.",
   "{file}: the chosen page has no lines or text to import.": "{file}: the chosen page has no lines or text to import.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.",
   "Apply to {count} selected": "Apply to {count} selected",
@@ -11267,5 +11267,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Besides the part, the file would also get the sheets ({v0}) with the text on them.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Besides the part, the file would also get the dimensions ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.",
+  "Use the kerf of the box or make the box again for this cutter.": "Use the kerf of the box or make the box again for this cutter."
 }

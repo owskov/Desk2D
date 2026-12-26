@@ -114,7 +114,7 @@
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Plik nie zawiera niczego, co Desk2D może zaimportować: żadnych linii, krzywych, kształtów ani tekstu.",
   "The file states its own size, so it comes in at that size.": "Plik sam określa swój rozmiar, więc zostanie zaimportowany w tym rozmiarze.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Obiekty nie mają rozmiaru do skalowania (tylko punkty lub tekst), więc zostaną zaimportowane bez zmian.",
-  "The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.": "Strona pokazuje kilka skal ({list}), więc proponowana jest skala 1:1. Wybierz skalę potrzebnej części.",
+  "Choose a scale…": "Wybierz skalę…",
   "The PDF says {scale}. Check a known length after the import.": "PDF podaje {scale}. Po imporcie sprawdź znaną długość.",
   "This page could not be read: {error}": "Nie można odczytać strony: {error}",
   "This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).": "Ta strona nie ma linii ani tekstu, które Desk2D może zaimportować. Zeskanowana strona to obraz: zapisz ją jako PNG lub JPG i wstaw za pomocą Podkład obrazu (IMAGEATTACH).",
@@ -123,7 +123,7 @@
   "{count} items to check before you send or export. Nothing changes until you choose a fix.": "Do sprawdzenia przed wysłaniem lub eksportem: {count}. Nic się nie zmieni, dopóki nie wybierzesz poprawki.",
   "{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.": "Plik {file} jest chroniony hasłem, więc Desk2D nie może go odczytać. Zapisz kopię bez hasła w czytniku PDF i zaimportuj tę kopię.",
   "{file}: the chosen page has no lines or text to import.": "{file}: wybrana strona nie ma linii ani tekstu do zaimportowania.",
-  "{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.": "{list} występuje wewnątrz tekstu i może nie być skalą rysunku, więc proponowana jest skala 1:1.",
+  "Drawing scale uncertain ({list}). Choose a scale and check a known length after import.": "Skala rysunku jest niepewna ({list}). Wybierz skalę i po imporcie sprawdź znaną długość.",
   "⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.": "⚠ Blok {name} zawiera sam siebie przez inne bloki. Każda kopia jest liczona raz; pętla nie jest śledzona.",
   "A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.": "Blok zawierający inne bloki ma własny wiersz, a każdy blok w nim jest liczony raz we własnym wierszu (kolumna „W innych blokach”). Nic nie jest liczone dwa razy.",
   "Apply to {count} selected": "Zastosuj do zaznaczonych: {count}",
@@ -11267,5 +11267,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Oprócz części plik zawierałby też wymiary ({v0}) i arkusze ({v1}) z tekstem na nich.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Oprócz części plik zawierałby też arkusze ({v0}) z tekstem na nich.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Oprócz części plik zawierałby też wymiary ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Laser może wyciąć je jako linie. Pomiń je, a plik będzie zawierał tylko część. Twój rysunek pozostanie bez zmian."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Laser może wyciąć je jako linie. Pomiń je, a plik będzie zawierał tylko część. Twój rysunek pozostanie bez zmian.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Bez grubości płyty mostki mogą być za cienkie lub zniknąć. Potwierdzam, że grubość płyty jest co najmniej równa głębokości cięcia.",
+  "Use the kerf of the box or make the box again for this cutter.": "Wybierz szerokość cięcia pudełka lub utwórz je ponownie dla tego narzędzia."
 }
