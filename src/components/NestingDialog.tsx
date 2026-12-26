@@ -1141,7 +1141,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             delete next[activePartId];
             return next;
           });
-          setStatusMsg('Cancelled cell edit.');
+          setStatusMsg(__tr('Cancelled cell edit.', 'nest'));
           return;
         }
 
@@ -1287,7 +1287,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           setRemovedUndo(null);
           // Keep the active drawing when it has geometry; switch to files-only only when the drawing is empty.
           setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
-          setStatusMsg(`Loaded ${parsedBatch.length} part file(s) into Nesting Studio.`);
+          setStatusMsg(parsedBatch.length === 1 ? __tr('Loaded 1 part file into Nesting Studio.', 'nest') : __trFmt('Loaded {count} part files into Nesting Studio.', { count: parsedBatch.length }, 'nest'));
         }
 
         if (notices.length > 0) {
@@ -1358,7 +1358,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       const target = prev.find((s) => s.sourceId === sourceId);
       if (target) {
         setRemovedUndo({ sources: [target], label: target.fileName });
-        setStatusMsg(`Removed "${target.fileName}" from nesting sheet.`);
+        setStatusMsg(__trFmt('Removed "{name}" from the nesting.', { name: target.fileName }, 'nest'));
       }
       const next = prev.filter((s) => s.sourceId !== sourceId);
       if (next.length === 0) setConfirmClosePending(false);
@@ -1402,7 +1402,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       const restore = removedUndo.sources.filter((s) => !existingIds.has(s.sourceId));
       return [...prev, ...restore];
     });
-    setStatusMsg(`Restored ${removedUndo.label}.`);
+    setStatusMsg(__trFmt('Restored {name}.', { name: removedUndo.label }, 'nest'));
     setRemovedUndo(null);
   }, [removedUndo]);
 
@@ -2091,7 +2091,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           for (const t of targets) delete next[t.id];
           return next;
         });
-        setStatusMsg(`Filled Qty (${srcEnabled ? srcQty : 0}) down ${targets.length} row(s).`);
+        setStatusMsg(__trFmt(targets.length === 1 ? 'Filled Qty ({qty}) down 1 row.' : 'Filled Qty ({qty}) down {count} rows.', { qty: srcEnabled ? srcQty : 0, count: targets.length }, 'nest'));
       } else {
         const srcRot = partRot[partId] ?? 'auto';
         setPartRot((prev) => {
@@ -2100,7 +2100,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           return next;
         });
         const label = NEST_PART_ROTATION_OPTIONS.find((o) => o.value === srcRot)?.label ?? srcRot;
-        setStatusMsg(`Filled Rotation (${label}) down ${targets.length} row(s).`);
+        setStatusMsg(__trFmt(targets.length === 1 ? 'Filled Rotation ({rotation}) down 1 row.' : 'Filled Rotation ({rotation}) down {count} rows.', { rotation: __tr(label), count: targets.length }, 'nest'));
       }
     },
     [isPartOn, partEnabled, partQty, partRot, visibleParts],
@@ -3106,7 +3106,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 className="mini-btn"
                 onClick={() => {
                   setConfirmClosePending(false);
-                  setStatusMsg('Returned to Nesting Studio.');
+                  setStatusMsg(__tr('Returned to Nesting Studio.', 'nest'));
                 }}
               >
                 {__tr("Keep Editing")}
@@ -3783,13 +3783,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       <div key={src.sourceId} className="nest-notice-line warn">
                         <span>
                           <strong>{src.fileName}</strong>{__tr(": 0 closed parts detected")}
-                          {skCount > 0 ? ` (${skCount} skipped)` : ''}.
+                          {skCount > 0 ? ` ${skCount === 1 ? __tr('(1 skipped)', 'nest') : __trFmt('({count} skipped)', { count: skCount }, 'nest')}` : ''}.
                         </span>
                         <button
                           type="button"
                           className="nest-notice-rm"
                           onClick={() => handleRemoveExternalSource(src.sourceId)}
-                          aria-label={`Remove ${src.fileName}`}
+                          aria-label={__trFmt('Remove file {name}', { name: src.fileName })}
                         >
                           {__tr("Remove")}
                         </button>

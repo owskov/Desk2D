@@ -10931,5 +10931,17 @@
   "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.",
   "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.",
   "nestPrep::Text inside: {name}.": "Text inside: {name}.",
-  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it"
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it",
+  "nest::Cancelled cell edit.": "Cancelled cell edit.",
+  "nest::Loaded 1 part file into Nesting Studio.": "Loaded 1 part file into Nesting Studio.",
+  "nest::Loaded {count} part files into Nesting Studio.": "Loaded {count} part files into Nesting Studio.",
+  "nest::Removed \"{name}\" from the nesting.": "Removed \"{name}\" from the nesting.",
+  "nest::Restored {name}.": "Restored {name}.",
+  "nest::Filled Qty ({qty}) down 1 row.": "Filled Qty ({qty}) down 1 row.",
+  "nest::Filled Qty ({qty}) down {count} rows.": "Filled Qty ({qty}) down {count} rows.",
+  "nest::Filled Rotation ({rotation}) down 1 row.": "Filled Rotation ({rotation}) down 1 row.",
+  "nest::Filled Rotation ({rotation}) down {count} rows.": "Filled Rotation ({rotation}) down {count} rows.",
+  "nest::Returned to Nesting Studio.": "Returned to Nesting Studio.",
+  "nest::(1 skipped)": "(1 skipped)",
+  "nest::({count} skipped)": "({count} skipped)"
 }

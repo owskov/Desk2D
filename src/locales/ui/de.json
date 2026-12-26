@@ -10931,5 +10931,17 @@
   "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Nicht verschachtelt: {label} ({w} × {h} {units}) sieht wie ein Reststück aus, nicht wie ein Teil.",
   "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) sieht wie ein Reststück aus. Jetzt wird es verschachtelt und als Teil geschnitten.",
   "nestPrep::Text inside: {name}.": "Text darin: {name}.",
-  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Auf Reststück verschachteln: Diese Kontur wird zum Blech, ihre Löcher bleiben frei, und die anderen Teile kommen darauf"
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Auf Reststück verschachteln: Diese Kontur wird zum Blech, ihre Löcher bleiben frei, und die anderen Teile kommen darauf",
+  "nest::Cancelled cell edit.": "Bearbeitung der Zelle abgebrochen.",
+  "nest::Loaded 1 part file into Nesting Studio.": "1 Teiledatei in das 2D-Verschachtelungs-Studio geladen.",
+  "nest::Loaded {count} part files into Nesting Studio.": "{count} Teiledateien in das 2D-Verschachtelungs-Studio geladen.",
+  "nest::Removed \"{name}\" from the nesting.": "„{name}“ aus der Verschachtelung entfernt.",
+  "nest::Restored {name}.": "{name} wiederhergestellt.",
+  "nest::Filled Qty ({qty}) down 1 row.": "Anz. ({qty}) in 1 Zeile nach unten ausgefüllt.",
+  "nest::Filled Qty ({qty}) down {count} rows.": "Anz. ({qty}) in {count} Zeilen nach unten ausgefüllt.",
+  "nest::Filled Rotation ({rotation}) down 1 row.": "Drehung ({rotation}) in 1 Zeile nach unten ausgefüllt.",
+  "nest::Filled Rotation ({rotation}) down {count} rows.": "Drehung ({rotation}) in {count} Zeilen nach unten ausgefüllt.",
+  "nest::Returned to Nesting Studio.": "Zurück im 2D-Verschachtelungs-Studio.",
+  "nest::(1 skipped)": "(1 übersprungen)",
+  "nest::({count} skipped)": "({count} übersprungen)"
 }

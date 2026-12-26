@@ -10931,5 +10931,17 @@
   "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "No se anida: {label} ({w} × {h} {units}) parece un retal, no una pieza.",
   "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) parece un retal. Ahora se anida y se corta como una pieza.",
   "nestPrep::Text inside: {name}.": "Texto dentro: {name}.",
-  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Anidar en retal: este contorno pasa a ser la chapa, sus agujeros quedan libres y las demás piezas van sobre él"
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Anidar en retal: este contorno pasa a ser la chapa, sus agujeros quedan libres y las demás piezas van sobre él",
+  "nest::Cancelled cell edit.": "Edición de la celda cancelada.",
+  "nest::Loaded 1 part file into Nesting Studio.": "1 archivo de piezas cargado en el Estudio de anidado 2D.",
+  "nest::Loaded {count} part files into Nesting Studio.": "{count} archivos de piezas cargados en el Estudio de anidado 2D.",
+  "nest::Removed \"{name}\" from the nesting.": "«{name}» se ha quitado del anidado.",
+  "nest::Restored {name}.": "{name} restaurado.",
+  "nest::Filled Qty ({qty}) down 1 row.": "Cant. ({qty}) rellenada hacia abajo en 1 fila.",
+  "nest::Filled Qty ({qty}) down {count} rows.": "Cant. ({qty}) rellenada hacia abajo en {count} filas.",
+  "nest::Filled Rotation ({rotation}) down 1 row.": "Giro ({rotation}) rellenado hacia abajo en 1 fila.",
+  "nest::Filled Rotation ({rotation}) down {count} rows.": "Giro ({rotation}) rellenado hacia abajo en {count} filas.",
+  "nest::Returned to Nesting Studio.": "De vuelta en el Estudio de anidado 2D.",
+  "nest::(1 skipped)": "(1 omitido)",
+  "nest::({count} skipped)": "({count} omitidos)"
 }

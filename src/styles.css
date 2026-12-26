@@ -5761,6 +5761,14 @@ body {
   border-radius: 99px;
   white-space: nowrap;
 }
+/* A long word ("Non posizionato", "Niet geplaatst") wraps inside the column instead of running into the × beside it. */
+.nest-grid-table .col-status .nest-status-pill {
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
 .nest-status-pill.ok {
   background: rgba(139, 209, 165, 0.16);
   color: var(--green);
