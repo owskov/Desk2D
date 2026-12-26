@@ -501,8 +501,11 @@ export default {
         await radiusInput.fill('12,5');
         await key('Enter');
         // The first number with a comma asks once whether it is a point or a number (#252); the dimension waits.
+        // In English the default "Separates x and y" has the focus (#252, command_comma_number_default); Danish and
+        // other decimal-comma languages focus Decimal mark.
         await question.waitFor();
-        assert(await decimal.evaluate((el) => el === document.activeElement), 'Decimal mark must have the focus in the comma question');
+        const separator = page.getByTestId('comma-choice-separator');
+        assert(await separator.evaluate((el) => el === document.activeElement), 'The default "Separates x and y" must have the focus in the English comma question');
         await stillTypingRadius('Comma question open');
         // Esc closes only the question: the dimension, its box and the typed 12,5 stay.
         await key('Escape');
@@ -521,10 +524,10 @@ export default {
         assert(rRule?.dimensionId && rRule.expression === '12.5', 'The radius rule must store 12.5, got ' + JSON.stringify(rRule));
         assert((await state()).undoDepth === arcDepth + 1, 'The radius must be one Undo step');
         await capture('13-arc-12-5');
-        return 'circle Ø30 and arc R12.5 (typed 12,5, comma question: Esc kept everything, Decimal mark by mouse), one Undo step each';
+        return 'circle Ø30 and arc R12.5 (typed 12,5, comma question with the default focused: Esc kept everything, Decimal mark by mouse), one Undo step each';
       });
 
-      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Enter answers Decimal mark and places the dimension', async () => {
+      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Tab to Decimal mark and Enter answer the question and place the dimension', async () => {
         const kb = await ctx.openWorkflowPage({ viewport });
         const p = kb.page;
         const kbState = () => p.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -555,6 +558,9 @@ export default {
           await p.keyboard.press('Enter');
           const q = p.getByTestId('comma-choice-dialog');
           await q.waitFor();
+          // English focuses "Separates x and y" (#252); Tab moves to Decimal mark and Enter answers it.
+          await p.keyboard.press('Tab');
+          assert(await p.getByTestId('comma-choice-decimal').evaluate((el) => el === document.activeElement), 'Tab must move to Decimal mark');
           await p.keyboard.press('Enter');
           await q.waitFor({ state: 'hidden' });
           await waitRaf(p);
@@ -570,7 +576,7 @@ export default {
         } finally {
           await kb.context.close();
         }
-        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Enter on Decimal mark, one Undo step, choice remembered';
+        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Tab to Decimal mark, Enter, one Undo step, choice remembered';
       });
 
       await recordStep('Sketch Dim', 'Conflict', 'Names the dimension in the way, outlines it in red, Add as driven in the box', async () => {

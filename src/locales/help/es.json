@@ -1415,7 +1415,9 @@
         "Las líneas que empiezan por ; son comentarios.",
         "Ejemplo: LINE 0,0 200,0 200,100 0,100 C   dibuja un rectángulo cerrado con LINE.",
         "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada.",
-        "-ARRAY (o -AR) pide sus valores uno a uno, como en la línea de comandos: -ARRAY L  R 2 6 1280 456 copia el último objeto en 2 filas y 6 columnas, separadas 1280 y 456. Un comando que en Desk2D solo abre un cuadro de diálogo, como -PLOT, -INSERT o -VIEW, detiene el script en esa línea e indica el motivo."
+        "-ARRAY (o -AR) pide sus valores uno a uno, como en la línea de comandos: -ARRAY L  R 2 6 1280 456 copia el último objeto en 2 filas y 6 columnas, separadas 1280 y 456.",
+        "Los comandos con guion -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE y -GROUP toman sus respuestas en el orden en que pregunta la línea de comandos, en la misma línea o una por línea: -INSERT TITLE 0,0 1 1 0 inserta el bloque TITLE en 0,0. -PLOT escribe un PDF de Model: en el navegador va a Descargas, en el escritorio el cuadro de diálogo Guardar le pregunta dónde. Si falta una respuesta, el script se detiene con la línea, el comando y su pregunta. Un comando que solo abre un cuadro de diálogo, como -TABLE, detiene el script en esa línea e indica el motivo.",
+        "-HATCH P toma el patrón, su escala y su ángulo, y luego el punto dentro del área: -HATCH P ANSI31 2 45 50,50. -MTEXT toma dos esquinas y después cada línea es una línea del texto hasta una línea vacía. IMAGEATTACH y otros comandos que abren un selector de archivos se omiten con un aviso; adjunte el archivo después en la línea de comandos."
       ],
       "tips": [
         "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE).",

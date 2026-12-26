@@ -1479,7 +1479,9 @@
         "Regels die beginnen met ; zijn opmerkingen.",
         "Voorbeeld: LINE 0,0 200,0 200,100 0,100 C   tekent een gesloten rechthoek met LINE.",
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken.",
-        "-ARRAY (of -AR) vraagt de waarden één voor één, zoals op de opdrachtregel: -ARRAY L  R 2 6 1280 456 kopieert het laatste object in 2 rijen en 6 kolommen, 1280 en 456 uit elkaar. Een opdracht die in Desk2D alleen een dialoogvenster opent, zoals -PLOT, -INSERT of -VIEW, stopt het script op die regel en zegt waarom."
+        "-ARRAY (of -AR) vraagt de waarden één voor één, zoals op de opdrachtregel: -ARRAY L  R 2 6 1280 456 kopieert het laatste object in 2 rijen en 6 kolommen, 1280 en 456 uit elkaar.",
+        "De opdrachten met streepje -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE en -GROUP nemen hun antwoorden in de volgorde waarin de opdrachtregel vraagt, op dezelfde regel of één per regel: -INSERT TITLE 0,0 1 1 0 voegt het blok TITLE in op 0,0. -PLOT schrijft een PDF van Model: in de browser gaat die naar Downloads, op de desktop vraagt het opslagvenster waar. Ontbreekt een antwoord, dan stopt het script met de regel, de opdracht en de vraag. Een opdracht die alleen een dialoogvenster opent, zoals -TABLE, stopt het script op die regel en zegt waarom.",
+        "-HATCH P neemt het patroon, de schaal en de hoek, daarna het punt binnen het gebied: -HATCH P ANSI31 2 45 50,50. -MTEXT neemt twee hoeken, daarna is elke regel een regel van de tekst tot een lege regel. IMAGEATTACH en andere opdrachten die een bestandskiezer openen, worden met een melding overgeslagen; voeg het bestand daarna toe op de opdrachtregel."
       ],
       "tips": [
         "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE).",

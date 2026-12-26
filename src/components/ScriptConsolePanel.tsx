@@ -39,6 +39,7 @@ import {
   selectionText,
   staleNoteText,
 } from '@core/scriptConsoleText';
+import { scriptNoticeText } from '@core/scriptAnswerText';
 
 // AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
 const SCRIPT_AI_COMPILED =
@@ -107,7 +108,7 @@ export interface ScriptConsolePanelProps {
   /** A long .scr started (true) or ended (false) running in slices: the app treats it as unsaved work meanwhile. */
   onLongRunChange?: (running: boolean) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
-  onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean, payload?: unknown) => void;
   onRunCommand: (cmd: string, fromCli?: boolean) => void;
   onSetCurrentLayer: (name: string) => void;
   /** Make sure the given objects are visible on the canvas (zoom out if needed). */
@@ -573,12 +574,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
 
   /** File, export and UNDO requests from AI code are listed instead of carried out. */
   const runHostActionsFor = (
-    actions: Array<{ action: string; doc?: CadDocument; keepDirty?: boolean }>,
+    actions: Array<{ action: string; doc?: CadDocument; keepDirty?: boolean; payload?: unknown }>,
     aiCode: boolean,
     lines: OutputLine[],
   ) => {
     if (!aiCode) {
-      for (const ha of actions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+      for (const ha of actions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty, ha.payload);
       return;
     }
     if (!actions.length) return;
@@ -697,7 +698,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
 
   /** Apply a finished .scr run (also one that stopped at an error or at Stop: what ran is kept). */
   const finishScr = (res: CadScriptResult, doc: CadDocument, aiCode: boolean) => {
-    const skipped: OutputLine[] = [];
+    // What the run left out (IMAGEATTACH and other file pickers), in the UI language (script-svar-01).
+    const skipped: OutputLine[] = (res.notices ?? []).map((n) => appLine('info', (l) => scriptNoticeText(n, l)));
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;

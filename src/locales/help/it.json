@@ -1407,7 +1407,9 @@
         "Le righe che iniziano con ; sono commenti.",
         "Esempio: LINE 0,0 200,0 200,100 0,100 C   disegna un rettangolo chiuso con LINE.",
         "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input.",
-        "-ARRAY (o -AR) chiede i suoi valori uno alla volta, come nella riga di comando: -ARRAY L  R 2 6 1280 456 copia l'ultimo oggetto in 2 righe e 6 colonne, distanti 1280 e 456. Un comando che in Desk2D apre solo una finestra di dialogo, come -PLOT, -INSERT o -VIEW, ferma lo script su quella riga e ne spiega il motivo."
+        "-ARRAY (o -AR) chiede i suoi valori uno alla volta, come nella riga di comando: -ARRAY L  R 2 6 1280 456 copia l'ultimo oggetto in 2 righe e 6 colonne, distanti 1280 e 456.",
+        "I comandi con trattino -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE e -GROUP prendono le risposte nell'ordine in cui le chiede la riga di comando, sulla stessa riga o una per riga: -INSERT TITLE 0,0 1 1 0 inserisce il blocco TITLE in 0,0. -PLOT scrive un PDF di Model: nel browser va in Download, sul desktop la finestra di salvataggio chiede dove. Se manca una risposta, lo script si ferma con la riga, il comando e la sua domanda. Un comando che apre solo una finestra di dialogo, come -TABLE, ferma lo script su quella riga e ne spiega il motivo.",
+        "-HATCH P prende il motivo, la sua scala e il suo angolo, poi il punto dentro l'area: -HATCH P ANSI31 2 45 50,50. -MTEXT prende due angoli, poi ogni riga successiva è una riga del testo fino a una riga vuota. IMAGEATTACH e gli altri comandi che aprono una selezione file vengono saltati con un avviso; allega il file dopo nella riga di comando."
       ],
       "tips": [
         "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE).",
