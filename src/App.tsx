@@ -12064,7 +12064,7 @@ export const App: React.FC = () => {
 
       if (e.key === 'Escape' && target?.closest('.command-outcome-bar')) {
         e.preventDefault();
-        setCommandOutcome(null);
+        setCommandOutcome((prev) => outcomeAfterEscape(prev));
         setUxOverlay((prev) => {
           const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
           return next?.flash ? { ...next, flash: null } : next;
