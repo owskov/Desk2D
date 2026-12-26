@@ -3943,6 +3943,9 @@ const UnitsModal: React.FC<{
                 </label>
               )}
               {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
+              {hasExistingDims && !convertDrawing && (
+                <div>{__tr("SCALE leaves tolerances unchanged. Match converts them.")}</div>
+              )}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   {hasExistingDims && !convertDrawing && (

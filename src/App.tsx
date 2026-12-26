@@ -11512,7 +11512,7 @@ export const App: React.FC = () => {
         setFileNotice(msg);
       }
       if (changedUnit && patch.units && hasManualDimensionText(doc)) {
-        appendLogs([trUi('Check manual dimension text. It was left unchanged.', uiLang)]);
+        appendLogs(['Check manual dimension text. It was left unchanged.']);
       }
     },
     [commitDocChange, currentTab.tabId, doc, appendLogs, uiLang],
