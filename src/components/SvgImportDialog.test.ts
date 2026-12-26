@@ -36,4 +36,30 @@ describe('SVG size question', () => {
     expect(empty.entityCount).toBe(0);
     expect(api.svgSizeMode(empty)).toBe('empty');
   });
+
+  it('recognises physical SVG files without a viewBox as stating their own size (no dpi picker)', () => {
+    const phys = imp(svg('width="80mm" height="40mm"', '<rect x="10mm" y="5mm" width="60mm" height="30mm" fill="none" stroke="#000"/>'));
+    expect(phys.physical).toBe(true);
+    expect(phys.sizeMm.width).toBeCloseTo(60, 9);
+    expect(phys.sizeMm.height).toBeCloseTo(30, 9);
+    expect(dialog.svgNaturalSizeAtDpi('', 'p', phys, 72)).toEqual(phys.sizeMm);
+    expect(dialog.svgNaturalSizeAtDpi('', 'p', phys, 300)).toEqual(phys.sizeMm);
+
+    const pct = imp(svg('width="100mm" height="50mm"', '<rect width="80%" height="80%" fill="none" stroke="#000"/>'));
+    expect(pct.physical).toBe(true);
+    expect(pct.sizeMm.width).toBeCloseTo(80, 9);
+    expect(pct.sizeMm.height).toBeCloseTo(40, 9);
+  });
+
+  it('computes exact preview sizes per dpi for mixed files (physical + unitless geometry without viewBox)', () => {
+    const mixed = svg('width="100mm" height="50mm"', '<rect x="0" y="0" width="60mm" height="30mm" fill="none" stroke="#000"/><line x1="0" y1="0" x2="300" y2="0" stroke="#000"/>');
+    const base = imp(mixed);
+    expect(base.physical).toBe(false);
+    expect(base.sizeMm.width).toBeCloseTo((300 * 25.4) / 96, 6);
+    const cache = new Map<number, { width: number; height: number }>([[96, base.sizeMm]]);
+    expect(dialog.svgNaturalSizeAtDpi(mixed, 'mixed', base, 72, cache).width).toBeCloseTo((300 * 25.4) / 72, 6);
+    // At 300 dpi the 300-unit line shrinks to 25.4 mm, while the 60 mm rect stays 60 mm.
+    expect(dialog.svgNaturalSizeAtDpi(mixed, 'mixed', base, 300, cache).width).toBeCloseTo(60, 6);
+    expect(dialog.svgNaturalSizeAtDpi(mixed, 'mixed', base, 300, cache).height).toBeCloseTo(30, 6);
+  });
 });

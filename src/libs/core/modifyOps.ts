@@ -1829,10 +1829,39 @@ export function cloneEntitySetWithRemap(
         associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
-    if ((e.type === 'arc' || e.type === 'line') && e.filletMemory) {
-      return remapFilletMemoryIds(e, idMap);
+    let next = e;
+    if (next.camKerf) {
+      const k = next.camKerf;
+      if (k.sourceIds?.length) {
+        const mapped = k.sourceIds.map((sid) => idMap.get(sid)).filter((id): id is string => Boolean(id));
+        if (mapped.length === k.sourceIds.length) {
+          const sorted = [...mapped].sort();
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: sorted.length === 1 ? sorted[0] : `chain:${sorted[0]}`,
+              sourceIds: mapped,
+            },
+          };
+        }
+      } else {
+        const mapped = idMap.get(k.sourceId);
+        if (mapped) {
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: mapped,
+            },
+          };
+        }
+      }
     }
-    return e;
+    if ((next.type === 'arc' || next.type === 'line') && next.filletMemory) {
+      next = remapFilletMemoryIds(next, idMap);
+    }
+    return next;
   });
 }
 

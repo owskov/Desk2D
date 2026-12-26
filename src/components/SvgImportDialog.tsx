@@ -71,17 +71,35 @@ export function svgScaleFactor(naturalMm: number, text: string, shown: string, e
   return Number.isFinite(typed) && typed > 0 && naturalMm > 0 ? typed / naturalMm : NaN;
 }
 
+/** Natural size in mm at a given dpi, matching importSvgToCadDocument even for mixed physical + px/unitless files. */
+export function svgNaturalSizeAtDpi(
+  text: string,
+  name: string,
+  base: Pick<SvgImportResult, 'physical' | 'sizeMm'>,
+  dpi: number,
+  cache?: Map<number, { width: number; height: number }>,
+): { width: number; height: number } {
+  if (base.physical || dpi === 96) return base.sizeMm;
+  let cached = cache?.get(dpi);
+  if (!cached) {
+    cached = importSvgToCadDocument(text, name, { targetUnits: 'mm', dpi }).sizeMm;
+    cache?.set(dpi, cached);
+  }
+  return cached;
+}
+
 function SvgImportDialog({ question, finish }: { question: Question; finish: (c: SvgImportChoice | null) => void }) {
   const { tr, trFmt } = useUiI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  // One import at 96 dpi gives the geometry size; without a physical size it scales with 96 / dpi.
+  // One import at 96 dpi gives the geometry size and whether every length is physically fixed.
   const base: SvgImportResult = useMemo(
     () => importSvgToCadDocument(question.text, question.name, { targetUnits: 'mm', dpi: 96 }),
     [question],
   );
+  const dpiSizes = useMemo(() => new Map<number, { width: number; height: number }>([[96, base.sizeMm]]), [base]);
   const mode = svgSizeMode(base);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -92,10 +110,7 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
   }, [question]);
 
   const [dpi, setDpi] = useState(96);
-  const natural = (d: number) => {
-    const f = base.physical ? 1 : 96 / d;
-    return { width: base.sizeMm.width * f, height: base.sizeMm.height * f };
-  };
+  const natural = (d: number) => svgNaturalSizeAtDpi(question.text, question.name, base, d, dpiSizes);
   const naturalOf = (d: number) => (mode === 'height' ? natural(d).height : natural(d).width);
   // No thousands separator: the field must read back what it shows.
   const nf = (v: number, digits = 2) => v.toLocaleString(tr('en-US'), { maximumFractionDigits: digits, useGrouping: false });
