@@ -180,9 +180,9 @@ const CHECK_ICON = `<svg class="lang-menu__check" viewBox="0 0 20 20" aria-hidde
 // languageLinks(), the same list as the footer, and the current language is marked with aria-current="page".
 // summaryClass/visible: the EN/DA pages show only the globe next to their EN/DA link; the introduction pages
 // show the globe with the current language code, because the menu is their only language control in the top bar.
-function renderLanguageMenu({ currentPath, slug = '', label, summaryClass = 'topbar__lang topbar__lang--more', visible = '' }) {
+function renderLanguageMenu({ currentPath, slug = '', selfHref = '', label, summaryClass = 'topbar__lang topbar__lang--more', visible = '' }) {
   const links = languageLinks(currentPath, slug).map((l) => (l.current
-    ? `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-current="page">${esc(l.nativeName)}${CHECK_ICON}</a>`
+    ? `<a href="${esc(selfHref || l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-current="page">${esc(l.nativeName)}${CHECK_ICON}</a>`
     : `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a>`));
   const name = visible
     ? `${GLOBE_ICON}<span class="sr-only">${esc(label)}: </span><span class="lang-menu__code">${esc(visible)}</span>`
@@ -317,7 +317,7 @@ function renderHeader({ t, lang, slug, config, otherSlug = slug }) {
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
-        ${renderLanguageMenu({ currentPath: lang === 'en' ? '' : lang, slug, label: t.footer.languages })}
+        ${renderLanguageMenu({ currentPath: lang === 'en' ? '' : lang, slug: otherSlug, selfHref: pageUrl(lang, slug), label: t.footer.languages })}
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -431,7 +431,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
         <nav class="site-footer__col" id="languages" aria-label="${esc(t.footer.languages)}">
           <h2 class="site-footer__heading mono">${esc(t.footer.languages)}</h2>
           <ul class="site-footer__list">
-            ${renderFooterLanguageItems(lang === 'en' ? '' : lang, slug).join('\n            ')}
+            ${renderFooterLanguageItems(lang === 'en' ? '' : lang, otherSlug).join('\n            ')}
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
