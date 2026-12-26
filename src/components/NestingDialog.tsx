@@ -585,19 +585,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
   const [replaceChangedNest, setReplaceChangedNest] = useState(false);
   const againRun = again?.run;
-  // The same parts nested on a remnant again (core-pladerest-03): the remnant is read from the drawing as Apply leaves
-  // it, so the earlier copies of these parts that Apply replaces are not cut-outs to keep free.
-  const remnantAfterReplace = useMemo(() => {
-    if (!remnantOk || baseEntityIds.length === 0) return null;
-    const sources = new Set(baseEntityIds);
-    const after = withoutReplacedNests(doc, sources, { exceptRun: againRun, replaceAsked: replaceChangedNest });
-    if (after.runs.length === 0) return null;
-    const r = resolveNestRemnant(after.doc, remnantOk.pickedId);
-    return r.ok ? { remnant: r, runs: after.runs, sources } : null;
-  }, [againRun, baseEntityIds, doc, remnantOk, replaceChangedNest]);
-  /** The sheet a remnant nest packs onto. */
-  const sheetRemnant = remnantAfterReplace?.remnant ?? remnantOk;
-
   // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
   const [bridgeTol, setBridgeTol] = usePanelState<number | null>(restored?.bridgeTol ?? null);
@@ -1531,6 +1518,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     },
     [],
   );
+
+  // The same parts nested on a remnant again (core-pladerest-03): the remnant is read from the drawing as Apply leaves
+  // it, so the earlier copies of these parts that Apply replaces are not cut-outs to keep free. Only the parts that are
+  // ticked count: an earlier nest of parts left out stays, and stays free.
+  const remnantAfterReplace = useMemo(() => {
+    if (!remnantOk || !includeBaseDoc) return null;
+    const allowed = activeRemnantMaterial ? new Set(activeRemnantMaterial.partIds) : null;
+    const sources = new Set<string>();
+    for (const p of composite.parts) {
+      if (!isPartOn(p.id) || (allowed && !allowed.has(p.id))) continue;
+      for (const id of p.sourceEntityIds) sources.add(id);
+    }
+    if (sources.size === 0) return null;
+    const after = withoutReplacedNests(doc, sources, { exceptRun: againRun, replaceAsked: replaceChangedNest });
+    if (after.runs.length === 0) return null;
+    const r = resolveNestRemnant(after.doc, remnantOk.pickedId);
+    return r.ok ? { remnant: r, runs: after.runs, sources } : null;
+  }, [activeRemnantMaterial, againRun, composite.parts, doc, includeBaseDoc, isPartOn, remnantOk, replaceChangedNest]);
+  /** The sheet a remnant nest packs onto. */
+  const sheetRemnant = remnantAfterReplace?.remnant ?? remnantOk;
 
   // Build options + deterministic config signature
   const {

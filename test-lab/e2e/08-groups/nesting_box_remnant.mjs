@@ -271,6 +271,44 @@ export default {
         return `${both.rows} rows with the remnant row; ${info.replace(/\s+/g, ' ').slice(0, 70)}; first box 6 + second box 6 on the plate, none overlapping`;
       });
 
+      await recordStep('Whole drawing with the first box left out', 'Ctrl+Z › Output › 2D Nesting (whole drawing) › untick the first box › Nest on this remnant → › Apply', 'A box left out keeps its earlier nest on the plate, kept free', async () => {
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((run) => {
+          const doc = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          return new Set(doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.nestCopy.run)).size === 1
+            && doc.entities.some((e) => e.nestCopy?.run === run);
+        }, firstRun, { timeout: 8000 });
+        await clearSelection();
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 20000 });
+        await page.locator('[data-testid="nest-prep-suspect"][data-kind="remnant"]').waitFor({ state: 'visible', timeout: 10000 });
+        // The first box (finished 252 × 172, 252 × 112 and 172 × 112) is left out; the second box goes on the plate.
+        const firstRows = page.locator('[data-testid="nest-part-row"]').filter({ hasText: /finished (252|172) × / });
+        assert((await firstRows.count()) === 6, `the first box's 6 plates are listed, got ${await firstRows.count()}`);
+        for (let i = 0; i < 6; i++) await firstRows.nth(i).locator('.col-check input').uncheck();
+        await page.getByTestId('nest-prep-nest-on-remnant').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-source-remnant"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 8000 });
+        await waitRemnantStatus(6);
+        const info = await page.getByTestId('nest-remnant-info').innerText();
+        const holes = Number(info.match(/(\d+) cut-out/i)?.[1] ?? NaN);
+        assert(holes >= 6, `the first box was left out: its plates on the remnant are cut-outs kept free: ${info}`);
+        assert((await page.getByTestId('nest-prior-ask').count()) === 0, 'a nest of parts left out is not asked about');
+        await assertListReadable('whole drawing, first box left out');
+        await apply();
+        const after = await getActiveDoc(page);
+        assert(places(after, firstRun) === 6, `the first box's nest stays: ${places(after, firstRun)}`);
+        const newRun = runs(after).find((r) => r !== firstRun);
+        assert(newRun && places(after, newRun) === 6, `the second box is on the plate: ${places(after, newRun)}`);
+        const first = copies(after, firstRun);
+        for (const e of copies(after, newRun)) {
+          assert(onRest(boxOf(e)), `a plate of the second box outside the remnant: ${JSON.stringify(boxOf(e))}`);
+          assert(!first.some((f) => e.vertices.some((v) => inPoly(v, f.vertices)) || f.vertices.some((v) => inPoly(v, e.vertices))), 'a plate of the second box lies on a plate of the first box');
+        }
+        return `${info.replace(/\s+/g, ' ').slice(0, 70)}; first box kept (6), second box 6 on the plate, none overlapping`;
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {
