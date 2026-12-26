@@ -10481,7 +10481,9 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: 0 } }),
       };
     }
-    if (state.mode === 'R') {
+    // A number typed before the first pick sets the radius, exactly as R and then the number does.
+    const firstPrompt = state.mode === undefined && state.step === 0 && (state.entityIds?.length ?? 0) === 0;
+    if (state.mode === 'R' || (firstPrompt && parsed.kind === 'number')) {
       // The radius prompt takes only a radius: a typed point or word must not pick geometry or fall through.
       const value = filletRadiusValue(trimmed, parsed);
       if (value === null) return { nextState: state, logs: [FILLET_RADIUS_HINT] };

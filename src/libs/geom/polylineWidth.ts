@@ -18,6 +18,16 @@ export function polylineHasWidth(e: WidthCarrier): boolean {
   return e.vertices.some((v) => (v.startWidth ?? 0) > W_EPS || (v.endWidth ?? 0) > W_EPS);
 }
 
+/** The widest segment end of the polyline (0 for a hairline), so its extents can include the drawn band. */
+export function polylineMaxWidth(e: WidthCarrier): number {
+  let m = e.width ?? 0;
+  for (const v of e.vertices) {
+    if (v.startWidth !== undefined && v.startWidth > m) m = v.startWidth;
+    if (v.endWidth !== undefined && v.endWidth > m) m = v.endWidth;
+  }
+  return m;
+}
+
 /** True when the segments do not all share the entity width (so they need DXF 40/41 per vertex). */
 export function polylineHasVertexWidths(e: WidthCarrier): boolean {
   return e.vertices.some((v) => v.startWidth !== undefined || v.endWidth !== undefined);

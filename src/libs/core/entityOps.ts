@@ -103,6 +103,7 @@ import {
   TWO_PI,
   unitDir,
   transferPolylineWidths,
+  polylineMaxWidth,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -4297,8 +4298,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           );
         }
       }
-      if (isBBoxValid(box) && entity.width && entity.width > 1e-6) {
-        const hw = entity.width * 0.5;
+      const maxWidth = polylineMaxWidth(entity);
+      if (isBBoxValid(box) && maxWidth > 1e-6) {
+        const hw = maxWidth * 0.5;
         return { minX: box.minX - hw, minY: box.minY - hw, maxX: box.maxX + hw, maxY: box.maxY + hw };
       }
       return box;

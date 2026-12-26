@@ -78,3 +78,28 @@ describe('FILLETRAD', () => {
     }
   });
 });
+
+// User Test r1 (tegn-pline-ellipse-01): typing 5 at FILLET's first prompt answered `Invalid input "5" for FILLET.`
+// The number now sets the radius, as typing R and then 5 does, and the prompt shows it.
+describe('FILLET with a number first', () => {
+  it('sets the radius like R, and the rounding uses it', () => {
+    const doc = createBlankDocument('Angle', 'mm');
+    const s0 = startCommand('FILLET', doc, new Set()).nextState!;
+    const res = handleCommandInput(s0, '8', doc, null, 2);
+    expect(res.logs ?? []).not.toContainEqual(expect.stringMatching(/Invalid input/));
+    expect(res.nextState!.prompt).toBe('FILLET (R=8) First line/arc/circle [Radius/Polyline/R=0]:');
+    expect(res.docPatch!(doc).settings.filletRadius).toBe(8);
+    const viaR = handleCommandInput(handleCommandInput(s0, 'R', doc, null, 2).nextState!, '8', doc, null, 2);
+    const { stepUndoStack: _a, ...typed } = res.nextState!;
+    const { stepUndoStack: _b, ...viaRState } = viaR.nextState!;
+    expect(typed).toEqual(viaRState);
+  });
+
+  it('a negative number still gets the radius hint and changes nothing', () => {
+    const doc = createBlankDocument('Angle', 'mm');
+    const s0 = startCommand('FILLET', doc, new Set()).nextState!;
+    const res = handleCommandInput(s0, '-3', doc, null, 2);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs).toEqual(['FILLET: Enter a radius of 0 or more, e.g. 25.']);
+  });
+});
