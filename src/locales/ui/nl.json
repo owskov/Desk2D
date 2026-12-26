@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 achtergebleven maatvoering",
   "{count} dimensions left behind": "{count} achtergebleven maatvoeringen",
   "cmd.history::1 dimension left behind": "1 achtergebleven maatvoering",
-  "cmd.history::{count} dimensions left behind": "{count} achtergebleven maatvoeringen"
+  "cmd.history::{count} dimensions left behind": "{count} achtergebleven maatvoeringen",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: 1 maatvoering gekoppeld.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: {count} maatvoeringen gekoppeld.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} gekoppeld, {ambiguous} overgeslagen (meerdere objecten kwamen overeen).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kon 1 maatvoering niet koppelen: meerdere objecten lagen op hetzelfde punt.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kon {count} maatvoeringen niet koppelen: meerdere objecten lagen op hetzelfde punt.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Geen maatvoeringen hoefden gekoppeld te worden."
 }

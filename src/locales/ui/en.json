@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 dimension left behind",
   "{count} dimensions left behind": "{count} dimensions left behind",
   "cmd.history::1 dimension left behind": "1 dimension left behind",
-  "cmd.history::{count} dimensions left behind": "{count} dimensions left behind"
+  "cmd.history::{count} dimensions left behind": "{count} dimensions left behind",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: Linked 1 dimension.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: Linked {count} dimensions.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Could not link 1 dimension: more than one object matched the same point.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Could not link {count} dimensions: more than one object matched the same point.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: No dimensions needed linking."
 }

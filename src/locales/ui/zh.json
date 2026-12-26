@@ -10693,5 +10693,11 @@
   "1 dimension left behind": "1 个未跟随的标注",
   "{count} dimensions left behind": "{count} 个未跟随的标注",
   "cmd.history::1 dimension left behind": "1 个未跟随的标注",
-  "cmd.history::{count} dimensions left behind": "{count} 个未跟随的标注"
+  "cmd.history::{count} dimensions left behind": "{count} 个未跟随的标注",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}：已关联 1 个标注。",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}：已关联 {count} 个标注。",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}：已关联 {linked} 个，跳过 {ambiguous} 个（有多个对象匹配）。",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}：无法关联 1 个标注：同一点匹配到多个对象。",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}：无法关联 {count} 个标注：同一点匹配到多个对象。",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}：没有需要关联的标注。"
 }

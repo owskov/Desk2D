@@ -10692,5 +10692,11 @@
   "1 dimension left behind": "1 geride kalan ölçü",
   "{count} dimensions left behind": "{count} geride kalan ölçü",
   "cmd.history::1 dimension left behind": "1 geride kalan ölçü",
-  "cmd.history::{count} dimensions left behind": "{count} geride kalan ölçü"
+  "cmd.history::{count} dimensions left behind": "{count} geride kalan ölçü",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: 1 ölçü bağlandı.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: {count} ölçü bağlandı.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} bağlandı, {ambiguous} atlandı (birden fazla nesne eşleşti).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: 1 ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: {count} ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Bağlanması gereken ölçü yok."
 }

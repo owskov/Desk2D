@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 zurückgebliebene Bemaßung",
   "{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen",
   "cmd.history::1 dimension left behind": "1 zurückgebliebene Bemaßung",
-  "cmd.history::{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen"
+  "cmd.history::{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: 1 Bemaßung verknüpft.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: {count} Bemaßungen verknüpft.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} verknüpft, {ambiguous} übersprungen (mehrere Objekte passten).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: 1 Bemaßung konnte nicht verknüpft werden: Mehrere Objekte lagen am selben Punkt.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: {count} Bemaßungen konnten nicht verknüpft werden: Mehrere Objekte lagen am selben Punkt.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Keine Bemaßung musste verknüpft werden."
 }

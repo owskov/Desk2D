@@ -23,7 +23,10 @@ import {
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
   trackUnlinkedDimensionsInPatch,
+  unlinkedDimsLinkedHistoryLine,
 } from './unlinkedDimensionGuard';
+import { commandHistoryLine } from './commandDisplay';
+import { loadAppLanguage } from './i18n';
 import { syncAssociativeDimensions } from '@parametric/associative';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { parseDxf } from '@dxf/parser';
@@ -413,6 +416,47 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
       expect(cat, `missing unlinkedDims category for ${rel}`).toBeDefined();
       expect(cat!.count, `false warning on untouched ${rel}`).toBe(0);
     }
+  });
+
+  it('detects and links a DXF-parsed diameter dimension (70=35) and translates history log in Danish and German', async () => {
+    await Promise.all([loadAppLanguage('da'), loadAppLanguage('de')]);
+    const dxfText = [
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'CIRCLE', '8', '0', '10', '140', '20', '50', '30', '0', '40', '10',
+      '0', 'DIMENSION', '8', '0',
+      '10', '132.929', '20', '57.071', '30', '0',
+      '11', '158', '21', '32', '31', '0',
+      '70', '35', '71', '5', '42', '20', '3', 'Standard',
+      '15', '147.071', '25', '42.929', '35', '0', '40', '0',
+      '0', 'ENDSEC', '0', 'EOF', '',
+    ].join('\n');
+    const before = parseDxf(dxfText);
+    const hole = before.entities.find((e) => e.type === 'circle')!;
+    const dimBefore = before.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
+    expect(dimBefore.dimType).toBe('diameter');
+    expect(Number(computeDimensionGeometry(dimBefore, before).value.toFixed(1))).toBe(20);
+
+    const m0 = startCommand('MOVE', before, new Set([hole.id])).nextState!;
+    const m1 = handleCommandPoint(m0, { x: 140, y: 50 }, before, 1).nextState!;
+    const after = handleCommandPoint(m1, { x: 130, y: 50 }, before, 1).docPatch!(before);
+    const analysis = getLastUnlinkedDimEdit(after);
+    expect(analysis?.dimIds).toEqual([dimBefore.id]);
+    expect(findLeftBehindDimensions(after).entityIds).toEqual([dimBefore.id]);
+
+    const linked = applyUnlinkedDimensionLinks(after, analysis!, syncAssociativeDimensions);
+    expect(linked.linkedIds).toEqual([dimBefore.id]);
+    const dimAfter = linked.doc.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
+    expect(dimAfter.p1.x).toBeCloseTo(130, 3);
+    expect(Number(computeDimensionGeometry(dimAfter, linked.doc).value.toFixed(1))).toBe(20);
+    expect(findLeftBehindDimensions(linked.doc).entityIds).toEqual([]);
+
+    // Translated history log lines
+    const line2 = unlinkedDimsLinkedHistoryLine('MOVE', 2, 0);
+    expect(commandHistoryLine(line2, 'da')).toBe('MOVE: Koblede 2 mål.');
+    expect(commandHistoryLine(line2, 'de')).toBe('MOVE: 2 Bemaßungen verknüpft.');
+    const line1 = unlinkedDimsLinkedHistoryLine('MOVE', 1, 0);
+    expect(commandHistoryLine(line1, 'da')).toBe('MOVE: Koblede 1 mål.');
   });
 
   it('scales linearly on MOVE up to 10,000 objects and 500 unlinked dimensions (load-independent growth check)', () => {

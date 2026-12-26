@@ -10684,5 +10684,11 @@
   "1 dimension left behind": "1 efterladt mål",
   "{count} dimensions left behind": "{count} efterladte mål",
   "cmd.history::1 dimension left behind": "1 efterladt mål",
-  "cmd.history::{count} dimensions left behind": "{count} efterladte mål"
+  "cmd.history::{count} dimensions left behind": "{count} efterladte mål",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: Koblede 1 mål.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: Koblede {count} mål.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Koblede {linked}, sprang {ambiguous} over (flere objekter passede).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kunne ikke koble 1 mål: flere objekter lå på samme punkt.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kunne ikke koble {count} mål: flere objekter lå på samme punkt.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ingen mål manglede kobling."
 }

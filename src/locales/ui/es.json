@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 cota sin actualizar",
   "{count} dimensions left behind": "{count} cotas sin actualizar",
   "cmd.history::1 dimension left behind": "1 cota sin actualizar",
-  "cmd.history::{count} dimensions left behind": "{count} cotas sin actualizar"
+  "cmd.history::{count} dimensions left behind": "{count} cotas sin actualizar",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: Se vinculó 1 cota.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: Se vincularon {count} cotas.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Se vincularon {linked} y se omitieron {ambiguous} (coincidió más de un objeto).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: No se pudo vincular 1 cota: más de un objeto coincidía en el mismo punto.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: No se pudieron vincular {count} cotas: más de un objeto coincidía en el mismo punto.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ninguna cota necesitaba vinculación."
 }

@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 cota deixada para trás",
   "{count} dimensions left behind": "{count} cotas deixadas para trás",
   "cmd.history::1 dimension left behind": "1 cota deixada para trás",
-  "cmd.history::{count} dimensions left behind": "{count} cotas deixadas para trás"
+  "cmd.history::{count} dimensions left behind": "{count} cotas deixadas para trás",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: 1 cota associada.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: {count} cotas associadas.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} associadas, {ambiguous} ignoradas (mais de um objeto correspondeu).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Não foi possível associar 1 cota: mais de um objeto correspondeu ao mesmo ponto.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Não foi possível associar {count} cotas: mais de um objeto correspondeu ao mesmo ponto.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Nenhuma cota precisou ser associada."
 }

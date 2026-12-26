@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 cote restée en place",
   "{count} dimensions left behind": "{count} cotes restées en place",
   "cmd.history::1 dimension left behind": "1 cote restée en place",
-  "cmd.history::{count} dimensions left behind": "{count} cotes restées en place"
+  "cmd.history::{count} dimensions left behind": "{count} cotes restées en place",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd} : 1 cote liée.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd} : {count} cotes liées.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd} : {linked} liée(s), {ambiguous} ignorée(s) (plusieurs objets correspondaient).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd} : Impossible de lier 1 cote : plusieurs objets correspondaient au même point.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd} : Impossible de lier {count} cotes : plusieurs objets correspondaient au même point.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd} : Aucune cote n’avait besoin d’être liée."
 }

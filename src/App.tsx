@@ -373,6 +373,7 @@ import {
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
   unlinkedDimsBannerText,
+  unlinkedDimsLinkedHistoryLine,
   unlinkedDimsLinkedText,
   type UnlinkedDimEditAnalysis,
 } from '@core/unlinkedDimensionGuard';
@@ -3837,6 +3838,7 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, doc.id);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();
@@ -7911,7 +7913,7 @@ export const App: React.FC = () => {
               if (rejected || !res) return;
               const linked = res.linkedIds.length;
               const ambiguous = res.ambiguousIds.length;
-              appendLogs([`${analysis.cmd}: ${unlinkedDimsLinkedText(linked, ambiguous, 'en')}`]);
+              appendLogs([unlinkedDimsLinkedHistoryLine(analysis.cmd, linked, ambiguous)]);
               if (applied && linked > 0) {
                 const activeTabNow = tabsRef.current.find((t) => t.tabId === tabId);
                 const depthNow = activeTabNow

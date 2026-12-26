@@ -10625,5 +10625,11 @@
   "1 dimension left behind": "1 pozostawiony wymiar",
   "{count} dimensions left behind": "{count} pozostawionych wymiarów",
   "cmd.history::1 dimension left behind": "1 pozostawiony wymiar",
-  "cmd.history::{count} dimensions left behind": "{count} pozostawionych wymiarów"
+  "cmd.history::{count} dimensions left behind": "{count} pozostawionych wymiarów",
+  "cmd.history::{cmd}: Linked 1 dimension.": "{cmd}: Powiązano 1 wymiar.",
+  "cmd.history::{cmd}: Linked {count} dimensions.": "{cmd}: Powiązano {count} wymiarów.",
+  "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Powiązano {linked}, pominięto {ambiguous} (pasowało więcej niż jeden obiekt).",
+  "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Nie można powiązać 1 wymiaru: więcej niż jeden obiekt pasował do tego samego punktu.",
+  "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Nie można powiązać {count} wymiarów: więcej niż jeden obiekt pasował do tego samego punktu.",
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Żaden wymiar nie wymagał powiązania."
 }

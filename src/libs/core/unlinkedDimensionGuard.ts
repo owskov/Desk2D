@@ -3,6 +3,7 @@ import type { CadDocument, CadEntity, DimensionAssocRef, DimensionEntity, Dimens
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { getCachedRegionSnapData } from './regionSnap';
 import { trFmt, trUi, type AppLanguage } from './i18n';
+import { historyLine, historyLineCount } from './historyMessage';
 
 // maal-modtaget-kobling-01: when geometry is moved, stretched, rotated or scaled in a received drawing whose
 // dimensions have no file link (DIMASSOC), an unlinked dimension whose measurement point lay precisely on that
@@ -1151,4 +1152,22 @@ export function unlinkedDimsLinkedText(linked: number, ambiguous: number, lang: 
       : trFmt('Could not link {count} dimensions: more than one object matched the same point.', { count: ambiguous }, lang);
   }
   return trUi('No dimensions needed linking.', lang);
+}
+
+export function unlinkedDimsLinkedHistoryLine(cmd: UnlinkedDimEditCmd, linked: number, ambiguous: number): string {
+  if (linked > 0 && ambiguous === 0) {
+    return historyLineCount(linked, '{cmd}: Linked 1 dimension.', '{cmd}: Linked {count} dimensions.', { cmd });
+  }
+  if (linked > 0 && ambiguous > 0) {
+    return historyLine('{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).', { cmd, linked, ambiguous });
+  }
+  if (ambiguous > 0) {
+    return historyLineCount(
+      ambiguous,
+      '{cmd}: Could not link 1 dimension: more than one object matched the same point.',
+      '{cmd}: Could not link {count} dimensions: more than one object matched the same point.',
+      { cmd },
+    );
+  }
+  return historyLine('{cmd}: No dimensions needed linking.', { cmd });
 }
