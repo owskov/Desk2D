@@ -785,7 +785,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
     selection.add(id);
   }
   const kerf = getKerfPaths(doc);
-  const staleKerf = [...created.keys()].filter(id => kerf.has(id)).length;
+  const staleKerf = [...created.keys()].filter(id => kerf.has(id) && !kerf.get(id)?.embedded).length;
   return {
     nextState: null,
     joinedIds,
