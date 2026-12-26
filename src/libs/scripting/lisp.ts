@@ -124,6 +124,8 @@ export interface HostActionSnapshot {
   action: string;
   doc: CadDocument;
   keepDirty?: boolean;
+  /** What the host action writes: -PLOT's page and file, -WBLOCK's request (script-svar-01). */
+  payload?: unknown;
 }
 
 export type LispValue =

@@ -285,6 +285,8 @@ import {
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { handleScriptDashInput, scriptDashObjectsPicked } from './scriptDashCommands';
+import type { ScriptDashPayload } from './scriptDashPrompts';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -452,6 +454,10 @@ export interface ActiveCommandState {
   basePoint?: Point2D | null;
   /** `<45` was refused at this base point (no angle lock): the next bare number is not a length toward the cursor. */
   refusedAngleLock?: { angle: string; at: Point2D };
+  /** A dash command's typed prompt in a script (-PURGE, -INSERT …, scriptDashCommands.ts): the answer it waits for. */
+  scriptDash?: ScriptDashPayload;
+  /** The selection step of -BLOCK, -WBLOCK or -GROUP in a script: where the answers go on after Enter. */
+  scriptDashAfterSelect?: { key: string; data: Record<string, unknown> };
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
   startSnap?: SnapResult | null;
   /** Snap metadata captured at intermediate endpoint step (e.g. ARC SER/SEA/SED step 1) */
@@ -8404,6 +8410,8 @@ function handleCommandInputInner(
   }
   const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
   if (arrayIn) return arrayIn;
+  const dashIn = handleScriptDashInput(state, rawInput, doc);
+  if (dashIn) return dashIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -9025,6 +9033,7 @@ function handleCommandInputInner(
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };
       }
+      if (state.scriptDashAfterSelect) return scriptDashObjectsPicked(state, doc, chosen);
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (chosen.size < minNeeded) {
         if (state.name === 'SMARTDIM') {

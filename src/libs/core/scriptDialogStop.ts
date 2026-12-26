@@ -12,6 +12,7 @@ export const SCRIPT_DIALOG_HINTS: Readonly<Record<string, string>> = {
   array: 'For a new array, use -ARRAY: it asks for its values one by one.',
   plot: 'A script can write a file with SAVE, DXFOUT, DWGOUT or SVGOUT. Print or make the PDF in the Plot dialog afterwards.',
   hatch: 'In HATCH, S opens the settings. In a script, give a point inside the closed area (x,y) instead.',
+  filePicker: 'Attach the file afterwards with the same command on the command line.',
 };
 
 /** For a word with a dash (-INSERT, -PLOT …) that Desk2D only has as a dialog. */
