@@ -486,9 +486,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Refs for smooth drag interactions & proportional resize scaling
   const panState = useRef<{ paneIdx: number; startScreen: Point2D; startCam: CameraState } | null>(null);
   const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; moved?: boolean } | null>(null);
-  // papirrum-skriv trin 3: a left press on the sheet without a command: a box on empty paper, or a grip of a selected
-  // sheet object (dragged, or taken with a click and put down with the next click).
-  // A left press on the sheet: a grip being dragged, a selection box, or (command) the box of a "select objects" step.
+  // papirrum-skriv trin 3: a left press on the sheet: a grip of a selected sheet object (dragged, or taken with a click
+  // and put down with the next click), a selection box on empty paper, or (command) the box of a "select objects" step.
   const paperDragRef = useRef<{ startScreen: Point2D; startMm: Point2D; grip: PaperGrip | null; moved: boolean; command?: boolean } | null>(null);
   const [paperGrip, setPaperGrip] = useState<{ grip: PaperGrip; at: Point2D; waiting: boolean } | null>(null);
   // Space held on a sheet: a drag pans; a tap without a drag still acts as Enter (repeat the last command).
