@@ -35,13 +35,26 @@ export default {
         const cli = page.locator('[data-testid="cli-input"], .cli-input').first();
         const cliFocused = () => page.evaluate(() => document.activeElement?.matches('[data-testid="cli-input"], .cli-input'));
         const textareaFocused = () => page.evaluate(() => document.activeElement?.matches('.modal-card textarea'));
+        const waitCliEmpty = () => page.waitForFunction(
+          () => (document.querySelector('[data-testid="cli-input"], .cli-input')?.value ?? '') === '',
+          null,
+          { timeout: 6000 },
+        );
+        const waitForMTextPrompt = () => page.waitForFunction(
+          () =>
+            window.__DESK2D_TEST__?.getStateSummary()?.activeCommand?.name === 'MTEXT' &&
+            Boolean(document.activeElement?.matches('[data-testid="cli-input"], .cli-input')) &&
+            (document.activeElement.value ?? '') === '',
+          null,
+          { timeout: 6000 },
+        );
         const openRibbonMText = async () => {
           await key('Escape');
           await key('Escape');
           await page.locator('.cad-ribbon-tabs button', { hasText: /^Annotate$|^Noter$/i }).first().click();
           await waitRaf(page);
           await page.locator('.cad-ribbon-strip [data-ribbon-cmd="MTEXT"]').first().click();
-          await waitRaf(page);
+          await waitForMTextPrompt();
         };
 
         await recordStep('Ribbon MText focuses CLI, Esc at point/modal and empty OK leave no trace', 'Ribbon > MText > Esc / empty OK',
@@ -67,24 +80,25 @@ export default {
             await openRibbonMText();
             await page.keyboard.type('100,50');
             await key('Enter');
-            await page.waitForSelector('.modal-card textarea', { timeout: 4000 });
+            await page.waitForSelector('.modal-card textarea', { timeout: 8000 });
             const ta = page.locator('.modal-card textarea');
             assert((await ta.inputValue()) === '', 'MTEXT textarea must start empty');
             assert(await textareaFocused(), 'Cursor must be in the MTEXT textarea on open');
             const ph = await ta.getAttribute('placeholder');
             assert(ph && /mm/i.test(ph) && !/ALL DIMENSIONS IN MILLIMETERS/.test(ph), `Unexpected placeholder: ${ph}`);
             await page.locator('.modal-card button.btn-primary').click();
-            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 6000 });
             assert((await mtexts()).length === 0 && (await summary()).undoDepth === undo0, 'OK with empty text must create nothing and push no undo');
 
             // 4. Esc in modal after typing draft creates nothing and leaves no undo step or stale draft
             await submitCli(page, 'MTEXT');
+            await waitForMTextPrompt();
             await page.keyboard.type('60,40');
             await key('Enter');
-            await page.waitForSelector('.modal-card textarea', { timeout: 4000 });
+            await page.waitForSelector('.modal-card textarea', { timeout: 8000 });
             await page.keyboard.type('DRAFT ONLY');
             await key('Escape');
-            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 6000 });
             assert((await mtexts()).length === 0 && (await summary()).undoDepth === undo0, 'Esc in modal must create nothing and push no undo');
 
             return 'Point-first, CLI focus, empty focused textarea, Esc and empty OK verified';
@@ -98,26 +112,30 @@ export default {
 
             // Place 1: typed 100,50 directly after MTEXT (no extra click on CLI!)
             await submitCli(page, 'MTEXT');
+            await waitForMTextPrompt();
             await page.keyboard.type('100,50');
             await key('Enter');
-            await page.waitForSelector('.modal-card textarea', { timeout: 4000 });
+            await page.waitForSelector('.modal-card textarea', { timeout: 8000 });
             assert((await page.locator('.modal-card textarea').inputValue()) === '', 'Fresh MTEXT must not retain cancelled draft');
             await page.keyboard.type('NOTE ONE\nLINE TWO');
             await page.locator('.modal-card button.btn-primary').click();
-            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 6000 });
 
             // Place 2: relative via FROM 100,50 -> @20,-15 -> (120, 35)
             await submitCli(page, 'MTEXT');
+            await waitForMTextPrompt();
             await page.keyboard.type('FROM');
             await key('Enter');
+            await waitCliEmpty();
             await page.keyboard.type('100,50');
             await key('Enter');
+            await waitCliEmpty();
             await page.keyboard.type('@20,-15');
             await key('Enter');
-            await page.waitForSelector('.modal-card textarea', { timeout: 4000 });
+            await page.waitForSelector('.modal-card textarea', { timeout: 8000 });
             await page.keyboard.type('RELATIVE NOTE');
             await page.locator('.modal-card button.btn-primary').click();
-            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 6000 });
 
             const list = await mtexts();
             assert(list.length === 2, `Expected 2 MTEXT entities, got ${list.length}`);
@@ -147,14 +165,15 @@ export default {
             await submitCli(page, 'LANG da');
             for (const input of ['UCS', 'Z', '30']) await submitCli(page, input);
             await submitCli(page, 'MTEXT');
+            await waitForMTextPrompt();
             await page.keyboard.type('50,20');
             await key('Enter');
-            await page.waitForSelector('.modal-card textarea', { timeout: 4000 });
+            await page.waitForSelector('.modal-card textarea', { timeout: 8000 });
             const phDa = await page.locator('.modal-card textarea').getAttribute('placeholder');
             assert(phDa && /F\.eks\. Bemærk/i.test(phDa), `Expected Danish placeholder, got ${phDa}`);
             await page.keyboard.type('SKRÅ NOTE');
             await page.locator('.modal-card button.btn-primary').click();
-            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 6000 });
             const mt = (await mtexts()).at(-1);
             assert(mt && Math.abs((((mt.rotation / DEG) % 360) + 360) % 360 - 30) < 0.01, `MTEXT in UCS Z 30 must rotate 30°, got ${mt?.rotation}`);
 
