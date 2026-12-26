@@ -1,0 +1,16 @@
+{
+  "$comment": "Synthetic test fixture (no real message, written for Desk2D tests, GPL-3.0-or-later). Same format as website/content/app-messages.json. Used by Suite 07, Suite 08 (08-groups/app_messages.mjs) and src/libs/core/appMessages.test.ts. Never copy it into website/content/.",
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "test-fixture-update-advice",
+      "target": { "all": true },
+      "titleEn": "Please update Desk2D",
+      "titleDa": "Opdatér Desk2D",
+      "bodyEn": "A newer version fixes how some radius dimensions are placed. Your drawings are not changed. Update when it suits you.",
+      "bodyDa": "En nyere version retter placeringen af nogle radiusmål. Dine tegninger ændres ikke. Opdatér, når det passer dig.",
+      "link": { "url": "https://desk2d.com/changelog/", "labelEn": "Read more", "labelDa": "Læs mere" },
+      "expires": "2099-12-31"
+    }
+  ]
+}

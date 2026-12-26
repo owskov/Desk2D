@@ -830,6 +830,7 @@
         "Wersja Microsoft Store: aktualizacje instalują się automatycznie przez Microsoft Store. Aby zaktualizować od razu, otwórz Microsoft Store -> Biblioteka -> Pobierz aktualizacje.",
         "Do wbudowanej opcji „Ustaw jako domyślną” nie są wymagane uprawnienia administratora: rejestruje ona typy plików dla Twojego konta Windows. Instalator MSI rejestruje ponadto Desk2D dla wszystkich użytkowników komputera; Windows nadal poprosi każdego użytkownika o potwierdzenie w Ustawieniach.",
         "Desk2D domyślnie aktualizuje się automatycznie: nowe wersje pobierają się w tle i instalują po zamknięciu Desk2D lub przy uruchomieniu bez otwartego rysunku — nigdy nad niezapisanymi zmianami. Zmień zachowanie (Automatycznie, Najpierw pytaj lub Wyłączone) w Ustawienia (OPTIONS) -> Aktualizacje aplikacji i prywatność, lub sprawdź od razu poleceniem CHECKUPDATE (UPDATE). Pasek tytułu okna pokazuje otwarty rysunek i wersję Desk2D.",
+        "Podczas sprawdzania aktualizacji może pojawić się wiadomość dla tej wersji. Alt+M przenosi do wiadomości. Esc ukrywa ją do następnego uruchomienia. Można ją też ukryć na stałe na tym urządzeniu. Wersja z Microsoft Store nie otrzymuje wiadomości.",
         "Po zamknięciu ostatniego okna trybu aplikacji lokalny serwer zwrotny wyłącza się automatycznie po 30 sekundach bezczynności."
       ],
       "tips": [
