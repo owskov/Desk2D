@@ -764,3 +764,49 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(split.sheets.map((s) => s.ids.length)).toEqual([2, 1]);
   });
 });
+
+describe('Quantity in a workshop note', () => {
+  function sheet(note: string, y = 30) {
+    const doc = createBlankDocument('parts', 'mm');
+    addRect(doc, 0, 0, 120, 80);
+    addRect(doc, 180, 0, 60, 40);
+    addText(doc, 5, y, note, '0', 4);
+    addText(doc, 182, 20, 'B-02 plade, 3 stk.', '0', 4);
+    return doc;
+  }
+  function parts(doc: CadDocument) {
+    return extractNestableParts(doc, doc.entities.map(e => e.id), { attachMarkings: true, groupHoles: true }).parts;
+  }
+  it.each([30, 86, -10])('reads both labels in one DXF, A at y=%i', y => {
+    const doc = parseDxf(writeDxf(sheet('A-01 beslag, 5 stk., buk 90 grader', y)));
+    expect(parts(doc).map(p => [p.partName, p.suggestedQty])).toEqual([['A-01 beslag', 5], ['B-02 plade', 3]]);
+  });
+  it.each(['5 stk.', '5 pcs', '5 Stück', '5 uds.', '5 pièces', '5 pz.', '5 stuks', '5 stk', '5 szt.', '5 peças', '5 st.', '5 adet', '5件'])('reads %s in a note', token => {
+    expect(parsePartTextNameAndQty('A-01, ' + token + ', 2 mm')).toEqual({ name: 'A-01', qty: 5 });
+  });
+  it.each(['A-01, 120 × 80 mm, 3 mm', 'Pos. 5', 'A-01, t=5 mm', 'A-01, 1,5 stk., 2 mm', 'A-01, 1,5 stk.', 'A-01, 2 pcs, 5 pcs', '4x Ø10'])('does not assume a count for %s', text => {
+    expect(parsePartTextNameAndQty(text).qty).toBeUndefined();
+  });
+  it('flags both rows for a shared note, irrespective of drawing order', () => {
+    const doc = createBlankDocument('close', 'mm');
+    addRect(doc, 0, 0, 120, 80);
+    addRect(doc, 0, 100, 120, 80);
+    addText(doc, 30, 88, '5 stk.', '0', 4);
+    for (const order of [doc.entities, [...doc.entities].reverse()]) {
+      expect(parts({ ...doc, entities: order }).map(p => [p.suggestedQty, p.ambiguousQty])).toEqual([[undefined, true], [undefined, true]]);
+    }
+  });
+  it('never gives a note spanning two parts to the one under its centre', () => {
+    const doc = createBlankDocument('marks', 'mm');
+    addRect(doc, 0, 0, 80, 60);
+    addRect(doc, 85, 0, 80, 60);
+    addText(doc, 70, 30, 'A-01 bracket, 5 pcs', 'ENGRAVE', 5);
+    expect(parts(doc).map(p => [p.suggestedQty, p.ambiguousQty])).toEqual([[undefined, true], [undefined, true]]);
+  });
+  it('does not pick the first of conflicting marks', () => {
+    const doc = sheet('A-01, 5 pcs');
+    addText(doc, 20, 50, 'A-01, 7 pcs', '0', 4);
+    expect(parts(doc)[0].suggestedQty).toBeUndefined();
+    expect(parts(doc)[0].ambiguousQty).toBe(true);
+  });
+});
