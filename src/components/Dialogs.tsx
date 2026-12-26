@@ -1,4 +1,4 @@
-import { usePanelState } from './panelUndo';
+import { PanelUndoContext, usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
@@ -7,7 +7,7 @@ import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import { useFieldHistory } from './useFieldHistory';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
@@ -1199,7 +1199,11 @@ const PlotModal: React.FC<{
   // Loose ends or double paths in a drawing that is not plain cut work: one neutral line, never the green tick (K4).
   const precheckQuiet = useMemo(() => plotPrecheckQuietLaser(precheckAll, doc), [precheckAll, doc]);
   const fromModelSpace = sourceId === MODEL_PLOT_SOURCE_ID;
-  const [dimFixed, setDimFixed] = usePanelState<({ kind: 'scale'; factor: number } | { kind: 'arrows' } | { kind: 'sheetOnly'; factor: string; count: number }) & { at: PlotSourceId } | null>(null);
+  const [dimFixed, setDimFixed] = usePanelState<({ kind: 'scale'; factor: number } | { kind: 'arrows' } | { kind: 'sheetOnly'; factor: string; count: number }) & { at: PlotSourceId; step: number } | null>(null);
+  // The inline Undo undoes the last step. It is offered only while the fix is that step: after another choice in this
+  // dialog (another print source, paper …) Undo would first undo that choice, so Ctrl+Z keeps its usual order instead.
+  const plotPanel = useContext(PanelUndoContext);
+  const panelStep = () => plotPanel?.recordedSteps ?? 0;
   const [viewportFixedPrev, setViewportFixedPrev] = usePanelState<LayoutConfig | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
@@ -1370,7 +1374,7 @@ const PlotModal: React.FC<{
                 onClick={() => {
                   if (plan.fixKind === 'arrows') {
                     apply(plan.patch, trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }));
-                    setDimFixed({ kind: 'arrows', at: sourceId });
+                    setDimFixed({ kind: 'arrows', at: sourceId, step: panelStep() + 1 });
                   } else if (factor !== null) {
                     apply(
                       plan.patch,
@@ -1378,7 +1382,7 @@ const PlotModal: React.FC<{
                         ? trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly on all sheets. Undo restores it.', { factor })
                         : trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', { factor, scale: scaleStr }),
                     );
-                    setDimFixed({ kind: 'scale', factor, at: sourceId });
+                    setDimFixed({ kind: 'scale', factor, at: sourceId, step: panelStep() + 1 });
                   }
                 }}
               >
@@ -1447,7 +1451,7 @@ const PlotModal: React.FC<{
                     count: plan.count,
                   }),
                 );
-                setDimFixed({ kind: 'sheetOnly', factor: factorText, count: plan.count, at: sourceId });
+                setDimFixed({ kind: 'sheetOnly', factor: factorText, count: plan.count, at: sourceId, step: panelStep() + 1 });
               }}
             >
               {trFmt(plan.count === 1 ? 'Only the 1 dimension on this sheet: dimension scale {factor}' : 'Only the {count} dimensions on this sheet: dimension scale {factor}', {
@@ -1836,7 +1840,7 @@ const PlotModal: React.FC<{
                 {dimFixed.kind === 'scale' && overlapsNow > 0 &&
                   ' ' + trFmt('Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.', { count: overlapsNow })}
               </span>
-              {onUndo && (
+              {onUndo && (!plotPanel || panelStep() <= dimFixed.step) && (
                 <button
                   type="button"
                   className="mini-btn"

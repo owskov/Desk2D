@@ -110,6 +110,12 @@ export default {
         await page.waitForTimeout(300);
         assert.equal(await page.getByTestId('plot-dim-fixed').count(), 0, 'No fix confirmation on sheet 1, where nothing changed');
         assert.equal(await page.getByTestId('plot-dim-undo-btn').count(), 0, 'No Undo for sheet 2 on sheet 1');
+        // Back on sheet 2 the note is there, but its Undo would now undo the sheet choice first: it is not offered.
+        const frameId = (await getActiveDoc(page)).layouts.find((l) => l.name === 'Frame A3 1-5').id;
+        await page.getByTestId(`plot-source-${frameId}`).click();
+        await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal(await page.getByTestId('plot-dim-undo-btn').count(), 0, 'No inline Undo once another step came after the fix');
+        assert.equal((await dims()).filter((d) => d.dimScale === 5).length, 3, 'The fix is still in the drawing');
         await closeModal();
         // Sheet 1 is untouched: its Plot shows no dimension warning.
         await toSheet('Flange A4 1-1');
