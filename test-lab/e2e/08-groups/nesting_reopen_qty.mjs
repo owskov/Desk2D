@@ -7,15 +7,16 @@
 
 import { readFile } from 'node:fs/promises';
 
-function qtyReopenDxf() {
+function qtyReopenDxf(workshop = false) {
   const rect = (layer, x, y, w, h) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1', '10', x, '20', y, '10', x + w, '20', y, '10', x + w, '20', y + h, '10', x, '20', y + h];
   const text = (layer, x, y, val) => ['0', 'TEXT', '8', layer, '10', x, '20', y, '30', 0, '40', 10, '1', val];
   const rows = [
     '0', 'SECTION', '2', 'ENTITIES',
     ...rect('0', 0, 0, 200, 150),
-    ...text('ENGRAVE', 20, 60, 'BRACKET-A x6'),
+    ...text('ENGRAVE', 20, 60, workshop ? 'A-01 beslag, 5 stk., buk 90 grader' : 'BRACKET-A x6'),
     ...rect('0', 300, 0, 160, 120),
-    ...text('ENGRAVE', 320, 50, 'PLATE-B x4'),
+    ...text('ENGRAVE', 320, 50, workshop ? 'B-02 plade, 3 stk.' : 'PLATE-B x4'),
+    ...(workshop ? [...rect('0', 0, 300, 100, 80), ...rect('0', 0, 420, 100, 80), ...text('0', 20, 395, '7 pcs')] : []),
     '0', 'ENDSEC', '0', 'EOF',
   ];
   return rows.map(String).join('\r\n') + '\r\n';
@@ -215,6 +216,19 @@ export default {
         assert(out.csv === 20 && out.pdf === 20 && out.dxf === 20, `files agree with the window: ${JSON.stringify(out)}`);
         await closeNesting();
         return `window ${JSON.stringify(w)}; files ${JSON.stringify(out)}`;
+      });
+
+      await recordStep('Workshop notes', 'Open DXF › 2D Nesting', '5 + 3, two ambiguous rows stay at 1', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'workshop.dxf', mimeType: 'application/dxf', buffer: Buffer.from(qtyReopenDxf(true)) });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 7);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await openNesting();
+        const values = await page.getByTestId('nest-part-qty').evaluateAll(cells => cells.map(c => c.value));
+        assert(values.join() === '5,3,1,1', 'quantities: ' + values);
+        assert(await page.getByTestId('nest-part-check-qty').count() === 2, 'both uncertain rows are marked');
+        await closeNesting();
+        return values.join();
       });
 
       assert(

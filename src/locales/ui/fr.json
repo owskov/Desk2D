@@ -10864,6 +10864,8 @@
   "nestSkip::text": "texte",
   "nestSkip::wipeout": "nettoyer",
   "nestSkip::xline": "droite",
+  "nestMat::Check qty": "Vérifier",
+  "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "La quantité du dessin est ambiguë. Saisissez la quantité pour cette pièce.",
   "nestMat::from text": "du texte",
   "nestMat::Change": "Modifier",
   "nestLayers::Change": "Modifier",

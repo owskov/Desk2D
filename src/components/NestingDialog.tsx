@@ -4199,6 +4199,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                         const meta = composite.partMetaById.get(part.id);
                         const enabled = isPartOn(part.id);
                         const qty = Math.max(1, partQty[part.id] ?? defaultQtyForPart(part));
+                        const checkQty = enabled && part.ambiguousQty && partQty[part.id] === undefined && qtyDrafts[part.id] === undefined;
                         const isSuggestedQty = Boolean(
                           enabled &&
                           part.suggestedQty &&
@@ -4411,7 +4412,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 data-suggested={isSuggestedQty ? 'true' : undefined}
                                 type="text"
                                 inputMode="numeric"
-                                className={`nest-cell-input${isSuggestedQty ? ' suggested' : ''}`}
+                                className={`nest-cell-input${isSuggestedQty || checkQty ? ' suggested' : ''}`}
                                 title={
                                   isSuggestedQty
                                     ? __trFmt(
@@ -4469,6 +4470,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   }
                                 }}
                               />
+                              {checkQty && (
+                                <span className="nest-qty-from-text" data-testid="nest-part-check-qty"
+                                  title={__tr('The quantity in the drawing is ambiguous. Enter the quantity for this part.', 'nestMat')}>
+                                  {__tr('Check qty', 'nestMat')}
+                                </span>
+                              )}
                               {isSuggestedQty && part.suggestedQty && (
                                 <span
                                   className="nest-qty-from-text"

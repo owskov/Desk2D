@@ -10864,6 +10864,8 @@
   "nestSkip::text": "texto",
   "nestSkip::wipeout": "máscara",
   "nestSkip::xline": "linha infinita",
+  "nestMat::Check qty": "Verificar",
+  "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "A quantidade no desenho é ambígua. Introduza a quantidade desta peça.",
   "nestMat::from text": "do texto",
   "nestMat::Change": "Alterar",
   "nestLayers::Change": "Alterar",

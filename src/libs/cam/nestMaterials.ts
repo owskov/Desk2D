@@ -175,6 +175,9 @@ export function detectNestMaterialGroups(
 
 const QTY_UNIT_RE =
   '(?:stk\\.?|st\\.?|stuks?|stück|stueck|pcs?\\.?|pce\\.?|pi[èe]ces?|uds?\\.?|pzas?\\.?|piezas?|pz\\.?|pezzi|pezzo|szt\\.?|un\\.?|p[çc]s?|pe[çc]as?|adet|ad\\.?|ea\\.?|off|件|个|個|块|片)';
+// An explicit unit can be its own field between the part name and a workshop instruction.
+// Require a field boundary, so neither the tail of a decimal nor a position number supplies a count.
+const NOTE_QTY_RE = new RegExp(String.raw`(?:^|[\s,;，])(\d{1,3})\s*${QTY_UNIT_RE}(?=$|[\s,;，])`, 'giu');
 const QTY_PREFIX_WORD_RE = '(?:qty|antal|ant\\.?|cant\\.?|qt[ée]|qta|qtd)';
 
 const PURE_DIM_PAIR_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
@@ -219,6 +222,19 @@ export function parsePartTextNameAndQty(rawText: string): { name?: string; qty?:
   const s = rawText.replace(/\s+/g, ' ').trim();
   if (!s) return {};
   if (PURE_DIM_PAIR_RE.test(s) || PURE_BEND_OR_DIA_RE.test(s)) return {};
+
+  const units = [...s.matchAll(NOTE_QTY_RE)];
+  if (units.length > 1) return { name: s };
+  const field = units[0];
+  if (field && field.index) {
+    const before = s.slice(0, field.index);
+    if (field[0].startsWith(',') && /\d$/.test(before)) return { name: s }; // decimal comma
+    const tail = s.slice(field.index + field[0].length);
+    if (/^\s*[,;，]/.test(tail)) {
+      const qty = validSuggestedQty(field[1]);
+      if (qty) return { name: tidyExtractedName(before.replace(/，$/, '')), qty };
+    }
+  }
 
   // 1. Pure quantity-only text (e.g. "2 stk.", "x3", "×2", "3x", "Qty: 4", "2件")
   const pureMultLead = /^[×x]\s*(\d{1,3})$/i.exec(s);

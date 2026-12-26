@@ -10923,6 +10923,8 @@
   "nestSkip::text": "tekst",
   "nestSkip::wipeout": "afdækning",
   "nestSkip::xline": "konstruktionslinje",
+  "nestMat::Check qty": "Tjek antal",
+  "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "Antallet i tegningen er tvetydigt. Angiv antallet for dette emne.",
   "nestMat::from text": "fra tekst",
   "nestMat::Change": "Skift",
   "nestLayers::Change": "Skift",
