@@ -31,6 +31,7 @@ import {
   drawingBaseName,
   isPristineDefaultLayout,
   isStoredUserSheetTitle,
+  typedSheetTitle,
   nextSheetName,
   paperLayoutsForPublishing,
   resolveSheetTitle,
@@ -938,7 +939,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 focusOnOpen={initialTab === 'page:title'}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
                 value={isStoredUserSheetTitle(activeLayout.title, activeLayout.autoTitle) ? activeLayout.title : ''}
-                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, ...typedSheetTitle(v) }))}
               />
             </label>
             <label>

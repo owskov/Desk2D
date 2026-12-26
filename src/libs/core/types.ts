@@ -1420,7 +1420,7 @@ export interface LayoutConfig {
   revision: string;
   /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
   material?: string;
-  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A match is automatic. An empty marker means the user typed a legacy placeholder. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];

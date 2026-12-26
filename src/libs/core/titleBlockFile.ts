@@ -226,6 +226,7 @@ export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Sheet
   return {
     showTitleBlock: layout.showTitleBlock !== false,
     title: userTitle ? (layout.title ?? '') : '',
+    ...(userTitle && layout.autoTitle === '' ? { autoTitle: '' } : {}),
     drawingNumber: layout.drawingNumber ?? '',
     revision: layout.revision ?? '',
     author: layout.author ?? '',
@@ -245,7 +246,8 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
     if (f === 'title') {
       if (hasUserTitle) {
         layout.title = r.title as string;
-        delete layout.autoTitle;
+        if (r.autoTitle === '') layout.autoTitle = '';
+        else delete layout.autoTitle;
       }
     } else if (typeof r[f] === 'string') {
       layout[f] = r[f] as string;

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig } from '@core/index';
-import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea, typedSheetTitle } from '@core/paperSheet';
 import { isUserSheetTitle, restoreFileTitleBlocks, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
 import { refreshDocumentFields } from '../scripting/fieldsAndFormulas';
@@ -477,6 +477,14 @@ describe('what cannot be kept is named before saving', () => {
       const field = layout.paperEntities?.find((e) => e.type === 'text');
       expect(field).toMatchObject({ text: layout.name });
       if (ext === 'f2d') expect(field?.fieldExpr).toBe('%<\\AcVar Layout>%');
+    }
+  });
+
+  it.each(['UNTITLED DRAWING', 'Imported_DXF'])('keeps an explicitly typed legacy placeholder %s', async title => {
+    const doc = drawing();
+    Object.assign(doc.layouts[0], { name: 'Plan', ...typedSheetTitle(title) });
+    for (const result of [doc, deserializeProject(serializeProject(doc), 'New.f2d'), viaDxf(doc), await viaDwg(doc)]) {
+      expect(resolveSheetTitle(result.layouts[0], result.name)).toBe(title);
     }
   });
 

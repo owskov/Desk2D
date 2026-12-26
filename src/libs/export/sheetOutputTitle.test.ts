@@ -92,3 +92,33 @@ describe('PDF document properties', () => {
     expect(infoTitle(exportDocumentToPdf(doc, { ...doc.layouts[0], title: 'A (B)' }))).toBe('(A \\(B\\))');
   });
 });
+
+describe('titles and names are independent', () => {
+  it('keeps paper fields bound to the backing sheet even with a translated model footer', () => {
+    const doc = drawing();
+    const sheet = doc.layouts[0];
+    sheet.paperEntities = [{
+      ...makeBaseProps(doc), type: 'text', text: 'Old', position: { x: 25, y: 120 }, height: 4, rotation: 0, align: 'left',
+      fieldExpr: 'SHEET=%<\\AcVar Layout>% FILE=%<\\AcVar Filename>%',
+    }];
+    const pdf = exportDocumentToPdf(doc, sheet, { sheetName: 'Modell' });
+    expect(raw(pdf).match(/SHEET=.*?(?=\) Tj)/)?.[0]).toBe('SHEET=Plan FILE=Montage');
+    expect(raw(pdf)).toContain('/Title (Modell) /Parent');
+    expect(titles(pdf)).toEqual(['Plan']);
+    expect(infoTitle(pdf)).toBe('(Plan)');
+  });
+
+  it.each(['Montage', 'Desk2D Drawing', 'Plan', 'Nordfacade'])('preserves the explicit title "%s" after renaming', title => {
+    const doc = drawing();
+    doc.layouts = [{ ...doc.layouts[0], name: 'Detail', title }];
+    const before = structuredClone(doc);
+    for (const pdf of [
+      exportDocumentToPdf(doc, doc.layouts[0]), exportMultiLayoutPdf(doc),
+      buildBatchPdfExport([{ doc }], 'merged', BATCH_PDF_DEFAULTS).bytes,
+    ]) {
+      expect(titles(pdf)).toEqual([title]);
+      expect(infoTitle(pdf)).toBe('(' + title + ')');
+    }
+    expect(doc).toEqual(before);
+  });
+});

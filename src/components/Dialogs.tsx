@@ -119,7 +119,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
@@ -1130,7 +1130,7 @@ const PlotModal: React.FC<{
         ...clearDemoTitleFields(base),
         name: isPureModelLayout(base) ? base.name : autoLayoutNameForPaper(base.name, base.paperSize),
         title: resolveSheetTitle(base, doc.name),
-        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
+        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? base.autoTitle : resolveSheetTitle(base, doc.name),
         includeLayers: base.includeLayers ?? false,
         pdfA: base.pdfA ?? false,
         tiledPrint: forceTiled ? true : Boolean(base.tiledPrint),
@@ -2046,7 +2046,7 @@ const PlotModal: React.FC<{
           </div>
           <label>
             {tr("Drawing Title")}
-            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value, autoTitle: undefined })} />
+            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, ...typedSheetTitle(e.target.value) })} />
           </label>
           <label>
             {tr("Drawing Number")}

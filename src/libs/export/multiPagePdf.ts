@@ -2949,6 +2949,7 @@ function renderTitleBlock(
   sheetCount: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  sheetName = printedSheetName(layout),
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -2966,7 +2967,7 @@ function renderTitleBlock(
   }
   for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
+  const footer = L.footer(sheetName, sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -2979,6 +2980,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
+  sheetName = printedSheetName(layout),
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -3022,7 +3024,7 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic);
   }
 
@@ -3047,7 +3049,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: sheetName };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3557,7 +3559,7 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea, options?.sheetName),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

@@ -4565,7 +4565,7 @@ function* parseDxfCore(
         ...l,
         id: l.id || `layout-${idx + 1}`,
         title: keepDefault || hasUserTitle ? l.title : doc.name,
-        ...(keepDefault || hasUserTitle ? { autoTitle: undefined } : { autoTitle: doc.name }),
+        ...(keepDefault || hasUserTitle ? { autoTitle: l.autoTitle === '' ? '' : undefined } : { autoTitle: doc.name }),
         paperEntities: [],
         ...(l.viewports
           ? {

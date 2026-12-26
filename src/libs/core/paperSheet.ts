@@ -726,7 +726,7 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
   const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
     isDefaultLayoutName(layout.name) &&
-    (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
+    (!layout.title || (layout.title === DEFAULT_LAYOUT_TITLE && layout.autoTitle !== '')) &&
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
     (!sizeInName || sizeInName === layout.paperSize) &&
@@ -769,7 +769,12 @@ const AUTO_PARSER_TITLE = 'Imported_DXF';
 export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
   const t = typeof title === 'string' ? title.trim() : '';
   const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
-  return Boolean(t) && t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE && t !== a;
+  return Boolean(t) && t !== a && (autoTitle === '' || (t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE));
+}
+
+/** An explicit empty marker distinguishes a typed legacy placeholder from an untouched one. */
+export function typedSheetTitle(title: string): Pick<LayoutConfig, 'title' | 'autoTitle'> {
+  return { title, autoTitle: title.trim() && !isStoredUserSheetTitle(title) ? '' : undefined };
 }
 
 // nextSheetName uses the UI language at creation, which can differ from the current language.
