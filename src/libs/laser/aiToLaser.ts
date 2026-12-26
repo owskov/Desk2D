@@ -7569,7 +7569,7 @@ function prepareAiForLaserPass(
         continue;
       }
       const s = sampleEntityPoints(item.entity, curveSampleTol);
-      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm) : null;
+      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm, curveSampleTol) : null;
       if (!slit) {
         kept.push(item);
         continue;
