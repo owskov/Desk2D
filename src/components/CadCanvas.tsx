@@ -206,8 +206,6 @@ interface CadCanvasProps {
   clearRotationDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
-  /** SKETCHDIM inline value box: submits a plain number/formula directly without triggering the command-line comma dialog. */
-  onSketchDimPlaceInput?: (input: string) => void;
   commaMode?: TypedCommaMode | null;
   onCursorCommaAsk?: (sampleRaw: string, acceptsPoint: boolean, onChosen: (mode: TypedCommaMode) => void) => void;
   onCursorCommaLog?: (readings: readonly CommaReading[]) => void;
@@ -302,7 +300,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   clearRotationDraft,
   onLeaveReferenceAngle,
   onCommandInput,
-  onSketchDimPlaceInput,
   commaMode,
   onCursorCommaAsk,
   onCursorCommaLog,
@@ -3918,9 +3915,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
-            onSubmit={(v, edited) => (onSketchDimPlaceInput ?? onCommandInput)?.(edited ? v : '')}
-            onCancel={() => (onSketchDimPlaceInput ?? onCommandInput)?.('REPICK')}
-            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => (onSketchDimPlaceInput ?? onCommandInput)?.('DRIVEN') } : undefined}
+            onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
+            onCancel={() => onCommandInput?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
             avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
           />
