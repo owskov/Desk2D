@@ -185,6 +185,27 @@ describe('svg-skaerefil-lag-01: Sheets only, the cutting file', () => {
     const res = nestParts2D(only, [plate.id, only.entities[1].id], { sheetWidth: 300, sheetHeight: 200, spacing: 5, timeBudgetMs: 500, origin: { x: 400, y: 0 } });
     expect(nestSheetsLeftOutNotice(inspectNestExport(res.doc), 'en')).toBe('');
   });
+
+  it('NEST_SHEET and NEST_LABELS: a frame or label of a nest counts once as a sheet mark, an untagged one once as helper', () => {
+    const { doc, plate } = plateDrawing('mm');
+    const only = { ...doc, entities: doc.entities.filter((e) => e.layer === 'PLADE') };
+    const res = nestParts2D(only, [plate.id, only.entities[1].id], { sheetWidth: 300, sheetHeight: 200, spacing: 5, timeBudgetMs: 500, origin: { x: 400, y: 0 } });
+    // The nest's own frames and labels, moved onto NEST_SHEET / NEST_LABELS (as in a sheet DXF): still sheet marks only.
+    const onNestLayers = res.doc.entities.map((e) => (e.nestCopy?.role === 'sheet' ? { ...e, layer: e.type === 'text' ? 'NEST_LABELS' : 'NEST_SHEET' } : e));
+    const base = inspectNestExport(res.doc);
+    const tagged = inspectNestExport({ ...res.doc, entities: onNestLayers });
+    expect(tagged.sheetMarks).toBe(base.sheetMarks);
+    expect(tagged.notForCutting).toEqual({ dimensions: 0, helperLines: 0, helperTexts: 0 });
+    // The same frame and a label without the nest's tag (a drawing that came back from a DXF): helper, counted once.
+    const on = { ...makeBaseProps(res.doc), color: 'BYLAYER' };
+    const loose = [
+      { ...on, id: createId(), layer: 'NEST_SHEET', type: 'polyline', closed: true, vertices: [pt(400, 0), pt(700, 0), pt(700, 200), pt(400, 200)] },
+      { ...on, id: createId(), layer: 'NEST_LABELS', type: 'text', position: pt(400, 210), text: 'SHEET 1', height: 5, rotation: 0 },
+    ] as CadEntity[];
+    const withLoose = inspectNestExport({ ...res.doc, entities: [...onNestLayers, ...loose] });
+    expect(withLoose.sheetMarks).toBe(base.sheetMarks);
+    expect(withLoose.notForCutting).toEqual({ dimensions: 0, helperLines: 1, helperTexts: 1 });
+  });
 });
 
 describe('svg-skaerefil-lag-01: an ordinary SVG is unchanged', () => {
