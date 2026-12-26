@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { HATCH_DEFINITIONS, generateHatchSegments, type HatchPatternName } from '@geom/index';
 import {
   formatHatchLength,
+  hatchDrawingToPaper,
+  hatchFieldNumber,
+  hatchPaperScales,
+  hatchPaperToDrawing,
+  hatchPaperUnit,
   hatchPatternSize,
   hatchScaleForSize,
   hatchSizeForScale,
@@ -81,5 +86,40 @@ describe('formatHatchLength', () => {
     expect(formatHatchLength(0.5, 'ft')).toBe('0.5 ft');
     expect(formatHatchLength(33.33333333, 'cm')).toBe('33.33 cm');
     expect(formatHatchLength(0.0123456, 'm')).toBe('0.01235 m');
+  });
+});
+
+describe('hatch size on paper (skravering-maal-i-mm-01)', () => {
+  it('converts paper mm at 1:N to drawing units and back for mm, cm and m drawings', () => {
+    // 2.5 mm on paper at 1:200 in a metre drawing is 0.5 m: ANSI31 scale 0.1.
+    expect(hatchPaperToDrawing(2.5, 200, 'm')).toBeCloseTo(0.5, 12);
+    expect(hatchScaleForSize('ANSI31', hatchPaperToDrawing(2.5, 200, 'm'))).toBeCloseTo(0.1, 12);
+    expect(hatchDrawingToPaper(0.5, 200, 'm')).toBeCloseTo(2.5, 12);
+    // The K3 case: scale 0.15 in metres at 1:200 is 3.75 mm on paper.
+    expect(hatchDrawingToPaper(hatchSizeForScale('ANSI31', 0.15)!, 200, 'm')).toBeCloseTo(3.75, 12);
+    expect(hatchPaperToDrawing(3, 50, 'mm')).toBe(150);
+    expect(hatchPaperToDrawing(3, 50, 'cm')).toBeCloseTo(15, 12);
+  });
+
+  it('uses inches on paper for inch and foot drawings', () => {
+    expect(hatchPaperUnit('in')).toBe('in');
+    expect(hatchPaperUnit('ft')).toBe('in');
+    expect(hatchPaperUnit('m')).toBe('mm');
+    // 1/8" on paper at 1:48 (1/4" = 1'-0") is 6" = 0.5 ft.
+    expect(hatchPaperToDrawing(0.125, 48, 'ft')).toBeCloseTo(0.5, 12);
+    expect(hatchPaperToDrawing(0.125, 48, 'in')).toBeCloseTo(6, 12);
+    expect(hatchDrawingToPaper(6, 48, 'in')).toBeCloseTo(0.125, 12);
+  });
+
+  it('offers common sheet scales and always the drawing’s own one', () => {
+    expect(hatchPaperScales('m')).toContain(200);
+    expect(hatchPaperScales('ft')).toContain(48);
+    expect(hatchPaperScales('mm', 75)).toContain(75);
+    expect(hatchPaperScales('mm', 75)).toEqual([...hatchPaperScales('mm', 75)].sort((a, b) => a - b));
+  });
+
+  it('shows field values without float noise', () => {
+    expect(hatchFieldNumber(hatchSizeForScale('CROSS', hatchScaleForSize('CROSS', 200)!)!)).toBe(200);
+    expect(hatchFieldNumber(hatchDrawingToPaper(hatchPaperToDrawing(2.5, 200, 'm'), 200, 'm'))).toBe(2.5);
   });
 });

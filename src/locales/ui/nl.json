@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Lijnparen om de {size}",
   "Squares {size}": "Vierkanten van {size}",
   "Dots {size} apart": "Puntafstand {size}",
-  "Bricks {size}": "Stenen van {size}"
+  "Bricks {size}": "Stenen van {size}",
+  "Pattern scale {scale}": "Patroonschaal {scale}",
+  "Hatch size": "Arceringsmaat",
+  "Type the hatch size as": "Arceringsmaat invoeren als",
+  "Size in the drawing": "Maat in de tekening",
+  "Size on paper": "Maat op papier",
+  "Sheet scale": "Bladschaal"
 }

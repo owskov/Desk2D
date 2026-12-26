@@ -11006,5 +11006,11 @@
   "Line pairs every {size}": "Linjepar for hver {size}",
   "Squares {size}": "Felter på {size}",
   "Dots {size} apart": "Prikafstand {size}",
-  "Bricks {size}": "Sten på {size}"
+  "Bricks {size}": "Sten på {size}",
+  "Pattern scale {scale}": "Mønsterskala {scale}",
+  "Hatch size": "Skraveringens størrelse",
+  "Type the hatch size as": "Angiv skraveringens størrelse som",
+  "Size in the drawing": "Størrelse i tegningen",
+  "Size on paper": "Størrelse på papiret",
+  "Sheet scale": "Målestok på arket"
 }

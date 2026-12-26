@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Linienpaare alle {size}",
   "Squares {size}": "Quadrate {size}",
   "Dots {size} apart": "Punktabstand {size}",
-  "Bricks {size}": "Steine {size}"
+  "Bricks {size}": "Steine {size}",
+  "Pattern scale {scale}": "Mustermaßstab {scale}",
+  "Hatch size": "Schraffurgröße",
+  "Type the hatch size as": "Schraffurgröße eingeben als",
+  "Size in the drawing": "Größe in der Zeichnung",
+  "Size on paper": "Größe auf dem Papier",
+  "Sheet scale": "Blattmaßstab"
 }

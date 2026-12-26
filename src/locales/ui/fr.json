@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Paires de lignes tous les {size}",
   "Squares {size}": "Carrés de {size}",
   "Dots {size} apart": "Espacement des points {size}",
-  "Bricks {size}": "Briques de {size}"
+  "Bricks {size}": "Briques de {size}",
+  "Pattern scale {scale}": "Échelle du motif {scale}",
+  "Hatch size": "Taille de la hachure",
+  "Type the hatch size as": "Saisir la taille de la hachure comme",
+  "Size in the drawing": "Taille dans le dessin",
+  "Size on paper": "Taille sur le papier",
+  "Sheet scale": "Échelle de la feuille"
 }

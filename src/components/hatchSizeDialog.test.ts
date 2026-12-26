@@ -54,3 +54,52 @@ describe('hatch dialog size readout (skravering-maal-i-mm-01)', () => {
     expect(readout(render('mm', { hatchPattern: 'CROSS', hatchScale: 200 / 6 }, 'da'))).toBe('Felter på 200 × 200 mm');
   });
 });
+
+function renderMode(units: CadUnit, patch: Partial<DrawingSettings>, initialSizeMode: 'scale' | 'drawing' | 'paper', sheetScale?: number): string {
+  const settings = { ...createDefaultSettings(units), ...patch };
+  const modal = createElement(HatchModal, { settings, initialSizeMode, sheetScale, onClose: () => {}, onSave: () => {} });
+  return renderToStaticMarkup(createElement(UiLanguageProvider, { lang: 'en', children: modal }));
+}
+const fieldValue = (html: string): string | null => /<input[^>]*data-testid="hatch-size-input"[^>]*>/.exec(html)?.[0].match(/value="([^"]*)"/)?.[1] ?? null;
+const unitAfterField = (html: string): string | null => /class="hatch-size-unit">([^<]*)</.exec(html)?.[1] ?? null;
+
+describe('typing the hatch size in the drawing or on paper (skravering-maal-i-mm-01)', () => {
+  it('shows CROSS tiles of 200 mm as 200 mm in the drawing, with the scale it gives', () => {
+    const html = renderMode('mm', { hatchPattern: 'CROSS', hatchScale: 200 / 6 }, 'drawing');
+    expect(fieldValue(html)).toBe('200');
+    expect(unitAfterField(html)).toBe('mm');
+    expect(readout(html)).toBe('Squares 200 × 200 mm · Pattern scale 33.33');
+  });
+
+  it('shows 0.1 in a metre drawing at 1:200 as 2.5 mm on paper', () => {
+    const html = renderMode('m', { hatchScale: 0.1 }, 'paper', 200);
+    expect(fieldValue(html)).toBe('2.5');
+    expect(unitAfterField(html)).toBe('mm');
+    expect(html).toContain('data-testid="hatch-paper-scale"');
+    expect(/<option value="200" selected="">1:200<\/option>/.test(html)).toBe(true);
+    expect(readout(html)).toBe('Lines 0.5 m apart · Pattern scale 0.1');
+  });
+
+  it('measures paper in inches in a foot drawing', () => {
+    const html = renderMode('ft', { hatchScale: 0.1 }, 'paper', 48);
+    expect(unitAfterField(html)).toBe('in');
+    expect(fieldValue(html)).toBe('0.125'); // 0.5 ft at 1:48 = 1/8"
+  });
+
+  it('falls back to the scale for patterns without one size and without known units on paper', () => {
+    const hex = renderMode('mm', { hatchPattern: 'HEX', hatchScale: 2 }, 'drawing');
+    expect(fieldValue(hex)).toBe('2');
+    expect(unitAfterField(hex)).toBeNull();
+    expect(/<select[^>]*data-testid="hatch-size-mode"[^>]*disabled=""/.test(hex)).toBe(true);
+    const yards = renderMode('mm', { unsupportedSourceUnits: 'Yards' }, 'paper', 50);
+    expect(fieldValue(yards)).toBe('1');
+    expect(yards).not.toContain('data-testid="hatch-paper-scale"');
+  });
+
+  it('keeps the plain scale field as before', () => {
+    const html = renderMode('mm', { hatchScale: 40 }, 'scale');
+    expect(fieldValue(html)).toBe('40');
+    expect(unitAfterField(html)).toBeNull();
+    expect(readout(html)).toBe('Lines 200 mm apart');
+  });
+});

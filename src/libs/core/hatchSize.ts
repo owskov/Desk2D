@@ -1,5 +1,6 @@
 import type { HatchPatternName } from '@geom/index';
 import type { CadUnit } from './types';
+import { MM_PER_UNIT } from './quickCalcExpr';
 
 /**
  * skravering-maal-i-mm-01: the one true size of a built-in hatch pattern at scale 1, in drawing units.
@@ -45,6 +46,37 @@ export function hatchSizeForScale(pattern: HatchPatternName, scale: number): num
 export function hatchScaleForSize(pattern: HatchPatternName, size: number): number | null {
   const s = hatchPatternSize(pattern);
   return s && positive(size) ? size / s.size : null;
+}
+
+/** Paper is measured in mm for metric drawings and in inches for inch and foot drawings. */
+export function hatchPaperUnit(units: CadUnit): 'mm' | 'in' {
+  return units === 'in' || units === 'ft' ? 'in' : 'mm';
+}
+
+/** Common sheet scales 1:N offered for "Size on paper"; `current` (the drawing's annotation scale) is always included. */
+export function hatchPaperScales(units: CadUnit, current?: number): number[] {
+  const base = hatchPaperUnit(units) === 'in'
+    ? [1, 2, 4, 8, 12, 16, 24, 48, 96, 192]
+    : [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
+  const out = current !== undefined && positive(current) && !base.includes(current) ? [...base, current] : base;
+  return [...out].sort((a, b) => a - b);
+}
+
+/** A length on paper (mm or in, see hatchPaperUnit) at 1:`denom` as drawing units. */
+export function hatchPaperToDrawing(paper: number, denom: number, units: CadUnit): number {
+  const paperMm = paper * (hatchPaperUnit(units) === 'in' ? 25.4 : 1);
+  return (paperMm * denom) / MM_PER_UNIT[units];
+}
+
+/** A length in drawing units as printed at 1:`denom` (mm or in, see hatchPaperUnit). */
+export function hatchDrawingToPaper(drawing: number, denom: number, units: CadUnit): number {
+  const paperMm = (drawing * MM_PER_UNIT[units]) / denom;
+  return paperMm / (hatchPaperUnit(units) === 'in' ? 25.4 : 1);
+}
+
+/** Drop float noise from a value shown in an input field (0.1 / 3 * 3 → 0.1). */
+export function hatchFieldNumber(value: number): number {
+  return Number.isFinite(value) ? Number(value.toPrecision(10)) : value;
 }
 
 /** A length for display: at most 4 significant digits, no float noise, with the unit symbol. */

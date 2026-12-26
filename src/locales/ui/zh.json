@@ -11015,5 +11015,11 @@
   "Line pairs every {size}": "每 {size} 一对线",
   "Squares {size}": "方格 {size}",
   "Dots {size} apart": "点间距 {size}",
-  "Bricks {size}": "砖块 {size}"
+  "Bricks {size}": "砖块 {size}",
+  "Pattern scale {scale}": "图案比例 {scale}",
+  "Hatch size": "填充尺寸",
+  "Type the hatch size as": "填充尺寸输入方式",
+  "Size in the drawing": "图形中的尺寸",
+  "Size on paper": "纸上尺寸",
+  "Sheet scale": "图纸比例"
 }

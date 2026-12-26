@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Linjepar var {size}",
   "Squares {size}": "Rutor på {size}",
   "Dots {size} apart": "Punktavstånd {size}",
-  "Bricks {size}": "Stenar på {size}"
+  "Bricks {size}": "Stenar på {size}",
+  "Pattern scale {scale}": "Mönsterskala {scale}",
+  "Hatch size": "Skrafferingens storlek",
+  "Type the hatch size as": "Ange skrafferingens storlek som",
+  "Size in the drawing": "Storlek i ritningen",
+  "Size on paper": "Storlek på papperet",
+  "Sheet scale": "Skala på arket"
 }

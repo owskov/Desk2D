@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Pary linii co {size}",
   "Squares {size}": "Kwadraty {size}",
   "Dots {size} apart": "Odstęp punktów {size}",
-  "Bricks {size}": "Cegły {size}"
+  "Bricks {size}": "Cegły {size}",
+  "Pattern scale {scale}": "Skala wzoru {scale}",
+  "Hatch size": "Rozmiar kreskowania",
+  "Type the hatch size as": "Podaj rozmiar kreskowania jako",
+  "Size in the drawing": "Rozmiar na rysunku",
+  "Size on paper": "Rozmiar na papierze",
+  "Sheet scale": "Skala arkusza"
 }

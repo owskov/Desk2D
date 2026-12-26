@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Pares de linhas a cada {size}",
   "Squares {size}": "Quadrados de {size}",
   "Dots {size} apart": "Espaçamento entre pontos {size}",
-  "Bricks {size}": "Tijolos de {size}"
+  "Bricks {size}": "Tijolos de {size}",
+  "Pattern scale {scale}": "Escala do padrão {scale}",
+  "Hatch size": "Tamanho da hachura",
+  "Type the hatch size as": "Indicar o tamanho da hachura como",
+  "Size in the drawing": "Tamanho no desenho",
+  "Size on paper": "Tamanho no papel",
+  "Sheet scale": "Escala da folha"
 }

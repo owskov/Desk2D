@@ -11014,5 +11014,11 @@
   "Line pairs every {size}": "Her {size} bir çizgi çifti",
   "Squares {size}": "{size} kareler",
   "Dots {size} apart": "Nokta aralığı {size}",
-  "Bricks {size}": "{size} tuğlalar"
+  "Bricks {size}": "{size} tuğlalar",
+  "Pattern scale {scale}": "Desen ölçeği {scale}",
+  "Hatch size": "Tarama boyutu",
+  "Type the hatch size as": "Tarama boyutunu şu şekilde girin",
+  "Size in the drawing": "Çizimdeki boyut",
+  "Size on paper": "Kâğıttaki boyut",
+  "Sheet scale": "Pafta ölçeği"
 }

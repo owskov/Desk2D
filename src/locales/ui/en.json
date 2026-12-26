@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Line pairs every {size}",
   "Squares {size}": "Squares {size}",
   "Dots {size} apart": "Dots {size} apart",
-  "Bricks {size}": "Bricks {size}"
+  "Bricks {size}": "Bricks {size}",
+  "Pattern scale {scale}": "Pattern scale {scale}",
+  "Hatch size": "Hatch size",
+  "Type the hatch size as": "Type the hatch size as",
+  "Size in the drawing": "Size in the drawing",
+  "Size on paper": "Size on paper",
+  "Sheet scale": "Sheet scale"
 }

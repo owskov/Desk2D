@@ -275,7 +275,7 @@
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni. Po usunięciu części obwiedni złożonej lub skopiowaniu tylko jej części razem z kreskowaniem kreskowanie zachowuje kształt. Tylko ta obwiednia traci powiązanie. OOPS przywraca powiązanie wraz z usuniętymi częściami.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
         "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji.",
-        "Rozmiar kreskowania: w ustawieniach kreskowania (HATCH › Ustawienia) pod Skalą wzoru widać rzeczywisty rozmiar wzoru w jednostce rysunku, na przykład „Odstęp linii 5 mm” albo „Kwadraty 200 × 200 mm”. Zmienia się wraz ze wzorem, skalą i jednostką podczas pisania. Wzory bez jednego rozmiaru (AR-CONC, HEX, ZIGZAG, GRASS) nie pokazują liczby."
+        "Rozmiar kreskowania: w ustawieniach kreskowania (HATCH › Ustawienia) pod polem widać rzeczywisty rozmiar wzoru w jednostce rysunku, na przykład „Odstęp linii 5 mm” albo „Kwadraty 200 × 200 mm”. Wybierz Rozmiar na rysunku, aby wpisać ten rozmiar bezpośrednio, albo Rozmiar na papierze i skalę arkusza, np. 1:200, aby wpisać rozmiar na wydruku (w mm, a w rysunkach w calach i stopach w calach). Skala wzoru dopasowuje się sama i to ją zapisuje rysunek. Wzory bez jednego rozmiaru (AR-CONC, HEX, ZIGZAG, GRASS) nie pokazują liczby i używają skali."
       ]
     },
     "regions-fills-curves": {

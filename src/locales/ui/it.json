@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Coppie di linee ogni {size}",
   "Squares {size}": "Quadrati di {size}",
   "Dots {size} apart": "Distanza tra i punti {size}",
-  "Bricks {size}": "Mattoni di {size}"
+  "Bricks {size}": "Mattoni di {size}",
+  "Pattern scale {scale}": "Scala modello {scale}",
+  "Hatch size": "Dimensione del tratteggio",
+  "Type the hatch size as": "Inserisci la dimensione del tratteggio come",
+  "Size in the drawing": "Dimensione nel disegno",
+  "Size on paper": "Dimensione sulla carta",
+  "Sheet scale": "Scala del foglio"
 }

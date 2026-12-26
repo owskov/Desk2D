@@ -146,7 +146,18 @@ import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, 
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
-import { formatHatchPatternSize, hatchPatternSize } from '@core/hatchSize';
+import { getActiveAnnotationScale } from '@core/annotationOps';
+import {
+  formatHatchNumber,
+  formatHatchPatternSize,
+  hatchDrawingToPaper,
+  hatchFieldNumber,
+  hatchPaperScales,
+  hatchPaperToDrawing,
+  hatchPaperUnit,
+  hatchPatternSize,
+  hatchScaleForSize,
+} from '@core/hatchSize';
 import {
   getHelpFunctions,
   groupHelpFunctions,
@@ -779,6 +790,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             settings={doc.settings}
             initialTab={props.dialogTab === 'gradient' ? 'gradient' : 'pattern'}
             showGradient={isFeatureEnabled('regions_boolean_curves', props.showPreviewFeatures)}
+            sheetScale={getActiveAnnotationScale(doc)}
             onClose={onClose}
             onSave={props.onUpdateSettings}
           />
@@ -2776,7 +2788,12 @@ const HatchPatternSvg: React.FC<{
  * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
  * a number without a unit. Patterns without one size say so instead of showing a wrong number.
  */
-const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; settings: DrawingSettings }> = ({ pattern, scale, settings }) => {
+const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; settings: DrawingSettings; withScale?: boolean }> = ({
+  pattern,
+  scale,
+  settings,
+  withScale = false,
+}) => {
   const { tr, trFmt } = useUiI18n();
   if (pattern === 'SOLID') return null;
   const ps = hatchPatternSize(pattern);
@@ -2789,6 +2806,8 @@ const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; set
     else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
     else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
     else text = trFmt('Bricks {size}', { size });
+    // Typed as a size: the scale it gives (the value saved in the drawing and in DXF/DWG).
+    if (withScale) text += ` · ${trFmt('Pattern scale {scale}', { scale: formatHatchNumber(scale) })}`;
   }
   return (
     <span className="hatch-size-readout" data-testid="hatch-size-readout" aria-live="polite">
@@ -2797,13 +2816,21 @@ const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; set
   );
 };
 
+/** How the hatch size is typed: as the pattern scale, as a size in the drawing, or as a size on paper at 1:N. */
+export type HatchSizeMode = 'scale' | 'drawing' | 'paper';
+/** The last way of typing and sheet scale, kept for the next time the dialog opens in this session. */
+const hatchSizeMemory: { mode: HatchSizeMode; paperScale: number | null } = { mode: 'scale', paperScale: null };
+
 export const HatchModal: React.FC<{
   settings: DrawingSettings;
   initialTab?: 'pattern' | 'gradient';
   showGradient?: boolean;
+  /** The drawing's own sheet scale 1:N (annotation scale), first choice for "Size on paper". */
+  sheetScale?: number;
+  initialSizeMode?: HatchSizeMode;
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
-}> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
+}> = ({ settings, initialTab = 'pattern', showGradient = false, sheetScale, initialSizeMode, onClose, onSave }) => {
   const { tr } = useUiI18n();
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
@@ -2814,6 +2841,27 @@ export const HatchModal: React.FC<{
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
   const [gAngle, setGAngle] = usePanelState(settings.gradientAngle ?? 45);
   const [gOpacity, setGOpacity] = usePanelState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
+  // skravering-maal-i-mm-01: one field, typed as scale, as a size in the drawing or as a size on paper at 1:N.
+  // The scale stays the one value; the size is only another way to type and read it.
+  const ownSheetScale = sheetScale !== undefined && Number.isFinite(sheetScale) && sheetScale > 0 ? sheetScale : 1;
+  const [sizeMode, setSizeMode] = usePanelState<HatchSizeMode>(initialSizeMode ?? hatchSizeMemory.mode);
+  const [paperScale, setPaperScale] = usePanelState<number>(hatchSizeMemory.paperScale ?? ownSheetScale);
+  const patternSize = hatchPatternSize(pattern);
+  const unitsKnown = !settings.unsupportedSourceUnits;
+  const mode: HatchSizeMode = !patternSize || (sizeMode === 'paper' && !unitsKnown) ? 'scale' : sizeMode;
+  const paperUnit = hatchPaperUnit(settings.units);
+  const drawingSize = patternSize && Number.isFinite(scale) ? patternSize.size * scale : NaN;
+  const fieldValue =
+    mode === 'drawing' ? hatchFieldNumber(drawingSize)
+      : mode === 'paper' ? hatchFieldNumber(hatchDrawingToPaper(drawingSize, paperScale, settings.units))
+        : scale;
+  const setFromField = (v: number) => {
+    if (mode === 'scale' || !(v > 0)) return setScale(v);
+    const size = mode === 'paper' ? hatchPaperToDrawing(v, paperScale, settings.units) : v;
+    setScale(hatchScaleForSize(pattern, size) ?? scale);
+  };
+  const modeLabel = mode === 'drawing' ? tr('Size in the drawing') : mode === 'paper' ? tr('Size on paper') : tr('Pattern Scale');
+  const fieldUnit = mode === 'drawing' ? (unitsKnown ? settings.units : '') : mode === 'paper' ? paperUnit : '';
 
   return (
     <>
@@ -2851,16 +2899,51 @@ export const HatchModal: React.FC<{
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
               <strong>{pattern}</strong>
-              <span>{tr("Scale")} {Number.isFinite(scale) ? scale : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
+              <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
             <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
-            <label>
-              {tr("Pattern Scale")}
-              <NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} data-testid="hatch-scale-input" />
-              <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} />
-            </label>
+            <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>
+              <div className="hatch-size-mode-row">
+                <select
+                  data-testid="hatch-size-mode"
+                  aria-label={tr('Type the hatch size as')}
+                  title={patternSize ? undefined : tr('This pattern has no single size. Use the scale.')}
+                  value={mode}
+                  disabled={!patternSize}
+                  onChange={(e) => setSizeMode(e.target.value as HatchSizeMode)}
+                >
+                  <option value="scale">{tr('Pattern Scale')}</option>
+                  <option value="drawing">{tr('Size in the drawing')}</option>
+                  <option value="paper" disabled={!unitsKnown}>{tr('Size on paper')}</option>
+                </select>
+                {mode === 'paper' && (
+                  <select
+                    data-testid="hatch-paper-scale"
+                    aria-label={tr('Sheet scale')}
+                    value={paperScale}
+                    onChange={(e) => setPaperScale(Number(e.target.value))}
+                  >
+                    {hatchPaperScales(settings.units, ownSheetScale).map((n) => (
+                      <option key={n} value={n}>1:{n}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <span className="hatch-size-input-row">
+                <NumberInput
+                  step="any"
+                  min={0.001}
+                  value={fieldValue}
+                  onChange={(e) => setFromField(Number(e.target.value))}
+                  aria-label={modeLabel}
+                  data-testid="hatch-size-input"
+                />
+                {fieldUnit && <span className="hatch-size-unit">{fieldUnit}</span>}
+              </span>
+              <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} withScale={mode !== 'scale'} />
+            </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
         </div>
@@ -2906,6 +2989,8 @@ export const HatchModal: React.FC<{
           className="btn-primary"
           onClick={() => {
             // Save both tabs: edits on the tab not shown are never lost.
+            if (patternSize) hatchSizeMemory.mode = sizeMode;
+            hatchSizeMemory.paperScale = paperScale;
             onSave({
               hatchPattern: pattern,
               hatchScale: Math.max(0.001, scale),

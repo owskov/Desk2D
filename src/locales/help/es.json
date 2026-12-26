@@ -275,7 +275,7 @@
         "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos. Si borra parte de un contorno compuesto o copia solo una parte junto con el sombreado, el sombreado conserva su forma. Solo se desvincula ese contorno. OOPS restaura el vínculo junto con las partes borradas.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
         "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión.",
-        "Tamaño del sombreado: en la configuración del sombreado (HATCH › Ajustes) aparece bajo Escala de patrón el tamaño real del patrón en la unidad del dibujo, por ejemplo «Separación entre líneas 5 mm» o «Cuadrados de 200 × 200 mm». Sigue al patrón, la escala y la unidad mientras escribe. Los patrones sin un tamaño único (AR-CONC, HEX, ZIGZAG, GRASS) no muestran ningún número."
+        "Tamaño del sombreado: en la configuración del sombreado (HATCH › Ajustes) aparece bajo el campo el tamaño real del patrón en la unidad del dibujo, por ejemplo «Separación entre líneas 5 mm» o «Cuadrados de 200 × 200 mm». Elija Tamaño en el dibujo para escribir ese tamaño directamente, o Tamaño en el papel y una escala de hoja como 1:200 para escribir el tamaño impreso (en mm, o en pulgadas en dibujos en pulgadas y pies). La escala del patrón se ajusta sola y es la que guarda el dibujo. Los patrones sin un tamaño único (AR-CONC, HEX, ZIGZAG, GRASS) no muestran ningún número y usan la escala."
       ]
     },
     "regions-fills-curves": {

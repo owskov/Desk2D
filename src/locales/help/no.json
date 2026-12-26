@@ -280,7 +280,7 @@
         "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes. Hvis du sletter en del av en sammensatt kant eller bare kopierer en del av kanten sammen med skravuren, beholder skravuren formen. Bare denne kanten mister koblingen. OOPS gjenoppretter koblingen sammen med de slettede delene.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",
         "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer.",
-        "Skraveringens størrelse: i skraveringsinnstillingene (HATCH › Innstillinger) står mønsterets virkelige størrelse under Mønsterskala i tegningens enhet, for eksempel «Linjeavstand 5 mm» eller «Ruter på 200 × 200 mm». Den følger mønster, skala og enhet mens du skriver. Mønstre uten én størrelse (AR-CONC, HEX, ZIGZAG, GRASS) viser ikke noe tall."
+        "Skraveringens størrelse: i skraveringsinnstillingene (HATCH › Innstillinger) står mønsterets virkelige størrelse under feltet i tegningens enhet, for eksempel «Linjeavstand 5 mm» eller «Ruter på 200 × 200 mm». Velg Størrelse i tegningen for å skrive størrelsen direkte, eller Størrelse på papiret og en målestokk som 1:200 for å skrive hvor stor den blir på utskriften (i mm, eller tommer i tegninger i tommer og fot). Mønsterskalaen følger med, og det er den tegningen lagrer. Mønstre uten én størrelse (AR-CONC, HEX, ZIGZAG, GRASS) viser ikke noe tall og bruker skalaen."
       ]
     },
     "regions-fills-curves": {

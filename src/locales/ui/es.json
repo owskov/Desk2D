@@ -10947,5 +10947,11 @@
   "Line pairs every {size}": "Pares de líneas cada {size}",
   "Squares {size}": "Cuadrados de {size}",
   "Dots {size} apart": "Separación entre puntos {size}",
-  "Bricks {size}": "Ladrillos de {size}"
+  "Bricks {size}": "Ladrillos de {size}",
+  "Pattern scale {scale}": "Escala de patrón {scale}",
+  "Hatch size": "Tamaño del sombreado",
+  "Type the hatch size as": "Indicar el tamaño del sombreado como",
+  "Size in the drawing": "Tamaño en el dibujo",
+  "Size on paper": "Tamaño en el papel",
+  "Sheet scale": "Escala de la hoja"
 }
