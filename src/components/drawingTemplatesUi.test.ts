@@ -185,6 +185,8 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
 
   it('+ ▾ and File → New from Template list the same names, order and start mark in every language (skabelon-indgange-01)', async () => {
     const noop = () => {};
+    // My Templates (Recent Drawings) is part of the same list in both menus.
+    const mine = () => createElement('div', { 'data-testid': 'my-templates-probe' }, 'Shop plate template');
     const entries = (html: string, prefix: string) =>
       [...html.matchAll(new RegExp(`<button[^>]*data-testid="${prefix}-([a-z-]+)"[^>]*>(.*?)</button>`, 'g'))].map((m) => [m[1], m[2].replace(/<[^>]+>/g, '')]);
     for (const lang of ['en', 'da', 'zh'] as const) {
@@ -192,7 +194,7 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
       const wrap = (child: ReturnType<typeof createElement>) => decode(renderToStaticMarkup(createElement(UiLanguageProvider, { lang, children: child })));
       const plus = wrap(createElement(NewTemplateMenu, {
         open: true, anchorRect: null, position: null, uiLang: lang, onClose: noop, onSelectTemplate: noop, onOpenTemplateFile: noop,
-        startTemplateId: 'floorplan-empty-mm',
+        startTemplateId: 'floorplan-empty-mm', renderMyTemplates: mine,
       }));
       const file = wrap(createElement(FileMenuDropdown, {
         open: true, defaultTemplatesOpen: true, anchorRect: null, onClose: noop, uiLang: lang, activeSaveFormat: 'f2d',
@@ -201,8 +203,13 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
         onOpenSaveAs: noop, onSaveAll: noop, onSaveAllToFolder: noop, onSaveTemplate: noop, onOpenPlot: noop,
         onOpenBatchPdf: noop, onOpenBatchExport: noop, onExportDwg: noop, onExportDxf: noop, onExportSvg: noop,
         onExportPng: noop, onExportETransmit: noop, onOpenRename: noop, onDuplicateTab: noop, onCloseActiveTab: noop,
-        onCloseOtherTabs: noop, onCloseSavedTabs: noop, onCloseAllTabs: noop,
+        onCloseOtherTabs: noop, onCloseSavedTabs: noop, onCloseAllTabs: noop, renderMyTemplates: mine,
       }));
+      for (const html of [plus, file]) {
+        const at = html.indexOf('my-templates-probe');
+        expect(at).toBeGreaterThan(html.lastIndexOf('-floorplan'));
+        expect(at).toBeLessThan(html.indexOf('-open-file"'));
+      }
       const a = entries(plus, 'new-template');
       const b = entries(file, 'file-menu-template');
       expect(a.length).toBe(DRAWING_TEMPLATES.length + 1);
