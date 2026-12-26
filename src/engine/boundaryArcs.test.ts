@@ -17,6 +17,7 @@ import { parseDwg, writeDwgR2000WithReport } from '@dwg/index';
 import { exportDocumentToPdf } from '@export/index';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../libs/laser/laserCleanup';
 import { handleCommandPoint, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 const QUARTER_BULGE = Math.tan(Math.PI / 8); // sqrt(2) - 1
 
@@ -380,9 +381,9 @@ describe('BOUNDARY with true arcs (boundary-buer-01)', () => {
     }
     doc.entities.push(...extras);
 
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const res = runBoundary(doc, { x: 100, y: 50 });
-    const elapsedMs = performance.now() - t0;
+    const elapsedMs = cpuNow() - t0;
     expect(res.docPatch).toBeDefined();
     const pl = res.docPatch!(doc).entities.at(-1) as PolylineEntity;
     expect(pl.vertices).toHaveLength(5);

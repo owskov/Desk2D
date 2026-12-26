@@ -23,6 +23,7 @@ import {
   handleCommandPoint,
   isObjectPickStep,
 } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 describe('CAD Workflow UX: Interactive Symbol Placement, Verb-First Constraints & Nesting Diagnostics', () => {
   it('PLACEBLOCK defers block registration until first stamp, populates default attributes, supports ghost/rotate/flip/scale, and guards Paper Space', () => {
@@ -747,9 +748,9 @@ describe('CAD Workflow UX: Interactive Symbol Placement, Verb-First Constraints 
         { ...makeBaseProps(doc), id: createId(), type: 'line' as const, p1: p2, p2: { x: 0, y: 0 } },
       );
     }
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const starRes = joinEntities(starLines, 1e-3, true);
-    const dt = performance.now() - t0;
+    const dt = cpuNow() - t0;
     expect(starRes.joined).toHaveLength(1000);
     expect(dt).toBeLessThan(1000);
   });
