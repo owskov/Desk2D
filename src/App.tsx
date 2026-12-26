@@ -12535,7 +12535,8 @@ export const App: React.FC = () => {
         e.preventDefault();
         if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
         // The Calibrate Scale notice stays until it is closed (pdf-import-side-01): Esc with no command running closes it.
-        if (!activeCommand) setFileNotice((shown) => (shown !== null && shown === calibrateNoticeRef.current?.notice ? null : shown));
+        const calibrateNotice = calibrateNoticeRef.current?.notice;
+        if (!activeCommand && calibrateNotice) setFileNotice((shown) => (shown === calibrateNotice ? null : shown));
         handleEscapeKey();
         return;
       }
