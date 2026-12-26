@@ -133,15 +133,16 @@ function buildMultiMaterialWorkshopDxf() {
     '0', 'LAYER', '2', 'STEEL_3MM', '70', 0, '62', 1, '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'ALU_5MM', '70', 0, '62', 5, '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'HOLES', '70', 0, '62', 3, '6', 'CONTINUOUS',
-    '0', 'LAYER', '2', 'GRABADO', '70', 0, '62', 2, '6', 'DASHED',
+    '0', 'LAYER', '2', 'SKYLT', '70', 0, '62', 2, '6', 'DASHED',
     '0', 'LAYER', '2', 'NOTES', '70', 0, '62', 7, '6', 'CONTINUOUS',
     '0', 'ENDTAB', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES',
-    // STEEL_3MM parts: ST-01 x2 (with 2 dashed GRABADO lines + 1 hole), ST-04 round disc (with label & 40x20 dim ignored)
+    // SKYLT (a sign) says neither cut nor engrave, so Nesting asks about it; GRABADO is engraving in the shared word list.
+    // STEEL_3MM parts: ST-01 x2 (with 2 dashed SKYLT lines + 1 hole), ST-04 round disc (with label & 40x20 dim ignored)
     ...closedRect(0, 0, 200, 120, 'STEEL_3MM'),
     ...circle(40, 60, 10, 'HOLES'),
-    '0', 'LINE', '8', 'GRABADO', '6', 'BYLAYER', '10', 80, '20', 10, '30', 0, '11', 80, '21', 110, '31', 0,
-    '0', 'LINE', '8', 'GRABADO', '6', 'BYLAYER', '10', 140, '20', 10, '30', 0, '11', 140, '21', 110, '31', 0,
+    '0', 'LINE', '8', 'SKYLT', '6', 'BYLAYER', '10', 80, '20', 10, '30', 0, '11', 80, '21', 110, '31', 0,
+    '0', 'LINE', '8', 'SKYLT', '6', 'BYLAYER', '10', 140, '20', 10, '30', 0, '11', 140, '21', 110, '31', 0,
     '0', 'TEXT', '8', 'NOTES', '10', 20, '20', -22, '30', 0, '40', 10, '1', 'ST-01 x2',
     ...circle(300, 60, 35, 'STEEL_3MM'),
     ...circle(300, 60, 10, 'HOLES'),
@@ -523,18 +524,18 @@ export default {
 
       await recordStep(
         'D (nesting-materialer-01)',
-        'File › Open multi-mat-workshop.dxf › 2D Nesting › Separate sheets › GRABADO marking › Export per material DXF/PDF & Apply',
-        'Multi-material question & column, suggested qty & round disc naming, live GRABADO counter & dashed linetype, unique material filenames, zero double-counting',
+        'File › Open multi-mat-workshop.dxf › 2D Nesting › Separate sheets › SKYLT marking › Export per material DXF/PDF & Apply',
+        'Multi-material question & column, suggested qty & round disc naming, live SKYLT counter & dashed linetype, unique material filenames, zero double-counting',
         async () => {
           await openFile('multi-mat-workshop.dxf', buildMultiMaterialWorkshopDxf());
           await openNesting();
 
-          // 1) Multi-material question shown once + Material column lists STEEL_3MM and ALU_5MM (not HOLES or GRABADO)
+          // 1) Multi-material question shown once + Material column lists STEEL_3MM and ALU_5MM (not HOLES or SKYLT)
           const matQ = page.getByTestId('nest-material-question');
           await matQ.waitFor({ state: 'visible', timeout: 10000 });
           const matBadges = await page.getByTestId('nest-part-material').allInnerTexts();
           assert(matBadges.includes('STEEL_3MM') && matBadges.includes('ALU_5MM'), `Material column badges: ${JSON.stringify(matBadges)}`);
-          assert(!matBadges.includes('HOLES') && !matBadges.includes('GRABADO'), `HOLES/GRABADO must not be materials: ${JSON.stringify(matBadges)}`);
+          assert(!matBadges.includes('HOLES') && !matBadges.includes('SKYLT'), `HOLES/SKYLT must not be materials: ${JSON.stringify(matBadges)}`);
           await page.getByTestId('nest-material-separate').click();
           await page.getByTestId('nest-material-bar').waitFor({ state: 'visible', timeout: 8000 });
 
@@ -548,26 +549,26 @@ export default {
           assert(JSON.stringify(names) === JSON.stringify(['ST-01', 'ST-04', 'AL-01', 'AL-02']), `Expected names [ST-01, ST-04, AL-01, AL-02], got ${JSON.stringify(names)}`);
           assert(JSON.stringify(qtys) === JSON.stringify(['2', '3', '2', '1']), `Expected suggested qtys [2,3,2,1], got ${JSON.stringify(qtys)}`);
 
-          // 4) GRABADO shows active button ("Leave out" pressed initially), counter scales live with ST-01 qty (2*2=4 -> change to 3 -> 6!)
-          const grabQ = page.locator('[data-testid="nest-layer-q"][data-layer="GRABADO"]');
+          // 4) SKYLT shows active button ("Leave out" pressed initially), counter scales live with ST-01 qty (2*2=4 -> change to 3 -> 6!)
+          const grabQ = page.locator('[data-testid="nest-layer-q"][data-layer="SKYLT"]');
           await grabQ.waitFor({ state: 'visible', timeout: 8000 });
-          assert((await grabQ.getByTestId('nest-layer-cut').getAttribute('aria-pressed')) === 'true', 'GRABADO Leave out initially shows active state');
-          assert(/lines:\s*4\b/i.test(await grabQ.innerText()), `GRABADO live count should be 4 for ST-01 qty 2: "${await grabQ.innerText()}"`);
+          assert((await grabQ.getByTestId('nest-layer-cut').getAttribute('aria-pressed')) === 'true', 'SKYLT Leave out initially shows active state');
+          assert(/lines:\s*4\b/i.test(await grabQ.innerText()), `SKYLT live count should be 4 for ST-01 qty 2: "${await grabQ.innerText()}"`);
           await page.locator('[data-testid="nest-part-qty"]').nth(0).fill('3');
           await page.locator('[data-testid="nest-part-qty"]').nth(0).press('Enter');
           await page.waitForFunction(
-            () => /lines:\s*6\b/i.test(document.querySelector('[data-testid="nest-layer-q"][data-layer="GRABADO"]')?.textContent ?? ''),
+            () => /lines:\s*6\b/i.test(document.querySelector('[data-testid="nest-layer-q"][data-layer="SKYLT"]')?.textContent ?? ''),
             null,
             { timeout: 8000 },
           );
           await grabQ.getByTestId('nest-layer-mark').click();
-          assert((await grabQ.getAttribute('data-choice')) === 'mark', 'GRABADO Keep as marking persisted');
+          assert((await grabQ.getAttribute('data-choice')) === 'mark', 'SKYLT Keep as marking persisted');
           // Answered question folds to 1 line with Change; clicking Change shows active aria-pressed state
           await grabQ.getByTestId('nest-layer-change').click();
-          assert((await grabQ.getByTestId('nest-layer-mark').getAttribute('aria-pressed')) === 'true', 'GRABADO Keep as marking shows active state');
+          assert((await grabQ.getByTestId('nest-layer-mark').getAttribute('aria-pressed')) === 'true', 'SKYLT Keep as marking shows active state');
           await grabQ.getByTestId('nest-layer-mark').click();
 
-          // 3 & 5) Export STEEL_3MM only DXF twice -> material in filename, never overwrites, ONLY STEEL_3MM + HOLES + dashed GRABADO
+          // 3 & 5) Export STEEL_3MM only DXF twice -> material in filename, never overwrites, ONLY STEEL_3MM + HOLES + dashed SKYLT
           await page.waitForFunction(() => !document.querySelector('[data-testid="nest-export-dxf-btn"]')?.hasAttribute('disabled'), null, { timeout: 15000 });
           const scopeSel = page.getByTestId('nest-export-scope');
           await scopeSel.selectOption('mat:STEEL_3MM');
@@ -586,7 +587,7 @@ export default {
           const steelParsed = parseDxfSimple(await readFile(await steelDl1.path(), 'utf8'));
           assert(!steelParsed.entities.some((e) => e.layer === 'ALU_5MM'), 'STEEL_3MM DXF must not contain ALU_5MM parts');
           assert(steelParsed.entities.filter((e) => e.layer === 'STEEL_3MM').length === 6, `STEEL_3MM must have 3+3=6 outlines, got ${steelParsed.entities.filter((e) => e.layer === 'STEEL_3MM').length}`);
-          assert(steelParsed.layers.get('GRABADO')?.linetype === 'DASHED', `GRABADO layer must stay DASHED, got ${steelParsed.layers.get('GRABADO')?.linetype}`);
+          assert(steelParsed.layers.get('SKYLT')?.linetype === 'DASHED', `SKYLT layer must stay DASHED, got ${steelParsed.layers.get('SKYLT')?.linetype}`);
 
           // Export ALU_5MM DXF -> distinct filename with ALU_5MM, ONLY ALU_5MM parts
           await scopeSel.selectOption('mat:ALU_5MM');
@@ -613,7 +614,7 @@ export default {
           await page.getByTestId('nest-apply-btn').click();
           await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
           await waitRaf(page);
-          return `STEEL_3MM=${fn1}/${fn2}, ALU_5MM=${aluFn}, GRABADO=DASHED live 4->6, PDF=${pdfDl.suggestedFilename()}`;
+          return `STEEL_3MM=${fn1}/${fn2}, ALU_5MM=${aluFn}, SKYLT=DASHED live 4->6, PDF=${pdfDl.suggestedFilename()}`;
         },
       );
 

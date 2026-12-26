@@ -1,5 +1,12 @@
 import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
+  KERF_MATCH_TOL_MM,
+  kerfMatchTolerance,
+  kerfPathGeometryMatches,
+  kerfWidthMatches,
+} from './kerfValidation';
+export { KERF_MATCH_TOL_MM, kerfMatchTolerance, kerfPathGeometryMatches, kerfWidthMatches };
+import {
   add,
   arcSweepCCW,
   angleBetweenPoints,
@@ -970,9 +977,35 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
   return out;
 }
 
-/** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
+/** Geometry-only signature of an outline (ignores id, layer, colour, nestCopy…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const {
+    id: _id,
+    layer: _l,
+    color: _c,
+    colorAci: _ca,
+    colorTrueColor: _ct,
+    linetype: _lt,
+    linetypeName: _ltn,
+    lineweight: _lw,
+    ltscale: _ls,
+    visible: _v,
+    transparency: _t,
+    cutListMeta: _m,
+    camKerf: _k,
+    camDogbone: _db,
+    nestCopy: _nc,
+    nestedOutput: _no,
+    dxfHandle: _h,
+    groupId: _g,
+    url: _u,
+    annotative: _an,
+    arrayMeta: _am,
+    sectionStyleId: _ss,
+    plotStyleName: _ps,
+    importedZ: _iz,
+    ...geom
+  } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -980,7 +1013,7 @@ export function camGeometrySignature(ent: CadEntity): string {
 }
 
 /** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
-function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
+export function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
   if (!contour.chained || contour.sourceEntityIds.length === 1) {
     const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
     if (src) return camGeometrySignature(src);
@@ -1007,6 +1040,26 @@ export interface KerfPathInfo {
 
 const kerfInfoMemo = new WeakMap<CadDocument, Map<string, KerfPathInfo>>();
 
+/** Compute the expected single kerf entity for `contourId` at `width` (including exact-fit clearance fallback). */
+function computeExpectedKerfEntity(doc: CadDocument, contourId: string, width: number): CadEntity | null {
+  if (!(width > 0)) return null;
+  const first = applyKerfCompensation(doc, [contourId], {
+    kerfWidth: width,
+    keepOriginal: true,
+    targetLayer: CAM_KERF_LAYER,
+  });
+  if (first.createdEntities.length === 1) return first.createdEntities[0];
+  if (first.collapsedIds.includes(contourId)) {
+    const retry = applyKerfCompensation(doc, [contourId], {
+      kerfWidth: width * (1 - EXACT_FIT_CLEARANCE),
+      keepOriginal: true,
+      targetLayer: CAM_KERF_LAYER,
+    });
+    if (retry.createdEntities.length === 1) return retry.createdEntities[0];
+  }
+  return null;
+}
+
 /** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
@@ -1015,24 +1068,47 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
+  const tol = kerfMatchTolerance(doc.settings.units);
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
     const k = e.camKerf;
-    const contour = analysis.contourById.get(k.sourceId);
+    let contour = analysis.contourById.get(k.sourceId);
+    if (!contour && k.sourceIds?.length) {
+      const cand = analysis.contourByEntityId.get(k.sourceIds[0]);
+      if (
+        cand &&
+        cand.sourceEntityIds.length === k.sourceIds.length &&
+        k.sourceIds.every((sid) => cand.sourceEntityIds.includes(sid))
+      ) {
+        contour = cand;
+      }
+    }
     const srcSingle = byId.get(k.sourceId);
     if (!contour && !srcSingle) continue;
-    claims.set(k.sourceId, (claims.get(k.sourceId) ?? 0) + 1);
+    const keyId = contour?.id ?? k.sourceId;
+    claims.set(keyId, (claims.get(keyId) ?? 0) + 1);
+    const hasSignatures = Boolean(k.sourceSig && k.pathSig);
+    const sourceMembersMatch =
+      !k.sourceIds?.length ||
+      (contour !== undefined &&
+        contour.sourceEntityIds.length === k.sourceIds.length &&
+        k.sourceIds.every((sid) => contour.sourceEntityIds.includes(sid)));
+    const roleMatches = contour !== undefined && (contour.depth % 2 === 0) === k.outer && sourceMembersMatch;
     const sigMatch = contour
       ? camContourSignature(doc, contour, byId) === k.sourceSig
       : srcSingle
         ? camGeometrySignature(srcSingle) === k.sourceSig
         : false;
-    const fresh =
-      sigMatch &&
-      camGeometrySignature(e) === k.pathSig &&
-      contour !== undefined &&
-      (contour.depth % 2 === 0) === k.outer;
-    out.set(k.sourceId, { kerfId: e.id, width: k.width, fresh });
+    let fresh = hasSignatures && roleMatches && sigMatch && camGeometrySignature(e) === k.pathSig;
+    if (!fresh && hasSignatures && roleMatches && contour && k.width > 0) {
+      // Signatures can differ after whole-sheet translation/rotation (nestSheetsOnlyDoc, MOVE, COPY, ROTATE)
+      // or file rounding (DXF/DWG). Verify the actual toolpath geometrically against the contour within 0.001 mm.
+      const expected = computeExpectedKerfEntity(doc, contour.id, k.width);
+      if (expected && kerfPathGeometryMatches(e, expected, tol)) {
+        fresh = true;
+      }
+    }
+    out.set(keyId, { kerfId: e.id, width: k.width, fresh });
   }
   // A copied part brought its toolpath along: neither copy can be trusted for this outline any more
   for (const [id, n] of claims) if (n > 1) out.set(id, { ...out.get(id)!, fresh: false });
@@ -1875,7 +1951,15 @@ export function applyKerfCompensation(
         createdIds.push(id);
         sourceIdsOfCreated.push(contour.id);
         for (const sid of contour.sourceEntityIds) replacedIds.add(sid);
-        created.push({ ...ent, id, layer, radius: nextR });
+        created.push({
+          ...base,
+          id,
+          layer,
+          color: contour.color,
+          type: 'circle',
+          center: { x: ent.center.x, y: ent.center.y },
+          radius: nextR,
+        });
         if (isOuter) outerCompensated++;
         else innerCompensated++;
       } else {

@@ -71,13 +71,34 @@ function countUnquotedDelimiter(line: string, delim: ',' | ';' | '\t'): number {
   return count;
 }
 
+function looksLikeWhitespaceDecimalComma(sample: string[]): boolean {
+  let sawSpaceDecComma = false;
+  for (const line of sample) {
+    if (!line.includes(',')) continue;
+    const byComma = splitRow(line, ',');
+    const commaBroken =
+      byComma.some((tok) => /^[+-]?\d+\s+[+-]?\d+/.test(tok)) ||
+      byComma.filter((tok) => parseNum(tok) !== null).length < 2;
+    if (commaBroken) {
+      const byWs = splitRow(line, 'whitespace').map((tok) => normalizeToken(tok, true));
+      if (byWs.filter((tok) => parseNum(tok) !== null).length >= 2) {
+        sawSpaceDecComma = true;
+      }
+    }
+  }
+  return sawSpaceDecComma;
+}
+
 function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' | 'whitespace' {
   const sample = sampleLines.slice(0, 12);
   const candidates: Array<',' | ';' | '\t'> = ['\t', ';', ','];
   let bestDelim: ',' | ';' | '\t' | null = null;
   let bestScore = -1;
+  const skipCommaForWsDecimal =
+    !sample.some((l) => /[;\t]/.test(l)) && looksLikeWhitespaceDecimalComma(sample);
 
   for (const delim of candidates) {
+    if (delim === ',' && skipCommaForWsDecimal) continue;
     const counts = sample.map((l) => countUnquotedDelimiter(l, delim)).filter((c) => c > 0);
     if (counts.length === 0) continue;
     // Check consistency: if semicolon or tab splits every row consistently, prefer it over decimal commas
@@ -124,7 +145,7 @@ function splitRow(line: string, delim: ',' | ';' | '\t' | 'whitespace'): string[
 
 function normalizeToken(raw: string, allowDecimalComma: boolean): string {
   const s = raw.trim().replace(/^["']|["']$/g, '');
-  if (allowDecimalComma && /^[+-]?\d+,\d+$/.test(s)) return s.replace(',', '.');
+  if (allowDecimalComma && /^[+-]?\d+,\d+(?:[eE][+-]?\d+)?$/.test(s)) return s.replace(',', '.');
   return s;
 }
 
@@ -146,25 +167,30 @@ export function parseAsciiPoints(
       warnings: [`Input exceeds safety size limit (${Math.round(MAX_ASCII_INPUT_CHARS / (1024 * 1024))} MB).`],
     };
   }
-  const rawLines = text
+  const rawLineEntries = text
     .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith('#') && !l.startsWith('//'));
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((raw, idx) => ({ raw, lineNumber: idx + 1 }))
+    .filter(({ raw }) => {
+      const trimmed = raw.trim();
+      return trimmed.length > 0 && !trimmed.startsWith('#') && !trimmed.startsWith('//');
+    });
 
-  if (rawLines.length === 0) {
+  if (rawLineEntries.length === 0) {
     return { points: [], skippedLines: 0, detectedDelimiter: ',', detectedFormat: 'xy', warnings: ['Input contains no coordinate rows.'] };
   }
-  if (rawLines.length > MAX_ASCII_POINTS + 1) {
+  if (rawLineEntries.length > MAX_ASCII_POINTS + 1) {
     return {
       points: [],
       skippedLines: 0,
       detectedDelimiter: ',',
       detectedFormat: 'xy',
-      warnings: [`Point count (${rawLines.length}) exceeds safety limit (${MAX_ASCII_POINTS} points).`],
+      warnings: [`Point count (${rawLineEntries.length}) exceeds safety limit (${MAX_ASCII_POINTS} points).`],
     };
   }
 
+  const rawLines = rawLineEntries.map((e) => e.raw);
   const delim = options.delimiter && options.delimiter !== 'auto' ? options.delimiter : detectDelimiter(rawLines);
   const allowDecComma = delim !== ',';
   const scale = options.scale && Number.isFinite(options.scale) && options.scale > 0 ? options.scale : 1;
@@ -173,14 +199,30 @@ export function parseAsciiPoints(
     splitRow(line, delim).map((tok) => normalizeToken(tok, allowDecComma)),
   );
 
-  // Detect header row automatically if first row has no valid numeric pair (and still map recognized column names when skipHeader: true!)
+  // In space-delimited files where rows normally start at column 0, a row with leading spaces and fewer
+  // tokens than expected has an empty first field (never silently shift Y,Z into X,Y).
+  if (delim === 'whitespace') {
+    const firstNonIndentedIdx = rawLines.findIndex((l) => /^\S/.test(l));
+    if (firstNonIndentedIdx >= 0) {
+      const expectedCols = tokenized[firstNonIndentedIdx].length;
+      for (let i = 0; i < rawLines.length; i++) {
+        if (/^ +/.test(rawLines[i]) && tokenized[i].length < expectedCols) {
+          tokenized[i] = ['', ...tokenized[i]];
+        }
+      }
+    }
+  }
+
+  // Detect header row automatically only when first row has non-empty text labels and zero numeric tokens
+  // (so a data row with one missing coordinate like ",20" or "\t20" is never silently swallowed as a header).
   let startIdx = 0;
   let headerHint: Exclude<AsciiPointFormat, 'auto'> | null = null;
   let headerColMap: { x: number; y: number; z?: number; id?: number; label?: number; headerLen: number } | null = null;
   if (tokenized.length > 0 && options.skipHeader !== false) {
     const first = tokenized[0];
     const numsInFirst = first.filter((c) => parseNum(c) !== null).length;
-    if (options.skipHeader === true || numsInFirst < 2) {
+    const looksLikeHeader = numsInFirst === 0 && first.some((c) => c.length > 0);
+    if (options.skipHeader === true || looksLikeHeader) {
       startIdx = 1;
       const cleaned = first.map((c) => c.toLowerCase().trim().replace(/[^a-z0-9_]+/g, ''));
       const isIdCol = (s: string) =>
@@ -262,7 +304,7 @@ export function parseAsciiPoints(
       const rn2 = parseNum(row[2]);
       if ((rn0 === null && rn1 !== null && rn2 !== null) || (rn0 !== null && rn1 !== null && rn2 !== null)) {
         warnings.push(
-          `Ambiguous headerless 4+ column survey row on line ${r + 1} (cannot distinguish PNEZD Northing/Easting from PENZD / ID,X,Y,Z without a header). Select an explicit format (PNEZD, PENZD, or ID,X,Y,Z).`,
+          `Ambiguous headerless 4+ column survey row on line ${rawLineEntries[r].lineNumber} (cannot distinguish PNEZD Northing/Easting from PENZD / ID,X,Y,Z without a header). Select an explicit format (PNEZD, PENZD, or ID,X,Y,Z).`,
         );
         return {
           points: [],
@@ -273,13 +315,19 @@ export function parseAsciiPoints(
         };
       }
     }
-    const row0 = tokenized[startIdx];
-    const n0 = parseNum(row0[0]);
-    const n1 = parseNum(row0[1]);
-    const n2 = parseNum(row0[2]);
+    const sampleRow =
+      tokenized.slice(startIdx).find((r) => {
+        const rn0 = parseNum(r[0]);
+        const rn1 = parseNum(r[1]);
+        const rn2 = parseNum(r[2]);
+        return rn1 !== null && (rn0 !== null || rn2 !== null);
+      }) ?? tokenized[startIdx];
+    const n0 = parseNum(sampleRow[0]);
+    const n1 = parseNum(sampleRow[1]);
+    const n2 = parseNum(sampleRow[2]);
     if (n0 === null && n1 !== null && n2 !== null) {
       detectedFormat = 'id-xy';
-    } else if (n0 !== null && n1 !== null && n2 !== null && row0.length >= 3) {
+    } else if (n0 !== null && n1 !== null && n2 !== null && sampleRow.length >= 3) {
       detectedFormat = 'xyz';
     } else {
       detectedFormat = 'xy';
@@ -288,13 +336,12 @@ export function parseAsciiPoints(
 
   const points: ParsedAsciiPoint[] = [];
   let skippedLines = startIdx;
+  const MAX_LINE_WARNINGS = 20;
+  let missingCoordWarnings = 0;
 
   for (let i = startIdx; i < tokenized.length; i++) {
     const cols = tokenized[i];
-    if (cols.length < 2) {
-      skippedLines++;
-      continue;
-    }
+    const lineNumber = rawLineEntries[i].lineNumber;
 
     let id: string | undefined;
     let x: number | null = null;
@@ -311,10 +358,11 @@ export function parseAsciiPoints(
         if (zn !== null) z = zn;
       }
       if (activeHeaderMap.label !== undefined && cols[activeHeaderMap.label]) {
-        label =
+        const joined =
           activeHeaderMap.label === activeHeaderMap.headerLen - 1
-            ? cols.slice(activeHeaderMap.label).join(' ')
-            : cols[activeHeaderMap.label];
+            ? cols.slice(activeHeaderMap.label).join(' ').trim()
+            : cols[activeHeaderMap.label].trim();
+        if (joined) label = joined;
       }
     } else if (detectedFormat === 'pnezd') {
       // Survey PNEZD: Point#, Northing (Y), Easting (X), Elevation (Z), Description
@@ -323,7 +371,8 @@ export function parseAsciiPoints(
       x = parseNum(cols[2]); // Easting  -> CAD X
       const zn = parseNum(cols[3]);
       if (zn !== null) z = zn;
-      if (cols[4]) label = cols.slice(4).join(' ');
+      const joined = cols.slice(4).join(' ').trim();
+      if (joined) label = joined;
     } else if (detectedFormat === 'penzd' || detectedFormat === 'id-xy' || detectedFormat === 'id-xyz' || detectedFormat === 'id-xy-label') {
       id = cols[0] || undefined;
       x = parseNum(cols[1]);
@@ -331,9 +380,11 @@ export function parseAsciiPoints(
       if (detectedFormat === 'id-xyz' || detectedFormat === 'penzd') {
         const zn = parseNum(cols[3]);
         if (zn !== null) z = zn;
-        if (cols[4]) label = cols.slice(4).join(' ');
-      } else if (cols[3]) {
-        label = cols.slice(3).join(' ');
+        const joined = cols.slice(4).join(' ').trim();
+        if (joined) label = joined;
+      } else {
+        const joined = cols.slice(3).join(' ').trim();
+        if (joined) label = joined;
       }
     } else {
       x = parseNum(cols[0]);
@@ -342,15 +393,23 @@ export function parseAsciiPoints(
         const zn = parseNum(cols[2]);
         if (zn !== null && detectedFormat === 'xyz') {
           z = zn;
-          if (cols[3]) label = cols.slice(3).join(' ');
+          const joined = cols.slice(3).join(' ').trim();
+          if (joined) label = joined;
         } else {
-          label = cols.slice(2).join(' ');
+          const joined = cols.slice(2).join(' ').trim();
+          if (joined) label = joined;
         }
       }
     }
 
     if (x === null || y === null) {
       skippedLines++;
+      const missing =
+        x === null && y === null ? 'X and Y coordinates' : x === null ? 'X coordinate' : 'Y coordinate';
+      if (missingCoordWarnings < MAX_LINE_WARNINGS) {
+        warnings.push(`Line ${lineNumber}: missing or invalid ${missing} (skipped).`);
+      }
+      missingCoordWarnings++;
       continue;
     }
 
@@ -358,7 +417,7 @@ export function parseAsciiPoints(
     const sy = y * scale;
     if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
       skippedLines++;
-      warnings.push(`Skipped non-finite scaled coordinate on line ${i + 1}.`);
+      warnings.push(`Skipped non-finite scaled coordinate on line ${lineNumber}.`);
       continue;
     }
 
@@ -370,6 +429,12 @@ export function parseAsciiPoints(
       ...(z !== undefined ? { z } : {}),
       ...(label ? { label } : {}),
     });
+  }
+
+  if (missingCoordWarnings > MAX_LINE_WARNINGS) {
+    warnings.push(
+      `... and ${missingCoordWarnings - MAX_LINE_WARNINGS} more line(s) with missing or invalid X/Y coordinates.`,
+    );
   }
 
   if (points.length === 0) {

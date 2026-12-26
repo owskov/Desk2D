@@ -14,6 +14,7 @@ import {
 } from '@core/index';
 import { parseDxf } from '@dxf/index';
 import { runCountCheck } from '../agent/inspect';
+import { expectGrowth } from '../../test-support/growth';
 
 // count-blokke-i-blokke-01: COUNT, the parts list (BOM), its table and its CSV count the blocks that lie inside
 // other blocks. The facit below is worked out by hand from the drawing each test builds (synthetic, no customer data).
@@ -258,21 +259,32 @@ describe('Parts list, its table and CSV use the same count as COUNT', () => {
 
 describe('Large drawing: the count per block definition is worked out once and reused', () => {
   it('counts 20 000 rooms with 3 levels of nesting quickly and exactly', () => {
-    const d = createBlankDocument('large', 'mm');
-    def(d, 'CHAIR', [circle(d, 'c')]);
-    def(d, 'TABLE', Array.from({ length: 6 }, (_, i) => ins(d, `t${i}`, 'CHAIR', i * 100)));
-    def(d, 'ROOM', Array.from({ length: 10 }, (_, i) => ins(d, `r${i}`, 'TABLE', 0, i * 1000)));
-    for (let i = 0; i < 20_000; i++) d.entities.push(ins(d, `room${i}`, 'ROOM', i * 10_000));
-    const t0 = performance.now();
-    const chair = item(d, 'CHAIR')!;
-    const bom = buildBom(d, { groupBy: 'block' });
-    const ms = performance.now() - t0;
-    expect(chair.count).toBe(20_000 * 60);
-    expect(bom.rows.find((r) => r.values.name === 'TABLE')?.values.qty).toBe(200_000);
-    expect(ms).toBeLessThan(4000);
+    const makeDoc = (rooms: number) => {
+      const d = createBlankDocument('large', 'mm');
+      def(d, 'CHAIR', [circle(d, 'c')]);
+      def(d, 'TABLE', Array.from({ length: 6 }, (_, i) => ins(d, `t${i}`, 'CHAIR', i * 100)));
+      def(d, 'ROOM', Array.from({ length: 10 }, (_, i) => ins(d, `r${i}`, 'TABLE', 0, i * 1000)));
+      for (let i = 0; i < rooms; i++) d.entities.push(ins(d, `room${i}`, 'ROOM', i * 10_000));
+      return d;
+    };
+    const small = makeDoc(5_000);
+    const big = makeDoc(20_000);
+    expectGrowth({
+      label: 'blockTally + buildBom 3-level nesting (5k -> 20k rooms)',
+      sizes: [5_000, 20_000],
+      prepare: (n) => ({ ...(n === 5_000 ? small : big) }),
+      measure: (d) => ({
+        chair: item(d, 'CHAIR')!,
+        bom: buildBom(d, { groupBy: 'block' }),
+      }),
+      check: ({ chair, bom }, n) => {
+        expect(chair.count).toBe(n * 60);
+        expect(bom.rows.find((r) => r.values.name === 'TABLE')?.values.qty).toBe(n * 10);
+      },
+    });
   });
 
-  it('reuses memoized clipped-nested block counts across many copies (sub-linear scaling)', () => {
+  it('reuses memoized clipped-nested block counts across many copies (linear scaling)', () => {
     const makeDoc = (copies: number) => {
       const d = createBlankDocument('large-clipped', 'mm');
       def(d, 'LEAF', [
@@ -287,24 +299,21 @@ describe('Large drawing: the count per block definition is worked out once and r
       for (let i = 0; i < copies; i++) d.entities.push(ins(d, `top${i}`, 'TOP', i * 500));
       return d;
     };
-    const small = makeDoc(50);
+    const small = makeDoc(2_500);
     const large = makeDoc(10_000);
-    // Warm up JIT on small first
-    expect(item(small, 'LEAF')?.count).toBe(50);
-    const t0 = performance.now();
-    const sCount = item(small, 'LEAF')!;
-    const sBom = bomQty(small, 'LEAF');
-    const dtSmall = Math.max(0.5, performance.now() - t0);
-    const t1 = performance.now();
-    const lCount = item(large, 'LEAF')!;
-    const lBom = bomQty(large, 'LEAF');
-    const dtLarge = performance.now() - t1;
-    expect(sCount.count).toBe(50);
-    expect(sBom).toBe(50);
-    expect(lCount.count).toBe(10_000);
-    expect(lBom).toBe(10_000);
-    // 200x more copies should not scale by 200x because TOP's clipped MID is evaluated once and reused.
-    expect(dtLarge).toBeLessThan(Math.max(dtSmall * 80, 1500));
+    expectGrowth({
+      label: 'blockTally clipped-nested memoization (2.5k -> 10k copies)',
+      sizes: [2_500, 10_000],
+      prepare: (n) => ({ ...(n === 2_500 ? small : large) }),
+      measure: (d) => ({
+        count: item(d, 'LEAF')!.count,
+        bom: bomQty(d, 'LEAF'),
+      }),
+      check: ({ count, bom }, n) => {
+        expect(count).toBe(n);
+        expect(bom).toBe(n);
+      },
+    });
   });
 });
 

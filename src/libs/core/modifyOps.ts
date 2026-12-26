@@ -75,6 +75,7 @@ import {
   PointEntity,
   PolylineEntity,
   SplineEntity,
+  WireNet,
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
@@ -1758,6 +1759,7 @@ export function cloneEntitySetWithRemap(
   entities: readonly CadEntity[],
   transform: (e: CadEntity) => CadEntity,
   preserveIds?: ReadonlySet<string>,
+  idMapOut?: Map<string, string>,
 ): CadEntity[] {
   const idMap = new Map<string, string>();
   const groupMap = new Map<string, string>();
@@ -1767,6 +1769,7 @@ export function cloneEntitySetWithRemap(
     const copy = transform(orig);
     const newId = preserveIds?.has(orig.id) ? orig.id : createId();
     idMap.set(orig.id, newId);
+    idMapOut?.set(orig.id, newId);
     copy.id = newId;
     if ('dxfHandle' in copy) delete (copy as { dxfHandle?: string }).dxfHandle;
     if (copy.groupId) {
@@ -1826,11 +1829,79 @@ export function cloneEntitySetWithRemap(
         associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
-    if ((e.type === 'arc' || e.type === 'line') && e.filletMemory) {
-      return remapFilletMemoryIds(e, idMap);
+    let next = e;
+    if (next.camKerf) {
+      const k = next.camKerf;
+      if (k.sourceIds?.length) {
+        const mapped = k.sourceIds.map((sid) => idMap.get(sid)).filter((id): id is string => Boolean(id));
+        if (mapped.length === k.sourceIds.length) {
+          const sorted = [...mapped].sort();
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: sorted.length === 1 ? sorted[0] : `chain:${sorted[0]}`,
+              sourceIds: mapped,
+            },
+          };
+        }
+      } else {
+        const mapped = idMap.get(k.sourceId);
+        if (mapped) {
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: mapped,
+            },
+          };
+        }
+      }
     }
-    return e;
+    if ((next.type === 'arc' || next.type === 'line') && next.filletMemory) {
+      next = remapFilletMemoryIds(next, idMap);
+    }
+    return next;
   });
+}
+
+/**
+ * Remap electrical/piping wire nets whose wire polyline and both connected symbols are inside `idMap`.
+ * Nets pointing outside the copied selection are omitted; an unselected label is cleared instead of
+ * referencing the original text entity. Runs in O(wireNets.length).
+ */
+export function remapWireNetsForCopy(
+  wireNets: readonly WireNet[] | undefined,
+  idMap: ReadonlyMap<string, string>,
+): WireNet[] {
+  if (!wireNets?.length || idMap.size === 0) return [];
+  const out: WireNet[] = [];
+  for (const net of wireNets) {
+    const entityId = idMap.get(net.entityId);
+    const fromInsertId = idMap.get(net.from.insertId);
+    const toInsertId = idMap.get(net.to.insertId);
+    if (!entityId || !fromInsertId || !toInsertId) continue;
+    const labelEntityId = net.labelEntityId ? idMap.get(net.labelEntityId) : undefined;
+    out.push({
+      ...net,
+      id: createId(),
+      entityId,
+      from: { ...net.from, insertId: fromInsertId },
+      to: { ...net.to, insertId: toInsertId },
+      labelEntityId,
+    });
+  }
+  return out;
+}
+
+/** Per-item copy metadata emitted by array generators so callers can remap constraints and wire nets per copy. */
+export interface ArrayCopyItem {
+  copies: CadEntity[];
+  idMap: Map<string, string>;
+  dx: number;
+  dy: number;
+  rotationCenter?: Point2D;
+  rotationRad?: number;
 }
 
 /**
@@ -1844,6 +1915,7 @@ export function createRectangularArray(
   rowSpacing: number,
   colSpacing: number,
   angleRad = 0,
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const rCount = Math.max(1, Math.min(100, Math.round(rows)));
@@ -1858,7 +1930,10 @@ export function createRectangularArray(
       const ly = r * rowSpacing;
       const dx = turned ? lx * cs - ly * sn : lx;
       const dy = turned ? lx * sn + ly * cs : ly;
-      out.push(...cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy)));
+      const idMap = onItem ? new Map<string, string>() : undefined;
+      const copies = cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy), undefined, idMap);
+      if (onItem && idMap) onItem({ copies, idMap, dx, dy });
+      out.push(...copies);
     }
   }
   return out;
@@ -1872,6 +1947,7 @@ export function createPolarArray(
   fillAngleDeg = 360,
   rotateItems = true,
   doc?: CadDocument,
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const n = Math.max(2, Math.min(360, Math.round(count)));
@@ -1887,14 +1963,26 @@ export function createPolarArray(
     const targetGroupRef = !rotateItems ? rotatePointSafe(groupRef, center, angRad) : groupRef;
     const dx = targetGroupRef.x - groupRef.x;
     const dy = targetGroupRef.y - groupRef.y;
-    out.push(
-      ...cloneEntitySetWithRemap(entities, (e) => {
+    const idMap = onItem ? new Map<string, string>() : undefined;
+    const copies = cloneEntitySetWithRemap(
+      entities,
+      (e) => {
         if (rotateItems) {
           return rotateEntity(e, center, angRad);
         }
         return translateEntity(e, dx, dy);
-      }),
+      },
+      undefined,
+      idMap,
     );
+    if (onItem && idMap) {
+      onItem(
+        rotateItems
+          ? { copies, idMap, dx: 0, dy: 0, rotationCenter: center, rotationRad: angRad }
+          : { copies, idMap, dx, dy },
+      );
+    }
+    out.push(...copies);
   }
   return out;
 }
@@ -2784,6 +2872,7 @@ export function createPathArray(
   value: number,
   alignToPath = true,
   options: PathArrayOptions = {},
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   if (entities.length === 0) return [];
   const prims = entityToPrimitives(pathEntity, doc);
@@ -2824,15 +2913,24 @@ export function createPathArray(
   for (const s of places) {
     const dx = s.point.x - anchorAt.x;
     const dy = s.point.y - anchorAt.y;
-    out.push(
-      ...cloneEntitySetWithRemap(entities, (e) => {
+    const rotRad = turn ? s.tangentAngle - anchor.tangentAngle : 0;
+    const idMap = onItem ? new Map<string, string>() : undefined;
+    const copies = cloneEntitySetWithRemap(
+      entities,
+      (e) => {
         let copy = translateEntity(e, dx, dy);
         if (turn) {
-          copy = rotateEntity(copy, s.point, s.tangentAngle - anchor.tangentAngle);
+          copy = rotateEntity(copy, s.point, rotRad);
         }
         return copy;
-      }),
+      },
+      undefined,
+      idMap,
     );
+    if (onItem && idMap) {
+      onItem(turn ? { copies, idMap, dx, dy, rotationCenter: s.point, rotationRad: rotRad } : { copies, idMap, dx, dy });
+    }
+    out.push(...copies);
   }
   return out;
 }

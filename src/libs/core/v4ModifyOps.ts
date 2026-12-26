@@ -86,6 +86,8 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { tokenizeCadName } from './cutLayerNames';
+import { layerWordsOf } from './layerNameWords';
 import {
   filletMemoryLockedSplit,
   isArcTangentToCornerLines,
@@ -958,12 +960,27 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+const NON_PART_LAYER_NAMES_RE =
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+
+/** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
+const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
+  (['dimension', 'text', 'centerline', 'construction'] as const).flatMap((role) => layerWordsOf(role)),
+);
+
 /**
  * Layers that never hold parts (title blocks, construction / centre lines, annotations…), shared by Geometry
- * Doctor and CNC / CAM. Deliberately NOT FRAME / STOCK / SHEET / BORDER: woodworkers draw real parts on those.
+ * Doctor, 2D Nesting and CNC / CAM: the names above, or a whole name that is one dimension, text, centre-line or
+ * construction word of the shared list in any app language (laser-lagnavne-01). Deliberately NOT FRAME / STOCK /
+ * SHEET / BORDER: woodworkers draw real parts on those.
  */
-export const NON_PART_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+export const NON_PART_LAYER_RE: { test(name: string): boolean } = {
+  test: (name) => {
+    if (NON_PART_LAYER_NAMES_RE.test(name)) return true;
+    const tokens = tokenizeCadName(name);
+    return tokens.length === 1 && NON_PART_LAYER_WORDS.has(tokens[0]);
+  },
+};
 
 /** Why loose-line loops were left unjoined (another line touches or crosses them: a shared edge between parts, or a divider). */
 export function GEOMETRY_DOCTOR_BRANCH_NOTE(n: number): string {
@@ -1535,7 +1552,8 @@ export function updateAssociativeArray(
   );
   const resetRefs = (gen: readonly CadEntity[]) => {
     genGroups = new Set(gen.flatMap((e) => (e.groupId ? [e.groupId] : [])));
-    refs = new Set([...gen.map((e) => e.id), ...genGroups]);
+    const genOpeningIds = gen.flatMap((e) => (e.type === 'mline' && e.openings ? e.openings.map((o) => o.id) : []));
+    refs = new Set([...gen.map((e) => e.id), ...genGroups, ...genOpeningIds]);
     refMap = new Map();
     refBack = new Map();
   };
@@ -1740,6 +1758,13 @@ export function updateAssociativeArray(
   const rename = (s: string) => keptIds.get(s) ?? s;
   const copies = fresh.map((e): CadEntity => {
     const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
+    if (c.type === 'mline' && (c.openings?.length || c.joints?.length)) {
+      return {
+        ...c,
+        ...(c.openings?.length ? { openings: c.openings.map((o) => ({ ...o, insertId: rename(o.insertId) })) } : {}),
+        ...(c.joints?.length ? { joints: c.joints.map((j) => ({ ...j, host: rename(j.host), branch: rename(j.branch) })) } : {}),
+      };
+    }
     if (c.type === 'dimension') {
       const r = (ref: typeof c.assocRef1) => (ref ? { ...ref, entityId: rename(ref.entityId) } : ref);
       return { ...c, assocRef1: r(c.assocRef1), assocRef2: r(c.assocRef2), assocRef3: r(c.assocRef3) };
@@ -1783,11 +1808,18 @@ export function updateAssociativeArray(
   };
   const constraints = removed.size && doc.constraints?.length
     ? doc.constraints.filter((c) => {
-        const gone = c.entityIds.some((id) => removed.has(id));
+        const gone = c.entityIds.some((id) => removed.has(id)) || (c.dimensionId !== undefined && removed.has(c.dimensionId));
         if (gone) detached.constraints++;
         return !gone;
       })
     : doc.constraints;
+  const wireNets = removed.size && doc.wireNets?.length
+    ? doc.wireNets.flatMap((n) => {
+        if (removed.has(n.entityId) || removed.has(n.from.insertId) || removed.has(n.to.insertId)) return [];
+        if (n.labelEntityId && removed.has(n.labelEntityId)) return [{ ...n, labelEntityId: undefined }];
+        return [n];
+      })
+    : doc.wireNets;
   const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
   // Paper-space (layout) dimensions can point at model objects too — same rule there.
   const layouts = removed.size
@@ -1830,6 +1862,7 @@ export function updateAssociativeArray(
       entities: ordered,
       ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}),
       ...(constraints !== doc.constraints && detached.constraints ? { constraints } : {}),
+      ...(wireNets !== doc.wireNets ? { wireNets } : {}),
     },
     itemCount: created.length,
     ...(detached.dimensions || detached.hatches || detached.constraints ? { detached } : {}),
