@@ -1544,20 +1544,20 @@ const StylesPanel: React.FC<{
   };
 
   // Dim Style state
-  const [dsBase, setDsBase] = usePanelState<DimStyle>(doc.dimStyle);
+  const [dsBase, setDsBase, followDsBase] = usePanelState<DimStyle>(doc.dimStyle);
   const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = usePanelState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow] = usePanelState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec] = usePanelState(doc.dimStyle.precision);
-  const [dsSep, setDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
-  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsSuffix, setDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
-  const [dsScale, setDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
-  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
-  const [dsTextMove, setDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
+  const [dsTextH, setDsTextH, followDsTextH] = usePanelState(doc.dimStyle.textHeight);
+  const [dsArrow, setDsArrow, followDsArrow] = usePanelState(doc.dimStyle.arrowSize);
+  const [dsPrec, setDsPrec, followDsPrec] = usePanelState(doc.dimStyle.precision);
+  const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
+  const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
+  const [dsSuffix, setDsSuffix, followDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
+  const [dsScale, setDsScale, followDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
+  const [dsTolMode, setDsTolMode, followDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp, followDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo, followDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt, followDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove, followDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsBase(ds);
@@ -1575,6 +1575,34 @@ const StylesPanel: React.FC<{
     setDsAlt(Boolean(ds.altUnits));
     setDsTextMove(ds.textMove ?? 0);
   };
+
+  // mtext-lagfarve-01: the style shown here changed outside the panel (the PDF dialog's "Set drawing dimension scale",
+  // DIMSCALE, Undo). Every field the user has not changed shows the drawing's new value at once. Following is no edit
+  // of the panel's own, so it is no undo step of the panel either.
+  const sameStyleName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const storedDim = sameStyleName(doc.dimStyle.name, dsBase.name)
+    ? doc.dimStyle
+    : (doc.dimStyles ?? []).find((s) => sameStyleName(s.name, dsBase.name));
+  useEffect(() => {
+    if (!storedDim || storedDim === dsBase) return;
+    const follow = <T,>(shown: T, was: T, now: T, set: (v: T) => void) => {
+      if (Object.is(shown, was) && !Object.is(was, now)) set(now);
+    };
+    follow(dsTextH, dsBase.textHeight, storedDim.textHeight, followDsTextH);
+    follow(dsArrow, dsBase.arrowSize, storedDim.arrowSize, followDsArrow);
+    follow(dsPrec, dsBase.precision, storedDim.precision, followDsPrec);
+    follow(dsSep, dsBase.decimalSeparator ?? '.', storedDim.decimalSeparator ?? '.', followDsSep);
+    follow(dsTick, dsBase.tickStyle, storedDim.tickStyle, followDsTick);
+    follow(dsSuffix, dsBase.unitSuffix ?? '', storedDim.unitSuffix ?? '', followDsSuffix);
+    follow(dsScale, dsBase.scale ?? 1, storedDim.scale ?? 1, followDsScale);
+    follow(dsTolMode, dsBase.toleranceMode ?? 'none', storedDim.toleranceMode ?? 'none', followDsTolMode);
+    follow(dsTolUp, dsBase.toleranceUpper ?? 0.05, storedDim.toleranceUpper ?? 0.05, followDsTolUp);
+    follow(dsTolLo, dsBase.toleranceLower ?? 0.05, storedDim.toleranceLower ?? 0.05, followDsTolLo);
+    follow(dsAlt, Boolean(dsBase.altUnits), Boolean(storedDim.altUnits), followDsAlt);
+    follow(dsTextMove, dsBase.textMove ?? 0, storedDim.textMove ?? 0, followDsTextMove);
+    followDsBase(storedDim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedDim]);
 
   const editableLayer = (name: string) => {
     const l = doc.layers.find((x) => x.name === name);

@@ -43,8 +43,8 @@ export function compareCutDepthToSheet(
   if (!Number.isFinite(cutDepth) || cutDepth <= 0) {
     return { status: 'shallower', diff: round3(sheetThickness), excessive: false, throughDepth };
   }
-  const tol = gcodeUnit === 'in' ? 0.0005 : 0.005;
-  const delta = cutDepth - sheetThickness;
+  const tol = 1e-10;
+  const delta = round3(cutDepth) - sheetThickness;
   if (Math.abs(delta) <= tol) {
     return { status: 'equal', diff: 0, excessive: false, throughDepth };
   }
@@ -69,4 +69,9 @@ export function initialSheetThicknessForCam(
   const mm = sheetThicknessMm(doc, scopeIds.length > 0 ? new Set(scopeIds) : null);
   if (mm === null || !Number.isFinite(mm) || mm <= 0) return null;
   return round3(gcodeUnit === 'in' ? mm / 25.4 : mm);
+}
+
+/** Compare the final emitted Z (three decimals) with known material thickness. */
+export function reachesBottom(depth: number, stock: number | null): boolean {
+  return stock !== null && stock > 0 && Math.round(depth * 1000) >= stock * 1000 - 1e-8;
 }

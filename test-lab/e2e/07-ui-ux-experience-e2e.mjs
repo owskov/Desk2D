@@ -1424,6 +1424,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           'A failed Import PDF should be offered as the file that failed to open');
         await closeFeedback(page);
         await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        // Page and scale are asked first (pdf-import-side-01).
+        await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-ok').click();
         await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });

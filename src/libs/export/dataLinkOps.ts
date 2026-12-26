@@ -1,5 +1,6 @@
 import { CadDocument, createId, makeBaseProps, TableEntity } from '@core/index';
 import { inflateRawSync } from './pdfUnicodeAndImages';
+import { detectCsvDelimiter } from '@core/csvDelimiter';
 
 /**
  * GAP-11: Pure TypeScript CSV / TSV / Excel (`.xlsx` OOXML ZIP) Data Link importer & updater.
@@ -611,7 +612,7 @@ export function parseDelimitedTable(text: string, formatHint?: 'csv' | 'tsv'): P
   const delim =
     formatHint === 'tsv' || (formatHint !== 'csv' && firstLine.includes('\t') && !firstLine.includes(','))
       ? '\t'
-      : firstLine.includes(';') && !firstLine.includes(',')
+      : (firstLine.includes(';') && !firstLine.includes(',')) || detectCsvDelimiter(clean) === ';'
         ? ';'
         : ',';
 

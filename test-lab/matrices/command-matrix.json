@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "1de10ebfc84a3d060e449249de2988b265d0e02bf4d678ff8eba3ca29cf265b0",
+    "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
     "featureRegistry.ts": "8c807a77ab260a5bf88401eab80a7742c15ef78998832e246da2ae8ca0175e70"
   },
   "cleanGroups": [
@@ -161,7 +161,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T19:23:29.400Z",
+  "generatedAt": "2026-12-26T20:22:29.896Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -7930,7 +7930,7 @@
         "CAL2P",
         "POWERSCALE"
       ],
-      "label": "PowerScale",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -8120,6 +8120,7 @@
     {
       "canonicalName": "FINGERBOX",
       "aliases": [
+        "BOX",
         "BOXGEN",
         "LASERBOX"
       ],

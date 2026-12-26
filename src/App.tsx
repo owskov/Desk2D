@@ -37,6 +37,8 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
+import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
+import { inspectPdfForImport } from './libs/export/pdfImporter';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -492,8 +494,6 @@ import {
   isCommandTextStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
-  handleCommandInput,
-  handleCommandPoint,
   invalidateLengthenState,
   commandEscapeSummary,
   escapeFirstPick,
@@ -505,6 +505,8 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
+import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
@@ -526,6 +528,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import {
   nestSheetsStaleKerf,
   refreshStaleKerfToolpaths,
@@ -3331,7 +3334,7 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
-      if (dlg === 'mtext' && doc.activeSpace !== 'model') {
+      if (dlg === 'mtext' && doc.activeSpace !== 'model' && !doc.layouts?.some((l) => l.id === doc.activeSpace)) {
         rejectModelCommandInPaperSpaceRef.current?.('MTEXT');
         return;
       }
@@ -3391,7 +3394,7 @@ export const App: React.FC = () => {
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
+    [currentTab.beditSession, appendLogs, doc.activeSpace, doc.layouts, openScriptConsole, openToolPanel, openLayersPanel],
   );
   /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
   const endUxPick = useCallback(
@@ -5673,7 +5676,7 @@ export const App: React.FC = () => {
   // drawing" is used for that one export, so the next file asks again (nest-eksport-rest User Test R1 B4).
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
-  const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  const nestSheetsNotice = useRef<{ notice: string; tabId: string; replaced?: boolean } | null>(null);
   // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
   const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
@@ -6277,6 +6280,10 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([ent.id]));
           recordUsageFileOpen('image');
           appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
+          // K1: a picture has no size of its own; one click to Calibrate Scale gives it its true size.
+          const notice = trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+          calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [ent.id] };
+          setFileNotice(notice);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6285,7 +6292,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
+    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture, uiLang],
   );
 
   const handleExportSvg = useCallback(
@@ -6397,7 +6404,7 @@ export const App: React.FC = () => {
     tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
   } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -6410,7 +6417,7 @@ export const App: React.FC = () => {
       }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea });
+        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea, sheetName });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
@@ -6443,8 +6450,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update, sheetName), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -7193,6 +7200,9 @@ export const App: React.FC = () => {
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
   const { askSvgSize, svgDialog } = useSvgImportDialog();
+  const { askPdfImport, pdfDialog } = usePdfImportDialog();
+  /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
+  const calibrateNoticeRef = useRef<{ notice: string; tabId: string; ids: string[] | null } | null>(null);
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -7296,10 +7306,12 @@ export const App: React.FC = () => {
     }
   }, [fileNotice, tabs, dropPendingDownload]);
   useEffect(() => {
-    // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
+    // The one-click "Export sheets only" after NEST, the out-of-date kerf notice with its one-click fix, and
+    // Calibrate Scale after a PDF import or an underlay (pdf-import-side-01) stay until OK, Esc, another notice
+    // or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
       fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current &&
-      fileNotice !== staleKerfNotice.current?.notice) {
+      fileNotice !== staleKerfNotice.current?.notice && fileNotice !== calibrateNoticeRef.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -7585,29 +7597,67 @@ export const App: React.FC = () => {
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
+  const pdfTargetUnits = doc.settings.units;
   const handleImportPdfFile = useCallback(
     async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
-        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
-        const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        // pdf-import-side-01: which page and which drawing scale, before anything is drawn. Like Open of an SVG, the
+        // new tab gets the units of the drawing the user is in, with true sizes.
+        let info;
+        try {
+          info = await inspectPdfForImport(bytes);
+        } catch (err) {
+          if (/password|encrypted/i.test((err as Error).message)) {
+            setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+          }
+          throw err;
+        }
+        const first = await readPdfPages(bytes, [1]);
         if (getAppUpdateState().status === 'installing') return true;
+        const targetUnits = pdfTargetUnits;
+        const choice = await askPdfImport({ name: file.name, bytes, info, first, targetUnits });
+        if (!choice) {
+          appendLogs([`PDFIMPORT: "${file.name}" was not imported (cancelled).`]);
+          return true;
+        }
+        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
+        const res = await importPdfToCadDocument(bytes, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
+        if (getAppUpdateState().status === 'installing') return true;
+        const scaleText = formatScale(res.scaleFactor);
+        const pageText = res.pagesImported.length === 1 ? `page ${res.pagesImported[0]} of ${res.pageCount}` : `${res.pagesImported.length} pages side by side`;
+        if (res.vectorCount + res.textCount === 0) {
+          appendLogs([`PDFIMPORT: Nothing to import from "${file.name}" (the chosen pages have no lines or text).`]);
+          setFileNotice(trFmt('{file}: the chosen page has no lines or text to import.', { file: file.name }, uiLang));
+          return true;
+        }
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        const tab = makeFreshTab(res.doc, file.name, openedSource, origin, openedHash);
         setTabs((prev) => {
-          const next = placeImportedTab(prev, makeFreshTab(res.doc, file.name, openedSource, origin, openedHash));
+          const next = placeImportedTab(prev, tab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
         appendLogs([
-          `PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          `PDFIMPORT: Imported "${file.name}" (${res.pagesImported.length} ${res.pagesImported.length === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          `PDFIMPORT: Used ${pageText} at ${scaleText} (${targetUnits}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.`,
           ...(res.joinedTexts.pieces > 0
             ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
             : []),
         ]);
+        const localScale = formatScale(res.scaleFactor, trUi('en-US', uiLang));
+        const notice = res.pagesImported.length === 1
+          ? trFmt('Imported page {page} of {file} at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { page: res.pagesImported[0], file: file.name, scale: localScale }, uiLang)
+          : trFmt('Imported {count} pages of {file} side by side at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { count: res.pagesImported.length, file: file.name, scale: localScale }, uiLang);
+        calibrateNoticeRef.current = { notice, tabId: tab.tabId, ids: null };
+        setFileNotice(notice);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -7615,7 +7665,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, clearAllCommands, placeImportedTab],
+    [appendLogs, clearAllCommands, placeImportedTab, askPdfImport, pdfTargetUnits, uiLang],
   );
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
@@ -7697,18 +7747,31 @@ export const App: React.FC = () => {
           });
           attachedId = res.entity.id;
           return res.doc;
-        }, true);
-        if (attachedId) setSelectedIds(new Set([attachedId]));
+        }, true, {
+          // The patch runs when React applies the change, so the new underlay's id is known only here.
+          onOutcome: (applied) => {
+            if (!applied || !attachedId) return;
+            setSelectedIds(new Set([attachedId]));
+            // K1 (finde-ux-20261224-2242): say where the calibration is, with one click to it (pdf-import-side-01).
+            const notice = trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
+            calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [attachedId] };
+            setFileNotice(notice);
+          },
+        });
         recordUsageFileOpen('pdf');
         appendLogs([
           `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
+          'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
         ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
+        if (/password|encrypted/i.test((err as Error).message)) {
+          setFileNotice(trFmt('{file} is protected with a password, so Desk2D cannot read it. Save a copy without the password in a PDF reader, then import that copy.', { file: file.name }, uiLang));
+        }
       }
     },
-    [appendLogs, commitDocChange],
+    [appendLogs, commitDocChange, uiLang],
   );
 
   const handleSelectLanguage = useCallback(
@@ -8422,6 +8485,7 @@ export const App: React.FC = () => {
       if (ids.length === 0) return undefined;
       return {
         label: trUi('Move to current layer', uiLang),
+        labelForLang: (lang) => trUi('Move to current layer', lang),
         tone: 'primary',
         testId: 'outcome-dim-layer-move-btn',
         onClick: () => {
@@ -8809,6 +8873,7 @@ export const App: React.FC = () => {
         handleZoomFactor(res.zoomAction.factor);
       }
       if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
+      if (res.downloadFile) void downloadBlobWithUsage(new Blob([res.downloadFile.text], { type: res.downloadFile.mime }), res.downloadFile.name, 'csv');
       if (res.exportAction === 'new') handleNewBlankDrawing();
       // Typed DXFOUT/DWGOUT/SVGOUT ask like the Ribbon after NEST (nest-eksport-rest User Test R1 B1).
       else if (res.exportAction === 'dwg') void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets), 'DWGOUT');
@@ -9371,7 +9436,7 @@ export const App: React.FC = () => {
         appendLogs(['> AICHAT', 'Opened AI Chat.']);
         return;
       }
-      if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+      if (doc.activeSpace !== 'model' && !paperSpaceSafe && !runsOnSheet(doc, resolved) && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
         rejectModelCommandInPaperSpace(resolved, { logCmdHeader: true });
         return;
       }
@@ -9462,11 +9527,11 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      let res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {
-        res = handleCommandInput(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+        res = handleCommandInputInSpace(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
       }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
@@ -9679,7 +9744,7 @@ export const App: React.FC = () => {
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-        const res = handleCommandInput(
+        const res = handleCommandInputInSpace(
           activeCommand,
           rawInput,
           doc,
@@ -9892,7 +9957,7 @@ export const App: React.FC = () => {
       const dryRun = (m: TypedCommaMode) => {
         try {
           const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-          const run = withTypedCommaMode(m, () => handleCommandInput(
+          const run = withTypedCommaMode(m, () => handleCommandInputInSpace(
             activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
           ));
           return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
@@ -10051,17 +10116,19 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'mtext-point') {
-          if (doc.activeSpace !== 'model') {
+          // On a sheet the point is in paper mm (no UCS), and the text is 3.5 mm high unless the dialog said otherwise.
+          const onSheet = doc.activeSpace !== 'model';
+          if (onSheet && !activePaperLayout(doc)) {
             setActiveCommand(null);
             rejectModelCommandInPaperSpace('MTEXT');
             return;
           }
-          const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
+          const mtextAt = onSheet ? worldPt : dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
             px: Number(mtextAt.x.toFixed(3)),
             py: Number(mtextAt.y.toFixed(3)),
-            height: prev?.height ?? (doc.settings.textHeight || 12),
+            height: prev?.height ?? (onSheet ? PAPER_TEXT_HEIGHT_MM : (doc.settings.textHeight || 12)),
             width: prev?.width ?? 180,
             rot: prev?.rot ?? 0,
           }));
@@ -10107,11 +10174,11 @@ export const App: React.FC = () => {
       placeFieldDraftRef.current = null;
       if (draft && activeCommand.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES) {
         const typed = applyPlaceBlockFieldValues(activeCommand, draft);
-        applyActionResult(typed);
-        if (typed.nextState) applyActionResult(handleCommandPoint(typed.nextState, worldPt, doc, pickTol, pointMeta));
+        applyActionResult(resultInSpace(doc, 'PLACEBLOCK', typed));
+        if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
-      const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
+      const res = handleCommandPointInSpace(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
@@ -10124,10 +10191,10 @@ export const App: React.FC = () => {
     (values: Record<string, string>, stopAsking: boolean) => {
       placeFieldDraftRef.current = null;
       if (!activeCommand || activeCommand.name !== 'PLACEBLOCK') return;
-      applyActionResult(applyPlaceBlockFieldValues(activeCommand, values, stopAsking));
+      applyActionResult(resultInSpace(doc, 'PLACEBLOCK', applyPlaceBlockFieldValues(activeCommand, values, stopAsking)));
       if (stopAsking) writeAskEachCopy(false);
     },
-    [activeCommand, applyActionResult],
+    [activeCommand, applyActionResult, doc],
   );
   const handlePlaceFieldDraft = useCallback((values: Record<string, string> | null) => {
     placeFieldDraftRef.current = values;
@@ -10237,7 +10304,7 @@ export const App: React.FC = () => {
         // Match LINE & AutoCAD ergonomics: Esc finishes an in-progress polyline keeping all drawn segments
         // instead of silently discarding work (Ctrl+Z can still undo the created polyline cleanly).
         pendingWorkflowDoneRef.current = null;
-        const finished = handleCommandInput(activeCommand, '', doc, null, 0);
+        const finished = handleCommandInputInSpace(activeCommand, '', doc, null, 0);
         applyActionResult(finished);
         setSelectedIds(new Set());
       } else {
@@ -10296,8 +10363,11 @@ export const App: React.FC = () => {
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
     if (doc.activeSpace !== 'model') {
-      // No silent dead end: objects on a layout sheet are not erased here yet.
-      appendLogs(['ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.']);
+      // The Delete key on objects of a layout sheet erases them from that sheet only (locked layers stay; Ctrl+Z undoes).
+      if (runsOnSheet(doc, 'ERASE')) {
+        appendLogs(['> ERASE']);
+        applyActionResult(startCommandInSpace('ERASE', doc, selectedIds));
+      }
       return;
     }
     if (doc.activeTraceId) {
@@ -10326,7 +10396,7 @@ export const App: React.FC = () => {
       ...(split.locked.length > 0 ? [lockedSkippedLine('ERASE', split.locked.length)] : []),
       `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
     ]);
-  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal]);
+  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal, applyActionResult]);
 
   const handleUpdateConstraint = useCallback(
     (
@@ -12678,6 +12748,9 @@ export const App: React.FC = () => {
         }
         e.preventDefault();
         if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
+        // The Calibrate Scale notice stays until it is closed (pdf-import-side-01): Esc with no command running closes it.
+        const calibrateNotice = calibrateNoticeRef.current?.notice;
+        if (!activeCommand && calibrateNotice) setFileNotice((shown) => (shown === calibrateNotice ? null : shown));
         handleEscapeKey();
         return;
       }
@@ -13257,6 +13330,7 @@ export const App: React.FC = () => {
     >
       {dxfDialog}
       {svgDialog}
+      {pdfDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
@@ -14082,6 +14156,16 @@ export const App: React.FC = () => {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
+            // papirrum-skriv trin 3: a grip of a sheet object moves that object on the sheet only (paper mm).
+            if (doc.activeSpace !== 'model') {
+              if (!activePaperLayout(doc)) return;
+              commitDocChange(sheetGripMove(doc.activeSpace, gripEntityId, gripHandleId, newPos), true, {
+                onOutcome: (applied, rejected) => {
+                  if (applied && !rejected) appendLogs([trBi('Grip edit applied.', 'Grebsændring udført.', uiLang)]);
+                },
+              });
+              return;
+            }
             // A sketch dimension's end grip drags the line end / polyline corner it measures (one object for the user).
             const viaSketchDim = sketchDimensionGripTarget(doc, gripEntityId, gripHandleId);
             const entityId = viaSketchDim?.entityId ?? gripEntityId;
@@ -14843,6 +14927,14 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === nestSheetsNotice.current?.notice && nestSheetsNotice.current.tabId === currentTab.tabId && nestSheetsNotice.current.replaced && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="file-notice-nest-undo"
+                        onClick={() => {
+                          nestSheetsNotice.current = null;
+                          setFileNotice(null);
+                          handleUndo();
+                        }}>{trUi('Undo', uiLang, 'nestPrior')}</button>
+                    )}
                     {fileNotice === staleKerfNotice.current?.notice && staleKerfNotice.current.tabId === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-refresh-kerf"
                         onClick={() => {
@@ -14868,6 +14960,20 @@ export const App: React.FC = () => {
                           commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
+                    {fileNotice === calibrateNoticeRef.current?.notice && calibrateNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-calibrate"
+                        onClick={() => {
+                          const shown = calibrateNoticeRef.current;
+                          calibrateNoticeRef.current = null;
+                          setFileNotice(null);
+                          if (!shown) return;
+                          // Calibrate what was imported or attached: the whole imported drawing, or the one underlay.
+                          const live = new Set(doc.entities.map((e) => e.id));
+                          const ids = shown.ids ? shown.ids.filter((id) => live.has(id)) : [...live];
+                          setSelectedIds(new Set(ids));
+                          runCommandByName('CALIBRATE', false, new Set(ids));
+                        }}>{trUi('Calibrate Scale…', uiLang)}</button>
                     )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
@@ -15038,7 +15144,7 @@ export const App: React.FC = () => {
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
           // Never silently switch to Model Space when "Insert a Copy" is clicked from a layout sheet.
-          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
+          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
             rejectModelCommandInPaperSpace('INSERT');
             return;
           }
@@ -15098,6 +15204,7 @@ export const App: React.FC = () => {
         exportDoc={exportableDoc}
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
+        lastHatchId={activeCommand?.name === 'HATCH' ? activeCommand.lastHatchId ?? null : null}
         lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
         activeTabFileName={activeTabFileName}
         failedOpenFile={failedOpenFile}
@@ -15256,10 +15363,13 @@ export const App: React.FC = () => {
           finishCreateBlock();
         }}
         onInsertBlock={(name, pos, scaleX, scaleY, rotDeg, fieldValues) => {
-          if (doc.activeSpace !== 'model') {
+          // papirrum-skriv: on a sheet the block goes on that sheet, in paper mm; the model is not changed.
+          const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
+          if (doc.activeSpace !== 'model' && !sheet) {
             appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
             return;
           }
+          const target = sheet ?? doc;
           if (
             currentTab.beditSession &&
             blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
@@ -15272,17 +15382,18 @@ export const App: React.FC = () => {
           const blockDef = doc.blocks[name];
           const attributes = fieldValues ? newCopyValues(blockDef, fieldValues) : attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
-            ...makeBaseProps(doc),
+            ...makeBaseProps(target),
             type: 'insert',
             blockName: name,
-            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
-            position: dialogPointToWorld(pos, doc.ucs),
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01); a sheet's is the paper.
+            position: dialogPointToWorld(pos, target.ucs),
             scaleX,
             scaleY,
-            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
+            rotation: dialogRotationToWorld(rotDeg, target.ucs),
             ...(attributes ? { attributes } : {}),
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
+          const addCopy = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ins] });
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addCopy) : addCopy, true, {
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) recordUsageWorkflowDone('insert');
             },
@@ -15291,7 +15402,7 @@ export const App: React.FC = () => {
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
         onStartPlaceBlock={(name, scaleX, scaleY, rotDeg, fieldEntry) => {
-          if (doc.activeSpace !== 'model') {
+          if (doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
             appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
             return;
           }
@@ -15404,7 +15515,7 @@ export const App: React.FC = () => {
         blockCreateDraft={blockCreateDraft}
         mtextDraft={mtextDraft}
         onStartMTextPickPoint={(draft: MTextDraft) => {
-          if (doc.activeSpace !== 'model') {
+          if (doc.activeSpace !== 'model' && !activePaperLayout(doc)) {
             setMtextDraft(draft);
             stashDialogDraft('MTEXT', draft);
             rejectModelCommandInPaperSpace('MTEXT');
@@ -15600,7 +15711,9 @@ export const App: React.FC = () => {
         onSelectIds={setSelectedIds}
         onSwitchSpace={switchSpace}
         onCreateMText={(text, pos, height, width, rotDeg) => {
-          if (doc.activeSpace !== 'model') {
+          // papirrum-skriv: on a sheet the note goes on that sheet, in paper mm; the model is not changed.
+          const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
+          if (doc.activeSpace !== 'model' && !sheet) {
             const draft: MTextDraft = { text, px: pos.x, py: pos.y, height, width, rot: rotDeg };
             setMtextDraft(draft);
             stashDialogDraft('MTEXT', draft);
@@ -15609,18 +15722,19 @@ export const App: React.FC = () => {
           }
           clearDialogDraft('MTEXT');
           setMtextDraft(null);
-          const styleName = doc.currentTextStyle;
-          const activeStyle = styleName ? doc.textStyles?.find((s) => s.name === styleName) : undefined;
+          const target = sheet ?? doc;
+          const styleName = target.currentTextStyle;
+          const activeStyle = styleName ? target.textStyles?.find((s) => s.name === styleName) : undefined;
           const ent: CadEntity = {
-            ...makeBaseProps(doc),
-            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            ...makeBaseProps(target),
+            layer: target.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : target.currentLayer,
             type: 'mtext',
-            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
-            position: dialogPointToWorld(pos, doc.ucs),
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01); a sheet's is the paper.
+            position: dialogPointToWorld(pos, target.ucs),
             text,
             height,
             width,
-            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
+            rotation: dialogRotationToWorld(rotDeg, target.ucs),
             lineSpacing: 1.35,
             ...(styleName ? { styleName } : {}),
             ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
@@ -15628,7 +15742,8 @@ export const App: React.FC = () => {
             ...(activeStyle?.italic ? { italic: true } : {}),
             ...(activeStyle?.annotative ? { annotative: true } : {}),
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          const addNote = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ent] });
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true);
           appendLogs(['MTEXT placed.']);
         }}
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
@@ -15753,6 +15868,7 @@ export const App: React.FC = () => {
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
           onApplyDoc={(updater, logs, nextSel, onOutcome, zoomExtents) => {
             const nestTabId = currentTab.tabId;
+            const runsBefore = nestRunsInDrawing(doc);
             commitDocChange(updater, true, {
               onOutcome: (applied, _rejected, nestedDoc) => {
                 if (applied) {
@@ -15766,9 +15882,36 @@ export const App: React.FC = () => {
                   // How many sheets, the parts on each, and what is not on them (nesting-alle-plader-01).
                   const sheetsSummary = nestInfo ? nestAppliedSummary(nestInfo, uiLang) : '';
                   if (sheetsSummary) appendLogs([sheetsSummary]);
-                  if (nestInfo?.ask) {
-                    const notice = [nestAppliedNotice(uiLang, nestInfo.doubled), sheetsSummary].filter(Boolean).join(' ');
-                    nestSheetsNotice.current = { notice, tabId: nestTabId };
+                  // An earlier nest of the same parts that Apply replaced, and every nest the drawing now holds: the
+                  // counts are those "Sheets only" writes (User Test r2 bug 5).
+                  const runsAfter = nestedDoc ? nestRunsInDrawing(nestedDoc) : [];
+                  // A nest that keeps sheets with other parts was replaced only for these parts (User Test r3).
+                  let replacedSheets = 0;
+                  let keptSheets = 0;
+                  for (const r of runsBefore) {
+                    const a = runsAfter.find((x) => x.run === r.run);
+                    if (!a) replacedSheets += r.sheets;
+                    else if (a.parts < r.parts) {
+                      replacedSheets += Math.max(0, r.sheets - a.sheets);
+                      keptSheets += a.sheets;
+                    }
+                  }
+                  const replacedNote = keptSheets > 0
+                    ? trFmt('The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.', { gone: replacedSheets, kept: keptSheets }, uiLang, 'nestPrior')
+                    : replacedSheets === 0 ? ''
+                    : replacedSheets === 1
+                      ? trUi('The earlier nest of the same parts (1 sheet) was replaced.', uiLang, 'nestPrior')
+                      : trFmt('The earlier nest of the same parts ({count} sheets) was replaced.', { count: replacedSheets }, uiLang, 'nestPrior');
+                  const allNote = nestInfo && runsAfter.length > 1
+                    ? trFmt('The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.', {
+                      nests: runsAfter.length,
+                      sheets: nestInfo.sheetParts.length || runsAfter.reduce((n, r) => n + r.sheets, 0),
+                      parts: nestInfo.packedParts,
+                    }, uiLang, 'nestPrior')
+                    : '';
+                  if (nestInfo?.ask || replacedNote || allNote) {
+                    const notice = [replacedNote, nestInfo ? nestAppliedNotice(uiLang, nestInfo.doubled) : '', allNote, sheetsSummary].filter(Boolean).join(' ');
+                    nestSheetsNotice.current = { notice, tabId: nestTabId, replaced: replacedSheets > 0 || keptSheets > 0 };
                     setFileNotice(notice);
                   }
                 }

@@ -101,6 +101,21 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
     setKeyboardFocused(false);
   }, [outcome?.id]);
 
+  // mtext-lagfarve-01 (K6): the text follows a language switch. A button that cannot (no `labelForLang`) would keep
+  // the old language, so its bar closes instead: a button never says anything else than what it does.
+  const shownLang = useRef<{ id: number; lang: AppLanguage } | null>(null);
+  useEffect(() => {
+    if (!outcome) {
+      shownLang.current = null;
+      return;
+    }
+    const was = shownLang.current;
+    shownLang.current = { id: outcome.id, lang };
+    if (was?.id === outcome.id && was.lang !== lang && outcome.extraAction && !outcome.extraAction.labelForLang) {
+      onDismissRef.current();
+    }
+  }, [outcome, lang]);
+
   // If the details panel unmounts while the pointer was over it (not over a button), browsers may not fire mouseleave.
   useEffect(() => {
     if (!showDetails && hovered && !barRef.current?.matches(':hover')) {
