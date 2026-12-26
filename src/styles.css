@@ -14519,7 +14519,8 @@ div.ribbon-smart-wide {
   .fbox-form, .fbox-preview-col { overflow: auto; }
   .fbox-mode { min-width: 0; }
   .fbox-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .modal-fingerbox .fbox-preview-col .fbox-preview { flex: 1 0 110px; min-height: 110px; }
+  .modal-fingerbox .fbox-preview-col .fbox-preview,
+  .modal-fingerbox:has(.studio-maximize[aria-pressed="true"]) .fbox-preview { flex: 1 0 110px; min-height: 110px; }
   .fbox-summary { max-height: 30%; overflow: auto; flex-shrink: 0; }
 }
 @media (max-width: 760px) {

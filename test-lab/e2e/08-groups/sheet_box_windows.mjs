@@ -72,15 +72,27 @@ export default {
         await settled();
       }
       await ctx.recordStep('Working drawing', 'Annotate > Working Drawing', 'Create and review a zoomed sheet', async () => {
-        await ctx.clickRibbonTab(page, 'Annotate');
-        await ctx.clickRibbonTool(page, /^Working Drawing$/i);
+        const open = async () => {
+          await ctx.clickRibbonTab(page, 'Annotate');
+          await ctx.clickRibbonTool(page, /^Working Drawing$/i);
+        };
+        const output = doc => {
+          const sheet = doc.layouts.find(l => l.name === 'Working drawing');
+          assert.ok(sheet);
+          // Each creation generates fresh identifiers, but all geometry and printed settings must match.
+          return JSON.stringify([sheet, doc.entities], (key, value) => key === 'id' ? undefined : value);
+        };
+        await open();
+        await card.locator('.modal-footer .btn-primary').click();
+        await card.waitFor({ state: 'hidden' });
+        const reference = output(await ctx.getActiveDoc(page));
+        await ctx.submitCli(page, 'U');
+        await open();
         await inspect(false);
         await card.locator('.modal-footer .btn-primary').click();
         await card.waitFor({ state: 'hidden' });
-        const doc = await ctx.getActiveDoc(page);
-        assert.ok(doc.layouts.some(l => l.name === 'Working drawing'));
-        await ctx.clickRibbonTab(page, 'Annotate');
-        await ctx.clickRibbonTool(page, /^Working Drawing$/i);
+        assert.ok(output(await ctx.getActiveDoc(page)) === reference, 'zoom changed the generated sheet');
+        await open();
         await expand.click();
         await escape();
         assert.ok(await card.locator('.sheet-preview canvas').isVisible());
