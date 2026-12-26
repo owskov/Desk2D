@@ -58,7 +58,7 @@ export default {
         await paper().selectOption('A4');
         await warning().waitFor({ state: 'visible', timeout: 3000 });
         await page.getByTestId('plot-fit-scale').click();
-        assert.equal(await scaleBox().inputValue(), '2', 'Smaller scale did not set 1:2');
+        assert.equal(await scaleBox().inputValue(), '1:2', 'Smaller scale did not set 1:2');
         assert.equal(await warning().count(), 0, 'Warning still shown at 1:2');
         // A tall part on a landscape sheet: the fix turns the sheet.
         await scaleBox().fill('1:1');
