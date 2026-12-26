@@ -280,6 +280,8 @@ export interface RenderOverlayState {
   paperView?: PaperViewTransform;
   /** papirrum-skriv: a command draws on the sheet, so the crosshair, snap marker and guide lines are shown on it. */
   paperDrawing?: boolean;
+  /** papirrum-skriv trin 3: grips of the selected sheet objects (paper mm); `hot` is the one being dragged or under the cursor. */
+  paperGrips?: { point: Point2D; hot?: boolean }[];
   /** Live inferred constraints while drawing with CONSTRAINTINFER enabled */
   inferredConstraints?: readonly InferredConstraintPreview[];
   /** Currently hovered or selected constraint badge ID on canvas */
@@ -1592,7 +1594,7 @@ function renderCadPass(
     // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
     const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
     const drawing = !!overlay.paperDrawing;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx || drawing || overlay.selectionBox)) {
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx || drawing || overlay.selectionBox || overlay.paperGrips?.length)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1632,6 +1634,7 @@ function renderCadPass(
       }
       if (drawing) drawPaperCommandGuides(ctx, overlay, paperToScreen, width, height);
       if (overlay.selectionBox) drawPaperSelectionBox(ctx, overlay.selectionBox, paperToScreen);
+      if (overlay.paperGrips?.length) drawPaperGrips(ctx, overlay.paperGrips, paperToScreen);
     }
     return;
   }
@@ -3888,6 +3891,20 @@ function drawPaperCommandGuides(
 }
 
 /** papirrum-skriv: the selection window on the sheet (blue window, green crossing), as in Model Space. */
+/** Grips of the selected sheet objects: blue squares, the hot one red, as in Model Space. */
+function drawPaperGrips(ctx: CanvasRenderingContext2D, grips: { point: Point2D; hot?: boolean }[], paperToScreen: (p: Point2D) => Point2D): void {
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (const g of grips) {
+    const p = paperToScreen(g.point);
+    ctx.fillStyle = g.hot ? '#ef4444' : '#2563eb';
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+    ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+  }
+  ctx.restore();
+}
+
 function drawPaperSelectionBox(
   ctx: CanvasRenderingContext2D,
   box: NonNullable<RenderOverlayState['selectionBox']>,

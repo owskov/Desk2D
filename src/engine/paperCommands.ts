@@ -1,5 +1,7 @@
 import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
-import { pickBestEntity } from '@core/entityOps';
+import { applyEntityGripMove, entityMatchesBox, getEntityGrips, pickBestEntity, type EntityGrip } from '@core/entityOps';
+import { isEntityLocked, isEntityVisible } from '@core/colors';
+import type { BBox } from '@geom/index';
 import { isMutantActive } from '@core/testHooks';
 import type { CadDocument, CadEntity } from '@core/types';
 import type { Point2D } from '@geom/index';
@@ -23,6 +25,8 @@ export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set([
   'ERASE',
   // Trin 2: write and draw on the sheet (TEXT is 3.5 mm high there; MTEXT and INSERT place through their dialogs).
   'LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'TEXT', 'REVCLOUD', 'PLACEBLOCK', 'MTEXT', 'INSERT',
+  // Trin 3: move, copy and turn the objects of a sheet.
+  'MOVE', 'COPY', 'ROTATE',
 ]);
 
 /** The command `name` (as resolved by the Command Line) runs on the active sheet in `doc`. */
@@ -134,4 +138,52 @@ export function paperClickSelection(current: ReadonlySet<string>, hitId: string 
   if (toggle && next.has(hitId)) next.delete(hitId);
   else next.add(hitId);
   return next;
+}
+
+/**
+ * Window (left to right: wholly inside) or crossing (right to left: touched) selection of the sheet's objects in the
+ * box `box` (paper mm), as in Model Space. Shift adds to or removes from the current selection.
+ */
+export function paperBoxSelection(doc: CadDocument, current: ReadonlySet<string>, box: BBox, crossing: boolean, shift: boolean): Set<string> {
+  const view = paperSpaceView(doc);
+  const matched = new Set<string>(shift ? current : []);
+  if (!view) return matched;
+  for (const e of view.entities) {
+    if (!isEntityVisible(e, view) || !entityMatchesBox(e, box, crossing, view, 0)) continue;
+    if (shift && current.has(e.id)) matched.delete(e.id);
+    else matched.add(e.id);
+  }
+  return matched;
+}
+
+/** The grips (paper mm) of the selected objects of the active sheet; objects on locked layers have none. */
+export function paperGrips(doc: CadDocument, selectedIds: ReadonlySet<string>): EntityGrip[] {
+  const view = paperSpaceView(doc);
+  if (!view || selectedIds.size === 0) return [];
+  const out: EntityGrip[] = [];
+  for (const e of view.entities) {
+    if (!selectedIds.has(e.id) || !isEntityVisible(e, view) || isEntityLocked(e, view)) continue;
+    out.push(...getEntityGrips(e, view));
+  }
+  return out;
+}
+
+/** The change of dragging grip `gripId` of the sheet object `entityId` to `pos` (paper mm), for the sheet only. */
+export function sheetGripMove(layoutId: string, entityId: string, gripId: string, pos: Point2D): (doc: CadDocument) => CadDocument {
+  return paperPatch(layoutId, (view) => {
+    const index = view.entities.findIndex((e) => e.id === entityId);
+    if (index === -1 || isEntityLocked(view.entities[index], view)) return view;
+    const moved = applyEntityGripMove(view.entities[index], gripId, pos, view);
+    if (moved === view.entities[index]) return view;
+    const entities = view.entities.slice();
+    entities[index] = moved;
+    return { ...view, entities };
+  });
+}
+
+/** The sheet object as it would be with grip `gripId` at `pos`: the ghost shown while the grip is dragged. */
+export function paperGripGhost(doc: CadDocument, entityId: string, gripId: string, pos: Point2D): CadEntity | null {
+  const view = paperSpaceView(doc);
+  const e = view?.entities.find((x) => x.id === entityId);
+  return view && e ? applyEntityGripMove(e, gripId, pos, view) : null;
 }

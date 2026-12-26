@@ -10928,10 +10928,11 @@
   "1 marking object on layer {v1} is left out": "1 Markierungsobjekt auf Layer {v1} wird ausgelassen",
   "{v0} marking objects on layer {v1} are left out": "{v0} Markierungsobjekte auf Layer {v1} werden ausgelassen",
   "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden).",
-  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Sie zeichnen auf dem Blatt „{name}“ (mm, {zoom} %) · Ziehen zum Verschieben · Mausrad zum Zoomen",
   "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Wirkt auf die Objekte dieses Blatts, in Millimetern auf dem Papier. Das Modell bleibt unverändert.",
   "On the sheet · mm": "Auf dem Blatt · mm",
   "Sheet coordinates in mm (from the lower-left corner of the paper)": "Blattkoordinaten in mm (ab der linken unteren Ecke des Papiers)",
   "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: 1 Objekt vom Blatt gelöscht. (Ctrl+Z macht es rückgängig.)",
-  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} Objekte vom Blatt gelöscht. (Ctrl+Z macht es rückgängig.)"
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} Objekte vom Blatt gelöscht. (Ctrl+Z macht es rückgängig.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Sie zeichnen auf dem Blatt „{name}“ (mm, {zoom} %) · Ziehen zum Auswählen · Mittlere Maustaste oder Leertaste und Ziehen zum Verschieben · Mausrad zum Zoomen",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Neu auf dem Blatt: Ziehen Sie auf leerem Papier, um mit einem Rahmen auszuwählen, wie im Modell. Zum Verschieben ziehen Sie mit der mittleren Maustaste oder halten die Leertaste gedrückt und ziehen."
 }

@@ -113,7 +113,20 @@ import {
   scaleFactorFromDrag,
   PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
-import { computeCommandPreviewInSpace, paperClickSelection, pickPaperEntityAt, runsOnSheet } from '../engine/paperCommands';
+import {
+  computeCommandPreviewInSpace,
+  paperBoxSelection,
+  paperClickSelection,
+  paperGripGhost,
+  paperGrips,
+  pickPaperEntityAt,
+  runsOnSheet,
+} from '../engine/paperCommands';
+
+/** A grip of a selected sheet object (paper mm). */
+type PaperGrip = ReturnType<typeof paperGrips>[number];
+/** Shown once, the first time a sheet is opened in this browser (papirrum-skriv trin 3). */
+const SHEET_MOUSE_HINT_KEY = 'desk2d.sheetMouseHint.v1';
 import { paperSpaceView } from '@core/paperSpaceView';
 import type { LayoutConfig } from '@core/types';
 import {
@@ -472,7 +485,81 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Refs for smooth drag interactions & proportional resize scaling
   const panState = useRef<{ paneIdx: number; startScreen: Point2D; startCam: CameraState } | null>(null);
-  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; selectOnClick?: boolean; moved?: boolean } | null>(null);
+  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; moved?: boolean } | null>(null);
+  // papirrum-skriv trin 3: a left press on the sheet without a command: a box on empty paper, or a grip of a selected
+  // sheet object (dragged, or taken with a click and put down with the next click).
+  const paperDragRef = useRef<{ startScreen: Point2D; startMm: Point2D; grip: PaperGrip | null; moved: boolean } | null>(null);
+  const [paperGrip, setPaperGrip] = useState<{ grip: PaperGrip; at: Point2D; waiting: boolean } | null>(null);
+  // Space held on a sheet: a drag pans; a tap without a drag still acts as Enter (repeat the last command).
+  const spacePanRef = useRef<{ dragged: boolean } | null>(null);
+  const replayingSpaceRef = useRef(false);
+  const [sheetHint, setSheetHint] = useState(false);
+  // A taken sheet grip lets go when the selection, the sheet or the command changes.
+  useEffect(() => {
+    setPaperGrip(null);
+    paperDragRef.current = null;
+  }, [selectedIds, doc.activeSpace, activeCommand]);
+  // On a sheet without a command: Space + drag pans (a tap is still Enter), Esc lets go of a taken grip.
+  useEffect(() => {
+    if (doc.activeSpace === 'model' || activeCommand) {
+      spacePanRef.current = null;
+      return undefined;
+    }
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' ||
+        (t.tagName === 'INPUT' && !(t.getAttribute('data-testid') === 'cli-input' && !(t as HTMLInputElement).value)));
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && paperGrip?.waiting) {
+        e.stopPropagation();
+        setPaperGrip(null);
+        return;
+      }
+      if (e.key !== ' ' || replayingSpaceRef.current || e.ctrlKey || e.altKey || e.metaKey || typing(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!spacePanRef.current) spacePanRef.current = { dragged: false };
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || !spacePanRef.current) return;
+      const tap = !spacePanRef.current.dragged;
+      spacePanRef.current = null;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!tap) return;
+      // A tap without a drag: Space acts as Enter, as everywhere else (repeats the last command).
+      replayingSpaceRef.current = true;
+      try {
+        (e.target instanceof HTMLElement ? e.target : document.body).dispatchEvent(
+          new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }),
+        );
+      } finally {
+        replayingSpaceRef.current = false;
+      }
+    };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+    };
+  }, [doc.activeSpace, activeCommand, paperGrip?.waiting]);
+  // The first time a sheet is opened in this browser, a short hint says how the mouse works there.
+  useEffect(() => {
+    if (doc.activeSpace === 'model') {
+      setSheetHint(false);
+      return undefined;
+    }
+    try {
+      if (window.localStorage.getItem(SHEET_MOUSE_HINT_KEY)) return undefined;
+      window.localStorage.setItem(SHEET_MOUSE_HINT_KEY, '1');
+    } catch {
+      return undefined;
+    }
+    setSheetHint(true);
+    const timer = window.setTimeout(() => setSheetHint(false), 15000);
+    return () => window.clearTimeout(timer);
+  }, [doc.activeSpace]);
   const trackedPoints = useRef<Point2D[]>([]);
   const hoveredLineRef = useRef<LineEntity | null>(null);
   const lastMiddleClickTime = useRef<number>(0);
@@ -1313,6 +1400,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const effectiveCursor = doc.activeSpace !== 'model' ? (sheetCommand && snap ? snap.point : cursorWorld) : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
     if (lineEnd) {
       previewEntities = lineEnd.entities;
+    } else if (paperGrip && doc.activeSpace !== 'model') {
+      const ghost = paperGripGhost(doc, paperGrip.grip.entityId, paperGrip.grip.gripId, paperGrip.at);
+      if (ghost) previewEntities = [ghost];
     } else if (activeGrip && effectiveCursor) {
       const target = getEntityById(doc, activeGrip.entityId);
       if (target) {
@@ -1514,6 +1604,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       paneCameras,
       paperView,
       paperDrawing: sheetCommand && !!activeCommand && !isObjectPickStep(activeCommand),
+      paperGrips: doc.activeSpace !== 'model' && !activeCommand
+        ? paperGrips(doc, selectedIds).map((g) => ({
+          point: g.point,
+          hot: !!paperGrip && paperGrip.grip.entityId === g.entityId && paperGrip.grip.gripId === g.gripId,
+        }))
+        : undefined,
       inferredConstraints: liveInference?.inferred,
       hoveredConstraintId,
       selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
@@ -1713,6 +1809,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     activeGrip,
     lineEnd,
     selectionBox,
+    paperGrip,
     snap,
     __tr,
     cursorScreen,
@@ -2028,6 +2125,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if (doc.activeSpace !== 'model') {
+      const drag = paperDragRef.current;
+      const dragLayout = drag || paperGrip ? doc.layouts?.find((l) => l.id === doc.activeSpace) : undefined;
+      if ((drag || paperGrip) && dragLayout) {
+        const pl = paperSheetPlacement(size.width, size.height, dragLayout, paperView);
+        const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+        setCursorWorld(mm);
+        if (drag && Math.hypot(sp.x - drag.startScreen.x, sp.y - drag.startScreen.y) >= 4) drag.moved = true;
+        const grip = drag ? drag.grip : paperGrip!.grip;
+        if (grip) {
+          // The grip follows the cursor and snaps to the sheet's other objects.
+          const res = snapOnSheet(mm, dragLayout, pl.pxPerMm, new Set([grip.entityId]));
+          setSnap(res);
+          setPaperGrip({ grip, at: res.point, waiting: !drag });
+          onCursorMove(res.point);
+        } else if (drag?.moved) {
+          // Left to right: window (wholly inside); right to left: crossing (touched), as in Model Space.
+          setSelectionBox({ startWorld: drag.startMm, endWorld: mm, crossing: mm.x < drag.startMm.x });
+          onCursorMove(mm);
+        }
+        return;
+      }
       const pan = paperPanState.current;
       if (pan) {
         // Once the pointer has travelled, this is a pan — even if it comes back to where it started.
@@ -2276,10 +2394,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const sheetCommand = runsOnSheet(doc, activeCommand?.name) ||
     (doc.activeSpace !== 'model' && activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'mtext-point');
   /** OSNAP on the sheet's objects, else the sheet's own corners, margin, title block and viewport frames. */
-  const snapOnSheet = (mm: Point2D, layout: LayoutConfig, pxPerMm: number): SnapResult => {
+  const snapOnSheet = (mm: Point2D, layout: LayoutConfig, pxPerMm: number, exclude?: ReadonlySet<string>): SnapResult => {
     const view = paperSpaceView(doc);
     const res = resolveSnap(mm, buildSnapDoc(view ?? doc, false, activeCommand), pxPerMm, activeCommand?.basePoint ?? null,
-      [], undefined, null);
+      [], exclude, null);
     if (res.kind && res.kind !== 'grid') return res;
     if (!doc.settings.osnapEnabled) return res;
     const sheet = snapPaperPoint(mm, layout, 8 / pxPerMm);
@@ -2341,9 +2459,43 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
       }
-      if (e.button === 1 || e.button === 0) {
-        // Left drag pans the sheet; a left click without a drag selects the block under it (noun-first title block).
-        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY, selectOnClick: e.button === 0 && !activeCommand };
+      setSheetHint(false);
+      // papirrum-skriv trin 3: the middle button, Space + drag and PAN pan the sheet.
+      if (e.button === 1 || (e.button === 0 && (spacePanRef.current || activeCommand?.name === 'PAN'))) {
+        if (spacePanRef.current) spacePanRef.current.dragged = true;
+        e.preventDefault();
+        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
+        return;
+      }
+      const sheetLayout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+      if (e.button === 0 && !activeCommand && sheetLayout) {
+        const pl = paperSheetPlacement(size.width, size.height, sheetLayout, paperView);
+        const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+        // A grip taken with a click: this click puts it down.
+        if (paperGrip?.waiting) {
+          onGripCommit(paperGrip.grip.entityId, paperGrip.grip.gripId, paperGrip.at);
+          setPaperGrip(null);
+          setSnap(null);
+          return;
+        }
+        let grip: PaperGrip | null = null;
+        let bestD = 8;
+        // Shift or Ctrl + click always adds or removes the object, even on one of its grips.
+        const toggling = e.shiftKey || e.ctrlKey || e.metaKey;
+        for (const g of toggling ? [] : paperGrips(doc, selectedIds)) {
+          const d = Math.hypot(pl.sx + g.point.x * pl.pxPerMm - sp.x, pl.sy + pl.sheetH - g.point.y * pl.pxPerMm - sp.y);
+          if (d <= bestD) {
+            grip = g;
+            bestD = d;
+          }
+        }
+        paperDragRef.current = { startScreen: sp, startMm: mm, grip, moved: false };
+        if (grip) setPaperGrip({ grip, at: grip.point, waiting: false });
+        return;
+      }
+      if (e.button === 0) {
+        // Another command waits (e.g. VIEW): a left drag still pans the sheet.
+        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
       }
       return;
     }
@@ -2698,14 +2850,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
-    if (paperPanState.current) {
-      const st = paperPanState.current;
-      paperPanState.current = null;
+    if (paperDragRef.current && e.button === 0) {
+      const drag = paperDragRef.current;
+      paperDragRef.current = null;
       const sp = getLocalScreenPt(e);
       const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
-      if (st.selectOnClick && !st.moved && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
-        const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
-        const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+      if (!layout) return;
+      const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+      const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+      if (drag.grip) {
+        if (drag.moved) {
+          const at = paperGrip?.grip === drag.grip ? paperGrip.at : mm;
+          onGripCommit(drag.grip.entityId, drag.grip.gripId, at);
+          setPaperGrip(null);
+          setSnap(null);
+        } else {
+          // A click on a grip takes it: the next click puts it down (Esc lets go).
+          setPaperGrip({ grip: drag.grip, at: drag.grip.point, waiting: true });
+        }
+        return;
+      }
+      if (drag.moved) {
+        setSelectionBox(null);
+        onSelectChange(paperBoxSelection(doc, selectedIds, bboxFromRect(drag.startMm, mm), mm.x < drag.startMm.x, e.shiftKey || e.ctrlKey || e.metaKey));
+        return;
+      }
+      {
         const hit = pickPaperEntityAt(doc, mm, 6 / pl.pxPerMm);
         // A double-click on an object of the sheet edits it: a field of a title block opens ATTEDIT on that field, a
         // text its contents in Properties.
@@ -2713,6 +2883,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // As in Model Space: a click adds the object, Shift+click (or Ctrl+click) adds or removes it, empty paper clears.
         onSelectChange(paperClickSelection(selectedIds, hit?.id ?? null, e.shiftKey || e.ctrlKey || e.metaKey));
       }
+      return;
+    }
+    if (paperPanState.current) {
+      paperPanState.current = null;
       return;
     }
     if (panState.current) {
@@ -3516,6 +3690,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           commitLiveCamera();
         }
         paperPanState.current = null;
+        if (paperDragRef.current) {
+          paperDragRef.current = null;
+          if (!paperGrip?.waiting) setPaperGrip(null);
+          if (doc.activeSpace !== 'model') setSelectionBox(null);
+        }
       }}
       onContextMenu={handleContextMenu}
     >
@@ -3739,9 +3918,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
                 : vplayerPickLayout
                   ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
+            {sheetHint && !mviewLayout && !vplayerPickLayout && (
+              <span className="sheet-mouse-hint" data-testid="sheet-mouse-hint" role="status">
+                {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
+              </span>
+            )}
             {mviewLayout && onCommandInput && (
               <label style={{ whiteSpace: 'nowrap' }}>
                 {__tr('Scale', 'paper')}{' '}

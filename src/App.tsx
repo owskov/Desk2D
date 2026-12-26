@@ -500,7 +500,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
-import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, startCommandInSpace } from './engine/paperCommands';
+import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
 import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
@@ -13845,6 +13845,16 @@ export const App: React.FC = () => {
           onGripCommit={(gripEntityId, gripHandleId, newPos) => {
             if (doc.activeTraceId) {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
+              return;
+            }
+            // papirrum-skriv trin 3: a grip of a sheet object moves that object on the sheet only (paper mm).
+            if (doc.activeSpace !== 'model') {
+              if (!activePaperLayout(doc)) return;
+              commitDocChange(sheetGripMove(doc.activeSpace, gripEntityId, gripHandleId, newPos), true, {
+                onOutcome: (applied, rejected) => {
+                  if (applied && !rejected) appendLogs([trBi('Grip edit applied.', 'Grebsændring udført.', uiLang)]);
+                },
+              });
               return;
             }
             // A sketch dimension's end grip drags the line end / polyline corner it measures (one object for the user).

@@ -10,7 +10,11 @@ import {
   pickPaperEntityAt,
   runsOnSheet,
   sheetEraseLine,
+  paperBoxSelection,
+  paperGripGhost,
+  paperGrips,
   resultInSpace,
+  sheetGripMove,
   startCommandInSpace,
 } from './paperCommands';
 import { createPlaceBlockCommandState, type ActiveCommandState } from './commandRunner';
@@ -258,5 +262,82 @@ describe('Trin 2: write and draw on a sheet (paper mm, model never changed)', ()
     const onSheet = added(doc, drive(doc, 'LINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, ''])).length;
     const inModel = drive({ ...doc, activeSpace: 'model' }, 'LINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, '']).entities.length - doc.entities.length;
     expect(onSheet).toBe(inModel);
+  });
+});
+
+/** Run `name` on the sheet with `selected` picked first (noun-first). */
+function driveSelected(doc: CadDocument, name: string, selected: string[], steps: Step[]): CadDocument {
+  let d = doc;
+  const first = startCommandInSpace(name, d, new Set(selected));
+  if (first.docPatch) d = first.docPatch(d);
+  let st = first.nextState ?? null;
+  for (const s of steps) {
+    if (!st) break;
+    const res = typeof s === 'string' ? handleCommandInputInSpace(st, s, d, null, 2) : handleCommandPointInSpace(st, s, d, 2);
+    if (res.docPatch) d = res.docPatch(d);
+    st = res.nextState ?? null;
+  }
+  return d;
+}
+
+const byId = (d: CadDocument, id: string) => d.layouts[0].paperEntities!.find((e) => e.id === id);
+
+describe('Trin 3: move, copy, turn, grips and box selection on a sheet', () => {
+  it('MOVE moves the selected sheet note by the two points, in paper mm', () => {
+    const doc = sheetDoc();
+    const out = driveSelected(doc, 'MOVE', ['note'], [{ x: 50, y: 150 }, { x: 70, y: 140 }]);
+    expect(out.entities).toBe(doc.entities);
+    expect(byId(out, 'note')).toMatchObject({ position: { x: 70, y: 140 } });
+    expect(out.layouts[1]).toBe(doc.layouts[1]);
+  });
+
+  it('COPY makes a copy on the sheet and keeps the original', () => {
+    const doc = sheetDoc();
+    const out = driveSelected(doc, 'COPY', ['pc'], [{ x: 200, y: 200 }, { x: 200, y: 150 }, '']);
+    expect(out.entities).toBe(doc.entities);
+    const circles = out.layouts[0].paperEntities!.filter((e) => e.type === 'circle');
+    expect(circles.map((c) => c.type === 'circle' && c.center.y).sort()).toEqual([150, 200]);
+  });
+
+  it('ROTATE turns the sheet line about the base point', () => {
+    const doc = sheetDoc();
+    const out = driveSelected(doc, 'ROTATE', ['pl'], [{ x: 20, y: 100 }, '90']);
+    expect(out.entities).toBe(doc.entities);
+    const l = byId(out, 'pl');
+    expect(l?.type === 'line' && [Math.round(l.p2.x), Math.round(l.p2.y)]).toEqual([20, 200]);
+  });
+
+  it('a locked sheet object is not moved', () => {
+    const doc = sheetDoc();
+    const out = driveSelected(doc, 'MOVE', ['lk'], [{ x: 20, y: 60 }, { x: 40, y: 60 }]);
+    expect(byId(out, 'lk')).toEqual(byId(doc, 'lk'));
+    expect(out.entities).toBe(doc.entities);
+  });
+
+  it('box selection: window takes what is wholly inside, crossing what it touches, Shift adds and removes', () => {
+    const doc = sheetDoc();
+    const box = { minX: 10, minY: 90, maxX: 130, maxY: 160 };
+    expect([...paperBoxSelection(doc, new Set(), box, false, false)].sort()).toEqual(['note', 'pl']);
+    const small = { minX: 60, minY: 95, maxX: 70, maxY: 105 };
+    expect([...paperBoxSelection(doc, new Set(), small, false, false)]).toEqual([]);
+    expect([...paperBoxSelection(doc, new Set(), small, true, false)]).toEqual(['pl']);
+    expect([...paperBoxSelection(doc, new Set(['pc', 'pl']), small, true, true)]).toEqual(['pc']);
+    // Model objects are never part of a box drawn on the sheet.
+    expect([...paperBoxSelection(doc, new Set(), { minX: -5, minY: -5, maxX: 105, maxY: 5 }, true, false)]).toEqual([]);
+  });
+
+  it('grips of selected sheet objects move them on the sheet only; locked objects have none', () => {
+    const doc = sheetDoc();
+    const grips = paperGrips(doc, new Set(['pl', 'lk']));
+    expect(grips.length).toBeGreaterThan(0);
+    expect(grips.every((g) => g.entityId === 'pl')).toBe(true);
+    const end = grips.find((g) => Math.abs(g.point.x - 120) < 1e-9 && Math.abs(g.point.y - 100) < 1e-9)!;
+    expect(paperGripGhost(doc, 'pl', end.gripId, { x: 140, y: 110 })).toMatchObject({ p2: { x: 140, y: 110 } });
+    const out = sheetGripMove('sheet-1', 'pl', end.gripId, { x: 140, y: 110 })(doc);
+    expect(out.entities).toBe(doc.entities);
+    expect(byId(out, 'pl')).toMatchObject({ p1: { x: 20, y: 100 }, p2: { x: 140, y: 110 } });
+    // A grip of a locked object changes nothing.
+    const lkGrip = paperGrips({ ...doc, layers: doc.layers.map((l) => ({ ...l, locked: false })) }, new Set(['lk']))[0];
+    expect(sheetGripMove('sheet-1', 'lk', lkGrip.gripId, { x: 0, y: 0 })(doc)).toBe(doc);
   });
 });

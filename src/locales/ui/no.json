@@ -10928,10 +10928,11 @@
   "1 marking object on layer {v1} is left out": "1 merkeobjekt på lag {v1} er utelatt",
   "{v0} marking objects on layer {v1} are left out": "{v0} merkeobjekter på lag {v1} er utelatt",
   "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
-  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Du tegner på arket «{name}» (mm, {zoom} %) · Dra for å panorere · Zoom med hjulet",
   "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Virker på arkets egne objekter i millimeter på papiret. Modellen blir ikke endret.",
   "On the sheet · mm": "På arket · mm",
   "Sheet coordinates in mm (from the lower-left corner of the paper)": "Arkkoordinater i mm (fra papirets nedre venstre hjørne)",
   "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet 1 objekt fra arket. (Ctrl+Z angrer.)",
-  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet {count} objekter fra arket. (Ctrl+Z angrer.)"
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet {count} objekter fra arket. (Ctrl+Z angrer.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Du tegner på arket «{name}» (mm, {zoom} %) · Dra for å merke · Midtknapp eller mellomrom og dra for å panorere · Zoom med hjulet",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nytt på arket: dra på tomt papir for å merke med en boks, som i modellen. Panorer ved å dra med midtknappen eller holde mellomrom nede og dra."
 }

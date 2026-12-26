@@ -10928,10 +10928,11 @@
   "1 marking object on layer {v1} is left out": "1 objeto de marcação na camada {v1} foi omitido",
   "{v0} marking objects on layer {v1} are left out": "{v0} objetos de marcação na camada {v1} foram omitidos",
   "{v0} (select only marking to cut it).": "{v0} (selecione apenas a marcação para cortá-la).",
-  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Você está desenhando na folha “{name}” (mm, {zoom}%) · Arraste para mover · Zoom com a roda",
   "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Atua nos objetos desta folha, em milímetros no papel. O modelo não é alterado.",
   "On the sheet · mm": "Na folha · mm",
   "Sheet coordinates in mm (from the lower-left corner of the paper)": "Coordenadas da folha em mm (a partir do canto inferior esquerdo do papel)",
   "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: 1 objeto apagado da folha. (Ctrl+Z para desfazer.)",
-  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} objetos apagados da folha. (Ctrl+Z para desfazer.)"
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} objetos apagados da folha. (Ctrl+Z para desfazer.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Você está desenhando na folha “{name}” (mm, {zoom}%) · Arraste para selecionar · Botão do meio ou Espaço e arrastar para mover · Zoom com a roda",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Novo na folha: arraste no papel vazio para selecionar com uma caixa, como no modelo. Para mover a vista, arraste com o botão do meio ou mantenha Espaço pressionado e arraste."
 }

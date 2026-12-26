@@ -10995,10 +10995,11 @@
   "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
   "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
-  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "“{name}” sayfasına çiziyorsunuz (mm, %{zoom}) · Sürükleyerek kaydırın · Tekerlekle yakınlaştırın",
   "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Bu sayfanın nesnelerine kâğıt üzerinde milimetre olarak uygulanır. Model değişmez.",
   "On the sheet · mm": "Sayfada · mm",
   "Sheet coordinates in mm (from the lower-left corner of the paper)": "Sayfa koordinatları mm cinsinden (kâğıdın sol alt köşesinden)",
   "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan 1 nesne silindi. (Geri almak için Ctrl+Z.)",
-  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan {count} nesne silindi. (Geri almak için Ctrl+Z.)"
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan {count} nesne silindi. (Geri almak için Ctrl+Z.)",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "“{name}” sayfasına çiziyorsunuz (mm, %{zoom}) · Seçmek için sürükleyin · Kaydırmak için orta tuş veya Boşluk ile sürükleyin · Tekerlekle yakınlaştırın",
+  "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Sayfada yeni: modelde olduğu gibi, boş kâğıt üzerinde sürükleyerek bir kutuyla seçin. Görünümü kaydırmak için orta tuşla sürükleyin veya Boşluk tuşunu basılı tutup sürükleyin."
 }
