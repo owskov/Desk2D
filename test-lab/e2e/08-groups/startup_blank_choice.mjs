@@ -1,9 +1,10 @@
-// After Skip in the first-run Quick setup the sample drawing stays open, and the tab bar offers to start blank
-// next time. The offer must say what it does, confirm the choice, let the user take it back in place and in
-// Settings, and the stored choice must decide which drawing opens at the next start.
+// nybegynder-emne-02 (A): a new user starts on a blank sheet. After Skip in the first-run Quick setup the blank
+// drawing is open and nothing is offered. A user who chose the sample drawing keeps it at every start, and the tab bar
+// then offers to start blank next time. The offer must say what it does, confirm the choice, let the user take it back
+// in place and in Settings, and the stored choice must decide which drawing opens at the next start.
 export default {
   id: 'startup_blank_choice',
-  title: 'Skip → the "Start blank next time" offer explains itself, can be taken back and decides the next start',
+  title: 'A new user starts blank; a chosen sample stays, and its "Start blank next time" offer explains itself, can be taken back and decides the next start',
   commands: [],
   async run(ctx) {
     const { assert, waitRaf } = ctx;
@@ -24,14 +25,46 @@ export default {
       await waitRaf(page);
       await setup.waitFor({ state: 'detached' });
     };
+    const chooseInSettings = async (value) => {
+      await page.getByTestId('ribbon-settings').click();
+      const section = page.locator('details.startup-defaults');
+      await section.locator('summary').click();
+      const startWith = section.getByTestId('startup-drawing-select');
+      const before = await startWith.inputValue();
+      await startWith.selectOption(value);
+      await page.getByRole('button', { name: 'Save Settings' }).first().click();
+      await waitRaf(page);
+      return before;
+    };
     try {
       page.setDefaultTimeout(4500);
 
-      await ctx.recordStep('Startup drawing', 'First launch → Skip', 'The tab bar offer says what it does', async () => {
+      await ctx.recordStep('Startup drawing', 'First launch → Skip', 'A new user starts on a blank sheet', async () => {
+        await setup.waitFor({ timeout: 4000 });
+        assert(await setup.getByTestId('welcome-template-blank-mm').getAttribute('aria-pressed') === 'true',
+          'Quick setup does not have Blank Metric (mm) chosen for a new user');
+        assert(await setup.getByTestId('welcome-template-floorplan').isVisible(), 'The sample floor plan is not one click away in Quick setup');
         await skip();
-        assert(await entities() > 0, 'Skip did not keep the sample drawing open');
+        assert(await entities() === 0, 'Skip did not leave the new user on a blank sheet');
+        assert(await offer.count() + await keep.count() + await choice.locator('.startup-choice').count() === 0, 'A startup offer is shown on a blank start');
+        await page.reload();
+        await setup.waitFor();
+        assert(await setup.getByTestId('welcome-template-blank-mm').getAttribute('aria-pressed') === 'true', 'The next start does not keep the blank start');
+        await skip();
+        assert(await entities() === 0, 'The next start did not open a blank drawing');
+        return 'Blank Metric (mm) chosen, the sample one click away; blank again at the next start';
+      });
+
+      await ctx.recordStep('Startup drawing', 'Settings → Startup & defaults → Start with: Sample drawing → Reload → Skip', 'A chosen sample stays, and the offer says what it does', async () => {
+        const before = await chooseInSettings('sample');
+        assert(before === 'blank-mm', `Settings does not show the blank start (shows "${before}")`);
+        await page.reload();
+        await setup.waitFor();
+        assert(await setup.getByTestId('welcome-template-floorplan').getAttribute('aria-pressed') === 'true', 'Quick setup does not show the chosen sample');
+        await skip();
+        assert(await entities() > 0, 'The chosen sample drawing did not open at the next start');
         await offer.waitFor({ timeout: 2000 })
-          .catch(() => { throw new Error('No "Start blank next time" offer next to the tabs after Skip'); });
+          .catch(() => { throw new Error('No "Start blank next time" offer next to the tabs on the sample'); });
         const hint = choice.locator('.startup-choice-hint');
         assert(await hint.isVisible().catch(() => false),
           'The "Start blank next time" offer has no visible explanation');
@@ -40,7 +73,7 @@ export default {
         assert(/next time Desk2D starts/i.test(tip) && /stays open/i.test(tip), 'The tooltip does not explain the next start and that this drawing stays open');
         assert(/Settings → Startup & defaults/.test(tip), 'The tooltip does not say where to change the choice later');
         assert(await visibleInside(hint) && await visibleInside(offer), 'The explanation or the button is cut off at 1280 px');
-        return 'hint + tooltip explain the next start and the Settings path';
+        return 'sample kept at every start; hint + tooltip explain the next start and the Settings path';
       });
 
       await ctx.recordStep('Startup drawing', 'Click Start blank next time → Keep the sample → Start blank next time', 'The choice is confirmed and can be taken back in place', async () => {
@@ -68,22 +101,6 @@ export default {
         assert(await entities() === 0, 'The next start did not open a blank drawing');
         assert(await offer.count() + await keep.count() + await choice.locator('.startup-choice').count() === 0, 'The startup offer is still shown on a blank start');
         return 'blank drawing at the next start; no offer on it';
-      });
-
-      await ctx.recordStep('Startup drawing', 'Settings → Startup & defaults → Start with: Sample drawing → Reload', 'The choice can be switched back in Settings', async () => {
-        await page.getByTestId('ribbon-settings').click();
-        const section = page.locator('details.startup-defaults');
-        await section.locator('summary').click();
-        const startWith = section.getByTestId('startup-drawing-select');
-        assert(['blank', 'blank-mm'].includes(await startWith.inputValue()), 'Settings does not show the stored blank start');
-        await startWith.selectOption('sample');
-        await page.getByRole('button', { name: 'Save Settings' }).first().click();
-        await waitRaf(page);
-        await page.reload();
-        await skip();
-        assert(await entities() > 0, 'Settings → Sample drawing did not bring the sample back at the next start');
-        await offer.waitFor({ timeout: 2000 });
-        return 'sample back at the next start, offer shown again';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

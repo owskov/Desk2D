@@ -1031,12 +1031,14 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.paperSize !== undefined && (typeof lay.paperSize !== 'string' || !VALID_PAPER_SIZES.has(lay.paperSize))) ||
           (lay.orientation !== undefined && lay.orientation !== 'landscape' && lay.orientation !== 'portrait') ||
           (lay.scale !== undefined && (!isFiniteNum(lay.scale) || lay.scale < 0)) ||
+          (lay.templateScale !== undefined && (!isFiniteNum(lay.templateScale) || lay.templateScale <= 0)) ||
           (lay.monochrome !== undefined && typeof lay.monochrome !== 'boolean') ||
           (lay.showTitleBlock !== undefined && typeof lay.showTitleBlock !== 'boolean') ||
           (lay.title !== undefined && typeof lay.title !== 'string') ||
           (lay.author !== undefined && typeof lay.author !== 'string') ||
           (lay.drawingNumber !== undefined && typeof lay.drawingNumber !== 'string') ||
           (lay.revision !== undefined && typeof lay.revision !== 'string') ||
+          (lay.material !== undefined && typeof lay.material !== 'string') ||
           (lay.includeLayers !== undefined && typeof lay.includeLayers !== 'boolean') ||
           (lay.pdfA !== undefined && typeof lay.pdfA !== 'boolean') ||
           (lay.tiledPrint !== undefined && typeof lay.tiledPrint !== 'boolean') ||

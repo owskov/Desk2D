@@ -1,7 +1,7 @@
 // Short introduction pages in languages without a full site (/tr/, /zh/, …), all from this one template.
 // The texts live in content/intro/<path>.json; the list of pages in content/intro/languages.json (see intro-languages.mjs).
 // Text values are trusted, reviewed HTML fragments from the repository. {repo} is replaced by the source code link.
-import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead, renderLanguageMenu } from './render-pages.mjs';
+import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead, renderLanguageMenu, startHref } from './render-pages.mjs';
 import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const fill = (html, vars) => html.replace(/\{(\w+)\}/g, (all, key) => (Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : all));
@@ -38,7 +38,7 @@ function renderLessons(s, catalog) {
 const renderParagraphs = (list) => list.map((p) => `<p>${p}</p>`).join('\n          ');
 
 export function renderIntroPage(s, { config, youtubeData }) {
-  const demo = config.demo?.url;
+  const demo = config.demo?.url ? startHref(config) : '';
   const setup = config.downloads?.primary;
   const store = config.downloads?.microsoftStore;
   const repo = esc(config.links?.repository || "https://github.com/owskov/Desk2D");

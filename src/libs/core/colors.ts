@@ -1007,11 +1007,36 @@ export function resolvePlotEntityColorAndWeight(
   return { color: out, lineweight };
 }
 
-/** The colour of a run inside MTEXT (`{\C1;…}`, `{\c…;…}`), as `parseRichMText` gives it. */
+/** The colour of a run inside MTEXT (`{\C1;…}`, `{\c…;…}`, `\C256;`, `\C0;`), as `parseRichMText` gives it. */
 export interface InlineTextColor {
-  color: string;
+  color?: string;
   colorAci?: number;
   colorTrueColor?: boolean;
+  colorBy?: 'layer' | 'block';
+}
+
+/** The colour of the block copy an MTEXT with `\C0;` runs was resolved from (`resolveInsertEntities`). */
+const inlineBlockColors = new WeakMap<CadEntity, InlineBlockColor>();
+
+/** A block copy's colour; `layer` only when the copy is ByLayer (the copy's layer, not the text's). */
+export type InlineBlockColor = Pick<CadEntity, 'color' | 'colorAci' | 'colorTrueColor'> & { layer?: string };
+
+/** Records the colour of the block copy `text` (an MTEXT placed from a block) is in, for its `\C0;` runs. */
+export function setInlineBlockColor(text: CadEntity, copy: InlineBlockColor): void {
+  inlineBlockColors.set(text, copy);
+}
+
+/**
+ * mtext-lagfarve-01: the object a `\C256;` (ByLayer) or `\C0;` (ByBlock) run of `entity` is drawn as. It is the
+ * text itself with its colour ByLayer, or with the colour of the block copy it is in. Where that copy is not known,
+ * the run is ByBlock and takes the parent colour the caller draws with, as any ByBlock object does.
+ */
+export function inlineRunObject(entity: CadEntity, colorBy: 'layer' | 'block'): CadEntity {
+  const copy = colorBy === 'block' ? inlineBlockColors.get(entity) : undefined;
+  if (copy) {
+    return { ...entity, color: copy.color, colorAci: copy.colorAci, colorTrueColor: copy.colorTrueColor, layer: copy.layer ?? entity.layer } as CadEntity;
+  }
+  return { ...entity, color: colorBy === 'layer' ? 'BYLAYER' : 'BYBLOCK', colorAci: undefined, colorTrueColor: undefined } as CadEntity;
 }
 
 /**
@@ -1019,15 +1044,22 @@ export interface InlineTextColor {
  * and batch PDF and the sheet previews. Whenever a plot rule reaches the run (a CTB pen for its colour, the text's
  * named STB style, a Grayscale or Monochrome sheet) it prints exactly like an ordinary object of that colour on the
  * text's layer: `resolvePlotEntityColorAndWeight`. Otherwise it keeps its own colour, with near-white ink black on
- * paper, as it always has.
+ * paper, as it always has. A `\C256;` or `\C0;` run always prints like the text with that colour (mtext-lagfarve-01);
+ * `parentColor` is the colour of the block copy being drawn, as for any object in it.
  */
 export function resolvePlotInlineTextColor(
   entity: CadEntity,
   doc: CadDocument,
   ctx: SheetPlotColorContext,
   run: InlineTextColor,
+  parentColor?: string,
+  parentIsColor7?: boolean,
 ): string {
-  const raw = normalizeHexColor(run.color);
+  if (run.colorBy) {
+    const obj = inlineRunObject(entity, run.colorBy);
+    return resolvePlotEntityColorAndWeight(obj, doc, ctx, resolveEntityColor(obj, doc, 'dark', parentColor), 0, parentColor, parentIsColor7).color;
+  }
+  const raw = normalizeHexColor(run.color ?? '');
   const styled = ctx.useStb && Boolean(entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName);
   const pen = !styled && Boolean(ctx.ctb?.some((e) => normalizeHexColor(e.sourceColor) === raw));
   if (!styled && !pen && !ctx.grayscale && !ctx.monochrome) {

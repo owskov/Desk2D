@@ -77,6 +77,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // CUTLIST
   ["prompt.cutlist.noClosedPanels", "No closed panels found — {w0}. Close them with Geometry Doctor? {o0} <{d0}>:"],
   ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{d0}>, e.g. \"Birch {v0}\":"],
+  // A box keeps its own thickness and leaves the material open, so the default is a number only (<6>).
+  ["prompt.cutlist.thicknessOnlyBirch", "{w0}. Material and thickness ({t0}) <{v1}>, e.g. \"Birch {v0}\":"],
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
@@ -283,6 +285,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
+  // -HATCH P <pattern> in a script or on the command line: the scale and the angle (script-svar-01).
+  ["prompt.hatch.patternScale", "Specify a scale for the pattern <{v0}>:"],
+  ["prompt.hatch.patternAngle", "Specify an angle for the pattern <{v0}>:"],
   // The first HATCH step (commandRunner HATCH start). The [option list] shows the chip words, like every other prompt.
   ["prompt.hatch.pickInternalPatternIsland", "Pick internal point (Pattern={t0}, Island={t1}, GapTol={t2}) or {o0}:"],
   // CHAMFER

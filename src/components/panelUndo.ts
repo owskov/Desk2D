@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { undoCommandStep, type CommandStepUndoEntry } from '../engine/commandRunner';
 
@@ -138,7 +138,10 @@ export class PanelUndo {
 
 export const PanelUndoContext = createContext<PanelUndo | null>(null);
 
-/** Like useState, for draft options only. Never record previews, messages or pointer motion. */
+/**
+ * Like useState, for draft options only. Never record previews, messages or pointer motion. The third value sets the
+ * field without an undo step of the panel: for a field that follows a change made outside the panel (mtext-lagfarve-01).
+ */
 export function usePanelState<T>(initial: T | (() => T)) {
   const panel = useContext(PanelUndoContext);
   const [value, setValue] = useState(initial);
@@ -153,5 +156,9 @@ export function usePanelState<T>(initial: T | (() => T)) {
     };
     panel.record(() => restore(before), () => restore(value));
   }, [value, panel]);
-  return [value, setValue] as const;
+  const follow = useCallback((v: T) => {
+    previous.current = v;
+    setValue(() => v);
+  }, []);
+  return [value, setValue, follow] as const;
 }

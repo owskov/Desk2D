@@ -75,6 +75,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
     case 'SCALE':
       return step === 1 ? 'number-or-point' : 'point';
 
+    case 'HATCH':
+      // -HATCH P <pattern>: the scale and the angle take a number; a point goes on to the internal point (script-svar-01).
+      return mode === 'WAIT_PAT_SCALE' || mode === 'WAIT_PAT_ANGLE' ? 'number-or-point' : 'point';
+
     case 'ROTATE':
       if (step !== 1) return 'point';
       if (mode === 'REF_BASE' || mode === 'REF_SECOND') return 'number-only';

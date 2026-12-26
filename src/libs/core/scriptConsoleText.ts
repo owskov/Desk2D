@@ -7,7 +7,9 @@ import {
   SCRIPT_DASH_NO_OPTIONS,
   SCRIPT_DIALOG_HINTS,
   SCRIPT_DIALOG_STOP,
+  SCRIPT_DIALOG_STOP_NAMELESS,
 } from './scriptDialogStop';
+import { scriptAnswerErrorText } from './scriptAnswerText';
 
 /**
  * Texts of the Scripts & Macros console in the UI language. Every English source string is a catalog key.
@@ -58,6 +60,12 @@ export function newCommandsReadyText(names: readonly string[], lang: AppLanguage
   );
 }
 
+/** Lines in a loaded file as an editor counts them: the line break at the end does not start another line. */
+export function fileLineCount(text: string): number {
+  const body = text.replace(/\r?\n$/, '');
+  return body ? body.split(/\r?\n/).length : 0;
+}
+
 export function loadedFileText(name: string, lines: number, run: string, lang: AppLanguage = 'en'): string {
   return trFmt(
     lines === 1 ? 'Loaded "{name}" ({count} line). Press {run} to run it.' : 'Loaded "{name}" ({count} lines). Press {run} to run it.',
@@ -84,7 +92,7 @@ export function otherDrawingText(names: readonly string[], lang: AppLanguage = '
 // The English phrases in the example code: comments and the messages the examples print. Each is a catalog key.
 // The translations go into code (LISP strings, JS template literals), so they never contain " ` \ $ or a line break.
 export const SCRIPT_EXAMPLE_PHRASES: readonly string[] = [
-  'Row of 6 holes Ø12 with 50 mm spacing',
+  'Row of 6 holes Ø12, spaced 50 apart',
   'Each line is what you would type in the command line.',
   'Closed rectangle and a circle',
   'Bolt circle: 6 holes on a circle with radius 80',
@@ -179,8 +187,8 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   if (FIXED_ERRORS.has(text)) return trUi(text, lang, TF);
   // LISP errors carry the line of the failing form: "Line 3: Paper Space is active (…)".
   if ((m = /^Line (\d+): (.+)$/s.exec(text))) {
-    const inner = scriptErrorText(m[2], lang);
-    return inner === m[2] ? text : trFmt('Line {line}: {error}', { line: m[1], error: inner }, lang, TF);
+    // The engine's own error (e.g. a JS TypeError) stays as written, but "Line N" is always in the UI language.
+    return trFmt('Line {line}: {error}', { line: m[1], error: scriptErrorText(m[2], lang) }, lang, TF);
   }
   // broek-indtastning-01: "6 3/4" in a script, split by the space.
   if ((m = /^Invalid input "(.*)" after "(.*)": a space ends the input like Enter\. Type (.*) without a space\.$/s.exec(text)))
@@ -200,9 +208,11 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   if ((m = /^(.*): (Paper Space is active\. Switch to Model Space(?: \(MSPACE\))? first\.)$/s.exec(text)) && /^(entdel|entmod|entmake|entmakex)$/.test(m[1]))
     return `${m[1]}: ${trUi(m[2], lang, TF)}`;
   // array-fra-script-01: a dialog or a dash word without options stopped the run.
+  const answer = scriptAnswerErrorText(text, lang);
+  if (answer) return answer;
   const stop = parseScriptDialogStop(text);
   if (stop) {
-    const parts = [trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
+    const parts = [stop.command === 'This command' ? trUi(SCRIPT_DIALOG_STOP_NAMELESS, lang, TF) : trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
     const dash = stop.hint ? /^Desk2D has no typed prompts for (.+) yet\.$/.exec(stop.hint) : null;
     if (dash) parts.push(trFmt(SCRIPT_DASH_HINT, { command: dash[1] }, lang, TF));
     else if (stop.hint) parts.push(Object.values(SCRIPT_DIALOG_HINTS).includes(stop.hint) ? trUi(stop.hint, lang, TF) : stop.hint);
@@ -210,7 +220,52 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   }
   const noOptions = parseScriptDashNoOptions(text);
   if (noOptions) return trFmt(SCRIPT_DASH_NO_OPTIONS, { command: noOptions.command, rest: noOptions.rest }, lang, TF);
-  return text;
+  return beginnerErrorText(text, lang) ?? text;
+}
+
+/** "A", "A or B", "A, B or C" in the UI language. */
+const orList = (names: readonly string[], lang: AppLanguage): string =>
+  names.length === 1 ? names[0]
+    : names.length === 2 ? trFmt('{a} or {b}', { a: names[0], b: names[1] }, lang, TF)
+      : trFmt('{a}, {b} or {c}', { a: names.slice(0, -2).join(', '), b: names[names.length - 2], c: names[names.length - 1] }, lang, TF);
+
+/**
+ * The engine errors a first-time user meets most (core-find-scripts-01 user test): an endless loop, a misspelt
+ * command or function, and a command that still waits for input. Other engine errors stay as written.
+ */
+function beginnerErrorText(text: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^Execution step limit \((\d+)\) exceeded \(possible infinite loop\)\.$/.exec(text)))
+    return trFmt('Execution step limit ({max}) exceeded (possible infinite loop).', { max: m[1] }, lang, TF);
+  if ((m = /^command: unknown command "(.*)"\.$/s.exec(text)))
+    return trFmt('command: unknown command "{name}".', { name: m[1] }, lang, TF);
+  if ((m = /^no function definition: (\S+)$/.exec(text)))
+    return trFmt('no function definition: {name}', { name: m[1] }, lang, TF);
+  if ((m = /^Unknown command "(.*)"\. Did you mean (.+)\?$/s.exec(text)))
+    return trFmt('Unknown command "{name}". Did you mean {names}?', { name: m[1], names: orList(m[2].split(/, | or /), lang) }, lang, TF);
+  if ((m = /^Unknown command "(.*)"\.(?: (.+))?$/s.exec(text))) {
+    const head = trFmt('Unknown command "{name}".', { name: m[1] }, lang, TF);
+    return m[2] ? `${head} ${trUi(m[2], lang)}` : head;
+  }
+  if ((m = /^(\S+) ended without drawing anything because it was still waiting for input\. Add the missing value to this line\.$/.exec(text)))
+    return trFmt('{cmd} ended without drawing anything because it was still waiting for input. Add the missing value to this line.', { cmd: m[1] }, lang, TF);
+  if ((m = /^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s.exec(text)))
+    return trFmt('Invalid input {input} for {cmd}.', { input: m[1], cmd: m[2] }, lang);
+  if ((m = /^Macro stopped after (\d+) s\. Is there an endless loop \(while\/for without an end\), or does it build up too much data\? Your drawing is unchanged\.$/.exec(text)))
+    return trFmt('Macro stopped after {seconds} s. Is there an endless loop (while/for without an end), or does it build up too much data? Your drawing is unchanged.', { seconds: m[1] }, lang, TF);
+  if ((m = /^(\S+) is still waiting for input, so "(.*)" was read as part of it\. Put an empty line before "\2" to end \1\.$/s.exec(text)))
+    return trFmt('{cmd} is still waiting for input, so "{word}" was read as part of it. Put an empty line before "{word}" to end {cmd}.', { cmd: m[1], word: m[2] }, lang, TF);
+  return null;
+}
+
+/** The note under a JavaScript or LISP error: the drawing is unchanged, and which line to fix when the error has one. */
+export function jsErrorNoteText(error: string, lang: AppLanguage = 'en', run = 'Run JavaScript'): string {
+  // The error itself already says so (the JS macro time-out): no second note.
+  if (/Your drawing is unchanged\.$/.test(error)) return '';
+  const line = /^(?:[^:\n]*: )?Line (\d+):/.exec(error)?.[1];
+  return line
+    ? trFmt('Nothing in the drawing was changed. Fix line {line} and click {run} again.', { line, run: trUi(run, lang) }, lang, 'script')
+    : trUi('Nothing in the drawing was changed.', lang, 'script');
 }
 
 /** Why a read-only macro's output may be stale, from the English discard reason. */
