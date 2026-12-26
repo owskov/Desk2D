@@ -1510,6 +1510,7 @@ const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
   'array-center': 'ARRAY',
   'block-base': 'BLOCK',
   'mtext-point': 'MTEXT',
+  'plot-window': 'PLOT',
 };
 
 /**
@@ -1530,7 +1531,7 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
     nextState: state,
     logs: [
       // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
-      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : cmd === 'PLOT' ? 'PLOT' : 'ARRAY'}.`,
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
@@ -3675,18 +3676,46 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
 }
 
 /**
- * Two-corner rectangular box steps where the cursor fields show Width and Height in drawing units
- * instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
- * LINE, PLINE, WIPEOUT (multi-vertex polygon) and other point steps keep polar distance and angle.
+ * Two-corner rectangular box steps asking for the opposite corner:
+ * - Cursor fields show Width and Height in drawing units instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
+ * - POLAR, ORTHO and Isometric angle locks are suppressed via `snapDocForCommandStep` so opposite corners follow the cursor freely
+ *   while OSNAP, OTrack and Grid Snap keep working (pdf-vindue-polar-01).
+ * LINE, PLINE, WIPEOUT, polygonal XCLIP/IMAGECLIP (`mode === 'POLY'`) and other directional steps keep POLAR/ORTHO.
  */
 export function isRectSizeStep(state: ActiveCommandState | null | undefined): boolean {
-  if (!state || state.pointModifier || state.mode || state.points.length !== 1) return false;
+  if (!state || state.pointModifier || state.points.length !== 1) return false;
+  if (state.name === 'UX_PICK' && state.mode === 'plot-window' && state.step === 1) return true;
+  if (state.mode) return false;
   return (
     (state.name === 'RECTANG' && state.step === 1) ||
     (state.name === 'PDFCLIP' && state.step === 1) ||
     ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1) ||
     (state.name === 'ZOOM' && state.step === 1)
   );
+}
+
+/**
+ * Single source of truth for per-command snap overrides before `resolveSnap`:
+ * Two-corner rectangular steps (`isRectSizeStep`) turn off POLAR, ORTHO and Isometric angle locks so
+ * the opposite corner is never snapped to a 45° square or collapsed onto an axis, while OSNAP, OTrack
+ * and Grid Snap remain active.
+ */
+export function snapDocForCommandStep(
+  doc: CadDocument,
+  state: ActiveCommandState | null | undefined,
+): CadDocument {
+  if (!isRectSizeStep(state)) return doc;
+  const s = doc.settings;
+  if (!s.polar && !s.ortho && !s.isometricSnap) return doc;
+  return {
+    ...doc,
+    settings: {
+      ...s,
+      polar: false,
+      ortho: false,
+      isometricSnap: false,
+    },
+  };
 }
 
 /** Local rotation (radians) of the rectangular box being drawn (RECTANG Rotation + UCS rotation; 0 for axis-aligned boxes). */
