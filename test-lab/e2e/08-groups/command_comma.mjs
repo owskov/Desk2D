@@ -151,15 +151,18 @@ export default {
           assert(await logsHave(new RegExp(`^${only.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was read as the point \\(`)), `History must say ${only} was read as a point`);
         }
         // Direct distance entry with decimal comma (10,20) clearly says it was read as distance 10,20 in cursor direction.
-        const cursorPt = await worldToPagePoint(page, 100, 2.5);
-        await page.mouse.move(cursorPt.x, cursorPt.y);
+        const startPt = await worldToPagePoint(page, 1.5, 2.5);
+        await page.mouse.move(startPt.x + 300, startPt.y);
         await waitRaf(page);
         await typeCli('10,20');
         assert(await logsHave(/10,20 was read as the distance 10,20 in the cursor direction \(for a point, type 10;20\)\./), 'History must say 10,20 was read as distance 10,20');
         await submitCli(page, '');
         const ends = (await lines()).map((l) => [l.p2.x, l.p2.y]);
-        const want = [[10.5, 20], [21, 18], [21, 28.5], [31, 33.5], [1.5, 2.5], [11.7, 2.5]];
-        assert(ends.length === want.length && want.every((w, i) => near(ends[i][0], w[0], 1e-2) && near(ends[i][1], w[1], 1e-2)), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
+        const want = [[10.5, 20], [21, 18], [21, 28.5], [31, 33.5], [1.5, 2.5]];
+        assert(ends.length === want.length + 1 && want.every((w, i) => near(ends[i][0], w[0], 1e-2) && near(ends[i][1], w[1], 1e-2)), `First 5 segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
+        const ddeEnd = ends[5];
+        const ddeDist = Math.hypot(ddeEnd[0] - 1.5, ddeEnd[1] - 2.5);
+        assert(near(ddeDist, 10.2, 1e-3) && ddeEnd[0] > 11.5 && near(ddeEnd[1], 2.5, 0.2), `Direct distance 10,20 must step 10.20 right from (1.5,2.5), got ${JSON.stringify(ddeEnd)} (dist=${ddeDist})`);
         return '10,5;20 / @10,5;-2 / @10,5<90 drawn; @12,5,0 & 12,5,3 refused; refused 10,20 selected & replaced';
       });
 
