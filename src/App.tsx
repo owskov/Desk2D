@@ -558,7 +558,8 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { commandStepCommaRole } from './engine/commandStepComma';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
+import { wblockLossCount, wblockRules } from '@core/wblockRules';
+import { parametricLossNote, batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
@@ -6760,6 +6761,7 @@ export const App: React.FC = () => {
         wdoc = {
           ...doc,
           entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          constraints: wblockRules(doc, new Set(doc.entities.map(e => e.id)), base).constraints,
           layouts: (doc.layouts ?? []).map((l) =>
             l.viewports?.length
               ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
@@ -6776,11 +6778,22 @@ export const App: React.FC = () => {
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBaseOf = (finalWdoc: CadDocument) =>
         (requestedName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
-      const writeWBlock = (finalWdoc: CadDocument): string | false => {
+      const writeWBlock = async (finalWdoc: CadDocument): Promise<string | false> => {
         try {
           const fileBase = fileBaseOf(finalWdoc);
           // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
+          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped, wblockRulesKept } =
+            writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs, wblock: request.source !== 'block' });
+          // Ask for each file, even if a normal Save has already been confirmed for this tab.
+          // A whole-drawing backup here could disclose objects outside the selection.
+          if (request.source !== 'block' && doc.constraints?.length) {
+            const lost = wblockLossCount(doc, finalWdoc, wblockRulesKept);
+            const q = lost > 0 && dwgLossQuestion([parametricLossNote(lost, 0)], uiLang);
+            if (q && !await new Promise<boolean>(resolve => setDownloadQuestion({
+              title: q.title, message: q.message, confirmLabel: q.saveDwg, cancelLabel: q.cancel,
+              defaultFocus: 'cancel', onConfirm: () => resolve(true), onCancel: () => resolve(false),
+            }))) return false;
+          }
           void downloadBlobWithUsage(
             new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             `${fileBase}.dwg`,
@@ -6821,7 +6834,7 @@ export const App: React.FC = () => {
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
       return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice]);
+  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice, uiLang, downloadBlobWithUsage]);
   const wblockRef = useRef(handleExportWBlock);
   wblockRef.current = handleExportWBlock;
 

@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- WBLOCK keeps Fix and distance constraints when reopened in Desk2D. It warns before saving if a rule cannot be included.
 - Move, Rotate, Align, Stretch and Scale keep dimensions on fixed objects. Arrays with a fixed source can be edited again.
 - MIRROR with Erase source keeps dimensions on fixed objects and reports how many selected objects stayed in place.
 

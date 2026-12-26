@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { applyEntityGripMove, updateAssociativeArray, createBlankDocument, makeBaseProps, computeDimensionGeometry, type CadDocument, type DimensionEntity, type LineEntity, type Point2D } from '@core/index';
+import { applyEntityGripMove, updateAssociativeArray, createBlankDocument, makeBaseProps, computeDimensionGeometry, type CadDocument, type DimensionEntity, type LineEntity } from '@core/index';
+import type { Point2D } from '@geom/index';
 import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
 import { movesPinnedPoint, restoreFixedEntityGeometry, bindDimensionAssociations, syncAssociativeDimensions } from '@parametric/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';

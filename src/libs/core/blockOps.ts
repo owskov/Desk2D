@@ -1,3 +1,4 @@
+import { wblockRules } from './wblockRules';
 import {
   angleBetweenPoints,
   bboxExpand,
@@ -1295,6 +1296,11 @@ export function createWBlockDocument(
   }
 
   outDoc.entities = shiftedEntities;
+  if (target.kind === 'selection') {
+    const rules = wblockRules(doc, target.entityIds, target.basePoint);
+    outDoc.constraints = rules.constraints;
+    outDoc.parameters = rules.parameters;
+  }
   outDoc.layers = finalLayers;
   outDoc.currentLayer = usedLayerNames.has(doc.currentLayer) ? doc.currentLayer : '0';
   outDoc.blocks = referencedBlocks;
