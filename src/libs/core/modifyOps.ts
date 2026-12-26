@@ -79,7 +79,7 @@ import {
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
-import { tableNameKey } from './tableNames';
+import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   cloneEntity,
@@ -2215,8 +2215,18 @@ export function purgeDocument(
     else removedBlocks.push(k);
   }
 
+  let purgedDoc: CadDocument = { ...doc, layers: nextLayers, blocks: nextBlocks };
+  if (removedLayers.length > 0) {
+    const removedKeys = new Set(removedLayers.map(tableNameKey));
+    purgedDoc = remapLayerReferences(
+      purgedDoc,
+      (name) => (removedKeys.has(tableNameKey(name)) ? null : undefined),
+      { includeEntities: false },
+    );
+  }
+
   return {
-    doc: { ...doc, layers: nextLayers, blocks: nextBlocks },
+    doc: purgedDoc,
     removedLayers,
     removedBlocks,
   };

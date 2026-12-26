@@ -10668,5 +10668,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
   "Date": "Dato",
   "Object Count": "Antal objekter",
-  "field::Sheet name": "Arknavn"
+  "field::Sheet name": "Arknavn",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" blev holdt skjult i visningsfelt {viewport} på \"{sheet}\", fordi \"{xrefLayer}\" var skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det."
 }

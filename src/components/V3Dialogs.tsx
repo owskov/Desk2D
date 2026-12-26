@@ -20,6 +20,7 @@ import {
   trBi,
   applyTextStyleToDoc,
   bindXrefGroup,
+  xbindViewportConflictLines,
   buildEditedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
@@ -910,8 +911,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -921,8 +923,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}

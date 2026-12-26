@@ -1083,6 +1083,8 @@ export interface LayerSymbologyOverride {
   color?: string;
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
+  /** Per-viewport layer transparency override (0..0.9). */
+  transparency?: number;
   visible?: boolean;
   /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
   frozen?: boolean;
@@ -1432,6 +1434,8 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
+  /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
+  preIsolateLayers?: Layer[];
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];

@@ -37,12 +37,13 @@ function applySerializeMutants(doc: CadDocument): CadDocument {
  *   document so a restored tab keeps its name and save format. Older readers ignore the extra member.
  */
 export function serializeProject(doc: CadDocument, compact = false, sourceFileName?: string): string {
+  const { preIsolateLayers: _preIso, ...cleanDoc } = applySerializeMutants(doc);
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
     attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
-    document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
+    document: { ...cleanDoc, modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
 }
@@ -72,7 +73,7 @@ function* entityArrayChunks(entities: readonly unknown[]): Generator<string, voi
  * which would otherwise double peak memory or exceed the engine's maximum string length.
  */
 export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: string): Generator<string, void, void> {
-  const outDoc = applySerializeMutants(doc);
+  const { preIsolateLayers: _preIso, ...outDoc } = applySerializeMutants(doc);
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
@@ -367,6 +368,7 @@ function isValidLayerOverrideMap(ov: unknown): boolean {
     if (isForbiddenKey(k) || !isPlainObject(v)) return false;
     if (v.color !== undefined && !isValidColorString(v.color)) return false;
     if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
+    if (v.transparency !== undefined && (!isFiniteNum(v.transparency) || v.transparency < 0 || v.transparency > 1)) return false;
     if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
     if (v.frozen !== undefined && typeof v.frozen !== 'boolean') return false;
   }
