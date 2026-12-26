@@ -1,4 +1,5 @@
 export * from './camOps';
+export * from './kerfValidation';
 export * from './camBitMemory';
 export * from './camDepthCheck';
 export * from './camHoleJob';

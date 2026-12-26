@@ -385,15 +385,16 @@ describe('zoom-xref-skjult-02: extents leave out off and frozen layers inside an
       getDocumentSceneIndex(doc);
       return doc;
     };
-    // 20k -> 80k keeps the per-entity scan well above the fixed per-call signature/XREF overhead and the 0.05 ms
-    // noise floor, so linear code gives ~4 and DESK2D_GROWTH_MUTANT=quadratic reliably exceeds the 8x limit.
-    const small = make(20000);
-    const big = make(80000);
+    // 5k -> 20k keeps both inputs inside L2/L3 cache even under concurrent build/test load (80k spills L3 to DRAM
+    // under load and pushes linear O(n) scans above 8x), while growth.ts scales the timer floor by 1/reps so linear
+    // stays ~4x and quadratic reliably exceeds 8x.
+    const small = make(5000);
+    const big = make(20000);
     expectGrowth({
-      label: 'documentBBox with a hidden XREF layer (20k -> 80k)',
-      sizes: [20000, 80000],
+      label: 'documentBBox with a hidden XREF layer (5k -> 20k)',
+      sizes: [5000, 20000],
       prepare: (n) => {
-        const d = n === 20000 ? small : big;
+        const d = n === 5000 ? small : big;
         // A new layer list each run: Zoom Extents after a layer change, so the result cache never hits.
         return { ...d, layers: d.layers.map((l) => ({ ...l })) };
       },

@@ -1335,11 +1335,15 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchU16(0x377, unitCode); // $USERI5 = $INSUNITS unit code (1=in, 2=ft, 4=mm, 5=cm, 6=m)
   w.patchU8(0x3a1, doc.dimStyle.altUnits ? 1 : 0); // $DIMALT
   w.patchU16(0x3a2, dimPrec); // $DIMALTD
-  if (doc.dimStyle.unitSuffix) {
+  if (doc.dimStyle.dimPost !== undefined) {
+    w.patchFixedAscii(0x3a5, doc.dimStyle.dimPost, 16); // $DIMPOST
+  } else if (doc.dimStyle.unitSuffix) {
     w.patchFixedAscii(0x3a5, `<> ${doc.dimStyle.unitSuffix}`, 16); // $DIMPOST
   }
-  if (doc.dimStyle.altSuffix) {
-    w.patchFixedAscii(0x3b5, `<> ${doc.dimStyle.altSuffix}`, 16); // $DIMAPOST
+  if (doc.dimStyle.altPost !== undefined) {
+    w.patchFixedAscii(0x3b5, doc.dimStyle.altPost, 16); // $DIMAPOST
+  } else if (doc.dimStyle.altSuffix) {
+    w.patchFixedAscii(0x3b5, ` ${doc.dimStyle.altSuffix}`, 16); // $DIMAPOST
   }
   w.patchF64(0x3c5, doc.dimStyle.altScale ?? (1 / 25.4)); // $DIMALTF
 

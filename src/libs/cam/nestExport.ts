@@ -4,6 +4,7 @@
 import { entityBBox, translateEntity, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
+import { analyzeCamContours, camContourSignature, camGeometrySignature, getKerfPaths } from './camOps';
 import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
 import { splitCutByNestSheet } from './nestSheetCut';
 import { nestSheetsSummary } from './nestSheetFiles';
@@ -51,6 +52,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   let untagged = false;
   const leftByRun = new Map<string, NestLeftOut>();
   for (const e of doc.entities) {
+    if (e.camKerf) continue;
     const tag = e.nestCopy;
     if (tag?.role === 'sheet') {
       sheetMarks++;
@@ -83,7 +85,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   };
 }
 
-const isPackedPart = (e: CadEntity) => e.nestCopy?.role === 'part';
+const isPackedPart = (e: CadEntity) => !e.camKerf && e.nestCopy?.role === 'part';
 
 /** True when the drawing holds parts packed by NEST (their originals may be gone). */
 export function hasNestedParts(doc: Pick<CadDocument, 'entities'>): boolean {
@@ -114,9 +116,10 @@ function entityListBBox(entities: readonly CadEntity[], doc: CadDocument) {
 export function nestSheetsOnlyDoc(
   doc: CadDocument,
   suffix = '_sheets',
-  options?: { stripLayouts?: boolean; forPlot?: boolean },
+  options?: { stripLayouts?: boolean; forPlot?: boolean; includeKerf?: boolean },
 ): CadDocument {
   const stripLayouts = options?.stripLayouts ?? false;
+  const includeKerf = !options?.forPlot && (options?.includeKerf ?? true);
   const packed = doc.entities.filter(isPackedPart);
   if (packed.length === 0 || options?.forPlot) {
     return {
@@ -127,6 +130,8 @@ export function nestSheetsOnlyDoc(
     };
   }
 
+  const kerfInfoBefore = includeKerf ? getKerfPaths(doc) : null;
+  const kerfEntities = includeKerf ? doc.entities.filter((e) => Boolean(e.camKerf)) : [];
   const byId = new Map(packed.map((e) => [e.id, e]));
   const split = splitCutByNestSheet(doc, packed.map((e) => e.id));
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM_EXPORT[doc.settings.units] ?? 1);
@@ -134,6 +139,11 @@ export function nestSheetsOnlyDoc(
     Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9
       ? [...ents]
       : ents.map((e) => ({ ...translateEntity(e, dx, dy), id: e.id }));
+  const collectSheetKerfs = (partIds: ReadonlySet<string>) =>
+    kerfEntities.filter((k) => {
+      const srcIds = k.camKerf!.sourceIds?.length ? k.camKerf!.sourceIds : [k.camKerf!.sourceId];
+      return srcIds.every((id) => partIds.has(id));
+    });
 
   const placedBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   const overlapsPlaced = (b: { minX: number; minY: number; maxX: number; maxY: number }) =>
@@ -183,41 +193,56 @@ export function nestSheetsOnlyDoc(
     shifts.push({ ...origin, ...size, dx, dy });
     // The live frame may have moved since nesting. Once removed, this is the only sheet reference left for CAM.
     const sheetBox = { x: targetBox.minX, y: targetBox.minY, ...size };
+    const sheetPartIds = new Set(shEnts.map((e) => e.id));
     for (const e of shiftList(shEnts, dx, dy)) {
       const { remnantIds: _stock, ...tag } = e.nestCopy!;
       outEntities.push({ ...e, nestCopy: { ...tag, sheetBox } });
+    }
+    const shKerfs = collectSheetKerfs(sheetPartIds);
+    if (shKerfs.length > 0) {
+      outEntities.push(...shiftList(shKerfs, dx, dy));
     }
   }
 
   if (split.rest.length > 0) {
     const restEnts = split.rest.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    const restPartIds = new Set(restEnts.map((e) => e.id));
+    const restKerfs = collectSheetKerfs(restPartIds);
     const rb = entityListBBox(restEnts, doc);
     if (rb) {
+      let rdx = 0;
+      let rdy = 0;
       if (placedBoxes.length === 0) {
-        outEntities.push(...shiftList(restEnts, -rb.minX, -rb.minY));
+        rdx = -rb.minX;
+        rdy = -rb.minY;
       } else {
         const refDx = baseOrigin ? -baseOrigin.x : 0;
         const refDy = baseOrigin ? -baseOrigin.y : 0;
         const cand = { minX: rb.minX + refDx, minY: rb.minY + refDy, maxX: rb.maxX + refDx, maxY: rb.maxY + refDy };
         if (!overlapsPlaced(cand)) {
-          outEntities.push(...shiftList(restEnts, refDx, refDy));
+          rdx = refDx;
+          rdy = refDy;
         } else {
           const gap = Math.max((rb.maxX - rb.minX) * 0.12, mmToDoc(100));
           const nextX = maxPlacedRight() + gap;
-          outEntities.push(...shiftList(restEnts, nextX - rb.minX, -rb.minY));
+          rdx = nextX - rb.minX;
+          rdy = -rb.minY;
         }
       }
+      outEntities.push(...shiftList(restEnts, rdx, rdy));
+      if (restKerfs.length > 0) outEntities.push(...shiftList(restKerfs, rdx, rdy));
     } else {
-      outEntities.push(...restEnts);
+      outEntities.push(...restEnts, ...restKerfs);
     }
   }
 
-  // Most sheets share one translation. A sheet separated from an overlap has its own translation.
+  // Re-sign shifted kerf toolpaths that were fresh before export (fast-path on reopen),
+  // and never promote paths that were already stale before export.
   const moveCamera = (camera: CadDocument['camera']) => {
     const shift = shifts.find(s => camera.x >= s.x && camera.x <= s.x + s.w && camera.y >= s.y && camera.y <= s.y + s.h) ?? shifts[0];
     return shift ? { ...camera, x: camera.x + shift.dx, y: camera.y + shift.dy } : camera;
   };
-  return {
+  const outDoc: CadDocument = {
     ...doc,
     name: `${doc.name}${suffix}`,
     entities: outEntities,
@@ -229,6 +254,35 @@ export function nestSheetsOnlyDoc(
       viewports: l.viewports?.map(v => ({ ...v, camera: moveCamera(v.camera) })),
     })) }),
   };
+  if (kerfInfoBefore && outEntities.some((e) => Boolean(e.camKerf))) {
+    const analysis = analyzeCamContours(outDoc);
+    const outById = new Map(outEntities.map((e) => [e.id, e]));
+    outDoc.entities = outEntities.map((e) => {
+      if (!e.camKerf) return e;
+      const k = e.camKerf;
+      const prev = kerfInfoBefore.get(k.sourceId);
+      const wasFresh = prev?.kerfId === e.id && prev.fresh;
+      if (!wasFresh) {
+        return { ...e, camKerf: { ...k, sourceSig: '' } };
+      }
+      const contour = analysis.contourById.get(k.sourceId);
+      const srcSingle = outById.get(k.sourceId);
+      const nextSourceSig = contour
+        ? camContourSignature(outDoc, contour, outById)
+        : srcSingle
+          ? camGeometrySignature(srcSingle)
+          : k.sourceSig;
+      return {
+        ...e,
+        camKerf: {
+          ...k,
+          sourceSig: nextSourceSig,
+          pathSig: camGeometrySignature(e),
+        },
+      };
+    });
+  }
+  return outDoc;
 }
 
 export type NestExportChoice = 'sheets' | 'whole' | 'cancel';

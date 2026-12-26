@@ -154,12 +154,15 @@ function timePair<A, B>(
   // big size, so it raises both. The median of fewer pairs is too noisy to count (it hid a quadratic mutant once).
   // Cheaper-than checks use fastest against fastest only: there the costly side times the longer window, so load
   // already pushes the ratio down, and a noisy costly sample would pull the median down further and hide a regression.
-  // The 0.05 ms floor keeps timer jitter on a near-zero run from inflating the ratio.
+  // The 0.05 ms timer-jitter floor applies to the timed sample window (shared across `small.reps` runs), so per-run
+  // jitter scales down with `small.reps`. Keeping the floor unscaled clamped sub-0.05 ms operations up to 0.05 ms even
+  // when batched into a >= 15 ms window, hiding quadratic mutants on fast cache-resident inputs.
   const ratioOf = (): number => {
+    const floor = 0.05 / Math.max(1, small.reps);
     const fastest = (s: GrowthSamples): number => Math.min(...s.times);
-    const bestRatio = fastest(big) / Math.max(fastest(small), 0.05);
+    const bestRatio = fastest(big) / Math.max(fastest(small), floor);
     if (!equalize || big.times.length < GROWTH_USUAL_PAIRS) return bestRatio;
-    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], 0.05)).sort((x, y) => x - y);
+    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], floor)).sort((x, y) => x - y);
     const mid = pairRatios.length >> 1;
     const median = pairRatios.length % 2 ? pairRatios[mid] : (pairRatios[mid - 1] + pairRatios[mid]) / 2;
     return Math.min(bestRatio, median);
