@@ -1648,7 +1648,7 @@
   "cmdDesc::Freehand polygon lasso selection mode": "徒手多边形套索选择模式",
   "cmdDesc::Freeze layer of selected object": "冻结选定对象所在图层",
   "cmdDesc::Generate electrical net/pin cross-reference table & CSV report (FR-044)": "生成电气网络/引脚交叉引用表和 CSV 报告（FR-044）",
-  "cmdDesc::Group selected objects so they select together": "将选定对象编组，使其一起被选中",
+  "cmdDesc::Group selected objects so they select together, and give the group a name": "将选定对象编组，使其一起被选中，并为组命名",
   "cmdDesc::Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)": "按住鼠标按钮并拖动以徒手绘制；笔画将被平滑为多段线（或样条曲线）",
   "cmdDesc::Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry": "将带图层、平滑圆/圆弧和曲线的 Adobe Illustrator (.ai) 矢量图稿导入为可编辑的 2D CAD 几何图形",
   "cmdDesc::Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)": "将测量/坐标 CSV 或 TXT 点导入为 POINT、PLINE 或带标签的点（GAP-04）",
@@ -11014,5 +11014,18 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "标记图层上的 1 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "标记图层上的 {v0} 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "切割来自 CNC / CAM 的 1 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。"
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
+  "groupname::Group": "编组",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP：已将 {count} 个对象编组为 {name}。",
+  "GROUP: To give it a name, type it in Properties, or type GROUP and the name.": "GROUP：要为其命名，请在“特性”中输入名称，或输入 GROUP 加名称。",
+  "GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.": "GROUP：所选对象已是组 {name}。要重命名，请输入 GROUP 加新名称，或使用“特性”。",
+  "GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.": "GROUP：所选对象已是一个组。要为其命名，请输入 GROUP 加名称，或使用“特性”。",
+  "GROUP: The group is already named {name}.": "GROUP：该组已名为 {name}。",
+  "GROUP: Renamed the group {old} to {name}.": "GROUP：已将组 {old} 重命名为 {name}。",
+  "GROUP: Named the group {name}.": "GROUP：已将组命名为 {name}。",
+  "GROUP: The new group will be named {name}.": "GROUP：新组将命名为 {name}。",
+  "GROUP: There is already a group named {name}. Nothing was changed. Type another name.": "GROUP：已有名为 {name} 的组。未做任何更改。请输入其他名称。",
+  "GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.": "GROUP：组名称不能以 * 开头，也不能包含以下字符：{chars}。未做任何更改。",
+  "GROUP: A group name can have at most 255 characters. Nothing was changed.": "GROUP：组名称最多可有 255 个字符。未做任何更改。",
+  "GROUP: Type a name for the group. Nothing was changed.": "GROUP：请输入组名称。未做任何更改。"
 }

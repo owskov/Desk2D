@@ -9402,14 +9402,21 @@ export const App: React.FC = () => {
         }
       }
 
-      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
+      // `GROUP Sofa`: the rest of the line is the group's name, as typed (gruppe-navn-01).
+      const typedGroupName = resolved === 'GROUP' ? rawCmd.trim().replace(/^\S+\s*/, '') : '';
+      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${typedGroupName ? ` ${typedGroupName}` : ''}`]);
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      let res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommand(
+        resolved,
+        doc,
+        replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds),
+        typedGroupName ? { groupName: typedGroupName } : undefined,
+      );
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {

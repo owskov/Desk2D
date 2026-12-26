@@ -1685,7 +1685,7 @@
   "cmdDesc::Freehand polygon lasso selection mode": "Frihånds polygon-lassomarkering",
   "cmdDesc::Freeze layer of selected object": "Frys laget til valgt objekt",
   "cmdDesc::Generate electrical net/pin cross-reference table & CSV report (FR-044)": "Generer elektrisk nett-/pinne-kryssreferansetabell og CSV-rapport (FR-044)",
-  "cmdDesc::Group selected objects so they select together": "Grupper valgte objekter slik at de markeres samlet",
+  "cmdDesc::Group selected objects so they select together, and give the group a name": "Grupper valgte objekter slik at de markeres samlet, og gi gruppen et navn",
   "cmdDesc::Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)": "Hold museknappen inne og dra for å tegne på frihånd; strekene glattes til polylinjer (eller spliner)",
   "cmdDesc::Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry": "Importer Adobe Illustrator (.ai)-vektorgrafikk med lag, jevne sirkler/buer og kurver til redigerbar 2D CAD-geometri",
   "cmdDesc::Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)": "Importer oppmålings-/koordinatpunkter fra CSV eller TXT som POINT, PLINE eller merkede punkter (GAP-04)",
@@ -10946,5 +10946,18 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst på et merkelag skjæres ikke: CNC/CAM skjærer bare linjer. Gjør den om til linjer med TXTEXP, eller skriv den som graveringstekst (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på merkelag skjæres ikke: CNC/CAM skjærer bare linjer. Gjør dem om til linjer med TXTEXP, eller skriv dem som graveringstekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skjærer 1 kerf-bane fra CNC/CAM ({v0} {v1} snitt) i stedet for omrisset. Snittbredden her legges ikke til en gang til.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skjærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snitt) i stedet for omrissene. Snittbredden her legges ikke til en gang til."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skjærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snitt) i stedet for omrissene. Snittbredden her legges ikke til en gang til.",
+  "groupname::Group": "Gruppe",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP: Grupperte {count} objekter som {name}.",
+  "GROUP: To give it a name, type it in Properties, or type GROUP and the name.": "GROUP: Vil du gi den et navn, skriver du det i Egenskaper, eller skriv GROUP og navnet.",
+  "GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.": "GROUP: De valgte objektene er allerede gruppen {name}. Vil du gi den nytt navn, skriver du GROUP og det nye navnet, eller bruk Egenskaper.",
+  "GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.": "GROUP: De valgte objektene er allerede en gruppe. Vil du gi den et navn, skriver du GROUP og navnet, eller bruk Egenskaper.",
+  "GROUP: The group is already named {name}.": "GROUP: Gruppen heter allerede {name}.",
+  "GROUP: Renamed the group {old} to {name}.": "GROUP: Ga gruppen {old} det nye navnet {name}.",
+  "GROUP: Named the group {name}.": "GROUP: Ga gruppen navnet {name}.",
+  "GROUP: The new group will be named {name}.": "GROUP: Den nye gruppen får navnet {name}.",
+  "GROUP: There is already a group named {name}. Nothing was changed. Type another name.": "GROUP: Det finnes allerede en gruppe med navnet {name}. Ingenting er endret. Skriv et annet navn.",
+  "GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.": "GROUP: Et gruppenavn kan ikke begynne med * eller inneholde disse tegnene: {chars}. Ingenting er endret.",
+  "GROUP: A group name can have at most 255 characters. Nothing was changed.": "GROUP: Et gruppenavn kan ha høyst 255 tegn. Ingenting er endret.",
+  "GROUP: Type a name for the group. Nothing was changed.": "GROUP: Skriv et navn på gruppen. Ingenting er endret."
 }

@@ -1648,7 +1648,7 @@
   "cmdDesc::Freehand polygon lasso selection mode": "Serbest çokgen kement seçim modu",
   "cmdDesc::Freeze layer of selected object": "Seçili nesnenin katmanını dondur",
   "cmdDesc::Generate electrical net/pin cross-reference table & CSV report (FR-044)": "Elektrik ağ/pin çapraz referans tablosu ve CSV raporu oluştur (FR-044)",
-  "cmdDesc::Group selected objects so they select together": "Seçili nesneleri birlikte seçilmeleri için grupla",
+  "cmdDesc::Group selected objects so they select together, and give the group a name": "Seçili nesneleri birlikte seçilmeleri için grupla ve gruba bir ad ver",
   "cmdDesc::Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)": "Serbest çizmek için fare düğmesini basılı tutup sürükle; çizgiler yumuşatılarak çoklu çizgilere (veya spline eğrilerine) dönüştürülür",
   "cmdDesc::Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry": "Katmanlar, yumuşak daireler/yaylar ve eğrilerle birlikte Adobe Illustrator (.ai) vektör çizimini düzenlenebilir 2B CAD geometrisine içe aktar",
   "cmdDesc::Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)": "Ölçüm/koordinat CSV veya TXT noktalarını POINT, PLINE veya etiketli nokta olarak içe aktar (GAP-04)",
@@ -11013,5 +11013,18 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "İşaretleme katmanındaki 1 metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "İşaretleme katmanlarındaki {v0} metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Dış hattı yerine CNC / CAM'den 1 kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği ona yeniden eklenmez.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez.",
+  "groupname::Group": "Grup",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP: {count} nesne {name} olarak gruplandı.",
+  "GROUP: To give it a name, type it in Properties, or type GROUP and the name.": "GROUP: Ad vermek için Özellikler’e yazın veya GROUP ve adı yazın.",
+  "GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.": "GROUP: Seçili nesneler zaten {name} grubu. Yeniden adlandırmak için GROUP ve yeni adı yazın veya Özellikler’i kullanın.",
+  "GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.": "GROUP: Seçili nesneler zaten bir grup. Ad vermek için GROUP ve adı yazın veya Özellikler’i kullanın.",
+  "GROUP: The group is already named {name}.": "GROUP: Grubun adı zaten {name}.",
+  "GROUP: Renamed the group {old} to {name}.": "GROUP: {old} grubunun adı {name} olarak değiştirildi.",
+  "GROUP: Named the group {name}.": "GROUP: Gruba {name} adı verildi.",
+  "GROUP: The new group will be named {name}.": "GROUP: Yeni grubun adı {name} olacak.",
+  "GROUP: There is already a group named {name}. Nothing was changed. Type another name.": "GROUP: {name} adlı bir grup zaten var. Hiçbir şey değiştirilmedi. Başka bir ad yazın.",
+  "GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.": "GROUP: Grup adı * ile başlayamaz ve şu karakterleri içeremez: {chars}. Hiçbir şey değiştirilmedi.",
+  "GROUP: A group name can have at most 255 characters. Nothing was changed.": "GROUP: Grup adı en fazla 255 karakter olabilir. Hiçbir şey değiştirilmedi.",
+  "GROUP: Type a name for the group. Nothing was changed.": "GROUP: Grup için bir ad yazın. Hiçbir şey değiştirilmedi."
 }

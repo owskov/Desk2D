@@ -1685,7 +1685,7 @@
   "cmdDesc::Freehand polygon lasso selection mode": "Freihand-Polygon-Lasso-Auswahlmodus",
   "cmdDesc::Freeze layer of selected object": "Layer des ausgewählten Objekts frieren",
   "cmdDesc::Generate electrical net/pin cross-reference table & CSV report (FR-044)": "Elektrische Netz-/Anschluss-Querverweistabelle & CSV-Bericht erzeugen (FR-044)",
-  "cmdDesc::Group selected objects so they select together": "Ausgewählte Objekte gruppieren, sodass sie gemeinsam ausgewählt werden",
+  "cmdDesc::Group selected objects so they select together, and give the group a name": "Ausgewählte Objekte gruppieren, sodass sie gemeinsam ausgewählt werden, und der Gruppe einen Namen geben",
   "cmdDesc::Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)": "Maustaste gedrückt halten und zum Freihandzeichnen ziehen; Striche werden zu Polylinien (oder Splines) geglättet",
   "cmdDesc::Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry": "Adobe-Illustrator- (.ai) Vektorgrafiken mit Layern, glatten Kreisen/Bögen & Kurven in bearbeitbare 2D-CAD-Geometrie importieren",
   "cmdDesc::Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)": "Vermessungs-/Koordinatenpunkte aus CSV oder TXT als POINT, PLINE oder beschriftete Punkte importieren (GAP-04)",
@@ -10946,5 +10946,18 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 Text auf einem Markierungslayer wird nicht geschnitten: CNC / CAM schneidet nur Linien. Wandeln Sie ihn mit TXTEXP in Linien um, oder schreiben Sie ihn als Gravurtext (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} Texte auf Markierungslayern werden nicht geschnitten: CNC / CAM schneidet nur Linien. Wandeln Sie sie mit TXTEXP in Linien um, oder schreiben Sie sie als Gravurtext (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Schneidet 1 Kerf-Bahn aus CNC / CAM ({v0} {v1} Schnittbreite) statt ihrer Kontur. Die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Schneidet {v2} Kerf-Bahnen aus CNC / CAM ({v0} {v1} Schnittbreite) statt ihrer Konturen. Die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Schneidet {v2} Kerf-Bahnen aus CNC / CAM ({v0} {v1} Schnittbreite) statt ihrer Konturen. Die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt.",
+  "groupname::Group": "Gruppe",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP: {count} Objekte als {name} gruppiert.",
+  "GROUP: To give it a name, type it in Properties, or type GROUP and the name.": "GROUP: Um ihr einen Namen zu geben, geben Sie ihn in den Eigenschaften ein oder geben Sie GROUP und den Namen ein.",
+  "GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.": "GROUP: Die ausgewählten Objekte sind bereits die Gruppe {name}. Zum Umbenennen geben Sie GROUP und den neuen Namen ein oder verwenden Sie die Eigenschaften.",
+  "GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.": "GROUP: Die ausgewählten Objekte sind bereits eine Gruppe. Um ihr einen Namen zu geben, geben Sie GROUP und den Namen ein oder verwenden Sie die Eigenschaften.",
+  "GROUP: The group is already named {name}.": "GROUP: Die Gruppe heißt bereits {name}.",
+  "GROUP: Renamed the group {old} to {name}.": "GROUP: Gruppe {old} in {name} umbenannt.",
+  "GROUP: Named the group {name}.": "GROUP: Gruppe {name} benannt.",
+  "GROUP: The new group will be named {name}.": "GROUP: Die neue Gruppe erhält den Namen {name}.",
+  "GROUP: There is already a group named {name}. Nothing was changed. Type another name.": "GROUP: Es gibt bereits eine Gruppe mit dem Namen {name}. Es wurde nichts geändert. Geben Sie einen anderen Namen ein.",
+  "GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.": "GROUP: Ein Gruppenname darf nicht mit * beginnen oder diese Zeichen enthalten: {chars}. Es wurde nichts geändert.",
+  "GROUP: A group name can have at most 255 characters. Nothing was changed.": "GROUP: Ein Gruppenname darf höchstens 255 Zeichen haben. Es wurde nichts geändert.",
+  "GROUP: Type a name for the group. Nothing was changed.": "GROUP: Geben Sie einen Namen für die Gruppe ein. Es wurde nichts geändert."
 }

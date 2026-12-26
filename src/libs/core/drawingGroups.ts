@@ -141,3 +141,113 @@ export function applyFileGroups(doc: CadDocument, groups: readonly FileGroup[], 
 /** True when reading lost a group or a group membership. */
 export const hasGroupReadLoss = (loss: GroupReadLoss | undefined): loss is GroupReadLoss =>
   !!loss && (loss.shared.length > 0 || loss.merged.length > 0 || loss.empty.length > 0);
+
+// ---------------------------------------------------------------------------------------------------------------
+// gruppe-navn-01: a group has a name the user can read, type and find again. GROUP gives a new group the next free
+// number ("Group 3", in the app language) unless a name is typed; Properties and GROUP NAME rename it. Copies get the
+// next free name ("Sofa" → "Sofa (2)", "Chair 1" → "Chair 2"), and a group left with one object or none after an
+// edit is removed, so the last object is an ordinary object again.
+
+/** The longest group name, as in a DXF/DWG dictionary key. */
+export const GROUP_NAME_MAX = 255;
+
+/** Why a typed group name cannot be used. */
+export type GroupNameProblem =
+  | { kind: 'empty' }
+  | { kind: 'invalid'; chars: string }
+  | { kind: 'long' }
+  | { kind: 'taken'; name: string };
+
+/** Number of objects in each group (model space and sheets). */
+export function groupMemberCounts(doc: CadDocument): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const list of spaceLists(doc)) {
+    for (const e of list) {
+      const g = e.groupId;
+      if (g) counts.set(g, (counts.get(g) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+const hasOwn = (o: object | undefined, k: string) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+
+/** The name shown for a group: its own name, or '' for a group without one (a file's `*A1` or an old drawing). */
+export function groupName(doc: CadDocument, gid: string): string {
+  const g = hasOwn(doc.groups, gid) ? doc.groups![gid] : undefined;
+  if (!g || g.unnamed || !g.name || g.name.startsWith('*')) return '';
+  return g.name;
+}
+
+const nameKey = (name: string) => name.trim().toLocaleUpperCase();
+
+/** Upper-case names of the groups that have objects, except `except`. */
+function usedGroupNames(doc: CadDocument, except?: string, counts = groupMemberCounts(doc)): Set<string> {
+  const used = new Set<string>();
+  for (const gid of counts.keys()) {
+    if (gid === except) continue;
+    const n = groupName(doc, gid);
+    if (n) used.add(nameKey(n));
+  }
+  return used;
+}
+
+/** What is wrong with `typed` as the name of group `self` (or of a new group), or null when it can be used. */
+export function checkGroupName(doc: CadDocument, typed: string, self?: string): GroupNameProblem | null {
+  const name = typed.trim();
+  if (!name) return { kind: 'empty' };
+  const bad = name.match(BAD_NAME);
+  if (bad || name.startsWith('*')) return { kind: 'invalid', chars: [...new Set(bad ?? ['*'])].join(' ') };
+  if (name.length > GROUP_NAME_MAX) return { kind: 'long' };
+  for (const gid of groupMemberCounts(doc).keys()) {
+    const other = gid === self ? '' : groupName(doc, gid);
+    if (other && nameKey(other) === nameKey(name)) return { kind: 'taken', name: other };
+  }
+  return null;
+}
+
+/** `base` itself when it is free, else the next free name: a trailing number counts up ("Chair 1" → "Chair 2",
+ *  "Sofa (2)" → "Sofa (3)"), any other name gets " (2)", " (3)" … */
+export function nextFreeGroupName(base: string, used: ReadonlySet<string>): string {
+  const name = base.trim();
+  if (!used.has(nameKey(name))) return name;
+  const paren = /^(.*\S)\s*\((\d+)\)$/.exec(name);
+  const plain = paren ? null : /^(.*\S)\s+(\d+)$/.exec(name);
+  const stem = paren?.[1] ?? plain?.[1] ?? name;
+  const make = (n: number) => (plain ? `${stem} ${n}` : `${stem} (${n})`);
+  let n = Math.max(2, Number(paren?.[2] ?? plain?.[2] ?? 1) + 1);
+  while (used.has(nameKey(make(n)))) n++;
+  return make(n);
+}
+
+/** The name GROUP gives a new group without a typed name: `word` and the next number ("Group 3"). */
+export function nextNumberedGroupName(doc: CadDocument, word: string): string {
+  const used = usedGroupNames(doc);
+  const stem = word.trim() || 'Group';
+  const pattern = new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(\\d+)$`, 'i');
+  let max = 0;
+  for (const key of used) {
+    const m = pattern.exec(key);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  let n = max + 1;
+  while (used.has(nameKey(`${stem} ${n}`))) n++;
+  return `${stem} ${n}`;
+}
+
+/** Group `gid` with the name `name` (checked by the caller). The group's other details stay. */
+export function renameGroup(doc: CadDocument, gid: string, name: string): CadDocument {
+  const old: GroupInfo | undefined = hasOwn(doc.groups, gid) ? doc.groups![gid] : undefined;
+  const { unnamed: _unnamed, ...rest } = old ?? { name: '' };
+  return { ...doc, groups: { ...(doc.groups ?? {}), [gid]: { ...rest, name: name.trim() } } };
+}
+
+/** The objects of group `gid` in the space lists, in drawing order. */
+export function groupMemberIds(doc: CadDocument, gid: string): string[] {
+  const out: string[] = [];
+  for (const list of spaceLists(doc)) for (const e of list) if (e.groupId === gid) out.push(e.id);
+  return out;
+}
+
+// A copied group (COPY, MIRROR, ARRAY, paste) gets a fresh id where the copy is made. Remember which group it copies,
+// so the drawing can give it the next free name of that group when the copy is kept.
