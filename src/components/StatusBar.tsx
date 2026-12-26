@@ -223,8 +223,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             : tr('World Coordinates (X, Y)')
         }
       >
-        <span ref={xSpanRef}>{ucsCustom ? 'uX:' : 'X:'} {initialDisp.x.toFixed(safePrec)}</span>
-        <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}{onSheet ? ' mm' : ''}</span>
+        {/* One text node each: the cursor writes textContent directly, so React must never add or remove a node here. */}
+        <span ref={xSpanRef}>{`${ucsCustom ? 'uX:' : 'X:'} ${initialDisp.x.toFixed(safePrec)}`}</span>
+        <span ref={ySpanRef}>{`${ucsCustom ? 'uY:' : 'Y:'} ${initialDisp.y.toFixed(safePrec)}${onSheet ? ' mm' : ''}`}</span>
         <span className="status-sel-badge" data-testid="status-sel-badge">
           {selectedCount > 0
             ? trFmt('{count} sel', { count: selectedCount }, uiLang)

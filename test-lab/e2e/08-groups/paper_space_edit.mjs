@@ -189,6 +189,11 @@ export default {
         await btn.waitFor({ state: 'visible', timeout: 3000 });
         await btn.click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 3000 });
+        // Back on Model the app must keep running (the sheet's " mm" coordinate once broke the status bar on the way back).
+        await page.mouse.move(500, 400);
+        await waitRaf(page);
+        await page.locator('[data-testid="cli-input"]').waitFor({ state: 'visible', timeout: 3000 });
+        assert.equal(await page.getByText('Desk2D encountered an unexpected error').count(), 0, 'Going back to Model must not crash the app');
         assert.equal(JSON.stringify((await getActiveDoc(page)).entities), model0, 'The model must not change');
         assert.deepEqual(guards.telemetry.pageErrors, []);
         return 'Refused with "Switch to Model"; one click opened the Model tab';
