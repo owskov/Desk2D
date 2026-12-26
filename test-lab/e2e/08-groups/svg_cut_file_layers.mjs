@@ -116,7 +116,7 @@ export default {
         assert(!/<text/.test(text), 'no dimension text in the cutting file');
         await notice.waitFor({ state: 'visible' });
         const shown = await notice.innerText();
-        assert(/Not in the file: .*lines on layer XYZ: 2/.test(shown), `notice: ${shown}`);
+        assert(/Not in the file: on the parts \(.*lines on layer XYZ: 2/.test(shown), `notice: ${shown}`);
         assert(/choose “Keep as marking \(not cut\)” for their layer in 2D Nesting/.test(shown), `notice says how: ${shown}`);
         // It stays until the user closes it (ordinary notices go after 7 s).
         await page.mouse.move(5, 5);
@@ -137,7 +137,7 @@ export default {
         assert((text.match(/\n\s*0\r?\nCIRCLE\r?\n/g) ?? []).length === 2, 'both holes in the DXF');
         assert(!/\n\s*0\r?\nDIMENSION\r?\n/.test(text), 'no dimension in the sheets DXF');
         await notice.waitFor({ state: 'visible' });
-        assert(/Not in the file: .*lines on layer XYZ: 2/.test(await notice.innerText()), 'DXF notice names XYZ');
+        assert(/Not in the file: on the parts \(.*lines on layer XYZ: 2/.test(await notice.innerText()), 'DXF notice names XYZ');
         await notice.getByRole('button', { name: /^OK$/ }).click();
         assert(guards.telemetry.pageErrors.length === 0, `page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
         assert(guards.telemetry.consoleErrors.length === 0, `console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);

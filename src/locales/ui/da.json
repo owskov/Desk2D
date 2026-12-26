@@ -9756,6 +9756,7 @@
   "nestFiles::texts on layer {layer}: {count}": "tekster på laget {layer}: {count}",
   "nestFiles::lines on layer {layer}: {count}": "linjer på laget {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "mål og andre noter på laget {layer}: {count}",
+  "nestFiles::on the parts ({list})": "på delene ({list})",
   "nestFiles::marking on layer {layer}: {count}": "markering på laget {layer}: {count}",
   "nestLayers::Layers to check": "Lag, der skal tjekkes",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Tekster: {texts}, linjer: {lines}.",

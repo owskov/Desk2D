@@ -56,7 +56,7 @@ export function nestSheetList(counts: readonly { sheet: number; parts: number }[
 }
 
 /**
- * "unplaced parts: 1, texts on layer NOTES: 4, lines on layer CENTER: 2" — empty when nothing is left out. Marking
+ * "unplaced parts: 1, on the parts (texts on layer NOTES: 4, lines on layer CENTER: 2)" — empty when nothing is left out. Marking
  * that travels with the parts (engraving, bend lines) is in the files and never named here. A nest saved before the
  * layers were counted keeps its old words.
  */
@@ -64,11 +64,15 @@ export function nestLeftOutList(left: NestLeftOut, lang: AppLanguage): string {
   const items: string[] = [];
   if (left.unplaced > 0) items.push(f('unplaced parts: {count}', { count: left.unplaced }, lang));
   if (left.byLayer) {
+    // Only what lies on the parts is counted, so the list says so: a drawing with 3 dimensions of which 1 crosses a
+    // part says "on the parts (… MAAL: 1)", not a bare "MAAL: 1" (svg-skaerefil-lag-01 User Test).
+    const onParts: string[] = [];
     for (const l of left.byLayer) {
-      if (l.texts > 0) items.push(f('texts on layer {layer}: {count}', { layer: l.layer, count: l.texts }, lang));
-      if (l.lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: l.lines }, lang));
-      if (l.other > 0) items.push(f('dimensions and other notes on layer {layer}: {count}', { layer: l.layer, count: l.other }, lang));
+      if (l.texts > 0) onParts.push(f('texts on layer {layer}: {count}', { layer: l.layer, count: l.texts }, lang));
+      if (l.lines > 0) onParts.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: l.lines }, lang));
+      if (l.other > 0) onParts.push(f('dimensions and other notes on layer {layer}: {count}', { layer: l.layer, count: l.other }, lang));
     }
+    if (onParts.length > 0) items.push(f('on the parts ({list})', { list: onParts.join(', ') }, lang));
     return items.join(', ');
   }
   if (left.texts > 0) items.push(f('engraving texts: {count}', { count: left.texts }, lang));

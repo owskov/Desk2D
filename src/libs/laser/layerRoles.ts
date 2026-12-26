@@ -238,3 +238,17 @@ export function isEngraveLayerName(name: string | undefined): boolean {
   const lower = name.toLowerCase();
   return ENGRAVE_INSIDE.some((w) => lower.includes(w));
 }
+
+/**
+ * Whether 2D Nesting asks what to do with a layer's objects on a part (Leave out / Keep as marking): 'never' for layer
+ * 0, marking layers and layers whose name says cut; 'closed' (only closed shapes inside a part) for notes, dimensions,
+ * centre lines and other layers whose name says what they are; 'always' for any other layer. Layers that hold a part
+ * outline are never asked either; the caller knows those.
+ */
+export function nestLayerQuestion(layer: string): 'never' | 'closed' | 'always' {
+  if (layer === '0' || isMarkLayerName(layer)) return 'never';
+  const { role, byName } = layerRoleByName(layer);
+  if (role === 'cut' && byName) return 'never';
+  if (role !== 'cut' || classifyCadName(layer) !== null) return 'closed';
+  return 'always';
+}

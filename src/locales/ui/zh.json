@@ -9765,6 +9765,7 @@
   "nestFiles::texts on layer {layer}: {count}": "图层 {layer} 上的文字：{count}",
   "nestFiles::lines on layer {layer}: {count}": "图层 {layer} 上的线条：{count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "图层 {layer} 上的尺寸和其他注释：{count}",
+  "nestFiles::on the parts ({list})": "零件上（{list}）",
   "nestFiles::marking on layer {layer}: {count}": "图层 {layer} 上的标记：{count}",
   "nestLayers::Layers to check": "待检查的图层",
   "nestLayers::Texts: {texts}, lines: {lines}.": "文字：{texts}，线条：{lines}。",

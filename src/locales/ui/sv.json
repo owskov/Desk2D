@@ -9716,6 +9716,7 @@
   "nestFiles::texts on layer {layer}: {count}": "texter på lagret {layer}: {count}",
   "nestFiles::lines on layer {layer}: {count}": "linjer på lagret {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "mått och andra anteckningar på lagret {layer}: {count}",
+  "nestFiles::on the parts ({list})": "på delarna ({list})",
   "nestFiles::marking on layer {layer}: {count}": "märkning på lagret {layer}: {count}",
   "nestLayers::Layers to check": "Lager att kontrollera",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Texter: {texts}, linjer: {lines}.",

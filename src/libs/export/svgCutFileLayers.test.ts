@@ -6,6 +6,7 @@ import { loadAppLanguage } from '@core/i18n';
 import { exportDocumentToSvg } from './svgExporter';
 import { serializeDrawingForFormat } from './batchFileOps';
 import { nestParts2D } from '@cam/nestingEngine';
+import { nestLayerQuestion } from '../laser/layerRoles';
 import { inspectNestExport, nestExportQuestionText, nestSheetsLeftOutNotice, nestSheetsOnlyDoc } from '@cam/nestExport';
 
 // svg-skaerefil-lag-01: after NEST, Export SVG asks »Sheets only« (the cutting file) or »Whole drawing«. The whole
@@ -141,6 +142,38 @@ describe('svg-skaerefil-lag-01: Sheets only, the cutting file', () => {
     expect(notice).not.toMatch(/layer (PLADE|GRAVERING)\b/);
     await loadAppLanguage('da');
     expect(nestSheetsLeftOutNotice(info, 'da')).toMatch(/^Ikke med i filen: .*linjer på laget XYZ: 2.*»Behold som markering \(skæres ikke\)«/);
+  });
+
+  it('the list says it counts what lies on the parts, so 1 of 3 dimensions does not read as a wrong total (User Test R1 F1)', async () => {
+    const info = inspectNestExport(nested('mm'));
+    expect(nestSheetsLeftOutNotice(info, 'en')).toMatch(/^Not in the file: on the parts \(.*lines on layer XYZ: 2.*\)\./);
+    await loadAppLanguage('da');
+    expect(nestSheetsLeftOutNotice(info, 'da')).toMatch(/^Ikke med i filen: på delene \(.*linjer på laget XYZ: 2.*\)\./);
+  });
+
+  it('Keep as marking is only named when 2D Nesting has that button for a left-out layer (User Test R1 F2)', () => {
+    const { doc, plate, hole, engrave, unknown } = plateDrawing('mm');
+    // Without the XYZ line only the centre line crosses the plate: CENTER is left out by its name, 2D Nesting asks nothing.
+    const noXyz = { ...doc, entities: doc.entities.filter((e) => e.id !== unknown.id) };
+    const res = nestParts2D(noXyz, [plate.id, hole.id, engrave.id], {
+      sheetWidth: 300, sheetHeight: 200, spacing: 5, timeBudgetMs: 800, quantities: { [plate.id]: 2 }, origin: { x: 400, y: 0 }, attachMarkings: true,
+    });
+    const info = inspectNestExport(res.doc);
+    const notice = nestSheetsLeftOutNotice(info, 'en');
+    expect(notice).toMatch(/lines on layer CENTER: 2/);
+    expect(notice).not.toMatch(/Keep as marking/);
+    expect(info.keepableLayers).toEqual([]);
+    // With it, XYZ is a layer 2D Nesting asks about, so the notice points there (and only XYZ is keepable).
+    expect(inspectNestExport(nested('mm')).keepableLayers).toEqual(['XYZ']);
+  });
+
+  it('nestLayerQuestion is the rule 2D Nesting asks by', () => {
+    expect(nestLayerQuestion('XYZ')).toBe('always');
+    expect(nestLayerQuestion('CENTER')).toBe('closed');
+    expect(nestLayerQuestion('DIM')).toBe('closed');
+    expect(nestLayerQuestion('0')).toBe('never');
+    expect(nestLayerQuestion('GRAVERING')).toBe('never');
+    expect(nestLayerQuestion('CUT')).toBe('never');
   });
 
   it('no notice when the sheets-only file leaves nothing out', () => {

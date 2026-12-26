@@ -9716,6 +9716,7 @@
   "nestFiles::texts on layer {layer}: {count}": "textos en la capa {layer}: {count}",
   "nestFiles::lines on layer {layer}: {count}": "líneas en la capa {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "cotas y otras notas en la capa {layer}: {count}",
+  "nestFiles::on the parts ({list})": "sobre las piezas ({list})",
   "nestFiles::marking on layer {layer}: {count}": "marcado en la capa {layer}: {count}",
   "nestLayers::Layers to check": "Capas por revisar",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Textos: {texts}, líneas: {lines}.",

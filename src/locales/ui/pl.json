@@ -9716,6 +9716,7 @@
   "nestFiles::texts on layer {layer}: {count}": "teksty na warstwie {layer}: {count}",
   "nestFiles::lines on layer {layer}: {count}": "linie na warstwie {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "wymiary i inne notatki na warstwie {layer}: {count}",
+  "nestFiles::on the parts ({list})": "na częściach ({list})",
   "nestFiles::marking on layer {layer}: {count}": "znakowanie na warstwie {layer}: {count}",
   "nestLayers::Layers to check": "Warstwy do sprawdzenia",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Teksty: {texts}, linie: {lines}.",

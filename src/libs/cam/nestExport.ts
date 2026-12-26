@@ -5,7 +5,7 @@ import { entityBBox, isEntityVisible, NON_PART_LAYER_RE, translateEntity, type C
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
 import { analyzeCamContours, camContourSignature, camGeometrySignature, getKerfPaths } from './camOps';
-import { isMarkLayerName } from '../laser/layerRoles';
+import { isMarkLayerName, nestLayerQuestion } from '../laser/layerRoles';
 import { NO_LEFT_OUT, addLeftOut, nestLayerName, type NestLeftOut } from './nestLeftOut';
 import { splitCutByNestSheet } from './nestSheetCut';
 import { nestLeftOutList, nestNotInFileText, nestSheetsSummary } from './nestSheetFiles';
@@ -29,6 +29,11 @@ export interface NestExportInfo {
   left: NestLeftOut;
   /** What a file of the whole drawing holds besides parts, frames and labels that is not for cutting. */
   notForCutting?: NestNotForCutting;
+  /**
+   * Layers in `left` that 2D Nesting offers to keep as marking (it asks about them), so the notice after a cutting
+   * file only points there when the button exists. Dimensions and centre lines are left out by name and are not here.
+   */
+  keepableLayers?: string[];
 }
 
 /**
@@ -94,9 +99,11 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
   const perSheet = new Map<string, Set<string>>();
   let untagged = false;
   const leftByRun = new Map<string, NestLeftOut>();
+  const cutLayers = new Set<string>();
   for (const e of doc.entities) {
     if (e.camKerf) continue;
     const tag = e.nestCopy;
+    if (tag?.role === 'part' && !tag.mark) cutLayers.add(nestLayerName(e.layer));
     if (tag?.role === 'sheet') {
       sheetMarks++;
       if (tag.left && !leftByRun.has(tag.run)) leftByRun.set(tag.run, tag.left);
@@ -116,6 +123,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
     originals.add(live.join(','));
   }
   const doubled = originals.size > 0;
+  const left = [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT);
   return {
     packedParts: places.size,
     originals: originals.size,
@@ -124,8 +132,11 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
     ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
     sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
-    left: [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT),
+    left,
     notForCutting: countNotForCutting(doc),
+    keepableLayers: (left.byLayer ?? [])
+      .map((l) => l.layer)
+      .filter((layer) => !cutLayers.has(layer) && nestLayerQuestion(layer) === 'always'),
   };
 }
 
@@ -376,6 +387,8 @@ export function nestNotForCuttingText(n: NestNotForCutting | undefined, lang: Ap
 export function nestSheetsLeftOutNotice(info: NestExportInfo, lang: AppLanguage): string {
   const list = nestLeftOutList(info.left, lang);
   if (!list) return '';
+  // The way to keep them only where 2D Nesting has it: a layer it asks about (XYZ), not dimensions or centre lines.
+  if (!info.keepableLayers?.length) return nestNotInFileText(list, lang);
   return `${nestNotInFileText(list, lang)} ${trFmt(
     'To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.',
     { button: trUi('Keep as marking (not cut)', lang, 'nestLayers') },

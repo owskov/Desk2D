@@ -9764,6 +9764,7 @@
   "nestFiles::texts on layer {layer}: {count}": "{layer} katmanındaki metinler: {count}",
   "nestFiles::lines on layer {layer}: {count}": "{layer} katmanındaki çizgiler: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "{layer} katmanındaki ölçüler ve diğer notlar: {count}",
+  "nestFiles::on the parts ({list})": "parçaların üzerinde ({list})",
   "nestFiles::marking on layer {layer}: {count}": "{layer} katmanındaki işaretleme: {count}",
   "nestLayers::Layers to check": "Kontrol edilecek katmanlar",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Metinler: {texts}, çizgiler: {lines}.",
