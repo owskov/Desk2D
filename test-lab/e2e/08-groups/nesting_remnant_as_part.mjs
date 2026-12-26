@@ -8,6 +8,7 @@
 //      the 700 × 80 bar is not placed, with the reason. Apply adds the two in one undo step.
 //   4. With only the remnant selected, the Studio offers to nest the drawing's parts on it instead of an empty nest.
 //   5. In Italian the list's status ("Non posizionato") stays inside its column, clear of the × beside it.
+//   6. At 1366 × 768, parts from another open tab show their own name (the file on its own line) and their size uncut.
 
 import { BAR, PARTS, REMNANT, remnantAmongParts } from '../../fixtures/nest-remnant-as-part-dxf.mjs';
 
@@ -221,6 +222,41 @@ export default {
         await closeNesting();
         await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'en'));
         return `reason in Italian; statuses ${boxes.map((b) => b.text).join(' / ')} inside their column`;
+      });
+
+      await recordStep('Parts from an open tab at 1366 × 768', 'Open two drawings › NEST › + Open Tabs', 'Part names and sizes are read, not cut', async () => {
+        // User Test core-pladerest-01 R2: a long file name filled the name lines ("worksho / p-job-…") and the size was cut.
+        await page.setViewportSize({ width: 1366, height: 768 });
+        const longName = 'workshop-job-with-a-long-file-name-mm.dxf';
+        await openFile(longName, remnantAmongParts());
+        await openFile('Next-morning.dxf', remnantAmongParts());
+        await submitCli(page, 'NEST');
+        await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 20000 });
+        await page.getByTestId('nest-import-tabs-btn').click();
+        await page.waitForSelector('[data-testid="nest-part-file"]', { timeout: 20000 });
+        await waitRaf(page);
+        const rows = await page.locator('[data-testid="nest-part-row"]').evaluateAll((trs) =>
+          trs.map((r) => {
+            const name = r.querySelector('.nest-part-name');
+            const dims = r.querySelector('.nest-part-dims');
+            const cell = r.querySelector('td.col-part')?.getBoundingClientRect();
+            const d = dims?.getBoundingClientRect();
+            return {
+              name: name?.textContent ?? '',
+              file: r.querySelector('[data-testid="nest-part-file"]')?.getAttribute('title') ?? '',
+              nameCut: !!name && name.scrollHeight > name.clientHeight + 1,
+              dims: dims?.textContent ?? '',
+              dimsCut: !!cell && !!d && (d.right > cell.right + 0.5 || dims.scrollWidth > dims.clientWidth + 1),
+            };
+          }),
+        );
+        const fromTab = rows.filter((r) => r.file === longName);
+        assert(fromTab.length >= 3, `the other tab's parts come in with their file on a line of its own: ${JSON.stringify(rows)}`);
+        assert(fromTab.every((r) => !r.name.includes(longName)), `the name line holds the part's own name: ${JSON.stringify(fromTab)}`);
+        assert(rows.every((r) => !r.nameCut && !r.dimsCut), `no part name or size is cut at 1366 × 768: ${JSON.stringify(rows.filter((r) => r.nameCut || r.dimsCut))}`);
+        await closeNesting();
+        await page.setViewportSize({ width: 1440, height: 900 });
+        return `${fromTab.length} parts from the other tab: ${fromTab.map((r) => r.name.replace(/^#\d+/, '').trim()).join(', ')}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

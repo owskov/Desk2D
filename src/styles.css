@@ -5585,11 +5585,12 @@ body {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-main);
-  /* Up to two lines, so a long name ("Scheibe #4 (90,0×90,0, 1 Loch)") is read, not cut (User Test core-pladerest-01 R1). */
+  /* Up to three lines, so a long name ("RESTPLADE 520x360 (L-FORM)") is read in the narrow list at 1366 × 768, not cut
+     (User Test core-pladerest-01 R1/R2). */
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   white-space: normal;
   overflow-wrap: anywhere;
   overflow: hidden;
@@ -5661,9 +5662,21 @@ body {
   white-space: nowrap;
   overflow: hidden;
 }
+/* The size wraps at its spaces in a narrow list instead of being cut ("520.0 × 360.0 m…", User Test core-pladerest-01 R2). */
 .nest-part-dims {
+  white-space: normal;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+/* A part from another file or tab: its file name on a line of its own, so the part's name stays readable. */
+.nest-part-file {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-muted);
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .nest-tag {
   font-family: var(--font-sans);

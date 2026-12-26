@@ -36,6 +36,7 @@ import {
   isNonCuttingLayer,
   layoutNestSheetTitle,
   localizeUnplacedReason,
+  nestPartRowLabel,
   nestPartGeomSig,
   nestPartStableKey,
   reconcileRememberedParts,
@@ -4088,6 +4089,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 ? `×${placed}`
                                 : `${placed}/${qty}`;
                         const effLabel = getEffectivePartLabel(part);
+                        const rowLabel = nestPartRowLabel({
+                          shown: effLabel,
+                          raw: part.label,
+                          custom: Boolean(partCustomNames[part.id]?.trim()),
+                          sourceName: isExternal ? meta.sourceName : undefined,
+                          partWord: __tr('Part', 'nestPart'),
+                        });
                         const isEditingName = editingNamePartId === part.id;
 
                         return (
@@ -4151,7 +4159,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                           onClick={() => startRenamePart(part)}
                                         >
                                           <span className="nest-part-idx">#{colorIdx + 1}</span>
-                                          {effLabel}
+                                          {rowLabel.name}
                                         </div>
                                         <button
                                           type="button"
@@ -4166,6 +4174,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       </>
                                     )}
                                   </div>
+                                  {rowLabel.file && !isEditingName && (
+                                    <div className="nest-part-file" data-testid="nest-part-file" title={rowLabel.file}>
+                                      {rowLabel.file}
+                                    </div>
+                                  )}
                                   <div className="nest-part-sub">
                                     <span className="nest-part-dims">
                                       {fmtUi(part.width, dimPrec)} × {fmtUi(part.height, dimPrec)} {doc.settings.units}
