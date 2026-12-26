@@ -1172,15 +1172,15 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
 }
 
 /** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
-function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+function syncDocumentTableFormulas(doc: CadDocument, refreshUnitFormulasOnly = false): CadDocument {
+  const evalOpts = { decimalSeparator: doc.dimStyle?.decimalSeparator, refreshUnitFormulasOnly };
   const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
     let changed = false;
     const next = list.map((e) => {
       if (e.type !== 'table') return e;
       const hasFormula =
         (e.formulas && Object.keys(e.formulas).length > 0) ||
-        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+        (!refreshUnitFormulasOnly && e.cells.some((row) => row.some((cell) => cell.trim().startsWith('='))));
       if (!hasFormula) return e;
       const evaled = evaluateTableFormulas(e, evalOpts);
       if (evaled !== e) changed = true;
@@ -10780,6 +10780,8 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
+          // Older files can cache a plausible number for a formula that mixes scales.
+          opened = syncDocumentTableFormulas(opened, true);
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
         opened = await fillFromBatchPictures(opened, pictures);
@@ -15113,7 +15115,7 @@ export const App: React.FC = () => {
             appendLogs([st.prompt]);
           }}
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
-          onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+          onApplyDoc={(updater, logs, nextSel, onOutcome, zoomExtents) => {
             const nestTabId = currentTab.tabId;
             commitDocChange(updater, true, {
               onOutcome: (applied, _rejected, nestedDoc) => {
@@ -15121,7 +15123,7 @@ export const App: React.FC = () => {
                   recordUsageWorkflowDone('nesting');
                   progress(currentTab.example?'exercise':'result');
                   if (nextSel) setSelectedIds(nextSel);
-                  appendLogs([logMsg]);
+                  appendLogs(logs);
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
                   const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;

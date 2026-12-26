@@ -10306,6 +10306,7 @@
   "cmd.history::Exported \"{file}\".": "Wyeksportowano „{file}”.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (odpad): Rozmieszczono {count} część/części na odpadzie — {pct}% wykorzyst., {unplaced} nie zmieściło się. Ctrl+Z cofa.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (odpad): Rozmieszczono {count} część/części na odpadzie — {pct}% wykorzyst. Ctrl+Z cofa.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Przed GCODEOUT uruchom KERFCOMP dla rozmieszczonych części.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: Rozmieszczono {count} część/części na {sheets} arkuszu/arkuszach ({pct}% wykorzyst.).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: Rozmieszczono {count} część/części na {sheets} arkuszu/arkuszach ({pct}% wykorzyst., {unplaced} nieumieszczono).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "ODPAD — {count} części · {pct}% odpadu wykorzyst.",
