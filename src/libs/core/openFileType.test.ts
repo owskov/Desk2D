@@ -122,6 +122,14 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     expect(text(html({ refused: [{ name: 'housing.step', zip: false }] }, 'da'))).toContain('Eksportér en 2D-tegning som DXF eller DWG');
   });
 
+  it('tells a user who opens a script file where scripts run, and that opening never runs it', () => {
+    for (const name of ['holes.lsp', 'frame.scr', 'macro.js', 'tools.fas', 'tools.vlx']) expect(refusedFileKind(name)).toBe('script');
+    const hint = 'This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.';
+    expect(text(html({ refused: [{ name: 'holes.lsp', zip: false }] }))).toContain(hint);
+    expect(unsupportedOpenLog({ name: 'frame.scr', zip: false }, 'en')).toContain('Opening a file never runs a script.');
+    expect(text(html({ refused: [{ name: 'holes.lsp', zip: false }] }, 'da'))).toContain('Værktøjer › Kør script');
+  });
+
   it('names the ZIP file when several files are refused', () => {
     const markup = html({ refused: [{ name: 'housing.step', zip: false }, { name: 'Batch Export.zip', zip: true }] });
     const zipLine = /data-testid="unsupported-file-zip"[^>]*>(.*?)<\/li>/.exec(markup)?.[1] ?? '';

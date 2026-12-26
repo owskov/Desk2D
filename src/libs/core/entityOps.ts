@@ -136,7 +136,7 @@ import {
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
 import { isPartialArcExtent, transformArcExtent } from './radialArcExtent';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
@@ -2022,9 +2022,23 @@ function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: Reado
 
 export const MAX_BLOCK_RECURSION_DEPTH = 32;
 
+/** True for an MTEXT with a `\C0;` (ByBlock) run (mtext-lagfarve-01). */
+function hasByBlockRun(e: CadEntity): boolean {
+  if (e.type !== 'mtext') return false;
+  const raw = e.fieldExpr || e.text;
+  return raw.includes('\\C') && parseRichMText(raw).some((l) => l.spans.some((s) => s.colorBy === 'block'));
+}
+
 function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity, layer: string, doc: CadDocument): E {
-  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
+  const byBlockRuns = hasByBlockRun(child);
+  if (!byBlockRuns && child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
   const styled = { ...child };
+  // The `\C0;` runs of an MTEXT take this copy's colour, as a ByBlock object in it does.
+  if (byBlockRuns) {
+    setInlineBlockColor(styled, insert.color === 'BYLAYER' || insert.color === 'BYBLOCK'
+      ? { color: 'BYLAYER', colorAci: undefined, colorTrueColor: undefined, layer }
+      : { color: insert.color, colorAci: insert.colorAci, colorTrueColor: insert.colorTrueColor });
+  }
   if (child.color === 'BYBLOCK') {
     if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
       const sourceLayer = getLayer(doc, layer);
@@ -6211,6 +6225,17 @@ function transformEntityV4Meta(
       width: e.slotMeta.width * scaleFactor,
       ...(e.slotMeta.arcCenter ? { arcCenter: mapPoint(e.slotMeta.arcCenter) } : {}),
     };
+  }
+  // A fixed wood grain turns and mirrors with its part (a line: kept as 0–180°), so the cut list and nesting still
+  // read the direction the grain really has in the drawing.
+  const grain = e.cutListMeta?.grainAngleDeg;
+  if (typeof grain === 'number' && Number.isFinite(grain)) {
+    const rad = (grain * Math.PI) / 180;
+    const o = mapPoint({ x: 0, y: 0 });
+    const q = mapPoint({ x: Math.cos(rad), y: Math.sin(rad) });
+    const deg = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI;
+    const folded = Math.round((((deg % 180) + 180) % 180) * 1e6) / 1e6 % 180;
+    if (Number.isFinite(folded) && Math.abs(q.x - o.x) + Math.abs(q.y - o.y) > 0) e.cutListMeta = { ...e.cutListMeta, grainAngleDeg: folded };
   }
   if (e.type === 'mline' && e.openings && scaleFactor !== 1) {
     e.openings = e.openings.map((op) => ({

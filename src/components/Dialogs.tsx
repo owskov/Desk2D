@@ -1,7 +1,7 @@
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
-import { useUiI18n } from './UiLanguageContext';
+import { useUiI18n, type UiI18nContextValue } from './UiLanguageContext';
 import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
@@ -13,6 +13,7 @@ import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { paperSpaceView } from '@core/paperSpaceView';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -148,6 +149,21 @@ import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, 
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import { getActiveAnnotationScale } from '@core/annotationOps';
+import {
+  formatHatchNumber,
+  formatHatchPatternSize,
+  hatchDrawingToPaper,
+  hatchFieldNumber,
+  hatchPaperScales,
+  hatchPaperToDrawing,
+  hatchPaperUnit,
+  hatchPatternSize,
+  hatchAreaOf,
+  hatchScaleForSize,
+  suggestHatchScale,
+  type HatchArea,
+} from '@core/hatchSize';
 import {
   getHelpFunctions,
   groupHelpFunctions,
@@ -242,7 +258,7 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
   onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
@@ -397,6 +413,8 @@ interface DialogsProps {
   exportDoc?: CadDocument;
   theme?: 'dark' | 'light';
   activeCommandName?: string | null;
+  /** HATCH: the hatch the running HATCH command made last; the hatch settings suggest a scale for its area. */
+  lastHatchId?: string | null;
   lastOpenedSourceFile?: CapturedSourceFile | null;
   /** File name shown on the active drawing tab, for the feedback dialog's "your drawing" option. */
   activeTabFileName?: string | null;
@@ -448,6 +466,8 @@ function markPointerFocus(btn: HTMLElement) {
 
 export const Dialogs: React.FC<DialogsProps> = (props) => {
   const { dialog, doc, selectedIds, cursorWorld, onClose } = props;
+  // papirrum-skriv: MTEXT and INSERT place on the active sheet, so they see its view (paper mm, 3.5 mm text, no UCS).
+  const sheetDialogDoc = doc.activeSpace !== 'model' ? (paperSpaceView(doc) ?? doc) : doc;
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const openerWasKeyboardRef = useRef(false);
@@ -745,8 +765,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'insert' && (
           <BlockInsertModal
-            doc={doc}
-            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
+            doc={sheetDialogDoc}
+            defaultPos={dialogPointFromWorld(cursorWorld, sheetDialogDoc.ucs)}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
@@ -780,6 +800,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             settings={doc.settings}
             initialTab={props.dialogTab === 'gradient' ? 'gradient' : 'pattern'}
             showGradient={isFeatureEnabled('regions_boolean_curves', props.showPreviewFeatures)}
+            sheetScale={getActiveAnnotationScale(doc)}
+            area={lastHatchArea(doc, props.lastHatchId)}
             onClose={onClose}
             onSave={props.onUpdateSettings}
           />
@@ -864,10 +886,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'mtext' && (
           <MTextModal
-            doc={doc}
-            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
-            defaultHeight={doc.settings.textHeight}
-            units={doc.settings.units}
+            doc={sheetDialogDoc}
+            defaultPos={dialogPointFromWorld(cursorWorld, sheetDialogDoc.ucs)}
+            defaultHeight={sheetDialogDoc.settings.textHeight}
+            units={sheetDialogDoc.settings.units}
             initialDraft={props.mtextDraft ?? null}
             onClose={onClose}
             onSwitchToModel={props.onSwitchSpace ? () => props.onSwitchSpace!('model') : undefined}
@@ -1048,7 +1070,8 @@ const PlotModal: React.FC<{
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  /** `sheetName`: what the PDF's footer calls the sheet (the translated word Model when plotting from Model). */
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
@@ -2194,7 +2217,8 @@ const PlotModal: React.FC<{
             doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update);
+          // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
+          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -2425,7 +2449,7 @@ export function defaultBlockName(existing: readonly string[], da: boolean): stri
   return prefix + i;
 }
 
-const BlockCreateModal: React.FC<{
+export const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: () => Point2D;
   existingBlockNames: string[];
@@ -2435,7 +2459,7 @@ const BlockCreateModal: React.FC<{
   onStartPick?: (draft: BlockCreateDraft) => void;
   onStartPickBase?: (draft: BlockCreateDraft) => void;
 }> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   const da = lang === 'da';
   const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
@@ -2450,9 +2474,9 @@ const BlockCreateModal: React.FC<{
   // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
   const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
   const nameError = !normalizedName
-    ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
+    ? tr('Enter a block name.')
     : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
-      ? (da ? 'Brug et navn uden specialtegn, fx BESLAG_1.' : 'Use a name without reserved characters, e.g. BRACKET_1.')
+      ? tr('Use a name without reserved characters, e.g. BRACKET_1.')
       : '';
 
   return (
@@ -2505,9 +2529,8 @@ const BlockCreateModal: React.FC<{
         <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBase({ ...base, x: Number(e.target.value), explicit: true })} /></label>
         <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBase({ ...base, y: Number(e.target.value), explicit: true })} /></label>
         <p className="span-2 prop-hint" style={{ margin: 0 }}>
-          {base.explicit ? (da ? 'Valgt basispunkt' : 'Custom base point')
-            : (da ? 'Automatisk basispunkt ved valgets nederste venstre hjørne' : 'Automatic base point at the lower left of the selection')}
-          {da ? ' · Ringen viser indsætningspunktet.' : ' · The ring marks the insertion point.'}
+          {base.explicit ? tr('Custom base point') : tr('Automatic base point at the lower left of the selection')}
+          {' · '}{tr('The ring marks the insertion point.')}
         </p>
         {onStartPickBase && (
           <button
@@ -2524,9 +2547,9 @@ const BlockCreateModal: React.FC<{
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          {lang === 'da'
-            ? `Lav ${selectedCount === 1 ? 'det valgte objekt' : `de ${selectedCount} valgte objekter`} om til en blokreference`
-            : <>{tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}</>}
+          {selectedCount === 1
+            ? tr('Turn the selected object into a block insert')
+            : trFmt('Turn the {count} selected objects into a block insert', { count: selectedCount })}
         </label>
       </div>
       <div className="modal-footer">
@@ -2555,7 +2578,7 @@ const BlockCreateModal: React.FC<{
               onClose();
             }}
           >
-            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount} {lang === 'da' ? (selectedCount === 1 ? 'objekt' : 'objekter') : (selectedCount === 1 ? 'object' : 'objects')})
+            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount === 1 ? tr('1 object', 'blockDialog') : trFmt('{count} objects', { count: selectedCount }, 'blockDialog')})
           </button>
         )}
       </div>
@@ -2811,14 +2834,73 @@ const HatchPatternSvg: React.FC<{
   );
 });
 
-const HatchModal: React.FC<{
+/**
+ * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
+ * a number without a unit. Patterns without one size say so instead of showing a wrong number.
+ */
+function hatchSizeText(
+  { tr, trFmt }: Pick<UiI18nContextValue, 'tr' | 'trFmt'>,
+  pattern: HatchPatternName,
+  scale: number,
+  settings: DrawingSettings,
+  withScale: boolean,
+): string {
+  const ps = hatchPatternSize(pattern);
+  const size = formatHatchPatternSize(pattern, scale, settings.unsupportedSourceUnits ? null : settings.units);
+  if (!ps) return tr('This pattern has no single size. Use the scale.');
+  if (size === null) return '';
+  let text: string;
+  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
+  else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
+  else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
+  else text = trFmt('Bricks {size}', { size });
+  // Typed as a size: the scale it gives (the value saved in the drawing and in DXF/DWG).
+  return withScale ? `${text} · ${trFmt('Pattern scale {scale}', { scale: formatHatchNumber(scale) })}` : text;
+}
+
+const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; settings: DrawingSettings; withScale?: boolean }> = ({
+  pattern,
+  scale,
+  settings,
+  withScale = false,
+}) => {
+  const i18n = useUiI18n();
+  if (pattern === 'SOLID') return null;
+  const text = hatchSizeText(i18n, pattern, scale, settings, withScale);
+  return (
+    <span className="hatch-size-readout" data-testid="hatch-size-readout" aria-live="polite">
+      {text}
+    </span>
+  );
+};
+
+/** The outline size of the hatch the running HATCH command made last, if it still exists. */
+function lastHatchArea(doc: CadDocument, id: string | null | undefined): HatchArea | null {
+  if (!id) return null;
+  const hatch = doc.entities.find((e) => e.id === id);
+  return hatch?.type === 'hatch' ? hatchAreaOf([hatch]) : null;
+}
+
+/** How the hatch size is typed: as the pattern scale, as a size in the drawing, or as a size on paper at 1:N. */
+export type HatchSizeMode = 'scale' | 'drawing' | 'paper';
+/** The last way of typing and sheet scale, kept for the next time the dialog opens in this session. */
+const hatchSizeMemory: { mode: HatchSizeMode; paperScale: number | null } = { mode: 'scale', paperScale: null };
+
+export const HatchModal: React.FC<{
   settings: DrawingSettings;
   initialTab?: 'pattern' | 'gradient';
   showGradient?: boolean;
+  /** The drawing's own sheet scale 1:N (annotation scale), first choice for "Size on paper". */
+  sheetScale?: number;
+  initialSizeMode?: HatchSizeMode;
+  /** The area just hatched in this HATCH run, or selected hatches: a readable scale is suggested for it. */
+  area?: HatchArea | null;
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
-}> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
-  const { tr } = useUiI18n();
+}> = ({ settings, initialTab = 'pattern', showGradient = false, sheetScale, initialSizeMode, area = null, onClose, onSave }) => {
+  const i18n = useUiI18n();
+  const { tr, trFmt } = i18n;
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
@@ -2828,6 +2910,45 @@ const HatchModal: React.FC<{
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
   const [gAngle, setGAngle] = usePanelState(settings.gradientAngle ?? 45);
   const [gOpacity, setGOpacity] = usePanelState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
+  // skravering-maal-i-mm-01: one field, typed as scale, as a size in the drawing or as a size on paper at 1:N.
+  // The scale stays the one value; the size is only another way to type and read it.
+  const ownSheetScale = sheetScale !== undefined && Number.isFinite(sheetScale) && sheetScale > 0 ? sheetScale : 1;
+  const [sizeMode, setSizeMode] = usePanelState<HatchSizeMode>(initialSizeMode ?? hatchSizeMemory.mode);
+  const paperScales = hatchPaperScales(settings.units, ownSheetScale);
+  const [chosenPaperScale, setPaperScale] = usePanelState<number>(hatchSizeMemory.paperScale ?? ownSheetScale);
+  // A sheet scale remembered from a drawing in other units (1:200 from a metre plan) is not offered for inches:
+  // the field then uses this drawing's own sheet scale, the one the list shows (User Test r2 B1).
+  const paperScale = paperScales.includes(chosenPaperScale) ? chosenPaperScale : ownSheetScale;
+  const patternSize = hatchPatternSize(pattern);
+  const unitsKnown = !settings.unsupportedSourceUnits;
+  const mode: HatchSizeMode = !patternSize || (sizeMode === 'paper' && !unitsKnown) ? 'scale' : sizeMode;
+  const paperUnit = hatchPaperUnit(settings.units);
+  const drawingSize = patternSize && Number.isFinite(scale) ? patternSize.size * scale : NaN;
+  const fieldValue =
+    mode === 'drawing' ? hatchFieldNumber(drawingSize)
+      : mode === 'paper' ? hatchFieldNumber(hatchDrawingToPaper(drawingSize, paperScale, settings.units))
+        : scale;
+  // 0, a negative number or an empty field never becomes the scale (it used to end as 0.001, an almost solid
+  // fill): the last valid value is kept, the field says so, and it shows that value again when left.
+  const [fieldRejected, setFieldRejected] = useState(false);
+  const setFromField = (v: number) => {
+    if (!Number.isFinite(v) || !(v > 0)) return setFieldRejected(true);
+    setFieldRejected(false);
+    if (mode === 'scale') return setScale(v);
+    const size = mode === 'paper' ? hatchPaperToDrawing(v, paperScale, settings.units) : v;
+    setScale(hatchScaleForSize(pattern, size) ?? scale);
+  };
+  // A size larger than the area just hatched, or a huge scale, is allowed but may draw few or no lines.
+  const tooLarge =
+    scale > 10000 || (area !== null && patternSize !== null && Number.isFinite(drawingSize) && drawingSize > Math.max(area.w, area.h));
+  const modeLabel = mode === 'drawing' ? tr('Size in the drawing') : mode === 'paper' ? tr('Size on paper') : tr('Pattern Scale');
+  const fieldUnit = mode === 'drawing' ? (unitsKnown ? settings.units : '') : mode === 'paper' ? paperUnit : '';
+  // A readable scale for the chosen area, only while the scale is still the drawing unit's default and nobody has
+  // typed one here. It is offered as a button: a number the user wrote is never changed by it.
+  const scaleIsDefault =
+    scale === settings.hatchScale && Math.abs(settings.hatchScale - createDefaultSettings(settings.units).hatchScale) < 1e-12;
+  const suggestion = area && scaleIsDefault ? suggestHatchScale(pattern, area, scale) : null;
+  const areaUnit = unitsKnown ? ` ${settings.units}` : '';
 
   return (
     <>
@@ -2865,14 +2986,82 @@ const HatchModal: React.FC<{
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
               <strong>{pattern}</strong>
-              <span>{tr("Scale")} {Number.isFinite(scale) ? scale : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
+              <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
             <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
-            <label>{tr("Pattern Scale")}<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+            <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>
+              <div className="hatch-size-mode-row">
+                <select
+                  data-testid="hatch-size-mode"
+                  aria-label={tr('Type the hatch size as')}
+                  title={patternSize ? undefined : tr('This pattern has no single size. Use the scale.')}
+                  value={mode}
+                  disabled={!patternSize}
+                  onChange={(e) => setSizeMode(e.target.value as HatchSizeMode)}
+                >
+                  <option value="scale">{tr('Pattern Scale')}</option>
+                  <option value="drawing">{tr('Size in the drawing')}</option>
+                  <option value="paper" disabled={!unitsKnown}>{tr('Size on paper')}</option>
+                </select>
+                {mode === 'paper' && (
+                  <select
+                    data-testid="hatch-paper-scale"
+                    aria-label={tr('Sheet scale')}
+                    value={paperScale}
+                    onChange={(e) => setPaperScale(Number(e.target.value))}
+                  >
+                    {paperScales.map((n) => (
+                      <option key={n} value={n}>1:{n}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <span className="hatch-size-input-row">
+                <NumberInput
+                  step="any"
+                  min={0.001}
+                  value={fieldValue}
+                  onChange={(e) => setFromField(Number(e.target.value))}
+                  onDraftChange={(t) => setFieldRejected(t.trim() === '' || /^\s*-/.test(t))}
+                  onBlur={() => setFieldRejected(false)}
+                  aria-label={modeLabel}
+                  data-testid="hatch-size-input"
+                />
+                {fieldUnit && <span className="hatch-size-unit">{fieldUnit}</span>}
+              </span>
+              {fieldRejected ? (
+                <span className="hatch-size-problem" role="alert" data-testid="hatch-size-problem">
+                  {trFmt('Type a number above 0. {value} is kept.', {
+                    value: mode === 'scale' ? formatHatchNumber(scale) : `${formatHatchNumber(fieldValue)}${fieldUnit ? ` ${fieldUnit}` : ''}`,
+                  })}
+                </span>
+              ) : (
+                <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} withScale={mode !== 'scale'} />
+              )}
+              {!fieldRejected && tooLarge && (
+                <span className="hatch-size-problem" data-testid="hatch-size-large">{tr('Very large: the hatch may show few or no lines.')}</span>
+              )}
+            </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
+          {suggestion !== null && area && (
+            <div className="hatch-scale-suggestion" data-testid="hatch-scale-suggestion">
+              <span>
+                {trFmt('Suggested for the area you hatched ({area}): {result}', {
+                  area: `${formatHatchNumber(area.w)} × ${formatHatchNumber(area.h)}${areaUnit}`,
+                  result: hatchPatternSize(pattern)
+                    ? hatchSizeText(i18n, pattern, suggestion, settings, true)
+                    : trFmt('Pattern scale {scale}', { scale: formatHatchNumber(suggestion) }),
+                })}
+              </span>
+              <button type="button" className="btn-secondary" data-testid="hatch-scale-suggestion-use" onClick={() => setScale(suggestion)}>
+                {tr('Use suggestion')}
+              </button>
+              <small>{tr('Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.')}</small>
+            </div>
+          )}
         </div>
       ) : (
         <div className="modal-body">
@@ -2916,6 +3105,8 @@ const HatchModal: React.FC<{
           className="btn-primary"
           onClick={() => {
             // Save both tabs: edits on the tab not shown are never lost.
+            if (patternSize) hatchSizeMemory.mode = sizeMode;
+            hatchSizeMemory.paperScale = paperScale;
             onSave({
               hatchPattern: pattern,
               hatchScale: Math.max(0.001, scale),
@@ -3771,7 +3962,7 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
+            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
           {previewEnabled && (
             <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">

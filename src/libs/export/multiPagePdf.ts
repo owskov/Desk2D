@@ -2175,7 +2175,10 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
           // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
-          const spColor = sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
+          // A `\C256;` / `\C0;` run prints like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+          const spColor = sp.colorBy
+            ? resolvePlotInlineTextColor(entity, doc, ctx, sp, parentColor, parentIsColor7)
+            : sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
@@ -3082,6 +3085,11 @@ export interface PdfExportOptions {
   lang?: AppLanguage;
   /** Transient plot area choice (Whole drawing, Selection, or mouse-picked Window). Ignored on layouts with viewports. */
   plotArea?: PlotAreaChoice;
+  /**
+   * What the title block's footer line and the bookmark call the printed sheet, instead of the layout's name. Plot from
+   * Model borrows a sheet's paper settings and prints "Model" here (mtext-lagfarve-01).
+   */
+  sheetName?: string;
 }
 
 interface OcgLayerEntry {
@@ -3549,7 +3557,7 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

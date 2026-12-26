@@ -55,6 +55,7 @@ import {
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
   resolvePlotInlineTextColor,
+  inlineRunObject,
   resolvePlotGradientColor,
   SheetPlotColorContext,
   type InlineTextColor,
@@ -281,6 +282,10 @@ export interface RenderOverlayState {
   activePaneIdx?: number;
   paneCameras?: Record<number, CameraState>;
   paperView?: PaperViewTransform;
+  /** papirrum-skriv: a command draws on the sheet, so the crosshair, snap marker and guide lines are shown on it. */
+  paperDrawing?: boolean;
+  /** papirrum-skriv trin 3: grips of the selected sheet objects (paper mm); `hot` is the one being dragged or under the cursor. */
+  paperGrips?: { point: Point2D; hot?: boolean }[];
   /** Live inferred constraints while drawing with CONSTRAINTINFER enabled */
   inferredConstraints?: readonly InferredConstraintPreview[];
   /** Currently hovered or selected constraint badge ID on canvas */
@@ -1592,7 +1597,8 @@ function renderCadPass(
     const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
     // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
     const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx)) {
+    const drawing = !!overlay.paperDrawing;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx || drawing || overlay.selectionBox || overlay.paperGrips?.length)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1630,6 +1636,9 @@ function renderCadPass(
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
         drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
       }
+      if (drawing) drawPaperCommandGuides(ctx, overlay, paperToScreen, width, height);
+      if (overlay.selectionBox) drawPaperSelectionBox(ctx, overlay.selectionBox, paperToScreen);
+      if (overlay.paperGrips?.length) drawPaperGrips(ctx, overlay.paperGrips, paperToScreen);
     }
     return;
   }
@@ -3036,7 +3045,12 @@ function drawEntity(
             let spColor = inlineColor ?? color;
             // On a sheet (Paper Space, the PDF dialog's preview) a coloured run shows as the PDF prints it
             // (mtext-farver-udskrift-01); Model Space on screen is unchanged.
-            if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
+            if (sp.colorBy && !dc.selected && !dc.monochrome && !dc.forceColor && !dc.ghost) {
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              spColor = dc.plotCtx
+                ? resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp, dc.parentColor, dc.parentIsColor7)
+                : entityInk(inlineRunObject(entity, sp.colorBy), doc, dc.theme, dc.parentColor);
+            } else if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
               spColor = resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp as InlineTextColor);
             } else if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
             else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
@@ -3870,6 +3884,68 @@ function drawOsnapMarker(
     ctx.fillStyle = '#bbf7d0';
     ctx.fillText(label, bx + 5, by + 12);
   }
+  ctx.restore();
+}
+
+/** papirrum-skriv: guide lines, the OSNAP marker and the crosshair of a command drawing on the sheet (paper mm). */
+function drawPaperCommandGuides(
+  ctx: CanvasRenderingContext2D,
+  overlay: RenderOverlayState,
+  paperToScreen: (p: Point2D) => Point2D,
+  width: number,
+  height: number,
+): void {
+  for (const rb of overlay.rubberBands) {
+    const a = paperToScreen(rb.p1);
+    const b = paperToScreen(rb.p2);
+    ctx.save();
+    ctx.strokeStyle = rb.color ?? '#0284c7';
+    ctx.lineWidth = 1.25;
+    if (rb.dashed !== false) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (overlay.snap && overlay.snap.kind && overlay.snap.kind !== 'grid') {
+    drawOsnapMarker(ctx, paperToScreen(overlay.snap.point), overlay.snap.kind, overlay.snapLabel ?? overlay.snap.label, width, height);
+  }
+  const at = overlay.snap ? paperToScreen(overlay.snap.point) : overlay.cursorScreen;
+  if (at) drawCrosshair(ctx, at, width, height, false, false);
+}
+
+/** papirrum-skriv: the selection window on the sheet (blue window, green crossing), as in Model Space. */
+/** Grips of the selected sheet objects: blue squares, the hot one red, as in Model Space. */
+function drawPaperGrips(ctx: CanvasRenderingContext2D, grips: { point: Point2D; hot?: boolean }[], paperToScreen: (p: Point2D) => Point2D): void {
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (const g of grips) {
+    const p = paperToScreen(g.point);
+    ctx.fillStyle = g.hot ? '#ef4444' : '#2563eb';
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+    ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+  }
+  ctx.restore();
+}
+
+function drawPaperSelectionBox(
+  ctx: CanvasRenderingContext2D,
+  box: NonNullable<RenderOverlayState['selectionBox']>,
+  paperToScreen: (p: Point2D) => Point2D,
+): void {
+  const a = paperToScreen(box.startWorld);
+  const b = paperToScreen(box.endWorld);
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  ctx.save();
+  ctx.fillStyle = box.crossing ? 'rgba(34, 197, 94, 0.12)' : 'rgba(59, 130, 246, 0.12)';
+  ctx.strokeStyle = box.crossing ? '#16a34a' : '#2563eb';
+  ctx.lineWidth = 1;
+  if (box.crossing) ctx.setLineDash([5, 4]);
+  ctx.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.strokeRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
   ctx.restore();
 }
 

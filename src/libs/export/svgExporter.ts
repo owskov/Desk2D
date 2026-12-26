@@ -59,6 +59,7 @@ import {
   resolveDynamicInsertEntities,
   xrefChildDoc,
   resolveEntityColor,
+  inlineRunObject,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -594,7 +595,10 @@ function renderEntitySvg(
                     ? ' text-decoration="overline"'
                     : '';
               const isLightBg = opts.theme !== 'dark';
-              let resolvedSpanColor = opts.monochrome ? '#000000' : (sp.color ?? '');
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              let resolvedSpanColor = sp.colorBy
+                ? (opts.monochrome ? color : safeSvgColor(resolveEntityColor(inlineRunObject(entity, sp.colorBy), doc, opts.theme, parentColor), fallbackCol))
+                : opts.monochrome ? '#000000' : (sp.color ?? '');
               if (!opts.monochrome && isLightBg && (resolvedSpanColor.toLowerCase() === '#e6edf3' || resolvedSpanColor.toLowerCase() === '#ffffff')) {
                 resolvedSpanColor = '#111827';
               }
