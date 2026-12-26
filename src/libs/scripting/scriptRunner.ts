@@ -720,7 +720,7 @@ function* runCadScriptSteps(
     }
     if (res.exportAction) {
       requestedActions.push(res.exportAction);
-      const payload = res.exportAction === 'wblock' ? res.wblockRequest : undefined;
+      const payload = res.exportAction === 'plotPdf' ? res.plotRequest : res.exportAction === 'wblock' ? res.wblockRequest : undefined;
       requestedHostActionsRaw.push({ action: res.exportAction, doc: currentDoc, seq: mutationSeq, ...(payload ? { payload } : {}) });
     }
     if (!blockedByTrace || res.nextState === null) {
@@ -1257,7 +1257,9 @@ function* runCadScriptSteps(
 
     // A paper size, a device name or an MText line: the answer is the rest of the line, spaces included.
     if (curState.scriptDash?.line && !tok.quoted && token.trim() !== '') {
-      const tail = (lines[tok.lineIdx] ?? '').slice(tok.startCol).replace(/\s*;.*$/, '').replace(/\s+$/, '');
+      // A text line keeps its leading spaces when it is the whole line (-MTEXT "  second line").
+      const startsLine = i === 0 || tokens[i - 1].lineIdx !== tok.lineIdx;
+      const tail = (lines[tok.lineIdx] ?? '').slice(startsLine ? 0 : tok.startCol).replace(/\s*;.*$/, '').replace(/\s+$/, '');
       while (i + 1 < tokens.length && tokens[i + 1].lineIdx === tok.lineIdx && tokens[i + 1].value.trim() !== '') i++;
       const res = handleCommandInput(curState, tail, currentDoc, null, 5, prevSelection);
       const inv = res.logs?.find((l) => l.startsWith('Invalid input'));

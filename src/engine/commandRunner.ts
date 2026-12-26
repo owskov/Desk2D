@@ -287,6 +287,7 @@ import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { handleScriptDashInput, scriptDashObjectsPicked } from './scriptDashCommands';
 import type { ScriptDashPayload } from './scriptDashPrompts';
+import type { ScriptPlotRequest } from './scriptDashPlot';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -1497,10 +1498,14 @@ export interface CommandActionResult {
     /** PASTEORIG: Desk2D's own copy at the coordinates it was copied from. */
     | 'pasteOrig'
     /** Paste placement (pastePlacement.ts) picked its point: paste the host's copy moved by `pastePlacement`. */
-    | 'pasteClipAt';
+    | 'pasteClipAt'
+    /** -PLOT in a script (script-svar-01): write the PDF `plotRequest` describes. */
+    | 'plotPdf';
   pastePlacement?: PastePlacement;
   /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
   wblockRequest?: WBlockRequest;
+  /** What -PLOT in a script writes (page, area, file name). */
+  plotRequest?: ScriptPlotRequest;
   togglePanel?: 'properties' | 'layers';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';

@@ -13,6 +13,10 @@ import { purgeDocument, type CadDocument } from '@core/index';
 import { purgeRemovedText } from '@core/commandDisplay';
 import type { ActiveCommandState } from './commandRunner';
 import { askRes, invalidAnswer, isEnter, keyword, nameMatcher, word, yesNo, type Data, type Res, type ScriptDashHandler, type ScriptDashPayload } from './scriptDashPrompts';
+import { SCRIPT_DASH_BLOCK, SCRIPT_DASH_INSERT, SCRIPT_DASH_WBLOCK } from './scriptDashBlocks';
+import { SCRIPT_DASH_PLOT } from './scriptDashPlot';
+import { SCRIPT_DASH_DIMSTYLE, SCRIPT_DASH_UNITS, SCRIPT_DASH_VIEW } from './scriptDashSettings';
+import { SCRIPT_DASH_MTEXT, SCRIPT_DASH_STYLE } from './scriptDashText';
 
 export { questionOf } from './scriptDashPrompts';
 
@@ -94,6 +98,15 @@ const SCRIPT_DASH_PURGE: ScriptDashHandler = {
 
 const HANDLERS: Readonly<Record<string, ScriptDashHandler>> = {
   '-PURGE': SCRIPT_DASH_PURGE,
+  '-INSERT': SCRIPT_DASH_INSERT,
+  '-PLOT': SCRIPT_DASH_PLOT,
+  '-MTEXT': SCRIPT_DASH_MTEXT,
+  '-BLOCK': SCRIPT_DASH_BLOCK,
+  '-WBLOCK': SCRIPT_DASH_WBLOCK,
+  '-VIEW': SCRIPT_DASH_VIEW,
+  '-STYLE': SCRIPT_DASH_STYLE,
+  '-DIMSTYLE': SCRIPT_DASH_DIMSTYLE,
+  '-UNITS': SCRIPT_DASH_UNITS,
 };
 
 /** The dash words a script answers here (with `_`, `.` or `'` in front as well). */
