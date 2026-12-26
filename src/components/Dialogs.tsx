@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
@@ -5,6 +6,7 @@ import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
+import { useFieldHistory } from './useFieldHistory';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
@@ -1077,7 +1079,7 @@ const PlotModal: React.FC<{
   // Every way out (Download, Cancel, Esc, the check, Layers, Publish PDF, another tab or sheet) keeps the choices; the
   // way back shows them again on this sheet of this drawing. The sheet's viewports and objects always come from now.
   const [recall, setRecall] = useState(() => memory?.recall(initial) ?? null);
-  const [cfg, setCfg] = useState<LayoutConfig>(() => {
+  const [cfg, setCfg] = usePanelState<LayoutConfig>(() => {
     const c = freshCfg();
     if (!recall) return c;
     const restored = { ...c, ...recall.choices.fields };
@@ -1104,7 +1106,7 @@ const PlotModal: React.FC<{
     for (const id of selectedIds) if (docIds.has(id)) out.push(id);
     return out;
   }, [doc.entities, selectedIds]);
-  const [plotArea, setPlotArea] = useState<PlotAreaChoice>(() => {
+  const [plotArea, setPlotArea] = usePanelState<PlotAreaChoice>(() => {
     if (pendingPlotWindow) return { kind: 'window', box: pendingPlotWindow };
     const prev = recall?.from === 'tab' ? recall.choices.plotArea : undefined;
     if (prev?.kind === 'window') return prev;
@@ -1126,42 +1128,15 @@ const PlotModal: React.FC<{
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
   const fromModelSpace = doc.activeSpace === 'model';
-  const [dimFixed, setDimFixed] = useState<{ kind: 'scale'; factor: number } | { kind: 'arrows' } | null>(null);
-  const [viewportFixedPrev, setViewportFixedPrev] = useState<LayoutConfig | null>(null);
-  const [plotUndoStack, setPlotUndoStack] = useState<Array<{ kind: 'viewport'; prev: LayoutConfig } | { kind: 'dim' }>>([]);
-  const undoLastPlotFix = useCallback(() => {
-    if (!onUndo || plotUndoStack.length === 0) return;
-    const last = plotUndoStack[plotUndoStack.length - 1];
-    onUndo();
-    setPlotUndoStack((prev) => prev.slice(0, -1));
-    if (last.kind === 'viewport') {
-      setCfg(last.prev);
-      setViewportFixedPrev(null);
-    } else {
-      setDimFixed(null);
-    }
-  }, [onUndo, plotUndoStack]);
-  useEffect(() => {
-    if (!onUndo || plotUndoStack.length === 0) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
-      e.preventDefault();
-      e.stopPropagation();
-      undoLastPlotFix();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onUndo, plotUndoStack.length, undoLastPlotFix]);
+  const [dimFixed, setDimFixed] = usePanelState<{ kind: 'scale'; factor: number } | { kind: 'arrows' } | null>(null);
+  const [viewportFixedPrev, setViewportFixedPrev] = usePanelState<LayoutConfig | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
   // Larger text can collide on a dense plan: say so before the click, using the Pre-Export Check's own count.
   const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
   const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
   // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => recall?.choices.scaleText ?? String(cfg.scale));
+  const [scaleText, setScaleText] = usePanelState(() => recall?.choices.scaleText ?? String(cfg.scale));
   // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
   // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
   // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
@@ -1169,7 +1144,7 @@ const PlotModal: React.FC<{
   // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
   const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
   // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
-  const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(true);
   const latest = useRef({ cfg, scaleText, plotArea });
   latest.current = { cfg, scaleText, plotArea };
   useEffect(() => () => {
@@ -1331,7 +1306,6 @@ const PlotModal: React.FC<{
                     const fixed = fitSheetViewportsToPaper(plotDoc, cfg);
                     if (fixed === cfg) return;
                     setViewportFixedPrev(cfg);
-                    setPlotUndoStack((prev) => [...prev, { kind: 'viewport', prev: cfg }]);
                     setCfg(fixed);
                     onFitSheetViewports(
                       fixed,
@@ -1352,12 +1326,7 @@ const PlotModal: React.FC<{
                   type="button"
                   className="mini-btn"
                   data-testid="plot-viewport-undo-btn"
-                  onClick={() => {
-                    onUndo();
-                    setCfg(viewportFixedPrev);
-                    setViewportFixedPrev(null);
-                    setPlotUndoStack((prev) => prev.filter((item) => item.kind !== 'viewport'));
-                  }}
+                  onClick={onUndo}
                 >
                   {tr('Undo')}
                 </button>
@@ -1487,11 +1456,7 @@ const PlotModal: React.FC<{
                   type="button"
                   className="mini-btn"
                   data-testid="plot-dim-undo-btn"
-                  onClick={() => {
-                    onUndo();
-                    setDimFixed(null);
-                    setPlotUndoStack((prev) => prev.filter((item) => item.kind !== 'dim'));
-                  }}
+                  onClick={onUndo}
                 >
                   {tr('Undo')}
                 </button>
@@ -1557,7 +1522,6 @@ const PlotModal: React.FC<{
                           trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }),
                         );
                         setDimFixed({ kind: 'arrows' });
-                        setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
                       } else if (dimCheck.fixFactor !== null) {
                         const factor = dimCheck.fixFactor;
                         onFixDimScale(
@@ -1568,7 +1532,6 @@ const PlotModal: React.FC<{
                           }),
                         );
                         setDimFixed({ kind: 'scale', factor });
-                        setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
                       }
                     }}
                   >
@@ -2179,12 +2142,12 @@ const BlockCreateModal: React.FC<{
   const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
-  const [base, setBase] = useState(() => initialDraft?.explicitBase
+  const [base, setBase] = usePanelState(() => initialDraft?.explicitBase
     ? { x: initialDraft.bx, y: initialDraft.by, explicit: true }
     : { ...defaultBase(), explicit: false });
   const { x: bx, y: by } = base;
-  const [convert, setConvert] = useState(initialDraft?.convert ?? true);
-  const [confirmRedefine, setConfirmRedefine] = useState(false);
+  const [convert, setConvert] = usePanelState(initialDraft?.convert ?? true);
+  const [confirmRedefine, setConfirmRedefine] = usePanelState(false);
 
   // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
   const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
@@ -2321,19 +2284,19 @@ const BlockInsertModal: React.FC<{
   const allMyBlocks = useMyBlocks();
   const myBlocks = onStartPlaceMyBlock ? allMyBlocks : [];
   const MY = ':my:';
-  const [selected, setSelected] = useState(names[0] ?? (myBlocks[0] ? `${MY}${myBlocks[0].id}` : ''));
+  const [selected, setSelected] = usePanelState(names[0] ?? (myBlocks[0] ? `${MY}${myBlocks[0].id}` : ''));
   const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
-  const [px, setPx] = useState(Number(defaultPos.x.toFixed(2)));
-  const [py, setPy] = useState(Number(defaultPos.y.toFixed(2)));
-  const [sx, setSx] = useState(1);
-  const [sy, setSy] = useState(1);
-  const [rot, setRot] = useState(0);
+  const [px, setPx] = usePanelState(Number(defaultPos.x.toFixed(2)));
+  const [py, setPy] = usePanelState(Number(defaultPos.y.toFixed(2)));
+  const [sx, setSx] = usePanelState(1);
+  const [sy, setSy] = usePanelState(1);
+  const [rot, setRot] = usePanelState(0);
   // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
   const blk = selected ? doc.blocks[selected] : undefined;
   const fields = askedBlockFields(blk);
   const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
-  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
-  const [askEachCopy, setAskEachCopy] = useState(readAskEachCopy);
+  const [typed, setTyped] = usePanelState<Record<string, Record<string, string>>>({});
+  const [askEachCopy, setAskEachCopy] = usePanelState(readAskEachCopy);
   const valuesFor = (name: string) => {
     const own = typed[name] ?? {};
     return Object.fromEntries(askedBlockFields(doc.blocks[name]).map((f) => [f.key, own[f.key] ?? f.defaultValue]));
@@ -2530,15 +2493,15 @@ const HatchModal: React.FC<{
   onSave: (p: Partial<DrawingSettings>) => void;
 }> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
   const { tr } = useUiI18n();
-  const [tab, setTab] = useState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
-  const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
-  const [scale, setScale] = useState(settings.hatchScale);
-  const [angle, setAngle] = useState(settings.hatchAngle);
-  const [gStyle, setGStyle] = useState(settings.gradientStyle ?? 'linear');
-  const [gColor1, setGColor1] = useState(settings.gradientColor1 ?? '#0ea5e9');
-  const [gColor2, setGColor2] = useState(settings.gradientColor2 ?? '#1e3a8a');
-  const [gAngle, setGAngle] = useState(settings.gradientAngle ?? 45);
-  const [gOpacity, setGOpacity] = useState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
+  const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
+  const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
+  const [scale, setScale] = usePanelState(settings.hatchScale);
+  const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
+  const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
+  const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
+  const [gAngle, setGAngle] = usePanelState(settings.gradientAngle ?? 45);
+  const [gOpacity, setGOpacity] = usePanelState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
 
   return (
     <>
@@ -4142,12 +4105,13 @@ const MTextModal: React.FC<{
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : defaultTextHeightForUnits(units);
   const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const textEditor = useFieldHistory(text, setText, false, true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [px, setPx] = useState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
-  const [height, setHeight] = useState(initialDraft?.height ?? stashed.height ?? initH);
-  const [width, setWidth] = useState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
-  const [rot, setRot] = useState(initialDraft?.rot ?? stashed.rot ?? 0);
+  const [px, setPx] = usePanelState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = usePanelState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = usePanelState(initialDraft?.height ?? stashed.height ?? initH);
+  const [width, setWidth] = usePanelState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = usePanelState(initialDraft?.rot ?? stashed.rot ?? 0);
   const [placeBlock, setPlaceBlock] = useState<string | null>(null);
   useEffect(() => {
     if (!placementBlockedReason(doc)) setPlaceBlock(null);
@@ -4166,7 +4130,7 @@ const MTextModal: React.FC<{
     const selected = text.slice(start, end);
     const inner = selected.length > 0 ? selected : fallbackInner;
     const next = `${text.slice(0, start)}${before}${inner}${after}${text.slice(end)}`;
-    setText(next);
+    textEditor.edit(next);
     requestAnimationFrame(() => {
       el.focus();
       const caret = start + before.length + inner.length + after.length;
@@ -4190,7 +4154,7 @@ const MTextModal: React.FC<{
         </div>
         <label className="span-2">
           {tr("Text Content (supports CAD \\L, \\f|b1|i1;, \\Snum/den; & bullets)")}
-          <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea ref={textareaRef} rows={4} value={text} {...textEditor.handlers} />
         </label>
         <label>{tr("Position X")}<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>{tr("Position Y")}<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
@@ -5097,16 +5061,16 @@ const TableModal: React.FC<{
   const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
   const [title, setTitle] = useState(draft.title ?? '');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [rows, setRows] = useState(draft.rows ?? 4);
-  const [cols, setCols] = useState(draft.cols ?? 3);
+  const [rows, setRows] = usePanelState(draft.rows ?? 4);
+  const [cols, setCols] = usePanelState(draft.cols ?? 3);
   const px = Number(defaultPos.x.toFixed(3));
   const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : Number((defaultTextHeightForUnits(doc.settings.units) * 0.8).toFixed(4));
-  const [th, setTh] = useState(draft.th ?? initTh);
+  const [th, setTh] = usePanelState(draft.th ?? initTh);
   // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
   const defaultHeaders = ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader'));
   const prevDefaultHeadersRef = useRef<string[] | null>(draft.cells ? null : defaultHeaders);
-  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
+  const [cells, setCells] = usePanelState<string[][]>(draft.cells ?? [
     defaultHeaders,
     ['1', '', ''],
     ['2', '', ''],

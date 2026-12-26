@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * ENGRAVETEXT — "Engrave File Name" operation on top of the shared BatchFileStudio.
  * The open drawing is always the first row; files / folders can be added for a batch of 100+ DXF files.
@@ -578,13 +579,13 @@ const DraftInput = React.forwardRef<
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const { tr, lang } = useUiI18n();
   const et = (k: string, vars?: Record<string, string | number>) => engraveText(k, lang, vars);
-  const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
+  const [profile, setProfileState] = usePanelState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
   const [presetRevision, setPresetRevision] = useState(0);
   const [presets, setPresets] = useState<EngraveProfile[]>(() => {
     const raw = loadJson<unknown[]>(PRESETS_KEY, []);
     return Array.isArray(raw) ? raw.map(sanitizeEngraveProfile) : [];
   });
-  const [rotationMode, setRotationMode] = useState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
+  const [rotationMode, setRotationMode] = usePanelState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
   const sessionDate = useRef(new Date()).current;
   /** Sequence numbers for `{n}`: files are numbered 1, 2, 3 … in the order added; the open drawing is always 1. */
   const seqRef = useRef(new Map<string, number>());
