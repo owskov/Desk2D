@@ -142,6 +142,7 @@ import { SuperHatchDialog } from './SuperHatchDialog';
 import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
@@ -956,6 +957,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
+            onRefreshKerf={() => {
+              let made: KerfRefreshResult | null = null;
+              props.onCommitDoc((d) => {
+                made = refreshStaleKerfToolpaths(d, nestSheetsStaleKerf(d));
+                return made.doc;
+              }, true, {
+                onOutcome: (applied) => {
+                  if (applied && made) props.onLog([staleKerfRefreshedLog(made)]);
+                },
+              });
+            }}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
@@ -2141,7 +2153,7 @@ const PlotModal: React.FC<{
                       : tr("Color (raw)");
                 if (styleName.startsWith('none')) return modeLabel;
                 const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
-                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                const ctbActive = doc.plotStyleMode !== 'stb' && (doc.ctbTable?.length ?? 0) > 0;
                 if (stbActive) {
                   return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
                 }

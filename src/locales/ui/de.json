@@ -10963,5 +10963,19 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} Blöcke können nicht direkt geschnitten werden — auflösen (EXPLODE) oder lose Konturen auswählen.",
   "1 marking object on layer {v1} is left out": "1 Markierungsobjekt auf Layer {v1} wird ausgelassen",
   "{v0} marking objects on layer {v1} are left out": "{v0} Markierungsobjekte auf Layer {v1} werden ausgelassen",
-  "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden)."
+  "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden).",
+  "Make the toolpaths again for {v0} {v1}": "Werkzeugwege für {v0} {v1} neu berechnen",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Nicht gespeichert: 1 Schnittspalt-Werkzeugweg ist veraltet. Die Kontur wurde geändert, nachdem der Werkzeugweg erstellt wurde, daher würde die Datei den alten Weg schneiden. Berechnen Sie die Werkzeugwege neu und speichern Sie die Datei dann.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Nicht gespeichert: {v0} Schnittspalt-Werkzeugwege sind veraltet. Die Konturen wurden geändert, nachdem die Werkzeugwege erstellt wurden, daher würde die Datei die alten Wege schneiden. Berechnen Sie die Werkzeugwege neu und speichern Sie die Datei dann.",
+  "Make the toolpaths again": "Werkzeugwege neu berechnen",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 veralteter Schnittspalt-Werkzeugweg wurde für die aktuelle Kontur neu berechnet.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} veraltete Schnittspalt-Werkzeugwege wurden für die aktuellen Konturen neu berechnet.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "1 Werkzeugweg entfernt, dessen Kontur fehlt oder für das Werkzeug zu schmal ist.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} Werkzeugwege entfernt, deren Konturen fehlen oder für das Werkzeug zu schmal sind.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 Text auf einem Markierungslayer wird nicht geschnitten: CNC / CAM schneidet nur Linien. Wandeln Sie ihn mit TXTEXP in Linien um, oder schreiben Sie ihn als Gravurtext (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} Texte auf Markierungslayern werden nicht geschnitten: CNC / CAM schneidet nur Linien. Wandeln Sie sie mit TXTEXP in Linien um, oder schreiben Sie sie als Gravurtext (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Schneidet 1 Kerf-Bahn aus CNC / CAM ({v0} {v1} Schnittbreite) statt ihrer Kontur. Die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Schneidet {v2} Kerf-Bahnen aus CNC / CAM ({v0} {v1} Schnittbreite) statt ihrer Konturen. Die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt."
 }

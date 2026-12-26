@@ -1114,7 +1114,8 @@
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen. Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes (Hold indre øer via naboøer, slået til som standard).",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
-        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten."
+        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten.",
+        "Kerf-baner lavet i CNC/CAM skæres i stedet for deres omrids, aldrig begge, og snitbredden her lægges ikke oven i igen; detaljerne siger, hvilken snitbredde der bruges. Er et omrids ændret, efter banen blev lavet, laves filen først, når du klikker Beregn banerne igen."
       ]
     },
     "academy-mode": {
@@ -1286,7 +1287,9 @@
         "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst om værktøj, diameter, skæredybde, antal gennemløb og enhed. Uden radiuskompensation i styringen fræses lukkede konturer altid i fast medløbsretning (med uret på yderkontur, mod uret i hul; modløb når højrekompensation vælges) uden at ændre tegningen.",
         "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små.",
-        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange."
+        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange.",
+        "DXF- og SVG-skærefiler og pladefilerne efter 2D-nesting følger samme regel som G-koden: Er et omrids eller værktøjet ændret efter snitbreddetrinnet, også med 0,01 mm, gemmes filen ikke, og beskeden har ét klik, der beregner banerne igen.",
+        "Tekst på et mærke- eller graverlag skæres ikke: CNC/CAM skærer kun streger. Markerer du sådan tekst, siger studiet og eksportbeskeden det. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

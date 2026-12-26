@@ -10963,5 +10963,19 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocchi non possono essere tagliati direttamente — esplodili (EXPLODE) o seleziona contorni sciolti.",
   "1 marking object on layer {v1} is left out": "1 oggetto di marcatura sul layer {v1} viene escluso",
   "{v0} marking objects on layer {v1} are left out": "{v0} oggetti di marcatura sul layer {v1} vengono esclusi",
-  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla)."
+  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
+  "Make the toolpaths again for {v0} {v1}": "Ricalcola i percorsi utensile per {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Non salvato: 1 percorso utensile di larghezza taglio non è aggiornato. Il contorno è cambiato dopo la creazione del percorso, quindi il file taglierebbe il percorso vecchio. Ricalcola i percorsi utensile, poi salva il file.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Non salvato: {v0} percorsi utensile di larghezza taglio non sono aggiornati. I contorni sono cambiati dopo la creazione dei percorsi, quindi il file taglierebbe i percorsi vecchi. Ricalcola i percorsi utensile, poi salva il file.",
+  "Make the toolpaths again": "Ricalcola i percorsi utensile",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 percorso utensile di larghezza taglio non aggiornato è stato ricalcolato per il contorno attuale.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} percorsi utensile di larghezza taglio non aggiornati sono stati ricalcolati per i contorni attuali.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Rimosso 1 percorso il cui contorno non esiste più o è troppo stretto per l'utensile.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Rimossi {count} percorsi i cui contorni non esistono più o sono troppo stretti per l'utensile.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 testo su un layer di marcatura non viene tagliato: CNC / CAM taglia solo linee. Trasformalo in linee con TXTEXP oppure scrivilo come testo da incisione (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} testi su layer di marcatura non vengono tagliati: CNC / CAM taglia solo linee. Trasformali in linee con TXTEXP oppure scrivili come testo da incisione (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Taglia 1 percorso kerf da CNC / CAM ({v0} {v1} di kerf) al posto del suo contorno. Il kerf impostato qui non viene aggiunto di nuovo.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Taglia {v2} percorsi kerf da CNC / CAM ({v0} {v1} di kerf) al posto dei loro contorni. Il kerf impostato qui non viene aggiunto di nuovo."
 }

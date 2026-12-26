@@ -1057,7 +1057,8 @@
         "Le isole interne flottanti (profondità ≥ 2 dentro un foro ritagliato) vengono ancorate automaticamente con ponticelli stencil opposti e nitidi affinché nessun pezzo cada durante il taglio. Le isole che non raggiungono il bordo del foro ricevono un ponte verso un'isola vicina già trattenuta (Trattieni le isole interne tramite le vicine, attivo per impostazione predefinita).",
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
-        "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file."
+        "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file.",
+        "I percorsi kerf creati in CNC / CAM vengono tagliati al posto del loro contorno, mai entrambi, e il kerf impostato qui non viene aggiunto di nuovo; i dettagli indicano quale kerf viene usato. Se un contorno è cambiato dopo la creazione del suo percorso, il file viene creato solo dopo aver fatto clic su Ricalcola i percorsi utensile."
       ]
     },
     "academy-mode": {
@@ -1226,7 +1227,9 @@
         "Esegui sempre una prova a vuoto del nuovo G-code sopra il pannello (asse Z sollevato) prima del primo taglio reale e verifica punto zero, avanzamento e giri mandrino per il tuo materiale.",
         "Il G-code è scritto in mm (G21) per disegni metrici e in pollici (G20) per disegni in pollici, con in cima un commento compatibile con il controllo che indica utensile, diametro, profondità, passate e unità. Senza compensazione raggio sul controllo i contorni chiusi vengono sempre fresati in direzione concorde fissa (profilo esterno orario, foro antiorario; discorde quando si sceglie la compensazione a destra) senza cambiare il disegno.",
         "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio.",
-        "Dopo il Nesting 2D ogni foglio ha il suo file con X0 Y0 nell'angolo in basso a sinistra del foglio; più file arrivano in un unico ZIP. L'esportazione avvisa di estremità di percorso aperte e di percorsi che la fresa taglierebbe due volte."
+        "Dopo il Nesting 2D ogni foglio ha il suo file con X0 Y0 nell'angolo in basso a sinistra del foglio; più file arrivano in un unico ZIP. L'esportazione avvisa di estremità di percorso aperte e di percorsi che la fresa taglierebbe due volte.",
+        "I file di taglio DXF e SVG e i file delle lastre dopo il nesting 2D seguono la stessa regola del G-code: se un contorno o l'utensile è cambiato dopo il passaggio della larghezza taglio, anche di 0,01 mm, il file non viene salvato e il messaggio offre un clic per ricalcolare i percorsi utensile.",
+        "Il testo su un layer di marcatura o incisione non viene tagliato: CNC / CAM taglia solo linee. Se selezioni questo testo, lo Studio e il messaggio di esportazione lo segnalano. Trasformalo in linee con TXTEXP oppure scrivilo come testo da incisione (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

@@ -1125,7 +1125,8 @@
         "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden. Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit (Binnenste eilanden via buren vasthouden, standaard aan).",
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
-        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."
+        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst.",
+        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt."
       ]
     },
     "academy-mode": {
@@ -1294,7 +1295,9 @@
         "Voer nieuwe G-code altijd eerst droog boven de plaat uit (Z verhoogd) vóór de eerste echte bewerking, en controleer nulpunt, voeding en spiltoerental voor je materiaal.",
         "G-code wordt geschreven in mm (G21) voor metrische tekeningen en in inch (G20) voor inch-tekeningen, met bovenaan een besturingsveilige opmerking over gereedschap, diameter, snijdiepte, aantal gangen en eenheid. Zonder radiuscompensatie in de besturing worden gesloten contouren altijd in vaste meelopende richting gefreesd (buitencontour rechtsom, gat linksom; tegenlopend bij gekozen rechtscompensatie) zonder de tekening te wijzigen.",
         "De volgorde is belangrijk: opschonen → hoekuitsparingen (dogbone) → zaagsnede (kerf) → G-code. Hoekuitsparingen die na de kerf-stap worden toegevoegd maken de kerf-gereedschapspaden verouderd (de Studio blokkeert export totdat je kerf opnieuw toepast); G-code vóór de kerf snijdt onderdelen een halve zaagsnede te klein.",
-        "Na 2D Nesting krijgt elke plaat een eigen bestand met X0 Y0 in de linkeronderhoek van de plaat; meerdere bestanden komen in één ZIP. De export waarschuwt voor open baaneinden en banen die de frees dubbel zou snijden."
+        "Na 2D Nesting krijgt elke plaat een eigen bestand met X0 Y0 in de linkeronderhoek van de plaat; meerdere bestanden komen in één ZIP. De export waarschuwt voor open baaneinden en banen die de frees dubbel zou snijden.",
+        "DXF- en SVG-snijbestanden en de platenbestanden na 2D-nesting volgen dezelfde regel als de G-code: is een contour of het gereedschap na de kerf-stap gewijzigd, ook met 0,01 mm, dan wordt het bestand niet opgeslagen en biedt de melding één klik om de gereedschapspaden opnieuw te maken.",
+        "Tekst op een markeer- of graveerlaag wordt niet gesneden: CNC / CAM snijdt alleen lijnen. Selecteer je zulke tekst, dan zeggen de studio en de exportmelding dat. Zet hem om in lijnen met TXTEXP, of schrijf hem als graveertekst (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {
