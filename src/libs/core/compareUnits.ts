@@ -22,14 +22,18 @@ export function compareDocInUnits(target: CadDocument, settings: DrawingSettings
     entities: target.entities,
     blocks: target.blocks,
     textStyles: target.textStyles ?? [],
-    dimStyles: target.dimStyles ?? [],
+    // The drawing's own default style goes along (last): a dimension without a named style is drawn with it, and
+    // left in the old unit its text would be 25.4 times too big or small (and so would its change cloud).
+    dimStyles: [...(target.dimStyles ?? []), target.dimStyle],
   }, plan.factor);
+  const dimStyle = scaled.dimStyles[scaled.dimStyles.length - 1];
   const out: CadDocument = {
     ...target,
     entities: scaled.entities,
     blocks: scaled.blocks,
     ...(target.textStyles ? { textStyles: scaled.textStyles } : {}),
-    ...(target.dimStyles ? { dimStyles: scaled.dimStyles } : {}),
+    ...(target.dimStyles ? { dimStyles: scaled.dimStyles.slice(0, -1) } : {}),
+    ...(dimStyle ? { dimStyle } : {}),
     settings: { ...target.settings, units: settings.units },
   };
   const byUnit = cache.get(target) ?? new Map<string, CadDocument>();
