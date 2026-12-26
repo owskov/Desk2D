@@ -542,9 +542,12 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
     expect(laserHealFindings(found).gaps).toBe(1);
     expect(found.stats.cutCount).toBe(1);
     const off = prepareAiForLaser(loose(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
-    // The gap stays open: no closed CUT outline (the open path goes to SCORE, as open paths do).
-    expect(off.stats.cutCount).toBe(0);
-    expect(off.allEntities.some((e) => e.type === 'polyline' && !e.closed)).toBe(true);
+    // The gap stays open: no closed CUT outline. The open plate edge stays on CUT with the open-contour warning and
+    // the result is not ready; it is never moved to SCORE without a word (laserstudio-gab-01).
+    expect(off.cutEntities.filter((e) => e.type === 'polyline' && e.closed)).toHaveLength(0);
+    expect(off.cutEntities.some((e) => e.type === 'polyline' && !e.closed)).toBe(true);
+    expect(off.scoreEntities).toHaveLength(0);
+    expect(off.ready).toBe(false);
     expect(laserHealRepaired(off).gaps).toBe(0);
     // Exact corners still join with the rule off: only the gap stays open.
     const exact = docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0)]);
@@ -633,7 +636,8 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
       expect(laserHealFindings(on).gaps).toBe(1);
       expect(gapSpots(on)).toHaveLength(1);
       const off = prepareAiForLaser(doubled(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
-      expect(off.stats.cutCount).toBe(0);
+      expect(off.cutEntities.filter((e) => e.type === 'polyline' && e.closed)).toHaveLength(0);
+      expect(off.ready).toBe(false);
       // The duplicates count does not move with the gap rule: four drawn copies removed either way.
       const onPlan = prepareAiForLaser(doubled(), applyLaserHealPlan(getAiLaserPreset('auto'), plan));
       expect(laserHealFindings(onPlan).duplicates).toBe(4);
