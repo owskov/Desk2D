@@ -37,7 +37,7 @@
       "steps": [
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",
         "Skift båndfane (Start, Indsæt, Noter, Parametrisk, Visning, Værktøjer, Udvidet, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
-        "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet.",
+        "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet. På fanen, hvor du åbner et kommandopanel, kan du kun fortryde og gentage ændringer fra det tidspunkt med Ctrl+Z og Ctrl+Y. Luk panelet for at gå længere tilbage. Andre faner har hver sin historik.",
         "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre. Når flere ens objekter er valgt (seks huller, alle tekster), viser Egenskaber deres fælles mål: én rettelse ændrer dem alle i ét Fortryd-trin, og Filter afgrænser et blandet valg til én type.",
         "Har du lukket et sidepanel? Det efterlader en smal Egenskaber- eller Lag-fane langs skærmkanten — klik på den for at åbne panelet igen. I panelhovedet skifter nåleknappen mellem fastgjort og auto-skjul (glider ud når du peger på kantfanen), og pileknappen flytter panelet til den modsatte side.",
         "Slå tegnehjælpemidler til/fra (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og skift mellem Modelrum og Papirrum-layouts på statuslinjen nederst."
@@ -82,6 +82,7 @@
         "Hurtigopsætning lader dig vælge en tom skabelon (herunder Tomt plantegningsark (mm, 1:50)) eller en eksempeltegning, tema, sprog og enheder. Den vises ved opstart, indtil du markerer “Vis ikke velkomstskærmen ved opstart” og bekræfter. Spring over og Esc gemmer kun det valgte sprog og kasserer de øvrige valg. Brug Start → Velkomst for at genåbne den (her annullerer Esc uden at gemme), eller Indstillinger → Opstart & standarder. Fjern fluebenet og gem for at vise den ved opstart igen. Standardenheden påvirker kun nye tegninger. Brug UNITS for den aktuelle tegning.",
         "Nye tegninger gemmes som tabsfri Desk2D-filer (.f2d), der bevarer mål og skraveringer. Åbnede DWG- og DXF-filer beholder deres eget format. Vil du starte nye tegninger som .dwg eller .dxf, så vælg Indstillinger (⚙ Indstillinger eller OPTIONS) -> Standardfiltype for ny tegning.",
         "Åbn eksisterende filer med Ctrl+O, Åbn filer…, Indsæt → PDF-import / SVG-import, eller ved at trække og slippe .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilleder direkte ind på tegningen.",
+        "SVG-import læser procent og enheder på de enkelte værdier. Importbeskeden viser, hvor mange objekter der blev sprunget over på grund af ulæselige mål.",
         "Importér Adobe Illustrator (.ai)-grafik via Indsæt → AI-import (AIIMPORT) eller træk-og-slip.",
         "På Windows kan Ctrl+S gemme en verificeret DXF, R2000 DWG eller F2D direkte på stedet. Hvis konvertering kan miste data, så brug et nyt navn. Ctrl+Shift+S åbner Gem som. Filer → Gendan tidligere version åbner en lokal sikkerhedskopi i en ny fane. Ældre kopier ryddes ved gemning efter 30 dage eller når lagergrænsen overskrides (4 GiB som standard). Behold altid uafhængige sikkerhedskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Gem bevare de oprindelige poster intakte, mens du redigerer enkel modelgeometri. Hvis en redigering ikke kan verificeres, forbliver originalen urørt. Vælg Gem som for at oprette en separat kopi.",
@@ -282,7 +283,7 @@
         "CIRCLE (C) understøtter Center-Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner 3-punkts- eller centerbaserede cirkelbuer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) og SPLINE opretter lukkede profiler og glatte NURBS-kurver.",
         "SPLINECV tegner splines ved at placere kontrolpunkter.",
-        "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes.",
+        "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes. Sletter du en del af en sammensat kant eller kopierer du kun en del af kanten sammen med skraveringen, bevarer skraveringen sin form. Kun den pågældende kant mister koblingen. OOPS gendanner koblingen sammen med de slettede dele.",
         "GRADIENT fylder det område, du klikker indeni, med en glat tofarvet farveovergang (samme områdedetektion som HATCH).",
         "Brug MLINE til parallelle dobbeltvægge, WIPEOUT til dækflader over bagvedliggende geometri og REVCLOUD til revisionsskyer."
       ]

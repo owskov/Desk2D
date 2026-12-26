@@ -1798,7 +1798,7 @@ export function cloneEntitySetWithRemap(
       const mappedGroups = e.associativeLoopGroups?.map((g) => {
         if (!g) return null;
         const m = g.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
-        return m.length > 0 ? m : null;
+        return m.length > 0 && m.length === g.length ? m : null;
       });
       const hasAnyGroup = Boolean(mappedGroups?.some((g) => Boolean(g)));
       return {

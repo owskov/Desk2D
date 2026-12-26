@@ -29,6 +29,7 @@
   "Import SVG": "SVG importieren",
   "In this drawing: {width} × {height} {unit}": "In dieser Zeichnung: {width} × {height} {unit}",
   "Links to other files (not loaded)": "Verweise auf andere Dateien (nicht geladen)",
+  "Objects with unreadable lengths": "Objekte mit unlesbaren Maßangaben",
   "Masks": "Masken",
   "Not imported: {list}.": "Nicht importiert: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} kann nicht auf {type} angewendet werden, daher wurde nichts geändert. Klicken Sie auf eine Linie, eine Polylinienkante, eine Kreiskante, einen Bogen oder einen Punkt (Esc bricht ab).",
