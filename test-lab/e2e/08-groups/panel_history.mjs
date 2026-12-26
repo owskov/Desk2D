@@ -132,22 +132,29 @@ export default {
         assert(await count() === 1 && (await getActiveDoc(page)).activeSpace === sheet, 'Paper history changed');
       }
     });
-    await check('Block editor', async ({ page, cli, key, count }) => {
+    await check('Block editor', async ({ page, cli, key }) => {
       await cli('SELECTALL', 'BLOCK');
       await page.locator('.modal-body input[type=text]').first().fill('Holes');
       await page.locator('.modal-card .btn-primary').first().click();
       await cli('BEDIT');
       await page.getByTestId('bedit-edit-geometry-btn').click();
       await page.locator('.bedit-banner').waitFor();
+      // The serialized project still contains the original definition until BSAVE.
+      const blockCount = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCountsByType.circle);
+      assert(await blockCount() === 2, 'Expected two circles in the editor');
       await cli('CIRCLE', '120,40', '10', 'CIRCLE', '160,40', '10', 'U', 'FIND');
       await page.getByTestId('tool-panel-find').waitFor();
+      assert(await blockCount() === 3, 'Expected one block undo before FIND');
       for (const keys of ['Control+z', 'Control+y']) {
         await key(keys);
-        assert(await count() === 3, 'Changed block history');
+        assert(await blockCount() === 3, keys + ' changed block history');
       }
       await page.getByTestId('find-query-input').press('Escape');
       await cli('REDO');
-      assert(await count() === 4, 'Block redo did not resume');
+      assert(await blockCount() === 4, 'Block redo did not resume');
+      await cli('BSAVE');
+      const saved = (await getActiveDoc(page)).blocks;
+      assert(Object.values(saved).some(b => b.name.toLowerCase() === 'holes' && b.entities.length === 4), 'Wrong saved block');
     });
     await check('PUBLISH fields', async ({ page, cli }) => {
       await cli('PUBLISH');
@@ -186,6 +193,68 @@ export default {
         assert(await field.inputValue() === value && await count() === 2, 'Number redo failed');
       });
     }
+    await check('Dock boundaries', async ({ page, cli, key, count }) => {
+      await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
+      await cli('LAYER');
+      await page.getByTestId('layer-add-input').fill('Spare');
+      await page.getByTestId('layer-add-btn').click();
+      await cli('CIRCLE', '40,40', '10', 'CIRCLE', '80,40', '10', 'U');
+      const tabs = page.locator('.cad-doc-tabs-scroll .doc-tab');
+      for (const cmd of ['VIEW', 'COUNT', 'QSELECT', 'TRACE', 'STYLE', 'PREEXPORTAUDIT', 'PURGE']) {
+        if (cmd === 'PURGE') {
+          await ctx.clickRibbonTab(page, 'Output');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PURGE"]').first().click();
+        } else await cli(cmd);
+        const dock = page.locator('.tool-dock').first();
+        assert(await dock.isVisible(), cmd + ' did not open');
+        await cli('U', 'REDO');
+        assert(await count() === 1 && await page.getByTestId('ribbon-redo').isDisabled(), cmd + ' let earlier work through');
+        await tabs.nth(-2).click();
+        await page.getByTestId('ribbon-undo').click();
+        await waitRaf(page);
+        assert(await count() === 1, cmd + ' blocked other tab');
+        await cli('REDO');
+        assert(await count() === 2, cmd + ' blocked other tab redo');
+        await tabs.last().click();
+        await key('Control+z');
+        assert(await count() === 1, cmd + ' lost boundary on return');
+        await key('Control+y');
+        assert(await count() === 1, cmd + ' lost redo boundary on return');
+        await dock.press('Escape');
+        await dock.waitFor({ state: 'hidden' });
+      }
+    });
+    await check('Modal boundaries', async ({ page, cli, key, count }) => {
+      await cli('U');
+      for (const cmd of [
+        'PLOT', 'PUBLISH', 'PLOTSTYLE', 'NEST', 'MTEXT', 'HATCH', 'BLOCK', 'BEDIT', 'INSERT', 'TABLE',
+        'DATAEXTRACTION', 'DWGCOMPARE', 'TOLERANCE', 'XREF', 'ALIASEDIT', 'FIELD', 'ATTDEF', 'WBLOCK',
+        'ETRANSMIT', 'SHEETSET', 'DATALINK', 'ENGRAVETEXT', 'FINGERBOX', 'LASERCLEAN', 'SPLITPARTS',
+        'AILASER', 'SUPERHATCH', 'WIREREPORT', 'WORKINGDRAWING',
+      ]) {
+        if (cmd === 'WORKINGDRAWING') {
+          await ctx.clickRibbonTab(page, 'Annotate');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="WORKINGDRAWING"]').first().click();
+          await waitRaf(page);
+        } else if (cmd === 'HATCH') await cli(cmd, 'S');
+        else await cli(cmd);
+        const modal = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().openModal);
+        if (!await modal()) {
+          failures.push(cmd + ' did not open');
+          await key('Escape');
+          continue;
+        }
+        for (const keys of ['Control+z', 'Control+y', 'Control+Shift+z']) {
+          await key(keys);
+          assert(await count() === 1 && await modal(), cmd + ' crossed boundary with ' + keys);
+        }
+        assert(await page.getByTestId('ribbon-redo').isDisabled(), cmd + ' enabled earlier redo');
+        await key('Escape');
+        assert(!await modal(), cmd + ' did not close');
+      }
+      await cli('REDO');
+      assert(await count() === 2, 'Redo did not resume after closing dialogs');
+    });
     assert(!failures.length, failures.join(' | '));
   },
 };
