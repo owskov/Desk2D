@@ -304,8 +304,9 @@ export function dwgRawElevation(ent: unknown): number {
 
 function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0) return -1;
-  if (lw === 29 || lw === 30) return -1; // 29 = ByLayer, 30 = ByBlock
-  if (lw === 31) return 0.25; // 31 = Default ($LWDEFAULT = 0.25 mm)
+  if (lw === 29) return -1; // ByLayer
+  if (lw === 30) return -2; // ByBlock: the block copy's lineweight (stregtykkelse-byblock-01)
+  if (lw === 31) return -3; // Default ($LWDEFAULT, drawn as 0.25 mm)
   if (lw === 0) return isPreR2000 ? -1 : 0; // Pre-R2000 DWGs (R14/R10) lack lineweights -> ByLayer
   if (lw <= 23) return DWG_LWEIGHT_TABLE[lw] ?? -1;
   if (lw <= 250) return snapStandardLineweightMm(lw / 100);

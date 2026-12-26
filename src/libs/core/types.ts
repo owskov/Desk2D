@@ -458,7 +458,8 @@ export interface BaseEntity {
   linetype: LinetypeName;
   /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
   linetypeName?: string;
-  lineweight: number; // -1 = BYLAYER, otherwise mm
+  /** mm, or -1 ByLayer, -2 ByBlock (the block copy's lineweight), -3 Default (0.25 mm). See `resolveEntityLineweight`. */
+  lineweight: number;
   ltscale: number;
   visible?: boolean;
   groupId?: string;

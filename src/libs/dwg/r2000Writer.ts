@@ -484,6 +484,8 @@ const LW_BYBLOCK = 30;
 const LW_DEFAULT = 31;
 
 function lineweightIndex(mm: number | undefined): number {
+  if (mm === -2) return LW_BYBLOCK;
+  if (mm === -3) return LW_DEFAULT;
   if (mm === undefined || mm === null || !Number.isFinite(mm) || mm < 0) return LW_BYLAYER;
   let best = 0;
   let bestD = Infinity;

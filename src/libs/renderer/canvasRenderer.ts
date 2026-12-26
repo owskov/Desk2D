@@ -690,7 +690,7 @@ class StrokeBatcher {
       entity.color === 'BYLAYER' &&
       entity.linetype === 'BYLAYER' &&
       !entity.linetypeName &&
-      entity.lineweight < 0 &&
+      entity.lineweight === -1 &&
       entity.transparency === undefined &&
       (entity.ltscale === 1 || entity.ltscale === undefined);
     if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
