@@ -39,6 +39,9 @@ import {
   type AiLaserChangeKind,
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
+import { LayerRoleButtons } from './LaserLayerRoleButtons';
+import { LC_STUDIO, lcText } from '../libs/laser/laserCleanText';
+import type { LaserLayerChoice } from '../libs/laser/laserCleanup';
 import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
@@ -212,7 +215,16 @@ function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React
   return (
     <svg className="ailaser-chg-glyph" viewBox="0 0 22 12" width={22} height={12} aria-hidden="true">
       <g fill="none">
-        <path className={kind === 'unchanged' ? 'ailaser-chg-unchanged' : `ailaser-chg-path k-${kind}`} d="M1 6H12" />
+        {kind === 'unchanged' ? (
+          // Unchanged paths keep their role colour: cut, score and engrave.
+          <>
+            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.cut} d="M1 6H7" />
+            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.score} d="M8 6H14" />
+            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.engrave} d="M15 6H21" />
+          </>
+        ) : (
+          <path className={`ailaser-chg-path k-${kind}`} d="M1 6H12" />
+        )}
         {kind !== 'unchanged' && kind !== 'smoothed' && <g transform="translate(0,12) scale(1,-1)">{changeMarker(kind, 17, 6, 3.6, 'g', false)}</g>}
       </g>
     </svg>
@@ -512,6 +524,10 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
 });
 
 const LAYER_FIELD_PREFIX = 'layer:';
+/** .ai, SVG, PDF and EPS artwork: a default layer name (`Layer 1`) is no real name there (ailaser-ukendt-lag-01). */
+const ARTWORK_FILE_RE = /\.(ai|svgz?|pdf|eps)$/i;
+/** Laser Clean's choice for an unknown layer → the layer role Laser Studio keeps for it. */
+const CHOICE_ROLE: Record<LaserLayerChoice | 'remove', AiLaserLayerOverride> = { cut: 'cut', engrave: 'engrave', remove: 'ignore' };
 const RULE_SKIP_HIDDEN = 'ignoreHiddenLayers';
 const RULE_MERGE_OVERLAPS = 'mergeOverlaps';
 const RULE_BRIDGE_ISLANDS = 'bridgeIslands';
@@ -716,10 +732,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
+  /** Cut / Engrave / Leave out for an unknown layer: for every file in the list, like Laser Clean (one Ctrl+Z undoes it). */
+  const chooseUnknownLayer = useCallback((name: string, choice: LaserLayerChoice | 'remove') => {
+    setOptions((prev) => ({ ...prev, layerRoles: { ...prev.layerRoles, [name]: CHOICE_ROLE[choice] } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const selectPreset = (id: AiLaserPresetId) => {
     const preset = getAiLaserPreset(id);
     // The sheet thickness belongs to the material, not to the preset: keep it.
-    setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm }));
+    // ... and so do the layer choices: they belong to the drawing (an unknown layer chosen once stays chosen).
+    setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm, layerRoles: prev.layerRoles }));
     setPlan((p) => syncLaserHealPlanToOptions(p, preset));
   };
   // Thickness already set in the drawing (Properties › Cut list): shown as the default in the field.
@@ -778,6 +800,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
       engraveTextLayers: engraveTextLayersFrom(item.fields),
+      artworkLayerNames: ARTWORK_FILE_RE.test(item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).doc.name ?? '' : (item.source.file as File).name),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
       // The file exception governs the whole "double cuts and overlaps" rule, like the plan tick (council R2).
       removeDuplicates: healOn && typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
@@ -833,6 +856,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               ...applyLaserHealPlan(optionsRef.current, curPlan, true),
               layerRoles: effectiveOpts.layerRoles,
               engraveTextLayers: effectiveOpts.engraveTextLayers,
+              artworkLayerNames: effectiveOpts.artworkLayerNames,
               ignoreHiddenLayers: effectiveOpts.ignoreHiddenLayers,
             },
             scopeIds,
@@ -1010,6 +1034,23 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </span>
           </div>
 
+          {/* ailaser-ukendt-lag-01: Laser Clean's warning and one-click choice for every layer whose name says nothing.
+              The choice holds for every file in the list, the saved files and Apply to Drawing. */}
+          {r.layers.filter((l) => l.unknown).map((l) => (
+            <div key={l.name} className="laser-plan-unknown" data-testid="laser-plan-unknown" data-layer={l.name}>
+              <span>
+                ⚠{' '}
+                {lcText(l.effectiveRole === 'engrave' ? LC_STUDIO.planUnknownEngraved : l.effectiveRole === 'score' ? LC_STUDIO.planUnknownScored : LC_STUDIO.planUnknown, uiLang, { name: l.name })}
+              </span>{' '}
+              <LayerRoleButtons
+                name={l.name}
+                layerKey={l.name}
+                role={l.effectiveRole === 'cut' || l.effectiveRole === 'engrave' ? l.effectiveRole : null}
+                choose={chooseUnknownLayer}
+              />
+            </div>
+          ))}
+
           <div className="laser-legend" aria-label={tr("Legend")}>
             <button
               type="button"
@@ -1017,7 +1058,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               aria-pressed={showChanges}
               data-testid="ailaser-show-changes"
               title={
-                tr("Grey = unchanged. Colour, dash pattern and symbol show what changed in the After view.")
+                tr("Unchanged paths keep their colour: red is cut, blue is scored, green is engraved. Thick lines, dash patterns and symbols show what changed in the After view.")
               }
               onClick={() => {
                 if (showChanges) setFocus(null);
@@ -1106,7 +1147,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             >
               <span
                 className="laser-legend-item"
-                title={tr("Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.")}
+                title={tr("Unchanged paths keep their colour: red is cut, blue is scored, green is engraved. Thick lines, dash patterns and symbols show what changed in the After view.")}
               >
                 <ChangeGlyph kind="unchanged" /> {tr("Unchanged (keeps its role)")}
               </span>
@@ -1533,8 +1574,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
-      title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
-      subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
+      title: tr("Laser Studio"),
+      subtitle: tr("Prepare DXF, DWG, .ai, SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       emptyHint: (
         <>
           {tr("Drop one or more Adobe Illustrator")} <b>.ai</b> {tr("files (or")} <b>.svg / .pdf / .dxf</b>{tr(") here — or click")} <b>{tr("+ Add Files…")}</b> {tr("for automatic cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.")}

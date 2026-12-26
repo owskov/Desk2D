@@ -51,7 +51,9 @@ export const LAYER_NAME_WORDS: Record<LayerWordRole, Partial<Record<LayerWordLan
     en: { words: ['hole', 'holes'] },
     da: { words: ['hul', 'huller', 'hullet'] },
     de: { words: ['bohrung', 'bohrungen', 'loch', 'löcher', 'loecher'] },
-    sv: { words: ['hål'] },
+    sv: { words: ['hål', 'hålen', 'hålet'] },
+    // `hull` alone is left out (en: ship hull); the forms with an ending mean only holes.
+    no: { words: ['hullene', 'hulla'] },
     nl: { words: ['gat', 'gaten'] },
     fr: { words: ['trou', 'trous', 'perçage'] },
     es: { words: ['agujero', 'agujeros'] },

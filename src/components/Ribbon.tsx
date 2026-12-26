@@ -1810,11 +1810,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
-                      label="Illustrator → Laser"
+                      label={tr("Laser Studio")}
                       large
                       onClick={() => props.onOpenDialog('aiToLaser')}
                       title={
-                        tr("Illustrator → Laser Studio: convert one or many Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                        tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
                       }
                     />
                   )}
@@ -1950,14 +1950,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — remove bend lines, title block, text, dimensions… from one drawing or a batch of files before laser cutting (LASERCLEAN)")} />
                   )}
                 </div>
-                {(feat('nesting_remnant') || feat('laser_box_maker')) && (
+                {(feat('nesting_remnant') || feat('laser_box_maker') || feat('ai_laser_studio')) && (
                   // Box Maker shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts.
+                  // Laser Studio takes its third row (ailaser-ukendt-lag-01): found here with the other laser tools, also for a DXF.
                   <div className="ribbon-col">
                     {feat('nesting_remnant') && (
                       <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
                     {feat('laser_box_maker') && (
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
+                    )}
+                    {feat('ai_laser_studio') && (
+                      <ToolBtn
+                        cmd="AILASER"
+                        label={tr("Laser Studio")}
+                        onClick={() => props.onOpenDialog('aiToLaser')}
+                        title={tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")}
+                      />
                     )}
                   </div>
                 )}
@@ -1985,7 +1994,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-title">
                 {feat('cam_nesting')
                   ? (tr("CNC, Laser & Nesting"))
-                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker'))
+                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker') || feat('ai_laser_studio'))
                     ? (tr("Parts, Laser & Nesting"))
                     : (tr("Parts & Nesting"))}
               </div>

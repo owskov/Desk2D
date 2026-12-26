@@ -1657,10 +1657,11 @@ export default {
         return `${fileCheck} · ${words.slice(0, 90)}`;
       });
 
-      // The tool is called Illustrator → Laser (»AI« was read as artificial intelligence). In every UI language the
-      // Tools button says Illustrator, never AI/IA/YZ →, and is not cut off at 1280x720; the studio title follows.
-      // Set AILASER_NAME_REVIEW_DIR to keep one Ribbon screenshot per language.
-      await ctx.recordStep('Illustrator -> Laser name in 13 languages', 'Status bar -> language -> Tools tab (1280x720) -> Illustrator -> Laser -> title -> Esc', 'AILASER', async () => {
+      // The tool is called Laser Studio (ailaser-ukendt-lag-01; before: Illustrator → Laser, and before that AI → Laser,
+      // which was read as artificial intelligence). In every UI language the Tools button has the same name as the
+      // Pre-Export Check's »Clean up in Laser Studio…«, never AI/IA/YZ → or Illustrator →, its tooltip names DXF, and it
+      // is not cut off at 1280x720; the studio title follows. Set AILASER_NAME_REVIEW_DIR to keep one screenshot per language.
+      await ctx.recordStep('Laser Studio name in 13 languages', 'Status bar -> language -> Tools tab (1280x720) -> Laser Studio -> title -> Esc', 'AILASER', async () => {
         const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
         const OLD_NAME = /(^|[^A-Za-z])(AI|IA|YZ)\s*(→|->)/;
         const shotsDir = process.env.AILASER_NAME_REVIEW_DIR;
@@ -1698,8 +1699,8 @@ export default {
               return { text: (b.textContent || '').trim().replace(/\s+/g, ' '), title: b.getAttribute('title') || '', bad };
             });
             assert(!r.missing, `${lang}: Tools has no AILASER button`);
-            assert(/Illustrator/.test(r.text) && !OLD_NAME.test(r.text), `${lang}: button label should say Illustrator, got "${r.text}"`);
-            assert(/Illustrator/.test(r.title) && !OLD_NAME.test(r.title), `${lang}: tooltip should name Illustrator, got "${r.title.slice(0, 80)}"`);
+            assert(r.text.length > 0 && !OLD_NAME.test(r.text) && !/Illustrator\s*→/.test(r.text), `${lang}: button label should be the studio name, got "${r.text}"`);
+            assert(r.title.startsWith(r.text) && /DXF/.test(r.title) && !OLD_NAME.test(r.title), `${lang}: tooltip should start with "${r.text}" and name DXF, got "${r.title.slice(0, 80)}"`);
             assert(r.bad.length === 0, `${lang}: "${r.text}" ${r.bad.join('; ')}`);
             if (shotsDir) {
               fs.mkdirSync(shotsDir, { recursive: true });
@@ -1710,7 +1711,7 @@ export default {
               const studio = page.locator('[data-testid="batch-file-studio"]');
               await studio.waitFor({ state: 'visible', timeout: 5000 });
               const title = (await studio.locator('.bfs-header h3').innerText()).trim();
-              assert(/^.{0,10}Illustrator → /.test(title) && /\.ai/.test(title) && !OLD_NAME.test(title), `${lang}: studio title "${title}"`);
+              assert(title === r.text && !OLD_NAME.test(title), `${lang}: studio title "${title}" = button "${r.text}"`);
               await page.keyboard.press('Escape');
               await studio.waitFor({ state: 'hidden', timeout: 4000 });
               seen.push(`${lang} "${r.text}" / "${title}"`);
@@ -1730,19 +1731,20 @@ export default {
     }
 
     // ---------------- Core (Preview OFF): Laser-Heal is a Preview feature (bank-f-002-03) ----------------
-    // The plan, its rules, LASERHEAL and the Output entry stay hidden; Illustrator → Laser keeps its own settings and Apply.
+    // The plan, its rules, LASERHEAL and its Output entry stay hidden; Laser Studio keeps its own settings and Apply.
     const core = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     try {
       const cp = core.page;
       await ctx.startBlankViaRibbon(cp);
       await ctx.recordStep(
-        'Core (Preview off): Illustrator → Laser without Laser-Heal; LASERHEAL and the Output entry hidden',
+        'Core (Preview off): Laser Studio without Laser-Heal; LASERHEAL and its Output entry hidden',
         'Preview off -> Output (no Laser-Heal button) -> type LASERHEAL (Preview gate notice) -> Tools -> Illustrator -> Laser -> drop SVG -> no plan, own gap/tolerance/bridge settings -> Apply to Drawing -> Ctrl+Z',
         'AILASER (Core) / LASERHEAL (Preview)',
         async () => {
           await ctx.clickRibbonTab(cp, 'Output');
           assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count()) === 0, 'Core: no Laser-Heal button on Output');
-          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 0, 'Core: Output has no Illustrator → Laser button (only Tools, as before)');
+          // ailaser-ukendt-lag-01: Laser Studio is also on Output, under Parts, Laser & Nesting, in Core too.
+          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 1, 'Core: Output has one Laser Studio button');
           await ctx.submitCli(cp, 'LASERHEAL');
           await cp.waitForFunction(
             () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /LASERHEAL is a Preview feature \(Laser-Heal action plan/.test(l)),
@@ -1787,7 +1789,7 @@ export default {
           assert((await cp.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) === undo0 + 1, 'Core Apply is one Undo step');
           await cp.keyboard.press('Control+z');
           await cp.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
-          return `Core: Output has no Laser-Heal/Illustrator → Laser button, LASERHEAL explains Preview without opening, studio without plan (own gap/tolerance/bridge/duplicates settings), Apply to Drawing keeps ${tiny} micro-holes, 1-step Ctrl+Z`;
+          return `Core: Output has Laser Studio and no Laser-Heal button, LASERHEAL explains Preview without opening, studio without plan (own gap/tolerance/bridge/duplicates settings), Apply to Drawing keeps ${tiny} micro-holes, 1-step Ctrl+Z`;
         },
       );
       assert(core.guards.telemetry.pageErrors.length === 0 && core.guards.telemetry.consoleErrors.length === 0, `Core: uncaught errors: ${JSON.stringify(core.guards.telemetry).slice(0, 400)}`);

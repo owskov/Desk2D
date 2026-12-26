@@ -33,8 +33,9 @@ import {
 } from '../libs/laser/laserCleanup';
 import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
-import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserLayerRoleText, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
-import { laserLayerPlanView, type LaserLayerRoleView } from '../libs/laser/laserLayerPlanView';
+import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
+import { laserLayerPlanView } from '../libs/laser/laserLayerPlanView';
+import { LayerRoleButtons } from './LaserLayerRoleButtons';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput } from './NumberInput';
@@ -177,27 +178,6 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
     </svg>
   );
 });
-
-/** Cut, Engrave or Leave out for one layer: one click, for every file in the batch. */
-function LayerRoleButtons({ name, layerKey, role, choose }: { name: string; layerKey: string; role: LaserLayerRoleView; choose: (key: string, role: LaserLayerChoice | 'remove') => void }) {
-  const { lang } = useUiI18n();
-  return (
-    <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.planRoleAria, lang, { name })}>
-      {(['cut', 'engrave', 'remove'] as const).map((r) => (
-        <button
-          key={r}
-          type="button"
-          className={`bfs-seg-btn ${role === r ? 'active' : ''}`}
-          aria-pressed={role === r}
-          data-testid={`laser-plan-role-${r}`}
-          onClick={() => choose(layerKey, r)}
-        >
-          {laserLayerRoleText(r, lang)}
-        </button>
-      ))}
-    </span>
-  );
-}
 
 /**
  * Which layers are cut, engraved, kept as bend lines or left out — for the open drawing or the whole batch, always in

@@ -112,6 +112,8 @@ export function classifyCadName(name: string | undefined, wholeNameOnly = false)
   return null;
 }
 
+/** Words for holes only (not the weak cut words such as CORTE): they win over the layer colour. */
+const HOLE_ONLY_WORDS = new Set(layerWordsOf('hole'));
 const SCORE_WORDS = new Set(['score', 'scoring', 'fold', 'crease', 'bend', 'buk', 'rids', 'mark', 'marking', 'etchline', 'kiss']);
 const ENGRAVE_WORDS = new Set(layerWordsOf('engrave'));
 /** Engraving words that also count inside a longer name (`LOGOGRAVERING`). */
@@ -121,7 +123,8 @@ const IGNORE_WORDS = new Set([
   'title', 'notes', 'note', 'info', 'dim', 'dims', 'text', 'tekst', 'defpoints', 'hidden', 'draft', 'skitse', 'bg', 'background',
 ]);
 
-function classifyColorRole(hex: string | undefined): LayerRole | null {
+/** The role a laser colour gives (red / magenta = cut, blue = score, green = engrave), or null for any other colour. */
+export function classifyColorRole(hex: string | undefined): LayerRole | null {
   if (!hex || hex === 'BYLAYER') return null;
   const [r, g, b] = hexToRgb(hex);
   // Pure/vivid red -> CUT (industry standard across Epilog, Trotec, LightBurn, Illustrator laser templates)
@@ -155,6 +158,9 @@ export function classifyLayerAutoRole(
   if (cadCat === 'titleblock' || cadCat === 'dimension' || cadCat === 'text' || cadCat === 'construction' || cadCat === 'centerline') {
     return 'ignore';
   }
+  // A word for holes (OTWORY, AGUJEROS, HULLER …) says the layer is cut, also when it is drawn green or blue: a hole
+  // that is engraved or scored leaves the part without its hole (ailaser-ukendt-lag-01).
+  if (cadCat === null && tokens.some((t) => HOLE_ONLY_WORDS.has(t))) return 'cut';
   const colRole = classifyColorRole(dominantColor);
   if (colRole) {
     if (colRole === 'score' || colRole === 'engrave') return markRole(colRole);
@@ -173,6 +179,41 @@ export function layerRoleByName(layerName: string): { role: LayerRole; byName: b
   if (role !== 'cut') return { role, byName: true };
   // A hole word (HULLER, HOLES) says cut too, but only when no other word in the name says what the layer is.
   return { role, byName: hasCutWord(layerName) || (classifyCadName(layerName) === null && hasHoleWord(layerName)) };
+}
+
+/**
+ * Words of layer names that are no real name. `GENERIC_LAYER_WORDS`: an importer's default layer (`AI_Geometry`,
+ * `PDF_Geometry`, `SVG_IMPORT`) or a group id an SVG writer made up (`g12`, `Group_3`, `_x3C_Group_x3E_`).
+ * `DEFAULT_LAYER_WORDS`: the first layer a drawing program gives new artwork (`Layer 1`, `Lag 1`, `Ebene 1`, `Capa 1`),
+ * which only counts as no name in .ai, SVG and PDF artwork: in a CAD drawing `LAG7` is a layer someone named.
+ */
+const GENERIC_LAYER_WORDS = new Set([
+  'g', 'group', 'groups', 'gruppe', 'grupo', 'gruppo', 'groupe', 'groep', 'grupa', 'grup', 'path', 'paths', 'svg', 'xmlid', 'id',
+  'ai', 'pdf', 'geometry', 'import', 'imported', 'default', 'untitled', 'copy', 'kopi', 'kopie', 'kopia', 'copia', 'copie', 'kopya',
+]);
+const DEFAULT_LAYER_WORDS = new Set([
+  'layer', 'lag', 'lager', 'ebene', 'calque', 'capa', 'livello', 'camada', 'warstwa', 'katman', 'laag', '图层', '圖層', 'sublayer',
+]);
+
+/**
+ * True for a layer name that is no real name (see `GENERIC_LAYER_WORDS`): only numbers and generic words. With
+ * `artwork` (an .ai, SVG or PDF file) a program's default layer name (`Layer 1`, `Lag 1`) counts too.
+ */
+export function isGenericLayerName(name: string | undefined, artwork = false): boolean {
+  if (!name) return true;
+  // Illustrator writes `<` and `>` in SVG ids as `_x3C_` and `_x3E_`.
+  const tokens = tokenizeCadName(name.replace(/_x[0-9a-f]{2}_/gi, ' ')).filter((t) => !/^[0-9]+$/.test(t));
+  return tokens.every((t) => GENERIC_LAYER_WORDS.has(t) || (artwork && DEFAULT_LAYER_WORDS.has(t)));
+}
+
+/**
+ * A layer name Laser Clean and Laser Studio know: a word in it says what the layer holds (cut, hole, engraving,
+ * bend, dimension, text, title block …), or it is layer 0 or no real name (`isGenericLayerName`). Anything else is
+ * an unknown layer: the user is asked before it is cut or engraved (laser-lagnavne-01, ailaser-ukendt-lag-01).
+ */
+export function isLaserLayerNameKnown(name: string | undefined, artwork = false): boolean {
+  if (!name || name === '0' || isGenericLayerName(name, artwork)) return true;
+  return layerRoleByName(name).byName || isStrongTitleBlockName(name);
 }
 
 // ---------------------------------------------------------------------------------------------

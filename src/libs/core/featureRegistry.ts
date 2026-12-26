@@ -411,7 +411,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -420,7 +420,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
-    ribbonTabs: ['insert', 'tools'],
+    ribbonTabs: ['insert', 'tools', 'output'],
   },  {
     id: 'academy_mode',
     label: 'Academy Mode (Command Videos)',
