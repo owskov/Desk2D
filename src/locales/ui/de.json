@@ -6937,6 +6937,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Umgrenzung ist offen{gap} — Lücke auf der Zeichenfläche markiert.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: Offene Lücke{gap} ist zu breit, um sie automatisch zu überbrücken — schließen Sie zuerst die Öffnung.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Glatten (tangentialen) Übergangs-Spline zwischen den beiden Kurven auf Layer {layer} erstellt.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "Die Füllung behält ihre Form und folgt der geschnittenen Begrenzung nicht mehr.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: {type} in 1 Segment geteilt.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: {type} in {count} Segmente geteilt.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: Rechteckige Zuschneidegrenze angewendet.",

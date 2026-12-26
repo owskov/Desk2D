@@ -9,7 +9,7 @@ import {
   getCachedRegionSnapData,
 } from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, arcMidpoint, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
+import { add, angleBetweenPoints, arcEndpoints, arcMidpoint, bulgeToArc, isFullEllipseSweep, pointOnEllipse, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
@@ -44,6 +44,11 @@ function* anchors(entity: CadEntity): Generator<Anchor> {
       break;
     case 'circle': case 'ellipse':
       yield anchor('center', entity.center);
+      if (entity.type === 'ellipse' && entity.startAngle !== undefined && entity.endAngle !== undefined &&
+          !isFullEllipseSweep(entity.startAngle, entity.endAngle)) {
+        yield anchor('start', pointOnEllipse(entity, entity.startAngle));
+        yield anchor('end', pointOnEllipse(entity, entity.endAngle));
+      }
       break;
     case 'arc': {
       const ends = arcEndpoints(entity);
@@ -524,6 +529,12 @@ export function repairDimensionVertexRefs(
             return { ...ref, pointRole: 'start' };
           }
         }
+        if (ref.vertexIndex !== undefined && topoChanged.has(ref.entityId)) {
+          // A split has already translated this reference into the new chain's numbering.
+          const prevDim = prevScopeById.get(ent.id);
+          if (prevDim?.type === 'dimension' && prevDim !== ent &&
+              ref !== prevDim.assocRef1 && ref !== prevDim.assocRef2 && ref !== prevDim.assocRef3) return ref;
+        }
         if (ref.vertexIndex !== undefined && ref.pointRole !== 'vertex' && topoChanged.has(ref.entityId)) {
           // A ref to a polyline segment (radius / diameter / arc length / SKETCHDIM angle): follow the segment with
           // the same end points.
@@ -764,7 +775,22 @@ function syncSketchAngleDimension(
 }
 
 export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
-  return syncEntities(doc, isAssociativeDimension, (entity, get) => {
+  return syncEntities(doc, e => isAssociativeDimension(e) || (e.type === 'leader' && !!e.arrowRef) ||
+    (e.type === 'line' && !!e.centerMarkOf), (entity, get) => {
+    if (entity.type === 'leader' && entity.arrowRef && !isEntityLocked(entity, doc)) {
+      const ref = entity.arrowRef, src = get(ref.entityId);
+      const tip = ref.pointRole === 'rim' && (src?.type === 'circle' || src?.type === 'arc')
+        ? polarPoint(src.center, src.radius, ref.angle ?? 0) : anchorPoint(src, ref);
+      return tip && entity.points.length && !eqPt(entity.points[0], tip, 1e-9)
+        ? { ...entity, points: [{ ...tip }, ...entity.points.slice(1)] } : entity;
+    }
+    if (entity.type === 'line' && entity.centerMarkOf && !isEntityLocked(entity, doc)) {
+      const src = get(entity.centerMarkOf);
+      if (src?.type !== 'arc' && src?.type !== 'circle') return entity;
+      const delta = sub(src.center, scale(add(entity.p1, entity.p2), 0.5));
+      return Math.hypot(delta.x, delta.y) < 1e-9 ? entity
+        : { ...entity, p1: add(entity.p1, delta), p2: add(entity.p2, delta) };
+    }
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);

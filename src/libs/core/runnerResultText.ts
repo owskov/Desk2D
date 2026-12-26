@@ -379,6 +379,8 @@ export function runnerResultLine(line: string, lang: AppLanguage): string | null
     const head = runnerResultLine(line.slice(0, -RESTORECORNER.length), lang);
     return head === null ? null : `${head} ${trUi(RESTORECORNER.trim(), lang, 'log')}`;
   }
+  const split = /^removed (\d+) invalidated constraint\(s\)$/.exec(line);
+  if (split) return removedFragment('invalidated')(split[1], lang);
   if (LINES.has(line)) return trUi(line, lang, 'log');
   const hatch = /^HATCH: (.+)$/s.exec(line);
   const text = hatch ? hatch[1] : line;

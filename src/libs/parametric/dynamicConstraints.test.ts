@@ -533,7 +533,7 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     expect(outA.p1.y).toBeCloseTo(outA.p2.y, 4);
   });
 
-  it('prunes orphaned constraints on EXPLODE, JOIN, BREAK and captures erasedConstraints on ERASE', () => {
+  it('prunes orphaned constraints on EXPLODE and JOIN, keeps horizontal pieces after BREAK and captures erasedConstraints on ERASE', () => {
     let doc = createBlankDocument();
     const pl: PolylineEntity = {
       ...base,
@@ -565,7 +565,7 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     const afterJoin = joinRes.docPatch!(joinDoc);
     expect(afterJoin.constraints ?? []).toHaveLength(0);
 
-    // BREAK prunes constraints referencing broken line ID
+    // Both pieces still satisfy the horizontal rule. Each must reference its own line.
     const brkDoc = {
       ...createBlankDocument(),
       entities: [mkLine('b1', 0, 0, 100, 0)],
@@ -575,7 +575,11 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     brk = handleCommandPoint(brk, pt(30, 0), brkDoc, 3).nextState!;
     const brkRes = handleCommandPoint(brk, pt(60, 0), brkDoc, 3);
     const afterBrk = brkRes.docPatch!(brkDoc);
-    expect(afterBrk.constraints ?? []).toHaveLength(0);
+    expect(afterBrk.entities).toHaveLength(2);
+    expect(afterBrk.constraints?.map(c => [c.kind, ...c.entityIds])).toEqual(
+      afterBrk.entities.map(e => ['horizontal', e.id]),
+    );
+    expect(new Set(afterBrk.constraints?.map(c => c.id)).size).toBe(2);
 
     // ERASE captures erasedConstraints for OOPS restore
     const eraseRes = startCommand('ERASE', brkDoc, new Set(['b1']));

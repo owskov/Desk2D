@@ -390,6 +390,7 @@
         "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
         "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
+        "Na TRIM of BREAK volgen de maten de oorspronkelijke uiteinden. Snijdt u een uiteinde af, dan volgt de maat het nieuwe uiteinde. De zaaglijst telt elk resterend stuk met zijn eigen lengte.",
         "Maak evenwijdige geometrie met OFFSET (O) — kopieën komen standaard op de bronlaag (schakel op de opdrachtregel zo nodig over naar Huidige laag; je keuze wordt onthouden) — of maak herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad). In ARRAY maakt u met Ongedaan maken, Ctrl+Z of U eerst de wijzigingen in het paneel en daarna de selectie ongedaan. Sluit het paneel om eerder werk ongedaan te maken.",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
         "Gebruik MATCHPROP (MA) om laag, kleur en lijntype tussen objecten over te nemen en OVERKILL om dubbele overlappende lijnen te verwijderen.",

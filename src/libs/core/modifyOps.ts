@@ -1,3 +1,4 @@
+import { prepareSplitTransfer } from './splitTransfer';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -82,6 +83,7 @@ import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
+  joinedEntityStyle,
   cloneEntity,
   createId,
   entityBBox,
@@ -314,20 +316,8 @@ export function trimEntityAtPoint(
 
   // Preserve full entity metadata (colorAci, colorTrueColor, linetypeName, plotStyleName, transparency, groupId, url, annotative) across TRIM!
   const style = {
-    layer: target.layer,
-    color: target.color,
-    ...(target.colorAci !== undefined ? { colorAci: target.colorAci } : {}),
-    ...(target.colorTrueColor !== undefined ? { colorTrueColor: target.colorTrueColor } : {}),
-    linetype: target.linetype,
-    ...(target.linetypeName !== undefined ? { linetypeName: target.linetypeName } : {}),
-    lineweight: target.lineweight,
-    ltscale: target.ltscale,
-    visible: target.visible,
-    ...(target.transparency !== undefined ? { transparency: target.transparency } : {}),
-    ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
-    ...(target.url !== undefined ? { url: target.url } : {}),
-    ...(target.annotative !== undefined ? { annotative: target.annotative } : {}),
-    ...(target.plotStyleName !== undefined ? { plotStyleName: target.plotStyleName } : {}),
+    ...joinedEntityStyle(target),
+    ...(target.cutListMeta ? { cutListMeta: { ...target.cutListMeta } } : {}),
   };
 
   if (target.type === 'line') {
@@ -403,7 +393,7 @@ export function trimEntityAtPoint(
     if (!rem) return null;
     return {
       removeIds: [target.id],
-      addEntities: rem.map((a, idx) => ({
+      addEntities: (target.clockwise ? rem.reverse() : rem).map((a, idx) => ({
         ...style,
         id: idx === 0 ? target.id : createId(),
         type: 'arc' as const,
@@ -1514,20 +1504,8 @@ export function breakEntityAtPoints(
   p2: Point2D,
 ): CadEntity[] | null {
   const style = {
-    layer: entity.layer,
-    color: entity.color,
-    ...(entity.colorAci !== undefined ? { colorAci: entity.colorAci } : {}),
-    ...(entity.colorTrueColor !== undefined ? { colorTrueColor: entity.colorTrueColor } : {}),
-    linetype: entity.linetype,
-    ...(entity.linetypeName !== undefined ? { linetypeName: entity.linetypeName } : {}),
-    lineweight: entity.lineweight,
-    ltscale: entity.ltscale,
-    visible: entity.visible,
-    ...(entity.transparency !== undefined ? { transparency: entity.transparency } : {}),
-    ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
-    ...(entity.url !== undefined ? { url: entity.url } : {}),
-    ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
-    ...(entity.plotStyleName !== undefined ? { plotStyleName: entity.plotStyleName } : {}),
+    ...joinedEntityStyle(entity),
+    ...(entity.cutListMeta ? { cutListMeta: { ...entity.cutListMeta } } : {}),
   };
 
   if (entity.type === 'line') {
@@ -1573,7 +1551,7 @@ export function breakEntityAtPoints(
     const o2 = normalizeAngle(closestPointOnArc(p2, entity).angle - start);
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
-    const out: CadEntity[] = [];
+    const out: ArcEntity[] = [];
     if (lo > 1e-4 && lo < total) {
       out.push({
         ...style,
@@ -1597,6 +1575,13 @@ export function breakEntityAtPoints(
         endAngle: end,
         clockwise: false,
       });
+    }
+    if (entity.clockwise) {
+      out.reverse();
+      for (const arc of out) {
+        [arc.startAngle, arc.endAngle] = [arc.endAngle, arc.startAngle];
+        arc.clockwise = true;
+      }
     }
     return out;
   }
@@ -1779,6 +1764,11 @@ export function cloneEntitySetWithRemap(
   }
 
   return rawCopies.map((e) => {
+    if (e.type === 'leader' && e.arrowRef) {
+      const entityId = idMap.get(e.arrowRef.entityId);
+      return { ...e, arrowRef: entityId ? { ...e.arrowRef, entityId } : undefined };
+    }
+    if (e.type === 'line' && e.centerMarkOf) return { ...e, centerMarkOf: idMap.get(e.centerMarkOf) };
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;
@@ -2755,6 +2745,7 @@ export function createCenterMark(target: CircleEntity | ArcEntity, doc: CadDocum
   const layer = doc.layers.some((l) => l.name === 'CENTER') ? 'CENTER' : doc.currentLayer;
   const ext = target.radius * 1.18;
   const base = {
+    ...(doc.entities.includes(target) ? { centerMarkOf: target.id } : {}),
     layer,
     color: 'BYLAYER' as const,
     linetype: 'CENTER' as const,
@@ -2907,6 +2898,7 @@ export function createCenterLineBetweenLines(
 }
 
 export interface PowerTrimOptions {
+  resolvePair?: Parameters<typeof prepareSplitTransfer>[3];
   /** When true (e.g. Shift held during TRIM drag), extends crossed entities instead of trimming. */
   extendMode?: boolean;
   /** Optional restricted set of cutting/boundary edge IDs (default: all visible entities). */
@@ -2914,6 +2906,8 @@ export interface PowerTrimOptions {
 }
 
 export interface PowerTrimResult {
+  removed?: number;
+  detached?: number;
   doc: CadDocument;
   modifiedCount: number;
   affectedIds: string[];
@@ -2933,6 +2927,7 @@ export function powerTrimAlongStroke(
     return { doc, modifiedCount: 0, affectedIds: [] };
   }
 
+  let removed = 0, detached = 0;
   let curDoc = doc;
   let modifiedCount = 0;
   const affectedIds: string[] = [];
@@ -3031,16 +3026,15 @@ export function powerTrimAlongStroke(
         const trimRes = trimEntityAtPoint(curDoc, ent, item.hit, options.cuttingEdgeIds);
         if (!trimRes) continue;
         handledInStep.add(item.entId);
-        const removeSet = new Set(trimRes.removeIds);
-        curDoc = {
-          ...curDoc,
-          entities: [...curDoc.entities.filter((e) => !removeSet.has(e.id)), ...trimRes.addEntities],
-        };
+        const cut = prepareSplitTransfer(curDoc, ent, trimRes.addEntities, options.resolvePair);
+        curDoc = cut.next;
+        removed += cut.removed;
+        detached += cut.detached;
       }
       modifiedCount++;
       affectedIds.push(item.entId);
     }
   }
 
-  return { doc: curDoc, modifiedCount, affectedIds };
+  return { doc: curDoc, modifiedCount, affectedIds, removed, detached };
 }

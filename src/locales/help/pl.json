@@ -353,6 +353,7 @@
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
         "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
         "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
+        "Po TRIM lub BREAK wymiary śledzą pierwotne końce. Po odcięciu końca wymiar śledzi nowy koniec. Lista cięcia uwzględnia długość każdego pozostałego elementu osobno.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania.",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",

@@ -1,5 +1,6 @@
 import {
   angleBetweenPoints,
+  arcLength, ellipseArcSweep, ellipticalArcLength, polylineExactLength,
   BBox,
   bboxFromPoints,
   bboxIntersects,
@@ -227,7 +228,16 @@ export function generateWoodworkingCutList(
     let lengthMm: number;
     let widthMm: number;
     const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
-    if (e.type === 'circle') {
+    if (!ringByEnt.has(e) && (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'ellipse')) {
+      // Open stock has a path length, independent of its rotation. Each surviving
+      // piece is needed once per copy of the original. Never bill the removed gap.
+      const start = e.type === 'ellipse' ? e.startAngle ?? 0 : 0;
+      lengthMm = toMm * (e.type === 'line' ? dist(e.p1, e.p2)
+        : e.type === 'arc' ? arcLength(e)
+        : e.type === 'polyline' ? polylineExactLength(e.vertices, e.closed)
+        : ellipticalArcLength(e.rx, e.ry, start, start + ellipseArcSweep(start, e.endAngle ?? 2 * Math.PI)));
+      widthMm = 0;
+    } else if (e.type === 'circle') {
       // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
       lengthMm = widthMm = 2 * e.radius * toMm;
     } else if (e.type === 'ellipse' && ringByEnt.has(e)) {

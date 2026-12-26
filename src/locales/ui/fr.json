@@ -6937,6 +6937,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT : Le contour est ouvert{gap} — écart marqué sur le canevas.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT : L'écart ouvert{gap} est trop large pour être comblé automatiquement — fermez d'abord l'ouverture.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND : Spline de raccordement lisse (tangente) créée entre les deux courbes sur le calque {layer}.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "Le remplissage garde sa forme et ne suit plus le contour découpé.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT : Objet {type} scindé en 1 segment.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT : Objet {type} scindé en {count} segments.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd} : Contour de délimitation rectangulaire appliqué.",

@@ -526,6 +526,8 @@ export interface LineEntity extends BaseEntity {
    * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
    */
   wallJamb?: string;
+  /** Circle or arc picked for this arm of a CENTERMARK. */
+  centerMarkOf?: string;
 }
 
 export interface SlotMeta {
@@ -887,6 +889,8 @@ export interface ArcTextEntity extends BaseEntity {
 }
 
 export interface LeaderEntity extends BaseEntity {
+  /** A tip attached to a surviving endpoint after a cut. */
+  arrowRef?: DimensionAssocRef;
   type: 'leader';
   points: Point2D[];
   /** Optional extra arrow branches for MLEADER */

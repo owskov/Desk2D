@@ -6926,6 +6926,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT：边界未闭合{gap}——已在画布上标出缺口。",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT：缺口{gap}太宽，无法自动桥接——请先封闭开口。",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND：已在图层 {layer} 上的两条曲线之间创建平滑（相切）过渡样条曲线。",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "填充保留原来的形状，不再跟随切割后的边界。",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT：已将 {type} 拆分为 1 段。",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT：已将 {type} 拆分为 {count} 段。",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}：已应用矩形剪裁边界。",

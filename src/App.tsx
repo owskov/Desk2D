@@ -1,3 +1,5 @@
+import { splitWarnings } from '@core/splitTransfer';
+import { resolveSplitPair } from '@parametric/splitPair';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
@@ -7205,10 +7207,12 @@ export const App: React.FC = () => {
         activeCommand?.entityIds && activeCommand.entityIds.length > 0
           ? new Set(activeCommand.entityIds)
           : undefined;
-      let count = 0;
+      let count = 0, removed = 0, detached = 0;
       commitDocChange(
         (d) => {
-          const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
+          const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds, resolvePair: resolveSplitPair });
+          removed = res.removed ?? 0;
+          detached = res.detached ?? 0;
           count = res.modifiedCount;
           return count > 0 ? res.doc : d;
         },
@@ -7223,6 +7227,7 @@ export const App: React.FC = () => {
       if (count > 0) {
         appendLogs([
           `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
+          ...splitWarnings(removed, detached),
         ]);
       }
     },

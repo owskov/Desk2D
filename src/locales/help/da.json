@@ -382,6 +382,7 @@
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
         "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
         "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
+        "Efter TRIM eller BREAK følger målene de oprindelige ender. Skærer du en ende af, følger målet den nye ende. Styklisten tæller hvert tilbageværende stykke med dets egen længde.",
         "Opret parallel geometri med OFFSET (O) — kopien lægges som standard på kildens lag (skift til Aktivt lag i kommandolinjen ved behov; dit valg huskes) — eller lav mønsterkopier med ARRAY (Rektangulær, Polar eller Sti). I ARRAY går Fortryd, Ctrl+Z eller U tilbage gennem ændringerne i panelet og fjerner derefter markeringen. Luk panelet for at fortryde tidligere arbejde.",
         "Markér et objekt i hviletilstand for at vise blå greb; klik på et greb for at strække endepunkter, centre eller radier direkte.",
         "Brug MATCHPROP (MA) til at overføre lag/farve/stregtype mellem objekter og OVERKILL til at fjerne overlappende dubletlinjer.",
