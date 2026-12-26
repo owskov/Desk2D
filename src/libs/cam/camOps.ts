@@ -528,7 +528,8 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
 
 // Keep the original remnant untouched. Its boundary is stock only while the drawing holds the nest.
 const remnantCache = new WeakMap<CadDocument, Set<string>>();
-function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
+/** Sheet frames, labels and the remnant a nest was laid on: stock, never a part. Shared by CAM and Laser Clean. */
+export function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
   if (ent.nestCopy) return ent.nestCopy.role === 'sheet';
   let stock = remnantCache.get(doc);
   if (!stock) {

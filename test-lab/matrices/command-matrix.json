@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
     "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
-    "featureRegistry.ts": "8c807a77ab260a5bf88401eab80a7742c15ef78998832e246da2ae8ca0175e70"
+    "featureRegistry.ts": "08a792784ea0921047e2d0116a16d51729636853772d65ebfc172eb9d2340363"
   },
   "cleanGroups": [
     {
@@ -117,10 +117,8 @@
     },
     {
       "id": "dxf_laser_cleanup",
-      "graduated": false,
-      "previewCommands": [
-        "LASERCLEAN"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "ai_laser_studio",
@@ -161,7 +159,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T20:22:29.896Z",
+  "generatedAt": "2026-12-26T21:44:44.426Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,

@@ -35,6 +35,8 @@ import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserLayerRoleText, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
 import { laserLayerPlanView, type LaserLayerRoleView } from '../libs/laser/laserLayerPlanView';
+import { laserDrawingScope, laserNestScope, laserNestSelectionDoubles, laserNestTagsMissing, type LaserNestScope } from '../libs/laser/laserNestScope';
+import { nestExportQuestionText } from '../libs/cam/nestExport';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput, NumberInput } from './NumberInput';
@@ -51,7 +53,68 @@ interface LaserItemResult {
 
 interface DrawingSourceData {
   doc: CadDocument;
-  scopeIds: string[] | null;
+  /** The objects the user picked before opening the studio (empty: none). */
+  selected: ReadonlySet<string>;
+  /** Packed parts after 2D Nesting (no selection): cleaned »Sheets only« unless the user chooses Whole drawing. */
+  nest: LaserNestScope | null;
+  /** Originals picked together with their packed copies, and the remnant, when the user picked the objects. */
+  doubles: { doubled: number; stock: number } | null;
+  /** Nest sheets without their tags (a DXF or DWG opened again): said, never guessed. */
+  tagsMissing: boolean;
+}
+
+/**
+ * What the open drawing's cutting file holds after 2D Nesting: the Sheets only / Whole drawing choice in the same words
+ * as Export DXF, the number of parts and what is left out; for a selection, the parts it holds twice.
+ */
+function LaserNestNotice({ data, sheetsOnly, onChange }: { data: DrawingSourceData; sheetsOnly: boolean; onChange: (v: boolean) => void }) {
+  const { lang } = useUiI18n();
+  if (data.selected.size > 0) {
+    const d = data.doubles;
+    if (!d || (d.doubled === 0 && d.stock === 0)) return null;
+    return (
+      <div className="file-action-notice warning" role="status" data-testid="laser-nest-selection">
+        {d.doubled > 0 && <div>{lcCount(d.doubled, ...LC_STUDIO.nestSelectionDoubled, lang)}</div>}
+        {d.stock > 0 && <div>{lcText(LC_STUDIO.nestSelectionRemnant, lang)}</div>}
+      </div>
+    );
+  }
+  const nest = data.nest;
+  if (nest && (nest.info.ask || nest.leftOut.remnant > 0)) {
+    const text = nestExportQuestionText(nest.info, lang);
+    const left = [
+      nest.info.originals > 0 ? lcCount(nest.info.originals, ...LC_STUDIO.nestLeftOriginals, lang) : '',
+      nest.leftOut.sheets > 0 ? lcCount(nest.leftOut.sheets, ...LC_STUDIO.nestLeftFrames, lang) : '',
+      nest.leftOut.remnant > 0 ? lcText(LC_STUDIO.nestLeftRemnant, lang) : '',
+    ].filter(Boolean);
+    return (
+      <div className="file-action-notice warning" role="group" aria-label={text.title} data-testid="laser-nest-choice">
+        {(nest.info.doubled || nest.info.sheetMarks > 0) && <div>{text.message}</div>}
+        <label className="check-inline">
+          <input type="radio" name="laser-nest" data-testid="laser-nest-sheets" checked={sheetsOnly} onChange={() => onChange(true)} />
+          {text.sheets}
+        </label>
+        <label className="check-inline">
+          <input type="radio" name="laser-nest" data-testid="laser-nest-whole" checked={!sheetsOnly} onChange={() => onChange(false)} />
+          {text.whole}
+        </label>
+        {sheetsOnly && (
+          <div className="prop-hint" data-testid="laser-nest-detail">
+            {lcCount(nest.info.packedParts, ...LC_STUDIO.nestCleaned, lang)}
+            {left.length > 0 && ` ${lcText(LC_STUDIO.nestLeftOut, lang, { list: left.join(', ') })}`} {lcText(LC_STUDIO.nestApplyNote, lang)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (data.tagsMissing) {
+    return (
+      <div className="file-action-notice warning" role="status" data-testid="laser-nest-tags-missing">
+        {lcText(LC_STUDIO.nestTagsMissing, lang)}
+      </div>
+    );
+  }
+  return null;
 }
 
 /** What Apply to Drawing leaves for the user to check: selected and shown after the studio closes. */
@@ -508,6 +571,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [layerChoices, setLayerChoices] = usePanelState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
   // Texts on engraving layers (a part number on GRABADO): engraved with their layer, or removed by the Texts rule.
   const [engraveText, setEngraveText] = usePanelState<LaserEngraveTextChoice>('keep');
+  // After 2D Nesting the open drawing is cleaned »Sheets only« (the packed parts) unless the user chooses Whole drawing.
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(true);
   const chooseLayerRole = useCallback((key: string, role: LaserLayerChoice | 'remove') => {
     setLayerChoices((cur) => {
       const next = new Map(cur);
@@ -575,12 +640,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // ---- initial source: the open drawing (or the selection when noun-first) ----
   const initialSources = useMemo<BatchSource[]>(() => {
     if (doc.entities.length === 0) return [];
-    const scope = selectedIds.size > 0 ? [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id)) : null;
-    const label = scope && scope.length > 0
-      ? trFmt('Selection ({v0}) — {v1}', { v0: scope.length, v1: doc.name }, lang)
+    const selected = new Set(selectedIds.size > 0 ? doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => e.id) : []);
+    const label = selected.size > 0
+      ? trFmt('Selection ({v0}) — {v1}', { v0: selected.size, v1: doc.name }, lang)
       : trFmt('Current drawing — {v0}', { v0: doc.name }, lang);
+    const data: DrawingSourceData = {
+      doc,
+      selected,
+      nest: selected.size > 0 ? null : laserNestScope(doc),
+      doubles: selected.size > 0 ? laserNestSelectionDoubles(doc, selected) : null,
+      tagsMissing: laserNestTagsMissing(doc),
+    };
     // The list says »Current drawing — Tegning1«; the saved file is named after the drawing (Tegning1_laser.dxf).
-    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data }];
     // The studio snapshots the drawing when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -593,6 +665,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   layerChoicesRef.current = layerChoices;
   const engraveTextRef = useRef(engraveText);
   engraveTextRef.current = engraveText;
+  const nestSheetsOnlyRef = useRef(nestSheetsOnly);
+  nestSheetsOnlyRef.current = nestSheetsOnly;
 
   const process = useCallback(async (item: BatchItem<LaserItemResult>) => {
     const l = langRef.current;
@@ -616,7 +690,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if ('error' in parsed) return { error: lcText(LC_STUDIO.readError, l, { error: readerUnitsMessage(parsed.error, l) }) };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
-    const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+    const drawing = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
+    const scopeIds = drawing ? laserDrawingScope(drawing.doc, drawing.selected, nestSheetsOnlyRef.current) : null;
     const scope = scopeIds ? new Set(scopeIds) : null;
     if (badUnits && !correctUnits) {
       return {
@@ -686,7 +761,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
   // The language too: warnings are written in it when a file is processed.
-  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}`;
+  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}`;
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -731,6 +806,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       },
       // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
       renderListTools: (items) => <div className="laser-list-tools">
+        {(() => {
+          const source = items.find((it) => it.source.kind === 'custom')?.source;
+          return source?.kind === 'custom' ? <LaserNestNotice data={source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} /> : null;
+        })()}
         <LaserLayerPlan items={items} out={profile.output} removedLayers={removedLayers} choose={chooseLayerRole} engraveText={engraveText} chooseEngraveText={setEngraveText} />
         <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
         selectLayer={(key) => {
@@ -1107,7 +1186,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, layerChoices, chooseLayerRole, engraveText, lang],
+    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, layerChoices, chooseLayerRole, engraveText, nestSheetsOnly, lang],
   );
 
   return (
