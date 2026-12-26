@@ -293,6 +293,57 @@ function buildSplineCoarseSegments(spline: SplineEntity, segsPerSpan = 64): Arra
   return segs;
 }
 
+/** True when `entity` is one of the 6 curve types supported by TRIM (and open curves by EXTEND). */
+export function isTrimmableCurve(entity: CadEntity): boolean {
+  return (
+    entity.type === 'line' ||
+    entity.type === 'arc' ||
+    entity.type === 'circle' ||
+    entity.type === 'polyline' ||
+    entity.type === 'ellipse' ||
+    entity.type === 'spline'
+  );
+}
+
+/** True when `entity` is a closed curve with no open endpoints (cannot be extended, needs 2 cuts to trim). */
+export function isClosedCurveEntity(entity: CadEntity): boolean {
+  if (entity.type === 'circle') return true;
+  if (entity.type === 'polyline') return Boolean(entity.closed);
+  if (entity.type === 'spline') return Boolean(entity.closed);
+  if (entity.type === 'ellipse') return ellipseSpanInfo(entity).isFull;
+  return false;
+}
+
+/**
+ * Called only after `trimEntityAtPoint` returns null on a closed curve: returns true when at least one cutting
+ * intersection exists (so trimming failed specifically because a closed curve needs two cutting intersections).
+ */
+export function closedCurveHasSingleCut(
+  doc: CadDocument,
+  target: CadEntity,
+  cuttingEdgeIds?: ReadonlySet<string>,
+): boolean {
+  if (!isClosedCurveEntity(target)) return false;
+  const cutters = doc.entities.filter((e) => {
+    if (e.id === target.id) return false;
+    if (!isEntityVisible(e, doc)) return false;
+    if (cuttingEdgeIds && cuttingEdgeIds.size > 0) return cuttingEdgeIds.has(e.id);
+    return e.type !== 'pdfunderlay';
+  });
+  const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
+  if (cutterPrims.length === 0) return false;
+  if (target.type === 'ellipse') {
+    return intersectEllipseWithPrimitives(target, cutterPrims, false).length === 1;
+  }
+  const targetPrims = entityToPrimitives(target, doc);
+  for (const tp of targetPrims) {
+    for (const cp of cutterPrims) {
+      if (intersectPrimitives(tp, cp, false).length > 0) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
  * Returns `{ removeIds, addEntities }` or null if nothing can be trimmed.

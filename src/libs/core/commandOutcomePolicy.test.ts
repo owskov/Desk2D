@@ -4,7 +4,9 @@ import {
   hasOutcomeDetailsTextSelection,
   isRefusedCommandOutcome,
   outcomeAfterActiveCommandChange,
+  outcomeAfterCanvasClick,
   outcomeAfterCommandStart,
+  outcomeAfterCommandStep,
   outcomeAfterCommandSuccess,
   outcomeAfterEscape,
   outcomeAutoDismissDelayMs,
@@ -80,6 +82,15 @@ describe('commandOutcomePolicy — refused command dismissal vs important-button
     expect(outcomeAfterCommandSuccess(hatchRefusal, 'HATCH')).toBeNull();
     expect(outcomeAfterCommandSuccess(hatchRefusal, 'DIMLINEAR')).toBe(hatchRefusal);
     expect(outcomeAfterCommandSuccess(overkillUndo, 'OVERKILL')).toBe(overkillUndo);
+
+    // TRIM/EXTEND notices clear on next command step or next canvas click, while OVERKILL Undo stays
+    const trimWarn: OutcomeLifecycleInfo = { cmd: 'TRIM', tone: 'warn', zero: true };
+    const extendSuccess: OutcomeLifecycleInfo = { cmd: 'EXTEND', tone: 'success', undoDepth: 2 };
+    expect(outcomeAfterCommandStep(trimWarn, 'TRIM')).toBeNull();
+    expect(outcomeAfterCommandStep(trimWarn, 'EXTEND')).toBe(trimWarn);
+    expect(outcomeAfterCanvasClick(trimWarn)).toBeNull();
+    expect(outcomeAfterCanvasClick(extendSuccess)).toBeNull();
+    expect(outcomeAfterCanvasClick(overkillUndo)).toBe(overkillUndo);
   });
 });
 

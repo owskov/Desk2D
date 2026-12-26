@@ -317,7 +317,7 @@ describe('EXTEND on open polylines with start/end arc segments (extend-bue)', ()
     const started = startCommand('EXTEND', doc, new Set());
     const res = handleCommandPoint(started.nextState!, { x: 115, y: 0 }, doc, 3);
     expect(res.docPatch).toBeUndefined();
-    expect(res.logs?.some((l) => /No boundary edge found/i.test(l))).toBe(true);
+    expect(res.logs?.some((l) => /Closed objects have no open end/i.test(l))).toBe(true);
   });
 
   it('also extends standalone clockwise ARC entities at the clicked physical end', () => {

@@ -44,11 +44,11 @@ import {
   withInputUnits,
   type CommaReading,
   type CommaRefuseReason,
-  type TypedCommaMode,
   pickBestEntity,
   resolveSnap,
   SnapResult,
   type AppLanguage,
+  type TypedCommaMode,
 } from '@core/index';
 import {
   computeApplicableConstraints,
@@ -1565,11 +1565,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
     // FILLET / CHAMFER: show the first picked line (or only the picked edge of a polyline) as selected while the user
-    // aims for the second.
+    // aims for the second. TRIM / EXTEND (Boundary): highlight the chosen boundary edge.
     if (!stretchOverlay && cornerTool && activeCommand?.entityIds?.length) {
       stretchOverlay = cornerPickEdge
         ? { extraEntities: [cornerPickEdge] }
         : { liveEntityIds: new Set(activeCommand.entityIds) };
+    } else if (
+      !stretchOverlay &&
+      activeCommand &&
+      (activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND') &&
+      activeCommand.mode === 'LIMITED' &&
+      activeCommand.entityIds?.length
+    ) {
+      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -3887,7 +3895,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </button>
             )}
             <span className="cmd-badge">{promptName}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-prompt">
+              {(() => {
+                const raw = stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang));
+                return commaMode === 'decimal' ? raw.replace(/\bx,y\b/g, 'x;y') : raw;
+              })()}
+            </span>
             {activeCommand.notice && (
               // A refusal or a removed-constraint note, where the user is looking (bank-f-049 #3). Also in the history.
               <span className="cmd-notice" role="status" data-testid="command-notice">
@@ -3923,7 +3936,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 {__tr('On the sheet · mm')}
               </span>
             )}
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-prompt">
+              {(() => {
+                const raw = stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang));
+                return commaMode === 'decimal' ? raw.replace(/\bx,y\b/g, 'x;y') : raw;
+              })()}
+            </span>
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
               ✕
             </button>

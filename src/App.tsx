@@ -33,7 +33,7 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
-import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
+import { isEarlierBuiltinWord, isOwnCommandWord, layerWithArgumentHint, unavailableCommandLines } from '@core/commandWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
@@ -613,7 +613,9 @@ import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner
 import {
   hasOutcomeDetailsTextSelection,
   outcomeAfterActiveCommandChange,
+  outcomeAfterCanvasClick,
   outcomeAfterCommandStart,
+  outcomeAfterCommandStep,
   outcomeAfterCommandSuccess,
   outcomeAfterEscape,
 } from '@core/commandOutcomePolicy';
@@ -7988,36 +7990,6 @@ export const App: React.FC = () => {
     handleSelectLanguage(language);
   }, [handleSelectLanguage, uiLang]);
 
-  const handlePowerTrim = useCallback(
-    (strokePts: Point2D[], extendMode: boolean) => {
-      const cuttingEdgeIds =
-        activeCommand?.entityIds && activeCommand.entityIds.length > 0
-          ? new Set(activeCommand.entityIds)
-          : undefined;
-      let count = 0;
-      commitDocChange(
-        (d) => {
-          const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
-          count = res.modifiedCount;
-          return count > 0 ? res.doc : d;
-        },
-        true,
-        {
-          onOutcome: (applied, rejected) => {
-            if (!applied || rejected || count <= 0) return;
-            setActiveCommand((cur) => recordRepeatingCommandStep(cur));
-          },
-        },
-      );
-      if (count > 0) {
-        appendLogs([
-          `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
-        ]);
-      }
-    },
-    [activeCommand, appendLogs, commitDocChange],
-  );
-
   /**
    * xref-lag-i-laglisten-01, »Reload all«: one file dialog for every Xref. Each chosen file reloads the Xref whose
    * file has that name (every insertion of it, keeping the host's `x|A` settings), all as one undo step.
@@ -8655,6 +8627,57 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
   publishOutcomeRef.current = publishOutcome;
+
+  const handlePowerTrim = useCallback(
+    (strokePts: Point2D[], extendMode: boolean) => {
+      const cmd = extendMode ? 'EXTEND' : 'TRIM';
+      const cuttingEdgeIds =
+        activeCommand?.entityIds && activeCommand.entityIds.length > 0
+          ? new Set(activeCommand.entityIds)
+          : undefined;
+      const previewRes = powerTrimAlongStroke(doc, strokePts, { extendMode, cuttingEdgeIds });
+      if (previewRes.modifiedCount === 0) {
+        const msg = extendMode
+          ? 'EXTEND: Nothing along the drag could be extended.'
+          : 'TRIM: Nothing along the drag could be trimmed.';
+        appendLogs([msg]);
+        publishOutcome({ cmd, summary: msg, tone: 'warn', zero: true }, doc);
+        return;
+      }
+      let count = 0;
+      let affectedIds: string[] = [];
+      commitDocChange(
+        (d) => {
+          const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
+          count = res.modifiedCount;
+          affectedIds = res.affectedIds;
+          return count > 0 ? res.doc : d;
+        },
+        true,
+        {
+          onOutcome: (applied, rejected, finalDoc) => {
+            if (!applied || rejected || count <= 0) return;
+            setActiveCommand((cur) => recordRepeatingCommandStep(cur));
+            appendLogs([
+              `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
+            ]);
+            const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+            const depthNow = activeTabNow
+              ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+              : undefined;
+            const summary = extendMode
+              ? count === 1 ? 'Extended 1 segment.' : `Extended ${count} segments.`
+              : count === 1 ? 'Trimmed 1 segment.' : `Trimmed ${count} segments.`;
+            publishOutcome(
+              { cmd, summary, tone: 'success', changedIds: affectedIds, undoDepth: depthNow },
+              finalDoc ?? doc,
+            );
+          },
+        },
+      );
+    },
+    [activeCommand, appendLogs, commitDocChange, currentTab.tabId, doc, publishOutcome],
+  );
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
@@ -9403,6 +9426,9 @@ export const App: React.FC = () => {
             doc,
           );
         }
+        if (!blockedByTrace && !res.outcome) {
+          setCommandOutcome((prev) => outcomeAfterCommandStep(prev, activeCommand?.name ?? res.nextState?.name));
+        }
         if (!blockedByTrace && !hasUndoRedo) {
           onAccepted?.();
         }
@@ -9829,9 +9855,10 @@ export const App: React.FC = () => {
         // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
         const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
         const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
+        const layerArgHint = shortcutTarget || ownWord || unavailable ? null : layerWithArgumentHint(rawCmd);
         const trimmedRaw = rawCmd.trim();
         const suggestions =
-          shortcutTarget || unavailable
+          shortcutTarget || unavailable || layerArgHint
             ? []
             : suggestClosestCommands(trimmedRaw, {
                 showPreviewFeatures,
@@ -9843,7 +9870,7 @@ export const App: React.FC = () => {
           `> ${upper}`,
           ...(shortcutTarget
             ? [`${trimmedRaw.toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
-            : unavailable ??
+            : unavailable ?? (layerArgHint ? [layerArgHint] : null) ??
               (suggestions.length > 0
                 ? [`Unknown command "${trimmedRaw}". Did you mean: ${suggestions.map((s) => s.label).join(', ')}?`]
                 : [`Unknown command "${trimmedRaw}". Type HELP for all 155+ commands.`])),
@@ -10789,6 +10816,7 @@ export const App: React.FC = () => {
           return;
         }
       }
+      setCommandOutcome((prev) => outcomeAfterCanvasClick(prev));
       // insert-feltvaerdier-01: values typed in the box of the last copy (not yet confirmed with Enter) go to that copy
       // before the click places the next one.
       const draft = placeFieldDraftRef.current;
@@ -14816,12 +14844,15 @@ export const App: React.FC = () => {
             ]);
           }}
           onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
-          onSelectChange={setSelectedIds}
+          onSelectChange={(ids) => {
+            setSelectedIds(ids);
+            setCommandOutcome((prev) => outcomeAfterCanvasClick(prev));
+          }}
+          commaMode={commandComma}
           onCommandPoint={handleCanvasPoint}
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
-          commaMode={commandComma}
           onCursorCommaAsk={handleCursorCommaAsk}
           onCursorCommaLog={handleCursorCommaLog}
           onCursorCommaRefuse={handleCursorCommaRefuse}

@@ -368,6 +368,7 @@
       ],
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE com cópia indicam quantas cópias coincidem exatamente com objetos existentes na mesma camada. As cópias permanecem no desenho até você desfazer a operação com Ctrl+Z.",
+        "Em TRIM e EXTEND, todos os objetos visíveis funcionam na hora como arestas de corte ou limites — clique em um segmento ou extremidade aberta (ou digite x,y) para editar imediatamente. Use Escolher limite (B) para uma única borda, ou arraste sobre vários segmentos em TRIM em um único Desfazer.",
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J). JOIN informa se cada polilinha ficou fechada ou aberta, cita separadamente círculos e outros objetos que não podem ser unidos, marca folgas reais no desenho e oferece fechar ou unir com um clique até 5 mm.",
         "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; STRETCH move uma extremidade de um arco mantendo a outra extremidade e a altura do arco, e as cotas e hachuras desse arco o acompanham; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas) e splines abertas.",

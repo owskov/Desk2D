@@ -1,6 +1,6 @@
 import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
-import { UNAVAILABLE_TEXT } from './commandWords';
+import { LAYER_WITH_ARGUMENT_HINT, UNAVAILABLE_TEXT } from './commandWords';
 
 // #308: the history lines left in English after #297. The engine and the app keep writing English, so scripts,
 // MCP and tests read the same text; the line is translated when it is shown. Command names, the options and
@@ -72,6 +72,7 @@ const LINES: ReadonlySet<string> = new Set([
   'MSPACE: Switched to Model Space.',
   // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
   ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
+  LAYER_WITH_ARGUMENT_HINT,
 ]);
 
 const TEMPLATES: readonly Template[] = [

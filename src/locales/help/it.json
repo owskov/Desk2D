@@ -350,6 +350,7 @@
       ],
       "steps": [
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE con copia indicano quante copie coincidono esattamente con oggetti esistenti sullo stesso layer. Le copie restano nel disegno finché non annulli l’operazione con Ctrl+Z.",
+        "In TRIM ed EXTEND, tutti gli oggetti visibili fungono subito da bordi di taglio o limiti — fai clic su un segmento o un’estremità aperta (o digita x,y) per modificare subito. Usa Scegli limite (B) per un solo bordo, oppure trascina su più segmenti in TRIM in un solo Annulla.",
         "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Pulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J). JOIN indica se ogni polilinea è chiusa o aperta, elenca separatamente cerchi e oggetti non unibili, segnala sul disegno eventuali spazi reali e offre chiusura o unione con un clic fino a 5 mm.",
         "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; STRETCH sposta un’estremità di un arco mantenendo l’altra estremità e la freccia, e quote e tratteggi di quell’arco lo seguono; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali) e spline aperte.",
