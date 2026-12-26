@@ -1,7 +1,7 @@
 export default {
   id: 'panel_history',
   title: 'Panel history belongs to its opening drawing, in both directions',
-  commands: ['FIND', 'SPELL', 'GCODEOUT', 'PLOT', 'UNDO', 'REDO'],
+  commands: ['FIND', 'SPELL', 'GCODEOUT', 'PLOT', 'PUBLISH', 'NEST', 'ARRAY', 'BEDIT', 'UNDO', 'REDO'],
   async run(ctx) {
     const { assert, recordStep, waitRaf, getActiveDoc } = ctx;
     const failures = [];
@@ -107,6 +107,85 @@ export default {
       await cli('REDO');
       assert(await count() === 3, 'REDO lost the in-panel edit');
     });
+    await check('Close the opening tab', async ({ page, cli, count }) => {
+      await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
+      await cli('FIND');
+      await page.getByTestId('tool-panel-find').waitFor();
+      await page.locator('.doc-tab.active .doc-tab-close').click();
+      await waitRaf(page);
+      assert(await count() === 2, 'Expected original tab');
+      await cli('U');
+      assert(await count() === 1, 'Closing a tab left its undo guard behind');
+      await cli('REDO');
+      assert(await count() === 2, 'Closing a tab left its redo guard behind');
+    });
+    await check('Paper space', async ({ page, cli, key, count }) => {
+      await cli('U');
+      await page.locator('.space-tabs .space-tab').nth(1).click();
+      await waitRaf(page);
+      const sheet = (await getActiveDoc(page)).activeSpace;
+      assert(sheet !== 'model', 'Expected a paper tab');
+      await cli('PLOT');
+      await page.getByTestId('plot-title-block').waitFor();
+      for (const keys of ['Control+z', 'Control+y', 'Escape']) {
+        await key(keys);
+        assert(await count() === 1 && (await getActiveDoc(page)).activeSpace === sheet, 'Paper history changed');
+      }
+    });
+    await check('Block editor', async ({ page, cli, key, count }) => {
+      await cli('SELECTALL', 'BLOCK');
+      await page.locator('.modal-body input[type=text]').first().fill('Holes');
+      await page.locator('.modal-card .btn-primary').first().click();
+      await cli('BEDIT');
+      await page.getByTestId('bedit-edit-geometry-btn').click();
+      await page.locator('.bedit-banner').waitFor();
+      await cli('CIRCLE', '120,40', '10', 'CIRCLE', '160,40', '10', 'U', 'FIND');
+      await page.getByTestId('tool-panel-find').waitFor();
+      for (const keys of ['Control+z', 'Control+y']) {
+        await key(keys);
+        assert(await count() === 3, 'Changed block history');
+      }
+      await page.getByTestId('find-query-input').press('Escape');
+      await cli('REDO');
+      assert(await count() === 4, 'Block redo did not resume');
+    });
+    await check('PUBLISH fields', async ({ page, cli }) => {
+      await cli('PUBLISH');
+      const box = page.getByTestId('sheets-publish').locator('input[type=checkbox]').first();
+      const name = page.getByTestId('sheets-publish-name');
+      const before = await box.isChecked();
+      await box.click();
+      await box.press('u');
+      assert(await box.isChecked() !== before, 'U changed checkbox');
+      await name.fill('Drawing');
+      await name.press('End');
+      await name.press('u');
+      assert(await name.inputValue() === 'Drawingu', 'Lost U in file name');
+      await name.press('Control+z');
+      assert(await name.inputValue() === 'Drawing', 'Lost local text undo');
+      await box.press('Control+z');
+      await waitRaf(page);
+      assert(await box.isChecked() === before, 'Did not undo checkbox');
+      await box.press('Control+y');
+      await waitRaf(page);
+      assert(await box.isChecked() !== before, 'Did not redo checkbox');
+    });
+    for (const cmd of ['ARRAY', 'NEST']) {
+      await check(cmd + ' number field', async ({ page, cli, count }) => {
+        await cli('SELECTALL', cmd);
+        const field = cmd === 'ARRAY' ? page.getByTestId('tool-panel-array').locator('[data-number-input]').first()
+          : page.getByTestId('nest-sheet-w');
+        const before = await field.inputValue();
+        const value = cmd === 'ARRAY' ? '9' : '1750';
+        await field.fill(value);
+        await field.press('u');
+        await waitRaf(page);
+        assert(await field.inputValue() === before, 'U did not restore number');
+        await field.press('Control+y');
+        await waitRaf(page);
+        assert(await field.inputValue() === value && await count() === 2, 'Number redo failed');
+      });
+    }
     assert(!failures.length, failures.join(' | '));
   },
 };

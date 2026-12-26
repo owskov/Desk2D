@@ -670,6 +670,7 @@ const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 const IMPORT_BANNER_DELAY_MS = 300;
 
 interface BeditTabSession {
+  historyId: symbol;
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
@@ -3653,25 +3654,29 @@ export const App: React.FC = () => {
 
   // Keep the dock's steps while a modal is on top. Persistent workspace tools (Layers, Properties,
   // calculator, parameters and constraints) have no pending command and do not own drawing undo.
-  const undoStack = (currentTab.beditSession ?? currentTab).undoStack;
-  const dockUndo = useMemo(() => {
+  const { undoStack, redoStack } = currentTab.beditSession ?? currentTab;
+  const historyOwner = currentTab.beditSession?.historyId ?? currentTab.tabId;
+  const [, refreshHistory] = useState(0);
+  const openHistory = (name: string) =>
+    new PanelUndo(name, undoStack, redoStack, historyOwner, () => refreshHistory(n => n + 1));
+  // Keep the opening boundary and draft steps mounted, but suspend them on other drawings.
+  const dockHistory = useMemo(() => {
     if (!toolPanel || toolPanel.id === 'calc') return null;
     const name = toolPanel.id === 'array' && toolPanel.tab?.startsWith('edit:') ? 'ARRAYEDIT' : toolPanel.id.toUpperCase();
-    return new PanelUndo(name, undoStack);
-  }, [toolPanel, currentTab.tabId]); // capture the opening stack once, not on every edit
-  const modalUndo = useMemo(() => {
+    return openHistory(name);
+  }, [toolPanel]);
+  const modalHistory = useMemo(() => {
     if (!dialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
       'batchExport', 'defaultApps', 'units'].includes(dialog)) return null;
-    return new PanelUndo(dialog.toUpperCase(), undoStack);
-  }, [dialog, currentTab.tabId]);
+    return openHistory(dialog.toUpperCase());
+  }, [dialog]);
+  const dockUndo = dockHistory?.forOwner(historyOwner) ?? null;
+  const modalUndo = modalHistory?.forOwner(historyOwner) ?? null;
   const panelUndo = modalUndo ?? dockUndo;
-  // Like Undo, Redo inside Sheets stops at the dialog's opening boundary.
-  const earlierSheetRedo = useMemo(() => dialog === 'layouts'
-    ? new WeakSet((currentTab.beditSession ?? currentTab).redoStack) : null, [dialog, currentTab.tabId]);
   useLayoutEffect(() => {
-    dockUndo?.sync(undoStack);
-    modalUndo?.sync(undoStack);
-  }, [dockUndo, modalUndo, undoStack]);
+    dockUndo?.sync(undoStack, redoStack);
+    modalUndo?.sync(undoStack, redoStack);
+  }, [dockUndo, modalUndo, undoStack, redoStack]);
 
   const panelTab = useRef(currentTab.tabId);
   useLayoutEffect(() => {
@@ -3833,9 +3838,15 @@ export const App: React.FC = () => {
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
+      if (panelUndo?.redoDraft(redoStack)) {
+        appendLogs(['REDO']);
+        onOutcome?.('ok');
+        return;
+      }
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
       let redoneDoc: CadDocument | undefined;
     mutateTab((tab) => {
+      if (panelUndo && !panelUndo.canRedoDocument((tab.beditSession ?? tab).redoStack)) return tab;
       if (tab.beditSession) {
         if (tab.beditSession.redoStack.length === 0) return tab;
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
@@ -3964,7 +3975,7 @@ export const App: React.FC = () => {
       }
       onOutcome?.(redoOutcome);
     });
-  }, [mutateTab, appendLogs]);
+  }, [mutateTab, appendLogs, panelUndo, redoStack]);
 
   const setSelectedIds = useCallback(
     (ids: Set<string>) => {
@@ -6916,6 +6927,7 @@ export const App: React.FC = () => {
         doc: editingDoc,
         selectedIds: new Set(),
         beditSession: {
+          historyId: Symbol(),
           blockName,
           savedDoc,
           basePoint: sess.basePoint,
@@ -11513,25 +11525,25 @@ export const App: React.FC = () => {
       const control = e.target instanceof HTMLElement ? e.target : null;
       const numberField = control instanceof HTMLInputElement && control.hasAttribute('data-number-input');
       const inPanel = modalUndo || (dockUndo && control?.closest('.tool-dock'));
-      const undoKey = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z';
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const undoKey = shortcut && !e.shiftKey && k === 'z';
+      const redoKey = shortcut && (k === 'y' || (k === 'z' && e.shiftKey));
       const plainU = !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && k === 'u';
-      if (inPanel && (undoKey || plainU) &&
-          (numberField || (modalUndo && !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')))) {
+      // Native list type-ahead owns U, even when a mouse click would otherwise route it to the CLI.
+      if (plainU && control instanceof HTMLSelectElement) return;
+      const textField = control?.isContentEditable || control?.matches(
+        'textarea, input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button])',
+      );
+      if (inPanel && (numberField || (modalUndo && !textField)) &&
+          (undoKey || redoKey || (plainU && (numberField || !(control instanceof HTMLInputElement))))) {
         e.preventDefault();
         // NumberInput holds its own formatted draft while focused. Release it before restoring the step.
         if (numberField) {
           control.blur();
           requestAnimationFrame(() => { if (control.isConnected && document.activeElement === document.body) control.focus({ preventScroll: true }); });
         }
-        handleUndo();
-        return;
-      }
-      if (earlierSheetRedo && (e.ctrlKey || e.metaKey) && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey)) &&
-          !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')) {
-        e.preventDefault();
-        const stack = (currentTab.beditSession ?? currentTab).redoStack;
-        const next = stack[stack.length - 1];
-        if (next && !earlierSheetRedo.has(next)) handleRedo();
+        if (redoKey) handleRedo();
+        else handleUndo();
         return;
       }
       if (dialog && !dockedPanelOpen) {
@@ -11547,25 +11559,6 @@ export const App: React.FC = () => {
           setDialogTab(undefined);
           setRenameTabId(null);
           return;
-        }
-        // CNC / CAM Studio edits the drawing in place (Apply Kerf, Re-apply step 3, Move border): let Ctrl+Z/Y undo
-        // those drawing edits directly while the studio is open whenever focus is not in a text/number input.
-        if (dialog === 'camStudio' && (e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
-          const tgt = e.target instanceof Element ? (e.target as HTMLElement) : null;
-          const inEditable = Boolean(
-            tgt &&
-              (tgt.tagName === 'TEXTAREA' ||
-                tgt.isContentEditable ||
-                (tgt.tagName === 'INPUT' &&
-                  !['checkbox', 'radio', 'color', 'range', 'file', 'button', 'submit', 'reset', 'image'].includes(
-                    ((tgt as HTMLInputElement).type || 'text').toLowerCase(),
-                  ))),
-          );
-          if (!inEditable) {
-            e.preventDefault();
-            if (k === 'y' || e.shiftKey) handleRedo();
-            else handleUndo();
-          }
         }
         return;
       }
@@ -11938,9 +11931,6 @@ export const App: React.FC = () => {
     appendLogs,
     handleUndo,
     handleRedo,
-    earlierSheetRedo,
-    currentTab.redoStack,
-    currentTab.beditSession,
     modalUndo,
     dockUndo,
     handleNewBlankDrawing,
@@ -12186,9 +12176,9 @@ export const App: React.FC = () => {
     !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
-  const canRedo = currentTab.beditSession
-    ? currentTab.beditSession.redoStack.length > 0
-    : currentTab.redoStack.length > 0;
+  const canRedo = panelUndo
+    ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
+    : redoStack.length > 0;
 
   // Post-commit test probe registration & revision bumps (100% dead-code-eliminated in production builds!)
   useLayoutEffect(() => {
