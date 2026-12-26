@@ -45,7 +45,7 @@ function assembly() {
     { ...part, id: 'a', position: { x: 10, y: 70 } },
     { ...part, id: 'b', position: { x: 40, y: 70 } },
     { ...base, id: 'wire', type: 'polyline', vertices: [{ x: 10, y: 70 }, { x: 40, y: 70 }], closed: false },
-    { ...base, id: 'label', type: 'text', position: { x: 25, y: 70 }, height: 2, rotation: 0, text: '1' },
+    { ...base, id: 'label', type: 'text', position: { x: 25, y: 70 }, height: 2, rotation: 0, text: '1', align: 'center' },
     { ...base, id: 'line', type: 'line', p1: origin, p2: { x: 30, y: 0 } },
   );
   doc.constraints = [{ id: 'rule', category: 'geometric', kind: 'horizontal', entityIds: ['line'] }];
@@ -119,6 +119,7 @@ describe.each(transforms)('agent $action copy', transform => {
       const entities = doc.entities;
       const copyX = id === 'plate' ? x : x + dx;
       expect.soft((entities[1] as DimensionEntity).p1.x).toBeCloseTo(17);
+      expect.soft((entities[2] as HatchEntity).loops[0][0].x).toBeCloseTo(17);
       expect.soft((entities[4] as DimensionEntity).p1.x).toBeCloseTo(copyX);
       expect.soft((entities[5] as HatchEntity).loops[0][0].x).toBeCloseTo(copyX);
       expect(entities[5].id).toBe(fill.id);
@@ -211,7 +212,7 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
       const y = x === 10 ? 10 : 30;
       const strokes = back.entities.filter(e => e.type === 'line' && [e.p1, e.p2].every(p =>
         p.x >= x - 1e-6 && p.x <= x + 40 + 1e-6 && p.y >= y - 1e-6 && p.y <= y + 20 + 1e-6));
-      expect(strokes.length).toBeGreaterThan(1);
+      expect(strokes).toHaveLength(9);
     } else {
       expect(fill).toBeDefined();
       expect(fill?.associativeIds).toEqual(format === 'F2D' ? [outline!.id] : undefined);
