@@ -14,7 +14,12 @@ export function CamMarkers({ sim, span, step = sim.segments.length }: {
       stroke="var(--green)" strokeWidth={scale * 4} />);
     if (s.path && s.kind === 'cut' && !seen.has(s.path)) {
       seen.add(s.path);
-      markers.push(<g key={'p' + s.path} data-path={s.path} transform={`translate(${s.from.x} ${-s.from.y}) scale(${scale})`}>
+      const nearZero = Math.hypot(s.from.x, s.from.y) < 14 * scale;
+      const labelX = s.from.x + (nearZero ? -14 : 14) * scale;
+      const labelY = -s.from.y + (nearZero ? 10 : -10) * scale;
+      markers.push(<line key={'leader' + s.path} x1={s.from.x} y1={-s.from.y}
+        x2={labelX} y2={labelY} stroke="var(--text-main)" strokeWidth={scale * 0.8} />);
+      markers.push(<g key={'p' + s.path} data-path={s.path} transform={`translate(${labelX} ${labelY}) scale(${scale})`}>
         <circle r={7} fill="var(--text-main)" />
         <text fill="var(--bg-panel)" fontSize={10} fontWeight={700} textAnchor="middle" y={3.5}>{s.path}</text>
       </g>);
@@ -39,9 +44,11 @@ export function CamOverview({ sim }: { sim: GcodeSimulationResult }) {
   const span = Math.max(w/1.6, h) * 1.5;
   const paths = sim.segments.filter(s => s.kind === 'cut').map(s =>
     `M${s.from.x} ${-s.from.y}L${s.to.x} ${-s.to.y}`).join('');
+  const drills = sim.segments.filter(s => s.kind === 'drill');
   return <svg data-testid="cam-overview" width="100%" height={180}
     viewBox={`${b.minX - (span*1.6-w)/2} ${-b.maxY - (span-h)/2} ${span*1.6} ${span}`}>
     <path d={paths} fill="none" stroke="var(--accent)" strokeWidth={span / 160} />
+    {drills.map((s, i) => <circle key={i} cx={s.to.x} cy={-s.to.y} r={span / 100} fill="var(--green)" />)}
     <CamMarkers sim={sim} span={span} />
   </svg>;
 }

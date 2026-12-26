@@ -650,6 +650,7 @@ export default {
         await waitRaf(page);
         assert(await page.getByTestId('cam-check-travel').evaluate(e => e === document.activeElement), 'off-part cut did not require a travel check');
         await page.getByTestId('cam-check-travel').check();
+        assert(!await page.getByTestId('cam-status').count(), 'resolved travel prompt still visible');
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), save.click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
@@ -734,6 +735,9 @@ export default {
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
         assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selection is not the Studio scope');
         assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'reopening kept confirmation');
+        const origin = page.getByTestId('cam-work-zero');
+        assert(await origin.inputValue() === 'bottomLeft', 'work zero not remembered');
+        await origin.selectOption(''); // Existing selection assertions below use absolute drawing coordinates.
         assert(/Selection \(1 outline/.test(await page.locator('[data-testid="cam-scope-status"]').innerText()), 'scope line does not name the 1 selected outline');
         await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
@@ -998,9 +1002,20 @@ export default {
         await submitCli(page, '5,5');
         await submitCli(page, '3');
         await waitNoCommand(page);
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '5,5');
+        await submitCli(page, '1');
+        await waitNoCommand(page);
+        await clearSelection();
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
-        await reviewTravelAndWaste();
+        const thick = page.getByTestId('cam-sheet-thickness');
+        for (const [stock, note] of [['0.5', false], ['0.25', true], ['', false], ['0.24', true]]) {
+          await thick.fill(stock);
+          assert((await page.getByTestId('cam-same-depth-note').count() > 0) === note, 'wrong inch depth guidance at ' + stock);
+        }
+        await page.getByTestId('cam-work-zero').selectOption('bottomLeft');
+        await page.getByTestId('cam-hold-inner').click();
         await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
@@ -1008,6 +1023,10 @@ export default {
         assert(/^G20\b/m.test(gcode) && !/^G21\b/m.test(gcode), `inch drawing did not export G20 only: ${gcode.split(String.fromCharCode(10)).filter((l) => /^G2[01]/.test(l)).join(' / ')}`);
         assert(/^; Tool: .*diameter 0\.125 in, depth 0\.25 in, passes \d+, units in$/m.test(gcode), `inch G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
+        const inner = gcode.split('Outer Profile')[0];
+        assert(/XY zero: lower left/.test(gcode) && /G1 Z-0\.18 F\d+ ; Holding tab/.test(inner), 'through-cut bridge not 0.06 in above bottom');
+        assert(/G0 X4 Y3\b/.test(inner) && /G0 X6 Y3\b/.test(gcode), 'inch circles not referenced to lower left');
+        await page.getByTestId('cam-work-zero').selectOption('');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'inch drawing → 1/8" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';

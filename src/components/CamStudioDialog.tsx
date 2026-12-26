@@ -368,12 +368,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [arcs, setArcs] = useState(mem?.arcs ?? true);
   const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; zeroLabel: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
+  const [choicePrompt, setChoicePrompt] = useState<'waste' | 'travel' | null>(null);
   const [statusText, setStatusText] = useState('');
   const [camMsgTone, setCamMsgTone] = useState<'ok' | 'warn'>('ok');
   const mountedRef = useRef(true);
   const compSupported = camPost !== 'grbl' && camPost !== 'marlin';
 
   const setStatusMsg = (msg: string, tone: 'ok' | 'warn' = 'ok') => {
+    setChoicePrompt(null);
     setConfirmHighlighted(false);
     setStatusText(msg);
     setCamMsgTone(tone);
@@ -951,7 +953,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     center: __tr('Part center'), drawing: __tr('Drawing (0,0)'),
   };
   const zeroText = zeroLabels[zero && zeroChoice ? zeroChoice : 'drawing'];
-  const originNote = !cutIds.length ? '' : zero && freeJob === 0 ? 'X0 Y0 · ' + zeroText : originNoteOf(gcodeJobs);
+  const originNote = !cutIds.length ? '' : !zero ? originNoteOf(gcodeJobs)
+    : [freeJob > 0 ? originNoteOf(gcodeJobs.slice(0, freeJob)) : '', 'X0 Y0 · ' + zeroText].filter(Boolean).join(' ');
   const hasSheetJobs = (jobs: readonly CutJob[]) => jobs.some((j) => j.sheet !== null);
   const baseName = doc.name.replace(/\W+/g, '_');
   /** Drawing units → G-code units. */
@@ -1028,6 +1031,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     maxY: ext.maxY + ((zero?.y ?? 0) - stock.minY)*docToOut,
   }, (stock.maxX-stock.minX)*docToOut, (stock.maxY-stock.minY)*docToOut, gcodeTol);
   const risk = unsure || outside;
+  const prompt = choicePrompt === 'waste' && loose.length && hold === null ? __tr('Choose how to hold the cutouts.')
+    : choicePrompt === 'travel' && risk && !riskAccepted ? __tr('Check XY zero and travel before export.') : null;
+  if (choicePrompt && !prompt) setChoicePrompt(null);
   const [confirmation, setConfirmation] = useState<{
     programKey: string; entities: CadDocument['entities']; sheetThickness: number | null;
   } | null>(null);
@@ -1043,9 +1049,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   useEffect(() => setTabClash(null), [jobKey]);
   const cutDepthInputRef = useRef<HTMLInputElement>(null);
   const toolDiaOut = Number((camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm).toFixed(4));
-  const camMsg = confirmHighlighted
+  const camMsg = prompt ?? (confirmHighlighted
     ? camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang)
-    : statusText;
+    : statusText);
   const plannedPasses = camPassCount(cutDepth, stepDown);
   const depthCmp = compareCutDepthToSheet(cutDepth, sheetThickness, camGcodeUnit);
   const cutFeatures = cutIds.some(id => (depthById.get(id) ?? 0) % 2 === 1) || (cutOpen && openIds.length > 0) || pointIds.length > 0;
@@ -1185,12 +1191,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     if (loose.length && hold === null) {
-      setStatusMsg(__tr('Choose how to hold the cutouts.'), 'warn');
+      setStatusMsg('', 'warn');
+      setChoicePrompt('waste');
       revealBlocker(innerRef);
       return;
     }
     if (risk && !riskAccepted) {
-      setStatusMsg(__tr('Check XY zero and travel before export.'), 'warn');
+      setStatusMsg('', 'warn');
+      setChoicePrompt('travel');
       revealBlocker(riskRef);
       return;
     }
@@ -1213,7 +1221,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         : camGcodeExportedText(camPost.toUpperCase(), format, pathCount, passCount, arcCount, uiLang),
     ];
     if (hasSheetJobs(gcodeJobs)) {
-      parts.push(originNoteOf(gcodeJobs), camSavedAsText(fileName, uiLang));
+      parts.push(originNote, camSavedAsText(fileName, uiLang));
       parts.push(camPerFileText('gcode', results.map((r, i) => ({
         n: r.job.sheet,
         text: `${camToolpathCountText(r.res.pathCount, r.res.passCount, uiLang)}, ≈ ${formatMachineTime(sims[i].estimatedTimeSec)}`,
@@ -1992,16 +2000,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       {num(b.maxX-b.minX)} × {num(b.maxY-b.minY)} {units} · X {num((b.minX+b.maxX)/2)} Y {num((b.minY+b.maxY)/2)} ({zeroLabels.drawing})
                     </div>)}</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      <button type="button" ref={innerRef} className="mini-btn" aria-pressed={hold === true} data-testid="cam-hold-inner"
+                      <button type="button" ref={innerRef} className={hold === true ? 'mini-btn accent' : 'mini-btn'} aria-pressed={hold === true} data-testid="cam-hold-inner"
                         onClick={() => setChoice({ key: looseKey, entities: doc.entities, hold: true })}>{__tr('Two tabs per cutout')}</button>
-                      <button type="button" className="mini-btn" aria-pressed={hold === false} data-testid="cam-release-inner"
+                      <button type="button" className={hold === false ? 'mini-btn accent' : 'mini-btn'} aria-pressed={hold === false} data-testid="cam-release-inner"
                         onClick={() => setChoice({ key: looseKey, entities: doc.entities, hold: false })}>{__tr('Cut loose without tabs')}</button>
                     </div>
                   </div>}
                   {programs.some(p => p.res.invalidTabs) && <strong role="alert" style={{ color: 'var(--amber)' }}>
                     {__tr('Tabs do not fit. Reduce their width, height or count.')}
                   </strong>}
-                  {risk && <label style={{ display: 'flex', gap: 6, alignItems: 'center', color: 'var(--amber)' }}>
+                  {risk && <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, alignItems: 'center', color: 'var(--amber)' }}>
                     <input type="checkbox" ref={riskRef} data-testid="cam-check-travel" checked={riskAccepted}
                       onChange={e => setAccepted(e.target.checked ? { key: programKey, entities: doc.entities } : null)} />
                     <span>{unsure && __tr('Check XY zero and travel before export.')} {outside && __tr('The path extends beyond the part.')} {__tr('I checked the travel and stock.')}</span>
@@ -2009,7 +2017,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </div>
                 {overview && <div style={{ textAlign: 'center' }}>
                   <CamOverview sim={overview} />
-                  <div style={hint}>1 → 2 → 3 · <strong style={{ color: 'var(--green)' }}>{__tr('Holding tabs')}</strong></div>
+                  <div style={hint}>{__tr('Cut order')} · 1 → 2 → … · <strong style={{ color: 'var(--green)' }}>{__tr('Holding tabs')}</strong></div>
                 </div>}
               </div>}
               <label

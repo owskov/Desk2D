@@ -43,8 +43,8 @@ export function compareCutDepthToSheet(
   if (!Number.isFinite(cutDepth) || cutDepth <= 0) {
     return { status: 'shallower', diff: round3(sheetThickness), excessive: false, throughDepth };
   }
-  const tol = gcodeUnit === 'in' ? 0.0005 : 0.005;
-  const delta = cutDepth - sheetThickness;
+  const tol = 1e-10;
+  const delta = round3(cutDepth) - sheetThickness;
   if (Math.abs(delta) <= tol) {
     return { status: 'equal', diff: 0, excessive: false, throughDepth };
   }

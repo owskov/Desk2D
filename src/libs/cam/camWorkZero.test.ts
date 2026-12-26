@@ -59,3 +59,31 @@ it('locates all six datums on the original plate and identifies only the large c
     expect(workOrigin(box!, name)).toEqual({ name, x, y });
   }
 });
+
+it('keeps bridges on a circular cutout above the underside, even with spoilboard allowance', () => {
+  const doc = plate();
+  doc.entities[1] = { ...makeBaseProps(doc), type: 'circle', id: '2', center: { x: 559, y: 305 }, radius: 25.4 };
+  const result = exportDocumentToGcode(doc, undefined, {
+    cutDepth: 0.25, stockThickness: 0.24, toolDiameter: 0.125, units: 'in', innerTabs: new Set(['2']),
+    workZero: { x: 508, y: 254, name: 'bottomLeft' }, tabWidth: 0.16, tabHeight: 0.06,
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.gcode.match(/Holding tab/g)).toHaveLength(2);
+  const tabs = simulateGcodeToolpath(result.gcode).segments.filter(s => s.tab);
+  expect(tabs.length).toBeGreaterThan(2);
+  expect(tabs.every(s => s.path === 2 && s.zTo === -0.18)).toBe(true);
+});
+
+it('does not put a tab across the corner of a square', () => {
+  const { gcode } = exportDocumentToGcode(plate(), undefined, {
+    cutDepth: 6, toolDiameter: 3, innerTabs: new Set(['2']), tabWidth: 5, tabHeight: 1.2,
+  });
+  const tabs = simulateGcodeToolpath(gcode).segments.filter(s => s.tab);
+  expect(tabs).toHaveLength(2);
+  for (const { from, to } of tabs) {
+    expect(Math.hypot(to.x-from.x, to.y-from.y)).toBeCloseTo(8);
+    for (const p of [from, to]) {
+      for (const x of [540,590.8]) for (const y of [280,330.8]) expect(Math.hypot(p.x-x,p.y-y)).toBeGreaterThan(1.49);
+    }
+  }
+});
