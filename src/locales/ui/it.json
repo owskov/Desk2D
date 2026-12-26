@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Adatta stile di quota, testo e griglia a",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unità impostate su {units}. Le quote esistenti sono rimaste invariate.",
   "Match sizes to {units}": "Adatta le dimensioni a {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
+  "Use style value": "Usa valore dello stile",
+  "Upper and lower": "Superiore e inferiore",
+  "Decimals": "Decimali",
+  "Fit / suffix": "Accoppiamento / suffisso",
+  "Save without activating": "Salva senza attivare",
+  "Style saved": "Stile salvato"
 }

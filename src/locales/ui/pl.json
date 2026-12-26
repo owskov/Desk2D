@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Dopasuj styl wymiarów, tekst i siatkę do",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Jednostki ustawiono na {units}. Istniejące wymiary pozostały bez zmian.",
   "Match sizes to {units}": "Dopasuj rozmiary do {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}.",
+  "Use style value": "Użyj wartości stylu",
+  "Upper and lower": "Górna i dolna",
+  "Decimals": "Miejsca dziesiętne",
+  "Fit / suffix": "Pasowanie / przyrostek",
+  "Save without activating": "Zapisz bez aktywacji",
+  "Style saved": "Zapisano styl"
 }

@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Bemaßungsstil, Text und Raster anpassen an",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Einheit auf {units} gesetzt. Vorhandene Bemaßungen blieben unverändert.",
   "Match sizes to {units}": "Größen an {units} anpassen",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst.",
+  "Use style value": "Stilwert verwenden",
+  "Upper and lower": "Oben und unten",
+  "Decimals": "Dezimalstellen",
+  "Fit / suffix": "Passung / Suffix",
+  "Save without activating": "Ohne Aktivierung speichern",
+  "Style saved": "Stil gespeichert"
 }

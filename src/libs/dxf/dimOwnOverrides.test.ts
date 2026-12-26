@@ -7,6 +7,9 @@ import {
   makeBaseProps,
   resolveDimStyle,
   setDimPropertyOverride,
+  editDimTolerance,
+  selectedDimStyle,
+  upsertDimStyle,
   setDimScaleOverride,
   type CadDocument,
   type CadEntity,
@@ -456,5 +459,73 @@ describe('Per-dimension DSTYLE overrides (facit from AutoCAD LT 2027)', () => {
     expect(reDwg2.dimStyles?.find((s) => s.name === 'NEGLFAC')?.linearFactor).toBe(-50);
     expect(dimEntities(reDwg2)[2].styleOverrides?.linearFactor).toBe(-50);
     expect(paperDims(reDwg2)[2].styleOverrides?.linearFactor).toBe(-50);
+  });
+});
+
+describe('Tolerance in Properties', () => {
+  function pair() {
+    const doc = parseDxf(suiteDxf([linDim(1, 20, 10), linDim(2, 40, 35)]), 'pair.dxf');
+    const [hole, neighbour] = doc.entities as DimensionEntity[];
+    return { doc, hole, neighbour };
+  }
+
+  it('keeps the neighbour and styles untouched, with a live fit and signed lower deviation', async () => {
+    const { doc, hole, neighbour } = pair();
+    const before = structuredClone(doc);
+    let dim = editDimTolerance(hole, doc, 'toleranceMode', 'deviation');
+    dim = editDimTolerance(dim, doc, 'toleranceUpper', 0.1);
+    dim = editDimTolerance(dim, doc, 'toleranceLower', -0.02);
+    expect(computeDimensionGeometry(dim, doc).label).toContain('+0,10/-0,02');
+    dim = editDimTolerance(dim, doc, 'toleranceLower', 0);
+    dim = editDimTolerance(dim, doc, 'tolerancePrecision', 1);
+    dim = editDimTolerance(dim, doc, 'dimPost', 'H7');
+    expect(doc).toEqual(before);
+    expect(computeDimensionGeometry({ ...dim, p2: { x: 25, y: 10 } }, doc).label).toBe('25,00 +0,1/0,0 H7');
+    doc.entities = [dim, neighbour];
+    const expected = ['20,00 +0,1/0,0 H7', '40,00'];
+    for (const d of [doc, deserializeProject(serializeProject(doc), 'pair.f2d'),
+      parseDxf(writeDxf(doc), 'pair.dxf'), (await parseDwg(writeDwgR2000(doc), 'pair.dwg')).doc]) {
+      expect(d.entities.filter(e => e.type === 'dimension').map(e => computeDimensionGeometry(e, d).label)).toEqual(expected);
+    }
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, { ...doc.layouts[0], scale: 0, viewports: [] }));
+    for (const value of expected) {
+      expect(exportDocumentToSvg(doc)).toContain(value);
+      expect(pdf).toContain(value);
+    }
+  });
+
+  it('uses the selected named style, resets fields separately and keeps unrelated overrides', () => {
+    const { doc, hole } = pair();
+    const style = { ...doc.dimStyle, name: 'Shaft', dimPost: 'REF <> mm', toleranceMode: 'limits' as const,
+      toleranceUpper: 0.12, toleranceLower: 0.04 };
+    const saved = upsertDimStyle(doc, style);
+    expect(saved.dimStyle).toBe(doc.dimStyle);
+    const original = { ...hole, styleName: style.name, styleOverrides: { textHeight: 4 } };
+    saved.entities = [original];
+    expect(selectedDimStyle(saved, new Set([original.id]))).toEqual(style);
+    let dim = editDimTolerance(original, saved, 'toleranceMode', 'symmetrical');
+    dim = editDimTolerance(dim, saved, 'toleranceUpper', 0.2);
+    dim = editDimTolerance(dim, saved, 'dimPost', 'g6');
+    expect(computeDimensionGeometry(dim, saved).label).toBe('REF 20,00 ±0,20 g6');
+    dim = editDimTolerance(dim, saved, 'dimPost', undefined);
+    expect(resolveDimStyle(dim, saved).dimPost).toBe(style.dimPost);
+    dim = editDimTolerance(dim, saved, 'toleranceUpper', undefined);
+    expect(resolveDimStyle(dim, saved).toleranceUpper).toBe(0.12);
+    dim = editDimTolerance(dim, saved, 'toleranceMode', undefined);
+    expect(dim).toEqual(original);
+    expect(editDimTolerance(dim, saved, 'tolerancePrecision', 9)).toBe(dim);
+  });
+
+  it('preserves fixed text and unrelated values when mixing dimensions', () => {
+    const { doc, hole } = pair();
+    const fixed = { ...hole, textOverride: 'SEE NOTE' };
+    expect(editDimTolerance(fixed, doc, 'toleranceUpper', 0.2)).toBe(fixed);
+    for (const dimType of ['linear', 'aligned', 'radius', 'diameter', 'ordinate', 'jogged', 'angular', 'arcLength'] as const) {
+      const d = { ...hole, dimType, p3: { x: 0, y: 30 }, styleOverrides: { toleranceLower: 0.04 } };
+      const changed = editDimTolerance(d, doc, 'toleranceMode', 'deviation');
+      const result = editDimTolerance(changed, doc, 'toleranceUpper', 0.1);
+      expect(result.styleOverrides?.toleranceLower).toBe(0.04);
+      expect(computeDimensionGeometry(result, doc).label).toContain('+0,10');
+    }
   });
 });

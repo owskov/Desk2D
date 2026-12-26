@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Maatstijl, tekst en raster aanpassen aan",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Eenheden ingesteld op {units}. Bestaande maatvoeringen zijn ongewijzigd gebleven.",
   "Match sizes to {units}": "Groottes aanpassen aan {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}.",
+  "Use style value": "Stijlwaarde gebruiken",
+  "Upper and lower": "Boven en onder",
+  "Decimals": "Decimalen",
+  "Fit / suffix": "Passing / achtervoegsel",
+  "Save without activating": "Opslaan zonder activeren",
+  "Style saved": "Stijl opgeslagen"
 }

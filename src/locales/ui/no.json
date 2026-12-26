@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Tilpass målstil, tekst og rutenett til",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt til {units}. Eksisterende mål ble ikke endret.",
   "Match sizes to {units}": "Tilpass størrelser til {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}.",
+  "Use style value": "Bruk stilens verdi",
+  "Upper and lower": "Øvre og nedre",
+  "Decimals": "Desimaler",
+  "Fit / suffix": "Pasning / suffiks",
+  "Save without activating": "Lagre uten å aktivere",
+  "Style saved": "Stilen er lagret"
 }

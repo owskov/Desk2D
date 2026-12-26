@@ -10670,5 +10670,11 @@
   "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
   "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
   "Match sizes to {units}": "将尺寸适配为 {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
+  "Use style value": "使用样式值",
+  "Upper and lower": "上偏差和下偏差",
+  "Decimals": "小数位数",
+  "Fit / suffix": "配合 / 后缀",
+  "Save without activating": "保存但不激活",
+  "Style saved": "样式已保存"
 }

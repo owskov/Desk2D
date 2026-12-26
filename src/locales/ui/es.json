@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Adaptar estilo de cota, texto y rejilla a",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unidades establecidas en {units}. Las cotas existentes se mantuvieron sin cambios.",
   "Match sizes to {units}": "Adaptar tamaños a {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}.",
+  "Use style value": "Usar valor del estilo",
+  "Upper and lower": "Superior e inferior",
+  "Decimals": "Decimales",
+  "Fit / suffix": "Ajuste / sufijo",
+  "Save without activating": "Guardar sin activar",
+  "Style saved": "Estilo guardado"
 }

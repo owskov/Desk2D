@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Adapter le style de cote, le texte et la grille à",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unités définies sur {units}. Les cotes existantes n’ont pas été modifiées.",
   "Match sizes to {units}": "Adapter les tailles à {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}.",
+  "Use style value": "Valeur du style",
+  "Upper and lower": "Supérieur et inférieur",
+  "Decimals": "Décimales",
+  "Fit / suffix": "Ajustement / suffixe",
+  "Save without activating": "Enregistrer sans activer",
+  "Style saved": "Style enregistré"
 }
