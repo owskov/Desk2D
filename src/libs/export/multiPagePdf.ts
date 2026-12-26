@@ -193,7 +193,7 @@ function luma(hex: string): number {
 
 /**
  * Map an object color / lineweight (mm) through a .ctb plot style table.
- * `monochrome` forces black ink (screening still applies). Object colors that are
+ * `monochrome` forces black ink (screening still applies); a pen marked grayscale prints gray. Object colors that are
  * near-white plot dark on paper, like AutoCAD color 7.
  */
 export function resolveCtbStyle(
@@ -212,6 +212,10 @@ export function resolveCtbStyle(
     out = '#111827';
   }
   if (monochrome) out = '#000000';
+  if (entry?.grayscale && !monochrome) {
+    const l = luma(out);
+    out = rgbToHex(l, l, l);
+  }
 
   if (entry) {
     const screen = Math.min(100, Math.max(0, entry.screening)) / 100;
