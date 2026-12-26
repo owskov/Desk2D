@@ -1007,6 +1007,36 @@ export function resolvePlotEntityColorAndWeight(
   return { color: out, lineweight };
 }
 
+/** The colour of a run inside MTEXT (`{\C1;…}`, `{\c…;…}`), as `parseRichMText` gives it. */
+export interface InlineTextColor {
+  color: string;
+  colorAci?: number;
+  colorTrueColor?: boolean;
+}
+
+/**
+ * Paper/PDF colour of a coloured run inside MTEXT (mtext-farver-udskrift-01), for Plot, Publish, sheet sets, tiled
+ * and batch PDF and the sheet previews. Whenever a plot rule reaches the run (a CTB pen for its colour, the text's
+ * named STB style, a Grayscale or Monochrome sheet) it prints exactly like an ordinary object of that colour on the
+ * text's layer: `resolvePlotEntityColorAndWeight`. Otherwise it keeps its own colour, with near-white ink black on
+ * paper, as it always has.
+ */
+export function resolvePlotInlineTextColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  run: InlineTextColor,
+): string {
+  const raw = normalizeHexColor(run.color);
+  const styled = ctx.useStb && Boolean(entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName);
+  const pen = !styled && Boolean(ctx.ctb?.some((e) => normalizeHexColor(e.sourceColor) === raw));
+  if (!styled && !pen && !ctx.grayscale && !ctx.monochrome) {
+    return raw === '#e6edf3' || raw === '#ffffff' ? '#000000' : raw;
+  }
+  const asObject = { ...entity, color: raw, colorAci: run.colorAci, colorTrueColor: run.colorTrueColor } as CadEntity;
+  return resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
+}
+
 /**
  * Resolve one color stop (or PDF midpoint color) of a `gradient` entity under sheet plot rules:
  * user STB/CTB overrides win; otherwise keeps its lightness in color and converts to luminance gray in monochrome/grayscale.
