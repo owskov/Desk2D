@@ -54,8 +54,10 @@ import {
   HatchEntity,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -3031,7 +3033,11 @@ function drawEntity(
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
             let spColor = inlineColor ?? color;
-            if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
+            // On a sheet (Paper Space, the PDF dialog's preview) a coloured run shows as the PDF prints it
+            // (mtext-farver-udskrift-01); Model Space on screen is unchanged.
+            if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
+              spColor = resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp as InlineTextColor);
+            } else if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
             else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }

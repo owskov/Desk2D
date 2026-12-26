@@ -136,6 +136,8 @@ import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
+import { isStandardPartBlockName } from '@niche/standardParts';
+import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4SymbolLibrary';
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
@@ -2172,7 +2174,7 @@ const PlotModal: React.FC<{
                       : tr("Color (raw)");
                 if (styleName.startsWith('none')) return modeLabel;
                 const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
-                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                const ctbActive = doc.plotStyleMode !== 'stb' && (doc.ctbTable?.length ?? 0) > 0;
                 if (stbActive) {
                   return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
                 }
@@ -2580,7 +2582,7 @@ const BlockInsertModal: React.FC<{
   onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -2593,11 +2595,26 @@ const BlockInsertModal: React.FC<{
   const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
   const [px, setPx] = usePanelState(Number(defaultPos.x.toFixed(2)));
   const [py, setPy] = usePanelState(Number(defaultPos.y.toFixed(2)));
-  const [sx, setSx] = usePanelState(1);
-  const [sy, setSy] = usePanelState(1);
+  // indsaet-tommer-rest-01: a block drawn in its own unit (a standard part or symbol in mm) is proposed at the scale
+  // that gives its real size here. A scale the user types is kept; other blocks start at 1 as before.
+  const units = doc.settings.units;
+  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : blockInsertScale(doc.blocks[name], units));
+  const [sx, setSx] = usePanelState(() => proposedScale(selected));
+  const [sy, setSy] = usePanelState(() => proposedScale(selected));
+  const choose = (name: string) => {
+    const before = proposedScale(selected);
+    const next = proposedScale(name);
+    if (sx === before) setSx(next);
+    if (sy === before) setSy(next);
+    setSelected(name);
+  };
   const [rot, setRot] = usePanelState(0);
   // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
   const blk = selected ? doc.blocks[selected] : undefined;
+  // A standard part from before blocks kept their unit: the scale stays 1, and the note says what is known for sure
+  // (the scale its copies here already have; else the scale a part drawn in mm needs). Its size is never guessed from.
+  const unknownUnit = Boolean(blk && !blk.units && isStandardPartBlockName(selected));
+  const copyScale = unknownUnit ? sharedCopyScale(doc.entities, selected) : undefined;
   const fields = askedBlockFields(blk);
   const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
   const [typed, setTyped] = usePanelState<Record<string, Record<string, string>>>({});
@@ -2627,7 +2644,7 @@ const BlockInsertModal: React.FC<{
           <>
             <label className="span-2">
               {tr("Select Block")}
-              <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+              <select value={selected} onChange={(e) => choose(e.target.value)}>
                 {names.map((n) => (
                   <option key={n} value={n}>
                     {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
@@ -2648,6 +2665,19 @@ const BlockInsertModal: React.FC<{
             <label>{tr("Insert Y (for X,Y mode)")}<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            {blk?.units && blk.units !== units ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-scale">
+                {trFmt('Drawn in {unit}: scale {scale} gives its real size in this drawing.', { unit: blk.units, scale: Number(proposedScale(selected).toPrecision(6)) })}
+              </p>
+            ) : unknownUnit && copyScale !== undefined && copyScale !== 1 ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
+                {trFmt('This block does not say which unit it is drawn in. Copies already in this drawing use scale {scale}.', { scale: Number(copyScale.toPrecision(6)) })}
+              </p>
+            ) : unknownUnit && units !== 'mm' ? (
+              <p className="span-2 prop-hint" data-testid="insert-unit-unknown">
+                {trFmt('This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.', { scale: Number(symbolUnitScale('mm', units).toPrecision(6)) })}
+              </p>
+            ) : null}
             <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
             {(fields.length > 0 || constantFields.length > 0) && (
               <fieldset className="span-2 insert-fields" data-testid="insert-fields">
