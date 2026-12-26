@@ -68,7 +68,8 @@ export default {
     };
     const openPlot = async () => {
       await openCmd('PLOT');
-      await scaleBox().waitFor({ state: 'visible', timeout: 4000 });
+      // Paper Size is always shown; Plot Scale is hidden while 1:1 Tiled is ticked (Tiled Scale replaces it, 2c0f3c3fa).
+      await paper().waitFor({ state: 'visible', timeout: 4000 });
     };
     const paper = () => page.getByRole('combobox', { name: /Paper Size/ });
     const orientation = () => page.getByRole('combobox', { name: /Orientation/ });
