@@ -276,7 +276,8 @@
         "SPLINECV desenha splines posicionando vértices de controle.",
         "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos. Se apagar parte de um contorno composto ou copiar apenas parte dele com a hachura, a hachura mantém a forma. Só esse contorno perde a ligação. OOPS restaura a ligação juntamente com as partes apagadas.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",
-        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão."
+        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão.",
+        "Tamanho da hachura: nas configurações da hachura (HATCH › Configurações) o tamanho real do padrão aparece sob o campo, na unidade do desenho, por exemplo \"Espaçamento entre linhas 5 mm\" ou \"Quadrados de 200 × 200 mm\". Escolha Tamanho no desenho para digitar esse tamanho diretamente, ou Tamanho no papel e uma escala da folha como 1:200 para digitar o tamanho impresso (em mm, ou em polegadas em desenhos em polegadas e pés). A escala do padrão acompanha e é ela que o desenho guarda. Padrões sem um tamanho único (AR-CONC, HEX, ZIGZAG, GRASS) não mostram número e usam a escala. Se abrir Configurações depois de hachurar uma área e a escala ainda for a padrão do desenho, é sugerida uma escala redonda e legível para essa área; Usar a sugestão aplica-a às próximas hachuras."
       ]
     },
     "regions-fills-curves": {

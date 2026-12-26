@@ -285,7 +285,8 @@
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
-        "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln."
+        "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln.",
+        "Skrafferingens storlek: i skrafferingsinställningarna (HATCH › Inställningar) står mönstrets verkliga storlek under fältet i ritningens enhet, till exempel ”Linjeavstånd 5 mm” eller ”Rutor på 200 × 200 mm”. Välj Storlek i ritningen för att skriva storleken direkt, eller Storlek på papperet och en skala som 1:200 för att skriva hur stor den blir på utskriften (i mm, eller tum i ritningar i tum och fot). Mönsterskalan följer med, och det är den ritningen sparar. Mönster utan en storlek (AR-CONC, HEX, ZIGZAG, GRASS) visar inget tal och använder skalan. Öppnar du Inställningar efter att ha skrafferat ett område medan skalan fortfarande är ritningens standard, föreslås en rund skala som går att läsa i området; Använd förslaget ställer in den för nästa skrafferingar."
       ]
     },
     "regions-fills-curves": {
