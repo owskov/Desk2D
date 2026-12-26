@@ -14,6 +14,7 @@ mod pending_dxf;
 mod dwg_convert;
 mod save_target;
 mod video_window;
+mod close_guard;
 use save_target::{SavedDrawings, Target as SaveTarget};
 use std::hash::Hasher as _;
 
@@ -5006,12 +5007,16 @@ pub fn run() {
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .manage(pending_dxf::Reads::default())
         .manage(StreamedSavesState::default())
+        .manage(close_guard::WindowCloseGuardState::default())
         // A reloaded page cannot finish its predecessor's transfers. Release handles and temporary files.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 if webview.label() == "main" {
                     if let Some(reads) = webview.try_state::<pending_dxf::Reads>() {
                         reads.clear();
+                    }
+                    if let Some(guard) = webview.try_state::<close_guard::WindowCloseGuardState>() {
+                        guard.reset_on_page_reload();
                     }
                 }
                 if let Some(state) = webview.try_state::<StreamedSavesState>() {
@@ -5080,23 +5085,154 @@ pub fn run() {
             download_desktop_update,
             install_desktop_update,
             set_desktop_update_install_on_exit,
-            set_window_title
+            set_window_title,
+            close_guard::set_window_close_dirty,
+            close_guard::ack_window_close_prompt,
+            close_guard::cancel_window_close_prompt,
+            close_guard::confirm_window_close
         ])
         .build(tauri::generate_context!())
         .expect("error while building Desk2D desktop application");
 
-    app.run(|app_handle, event| {
+    let disarm_updates_on_exit = |handle: &tauri::AppHandle| {
+        #[cfg(desktop)]
+        if let Some(updater) = handle.try_state::<DesktopUpdaterState>() {
+            if let Ok(mut guard) = updater.install_on_exit_version.lock() {
+                *guard = None;
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = store_update::take_close_request();
+        }
+    };
+
+    let focus_if_visible = |window: &tauri::WebviewWindow| {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        } else if window.is_visible().unwrap_or(false) {
+            let _ = window.set_focus();
+        }
+    };
+
+    app.run(move |app_handle, event| {
         // Saves a closing window (or the exiting app) can no longer finish: remove their temporary files.
         match &event {
-            #[cfg(windows)]
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Focused(false),
+                ..
+            } if label == "main" => {
+                if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                    if guard.has_unsaved() {
+                        if let Some(window) = app_handle.get_webview_window(label) {
+                            let _ = window.eval("window.dispatchEvent(new Event('desk2d:flush-autosave'))");
+                        }
+                    }
+                }
+            }
             tauri::RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
-            } if label == "main" && store_update::take_close_request() => {
-                if let Some(window) = app_handle.get_webview_window(label) {
-                    if window.eval("window.dispatchEvent(new Event('desk2d-store-close'))").is_ok() {
-                        api.prevent_close();
+            } if label == "main" => {
+                #[cfg(windows)]
+                let store_armed = store_update::is_close_request_armed();
+                #[cfg(not(windows))]
+                let store_armed = false;
+
+                if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                    match guard.evaluate_close_request(std::time::Instant::now(), store_armed) {
+                        close_guard::CloseDecision::AllowClose { unresponsive_bypass } => {
+                            if unresponsive_bypass {
+                                disarm_updates_on_exit(app_handle);
+                            }
+                        }
+                        close_guard::CloseDecision::StoreCloseOnly => {
+                            #[cfg(windows)]
+                            if store_update::take_close_request() {
+                                if let Some(window) = app_handle.get_webview_window(label) {
+                                    if window
+                                        .eval("window.dispatchEvent(new Event('desk2d-store-close'))")
+                                        .is_ok()
+                                    {
+                                        api.prevent_close();
+                                    }
+                                }
+                            }
+                        }
+                        close_guard::CloseDecision::FocusExisting { seq } => {
+                            api.prevent_close();
+                            if let Some(window) = app_handle.get_webview_window(label) {
+                                focus_if_visible(&window);
+                                let _ = window.eval(&format!(
+                                    "window.dispatchEvent(new CustomEvent('desk2d:close-requested', {{ detail: {{ seq: {seq}, focusOnly: true }} }}))"
+                                ));
+                            }
+                        }
+                        close_guard::CloseDecision::WaitPending { .. } => {
+                            api.prevent_close();
+                        }
+                        close_guard::CloseDecision::RequestPrompt { seq } => {
+                            let dispatched = app_handle
+                                .get_webview_window(label)
+                                .map(|window| {
+                                    let ok = window
+                                        .eval(&format!(
+                                            "window.dispatchEvent(new CustomEvent('desk2d:close-requested', {{ detail: {{ seq: {seq} }} }}))"
+                                        ))
+                                        .is_ok();
+                                    if ok {
+                                        focus_if_visible(&window);
+                                    }
+                                    ok
+                                })
+                                .unwrap_or(false);
+
+                            if dispatched {
+                                api.prevent_close();
+                                let handle = app_handle.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(close_guard::CLOSE_PROMPT_WATCHDOG_TIMEOUT);
+                                    let expired = handle
+                                        .try_state::<close_guard::WindowCloseGuardState>()
+                                        .is_some_and(|g| g.on_watchdog_expired(seq));
+                                    if expired {
+                                        #[cfg(desktop)]
+                                        if let Some(updater) = handle.try_state::<DesktopUpdaterState>() {
+                                            if let Ok(mut g) = updater.install_on_exit_version.lock() {
+                                                *g = None;
+                                            }
+                                        }
+                                        #[cfg(windows)]
+                                        {
+                                            let _ = store_update::take_close_request();
+                                        }
+                                        if let Some(win) = handle.get_webview_window("main") {
+                                            if win.close().is_err() {
+                                                let _ = win.destroy();
+                                            }
+                                        }
+                                    }
+                                });
+                            } else {
+                                guard.on_eval_failed(seq);
+                                disarm_updates_on_exit(app_handle);
+                            }
+                        }
+                    }
+                }
+            }
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if code.is_none() {
+                    if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                        if !guard.is_main_close_allowed() && guard.has_unsaved() {
+                            if let Some(window) = app_handle.get_webview_window("main") {
+                                api.prevent_exit();
+                                let _ = window.close();
+                            }
+                        }
                     }
                 }
             }
@@ -5113,12 +5249,17 @@ pub fn run() {
                 if let Some(state) = app_handle.try_state::<StreamedSavesState>() {
                     state.abort_unfinished(None);
                 }
+                let skip_update = app_handle
+                    .try_state::<close_guard::WindowCloseGuardState>()
+                    .is_some_and(|g| g.should_skip_update_on_exit());
                 // Automatic updates: install a downloaded update now that the user has closed Desk2D.
                 #[cfg(desktop)]
-                if let Some(state) = app_handle.try_state::<DesktopUpdaterState>() {
-                    if let Err(err) = install_staged_update_on_exit(&state) {
-                        if err != "not armed" {
-                            eprintln!("[desk2d] update not installed on exit: {err}");
+                if !skip_update {
+                    if let Some(state) = app_handle.try_state::<DesktopUpdaterState>() {
+                        if let Err(err) = install_staged_update_on_exit(&state) {
+                            if err != "not armed" {
+                                eprintln!("[desk2d] update not installed on exit: {err}");
+                            }
                         }
                     }
                 }

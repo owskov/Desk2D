@@ -10752,5 +10752,16 @@
   "Click a viewport to choose it · Scroll to zoom": "Klicka på ett vyfönster för att välja det · Zooma med hjulet",
   "First frame replaces the automatic view": "Första ramen ersätter den automatiska vyn",
   "paper::Scale": "Skala",
-  "Dynamic Height": "Dynamisk höjd"
+  "Dynamic Height": "Dynamisk höjd",
+  "Save changes before closing?": "Spara ändringar innan stängning?",
+  "Save changes in {v0} drawings before closing?": "Spara ändringar i {v0} ritningar innan stängning?",
+  "Close Desk2D while a script is running?": "Stänga Desk2D medan ett skript körs?",
+  "This drawing has unsaved changes:": "Den här ritningen har osparade ändringar:",
+  "{v0} drawings have unsaved changes:": "{v0} ritningar har osparade ändringar:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Blockredigeraren har osparade ändringar. Spara eller stäng blocket (BSAVE / BCLOSE) innan du sparar och stänger.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Blockredigeraren ({v0}) har osparade ändringar. Spara eller stäng blocket (BSAVE / BCLOSE) innan du sparar och stänger.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Ett skript körs just nu. Om du stänger nu stoppas det innan resultatet läggs till.",
+  "Stay": "Stanna",
+  "Close without saving": "Stäng utan att spara",
+  "Save All": "Spara alla"
 }
