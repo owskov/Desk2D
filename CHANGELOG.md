@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Zoom around the pointer with the wheel in the Nesting sheet preview.
+
 - Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
 
 - Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.

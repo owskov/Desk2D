@@ -52,6 +52,29 @@ export default {
         assert.equal(await meta.innerText(), settings);
         await page.keyboard.press('Escape');
       });
+      await ctx.recordStep('Wheel at a hole', 'Nest, zoom and reset', 'NEST', async () => {
+        await ctx.submitCli(page, 'NEST');
+        const sheet = page.locator('.nest-preview-svg');
+        await sheet.waitFor();
+        const bounds = await sheet.boundingBox();
+        const x = Math.round(bounds.x + bounds.width * 0.35);
+        const y = Math.round(bounds.y + bounds.height * 0.6);
+        const atPointer = () => sheet.evaluate((svg, [x, y]) => {
+          const m = svg.getScreenCTM();
+          const p = new DOMPoint(x, y).matrixTransform(m.inverse());
+          return [p.x, p.y, m.a];
+        }, [x, y]);
+        const before = await atPointer();
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, -100);
+        await page.getByText('125%', { exact: true }).first().waitFor();
+        const after = await atPointer();
+        assert.ok(after[2] > before[2]);
+        assert.ok(Math.hypot(before[0] - after[0], before[1] - after[1]) * after[2] < 2);
+        await page.getByLabel('Reset preview zoom to 100%').click();
+        assert.equal(await sheet.evaluate(svg => svg.style.width), '100%');
+        await page.keyboard.press('Escape');
+      });
       assert.deepEqual(guards.telemetry.pageErrors, []);
     } finally {
       await context.close();
