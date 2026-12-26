@@ -630,7 +630,8 @@
         "Vill du ha tillbaka talet mitt på måttlinjen markerar du måttet och väljer ”Sätt tillbaka talet” i Egenskaper.",
         "Finns det för lite plats mellan hjälplinjerna går pilarna själva utanför, och talet också om det inte får plats. Mått med plats ser ut som förut.",
         "Talet stannar där du satte det när du sparar som DXF eller DWG och öppnar filen igen, i PDF och SVG och efter MOVE, ROTATE, SCALE, MIRROR, STRETCH och ångra.",
-        "Ett radie- eller diametermått vars pil ligger bortom bågens ände får en tunn hjälpbåge från bågens närmaste ände till pilen, så att du ser vad som mäts. Den följer måttstilens hjälplinjer och skrivs ut och sparas med måttet."
+        "Ett radie- eller diametermått vars pil ligger bortom bågens ände får en tunn hjälpbåge från bågens närmaste ände till pilen, så att du ser vad som mäts. Den följer måttstilens hjälplinjer och skrivs ut och sparas med måttet.",
+        "Om linjen på ett radie-, diameter- eller brutet radiemått skulle gå genom talet, till exempel efter att STRETCH har flyttat bågen in under talet, slutar linjen strax före talet och fortsätter efter det. Talet stannar där du satte det."
       ]
     },
     "parametric-constraints": {

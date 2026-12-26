@@ -87,7 +87,8 @@ describe('Commit B: DIMJOGGED arrowhead on arc, live preview, connected & unobst
     const th = resolveDimStyle(dim, doc).textHeight;
     const tpos = computeDimensionTextPos(g, th);
     const halfW = estimateTextWidth(g.label, th) / 2;
-    const box = { minX: tpos.x - halfW, maxX: tpos.x + halfW, minY: tpos.y - th * TEXT_DESCENT, maxY: tpos.y + th * TEXT_ASCENT };
+    // The value's letters from the baseline (digits have no descenders); the leader stops DIMGAP short of them.
+    const box = { minX: tpos.x - halfW, maxX: tpos.x + halfW, minY: tpos.y, maxY: tpos.y + th * TEXT_ASCENT };
     expect(segmentEntersBox(g.ext1Start!, g.ext1End!, box)).toBe(false);
   });
 

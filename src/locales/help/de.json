@@ -640,7 +640,8 @@
         "Um den Maßtext wieder in die Mitte der Maßlinie zu setzen, wählen Sie die Bemaßung aus und wählen Sie in den Eigenschaften „Maßtext zurücksetzen“.",
         "Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst. Bemaßungen mit genug Platz sehen aus wie zuvor.",
         "Der Maßtext bleibt, wo Sie ihn hingesetzt haben, wenn Sie als DXF oder DWG speichern und die Datei wieder öffnen, in PDF und SVG und nach MOVE, ROTATE, SCALE, MIRROR, STRETCH und Rückgängig.",
-        "Ein Radius- oder Durchmessermaß, dessen Pfeil über das Ende seines Bogens hinausreicht, erhält einen dünnen Hilfsbogen vom näheren Bogenende bis zum Pfeil, damit Sie sehen, was gemessen wird. Er folgt den Hilfslinien des Bemaßungsstils und wird mit dem Maß gedruckt und gespeichert."
+        "Ein Radius- oder Durchmessermaß, dessen Pfeil über das Ende seines Bogens hinausreicht, erhält einen dünnen Hilfsbogen vom näheren Bogenende bis zum Pfeil, damit Sie sehen, was gemessen wird. Er folgt den Hilfslinien des Bemaßungsstils und wird mit dem Maß gedruckt und gespeichert.",
+        "Würde die Linie eines Radius-, Durchmesser- oder verkürzten Radiusmaßes durch den Maßtext laufen, etwa nachdem STRETCH den Bogen unter den Text verschoben hat, endet sie kurz vor dem Text und setzt sich dahinter fort. Der Maßtext bleibt, wo Sie ihn hingesetzt haben."
       ]
     },
     "parametric-constraints": {

@@ -640,7 +640,8 @@
         "Vil du have tallet tilbage midt på mållinjen, så markér målet og vælg »Sæt tallet tilbage på plads« i Egenskaber.",
         "Er der for lidt plads mellem hjælpelinjerne, går pilene selv udenfor, og tallet med, hvis det ikke kan være der. Mål med plads ser ud som før.",
         "Tallet bliver, hvor du satte det, når du gemmer som DXF eller DWG og åbner filen igen, i PDF og SVG og efter MOVE, ROTATE, SCALE, MIRROR, STRETCH og fortryd.",
-        "Et radius- eller diametermål, hvis pil ligger ud over buens ende, får en tynd hjælpebue fra buens nærmeste ende hen til pilen, så man kan se, hvad der er målt. Den følger målstilens hjælpelinjer og kommer med, når målet udskrives og gemmes."
+        "Et radius- eller diametermål, hvis pil ligger ud over buens ende, får en tynd hjælpebue fra buens nærmeste ende hen til pilen, så man kan se, hvad der er målt. Den følger målstilens hjælpelinjer og kommer med, når målet udskrives og gemmes.",
+        "Hvis linjen på et radius-, diameter- eller knækket radiusmål ville løbe gennem tallet, fx efter STRETCH har flyttet buen ind under tallet, stopper linjen lidt før tallet og fortsætter efter det. Tallet bliver, hvor du satte det."
       ]
     },
     "parametric-constraints": {

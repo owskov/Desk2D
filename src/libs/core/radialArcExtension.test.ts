@@ -199,6 +199,46 @@ describe('extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-
     });
   }
 
+  it('inner fillet of the bracket: the value in the open corner, the arrow on the extension arc, never in the air (maal-hjaelpebue-02)', () => {
+    // The L bracket of radiusmaal-fri-luft: base 100 × 30, upright 34 wide and 80 high, inner fillet R12 (centre 46,42,
+    // 180°..270°), outer fillet R10 at the top of the upright, two holes in the base.
+    const doc = createBlankDocument('bracket', 'mm');
+    const b = makeBaseProps(doc);
+    const t = Math.tan(Math.PI / 8);
+    doc.entities = [
+      {
+        ...b, id: 'bracket', type: 'polyline', closed: true,
+        vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 30 }, { x: 46, y: 30, bulge: -t }, { x: 34, y: 42 }, { x: 34, y: 70, bulge: t }, { x: 24, y: 80 }, { x: 0, y: 80 }],
+      },
+      { ...b, id: 'hole1', type: 'circle', center: { x: 17, y: 15 }, radius: 5 },
+      { ...b, id: 'hole2', type: 'circle', center: { x: 83, y: 15 }, radius: 5 },
+    ];
+    const rim = { x: 46 - 12 * Math.SQRT1_2, y: 42 - 12 * Math.SQRT1_2 };
+    let after = addCurveDim(doc, 'DIMRADIUS', rim, { x: 62, y: 58 }, 0.05);
+    after = addCurveDim(after, 'DIMDIAMETER', rim, { x: 64, y: 50 }, 0.05);
+    for (const d of dims(after)) {
+      expect(d.arcExtent!.start).toBeCloseTo(Math.PI, 9);
+      expect(d.arcExtent!.end).toBeCloseTo(1.5 * Math.PI, 9);
+      const g = computeDimensionGeometry(d, after, true);
+      const arrows = d.dimType === 'diameter' ? [g.dimLineEnd, g.dimLineStart] : [g.dimLineEnd];
+      let offArc = 0;
+      for (const a of arrows) {
+        const ang = Math.atan2(a.y - 42, a.x - 46);
+        expect(dist(a, { x: 46, y: 42 })).toBeCloseTo(12, 9);
+        if (normalizeAngle(ang - Math.PI) <= Math.PI / 2 + 1e-9) continue; // on the fillet itself
+        offArc++;
+        // The arrow in the open corner sits on an extension arc of the fillet's circle, a little before its end.
+        const on = (g.arcExtensions ?? []).some((arc) => {
+          const sweep = arcSweepCCW(arc.startAngle, arc.endAngle);
+          const at = normalizeAngle(ang - arc.startAngle);
+          return Math.abs(arc.radius - 12) < 1e-9 && dist(arc.center, { x: 46, y: 42 }) < 1e-9 && at > 1e-9 && at < sweep - 1e-9;
+        });
+        expect(on).toBe(true);
+      }
+      expect(offArc).toBeGreaterThan(0);
+    }
+  });
+
   it('turns and mirrors with the dimension, also inside a mirrored and turned block', () => {
     let doc = arcPlate('mm', 1);
     doc = addCurveDim(doc, 'DIMRADIUS', RIM, { x: 115, y: 40 }, 0.05);

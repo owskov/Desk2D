@@ -90,7 +90,11 @@ export const FACIT: Case[] = [
     name: 'radius, text inside the circle',
     dim: dim('rad-in', { dimType: 'radius', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'R40.00',
-    ink: [{ what: 'radius line', seg: [C, { x: 28.28, y: 28.28 }] }],
+    // The line breaks around the value with DIMGAP (maal-hjaelpebue-02 F1): letters 11.55 × 2.5 from y 15.875, gap 0.625.
+    ink: [
+      { what: 'radius line up to the value', seg: [C, { x: 15.25, y: 15.25 }] },
+      { what: 'radius line after the value', seg: [{ x: 19.125, y: 19.125 }, { x: 28.28, y: 28.28 }] },
+    ],
   },
   {
     name: 'radius, text outside the circle',
@@ -117,7 +121,10 @@ export const FACIT: Case[] = [
     name: 'diameter, text inside the circle',
     dim: dim('dia-in', { dimType: 'diameter', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'Ø80.00',
-    ink: [{ what: 'diameter line', seg: [{ x: -28.28, y: -28.28 }, { x: 28.28, y: 28.28 }] }],
+    ink: [
+      { what: 'diameter line up to the value', seg: [{ x: -28.28, y: -28.28 }, { x: 15.25, y: 15.25 }] },
+      { what: 'diameter line after the value', seg: [{ x: 19.125, y: 19.125 }, { x: 28.28, y: 28.28 }] },
+    ],
   },
   {
     name: 'diameter, text outside the circle (Ø160 flange in K2)',

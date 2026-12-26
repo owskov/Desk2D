@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A radius or diameter line no longer runs through its value.** When the line of a radius, diameter or jogged radius would cross its value, for example after STRETCH moved a rounded corner under a value that stayed where it was, or with the value inside the circle, the line now stops a text gap short of the value and goes on after it. The same on screen, in PDF and SVG, and in the dimension graphics saved in DXF and DWG. The value, its place and its links do not change.
 - **FILLET counts the corners it rounded.** FILLET on a polyline that rounds four corners now ends with »4 corners rounded«. Before, it said »1 corner rounded«.
 - **CNC / CAM DXF and SVG cut files and the sheet files after 2D Nesting never use old kerf toolpaths.** A cutter changed from Ø3 to Ø3.01 mm, or an outline moved by 0.01 mm after the kerf step, now stops the file just like the G-code. Before, the file was saved with toolpaths offset 1.500 mm instead of 1.505 mm, or for the old outline. The message says what is out of date and has one click that makes the toolpaths again. Files with current toolpaths are unchanged.
 - **CNC / CAM says when selected text is not cut.** TEXT or MTEXT on a marking layer, selected together with lines, was left out of the NC, DXF and SVG files without a word. The studio and the export message now say that the text is not cut and how to turn it into lines (TXTEXP or engraving text).

@@ -2501,8 +2501,12 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   return path;
 }
 
-/** Axis-aligned clearance box (polygon + bounds) around a horizontal radial/jogged dimension label. */
-function joggedLabelClearanceBox(
+/**
+ * The room a radius, diameter or jogged value keeps free (maal-hjaelpebue-02 F1): its horizontal letters, from the
+ * baseline up to the capitals of its top row, with the style's text gap (DIMGAP) all round. A line that would run
+ * through the value stops at this box, also after the drawing moved under a value that stayed where it was.
+ */
+function valueClearanceBox(
   label: string,
   textPos: Point2D,
   ds: DimStyle,
@@ -2513,11 +2517,11 @@ function joggedLabelClearanceBox(
   const rows = wrapDimLabel(label, wrapW, th);
   const maxW = Math.max(th, ...rows.map((row) => estimateTextWidth(row, th)));
   const halfW = maxW * 0.5;
-  const pad = th * 0.35;
+  const pad = th * DIM_TEXT_GAP;
   const baseY = textPos.y + th * 0.35;
   const minX = textPos.x - halfW - pad;
   const maxX = textPos.x + halfW + pad;
-  const minY = baseY - th * TEXT_DESCENT - pad;
+  const minY = baseY - pad;
   const maxY = baseY + (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT + pad;
   return {
     minX,
@@ -2534,6 +2538,17 @@ function joggedLabelClearanceBox(
   };
 }
 
+/** The parts of a–b outside a value's clearance box, or null when it does not run into it (maal-hjaelpebue-02 F1). */
+function piecesOutsideValue(a: Point2D, b: Point2D, poly: Point2D[]): Array<[Point2D, Point2D]> | null {
+  if (dist(a, b) <= 1e-9) return null;
+  const [inside] = clipSegmentToPolygons(a, b, [poly]);
+  if (!inside || dist(inside.p1, inside.p2) <= 1e-9) return null;
+  const out: Array<[Point2D, Point2D]> = [];
+  if (dist(a, inside.p1) > 1e-9) out.push([a, inside.p1]);
+  if (dist(inside.p2, b) > 1e-9) out.push([inside.p2, b]);
+  return out;
+}
+
 /**
  * Visible segments of a DIMJOGGED path, clipped cleanly outside the label clearance box so
  * the jogged line never draws through the radius text (shared by Canvas, PDF, SVG, DXF, DWG).
@@ -2546,7 +2561,7 @@ export function joggedDimensionSegments(
   if (!g.jogPath || g.jogPath.length < 2) return [];
   const ds = resolveDimStyle(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
-  const box = joggedLabelClearanceBox(g.label, g.textPoint, ds, sc);
+  const box = valueClearanceBox(g.label, g.textPoint, ds, sc);
   const out: Array<[Point2D, Point2D]> = [];
   for (let i = 1; i < g.jogPath.length; i++) {
     const a = g.jogPath[i - 1];
@@ -3232,7 +3247,7 @@ export function computeDimensionGeometry(
     let jogLeaderStart: Point2D | undefined;
     let jogLeaderEnd: Point2D | undefined;
     if (showRadialLeader && dim.dimType === 'jogged' && jogPath && jogPath.length >= 2 && dim.jogPoint && r > 1e-6) {
-      const box = joggedLabelClearanceBox(label, dim.textPos, ds, sc);
+      const box = valueClearanceBox(label, dim.textPos, ds, sc);
       const th = ds.textHeight * sc;
       let intersectsBox = false;
       let nearestPt = jogPath[0];
@@ -3270,6 +3285,23 @@ export function computeDimensionGeometry(
         }
       }
     }
+    // A line that would run through the value, for instance after STRETCH moved the arc under a value that stayed
+    // where it was, breaks around it with DIMGAP (maal-hjaelpebue-02 F1). The arrows, the value and its place stay;
+    // a value clear of its lines gets exactly the strokes it always had. A jogged path breaks in joggedDimensionSegments.
+    let lineBreak: Pick<ComputedDimension, 'dimLineHidden' | 'extraLines'> = {};
+    let leader = leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : undefined;
+    if (!jogPath && r > 1e-9) {
+      const { poly } = valueClearanceBox(label, dim.textPos, ds, sc);
+      const linePieces = piecesOutsideValue(dStart, dEnd, poly);
+      const leaderPieces = leaderEnd ? piecesOutsideValue(dEnd, leaderEnd, poly) : null;
+      const extra: Array<[Point2D, Point2D]> = [...(linePieces ?? [])];
+      if (leaderPieces) {
+        const fromArrow = leaderPieces[0] && dist(leaderPieces[0][0], dEnd) <= 1e-9 ? leaderPieces[0] : undefined;
+        leader = fromArrow ? { ext1Start: fromArrow[0], ext1End: fromArrow[1] } : undefined;
+        extra.push(...leaderPieces.filter((piece) => piece !== fromArrow));
+      }
+      if (linePieces || extra.length) lineBreak = { ...(linePieces ? { dimLineHidden: true } : {}), ...(extra.length ? { extraLines: extra } : {}) };
+    }
     return {
       value: val,
       label,
@@ -3277,11 +3309,10 @@ export function computeDimensionGeometry(
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
+      ...lineBreak,
       ...(jogLeaderStart && jogLeaderEnd
         ? { ext1Start: jogLeaderStart, ext1End: jogLeaderEnd }
-        : leaderEnd
-          ? { ext1Start: dEnd, ext1End: leaderEnd }
-          : {}),
+        : leader ?? {}),
       ...(jogPath ? { jogPath } : {}),
       ...(arcExtensions ? { arcExtensions } : {}),
     };

@@ -603,7 +603,8 @@
         "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
         "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
         "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer.",
-        "Una cota de radio o diámetro cuya flecha queda más allá del extremo de su arco recibe un arco auxiliar fino desde el extremo más cercano del arco hasta la flecha, para que usted vea qué se mide. Sigue las líneas auxiliares del estilo de cota y se imprime y guarda con la cota."
+        "Una cota de radio o diámetro cuya flecha queda más allá del extremo de su arco recibe un arco auxiliar fino desde el extremo más cercano del arco hasta la flecha, para que usted vea qué se mide. Sigue las líneas auxiliares del estilo de cota y se imprime y guarda con la cota.",
+        "Si la línea de una cota de radio, diámetro o radio con quiebro atravesara el valor, por ejemplo después de que STRETCH haya movido el arco bajo el valor, la línea se detiene justo antes del valor y sigue después. El valor se queda donde usted lo colocó."
       ]
     },
     "parametric-constraints": {

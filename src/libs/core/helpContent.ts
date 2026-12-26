@@ -475,6 +475,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'When there is too little room between the extension lines, the arrows go outside by themselves, and the value too if it does not fit. Dimensions with room look as before.',
       'The value stays where you put it when you save as DXF or DWG and open the file again, in PDF and SVG, and after MOVE, ROTATE, SCALE, MIRROR, STRETCH and undo.',
       'A radius or diameter whose arrow lies beyond the end of its arc gets a thin extension arc from the arc\'s nearer end to the arrow, so you can see what is measured. It follows the extension lines of the dimension style and is printed and saved with the dimension.',
+      'If the line of a radius, diameter or jogged radius would run through its value, for example after STRETCH moved the arc under the value, the line stops just short of the value and goes on after it. The value stays where you put it.',
     ],
     relatedCommands: ['DIMSTYLE', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMARC', 'PROPERTIES'],
   },

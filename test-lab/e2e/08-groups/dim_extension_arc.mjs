@@ -171,6 +171,53 @@ export default {
           return 'DXF: 2 dimensions with ARC_EXT, their blocks hold 1 and 2 arcs; reopened: still 2 dimensions with the arcs drawn, AUDIT finds 0 errors';
         });
 
+        // maal-hjaelpebue-02 F1, the User Test steps: after STRETCH the corner lies under a value that stayed where it
+        // was. The radius line breaks around the value with DIMGAP instead of running through its digits.
+        await recordStep('STRETCH a rounded corner under its radius value', 'Ribbon > Annotate > Radius (mouse), STRETCH +40',
+          `The line breaks around the value (${viewport.width})`, async () => {
+            await ctx.startBlankViaRibbon(page);
+            for (const input of ['RECTANG', 'F', '15', '0,0', '200,100']) await submitCli(page, input);
+            await key('Escape');
+            for (const input of ['ZOOM', 'W', '150,-20', '260,120']) await submitCli(page, input);
+            await key('Escape');
+            await tool('Annotate', /^Radius$/i, 'DIMRADIUS');
+            await click(...polar({ x: 185, y: 15 }, 15, -45 * deg));
+            await click(225, 8);
+            await key('Escape');
+            const [before] = await dims();
+            assert(before?.dimType === 'radius', 'Expected the radius dimension');
+            await submitCli(page, 'STRETCH');
+            await click(210, 110);
+            await click(180, -10);
+            if (!/base point/i.test((await state()).activeCommand?.prompt ?? '')) await key('Enter');
+            assert(/base point/i.test((await state()).activeCommand?.prompt ?? ''), `STRETCH must ask for the base point (got ${(await state()).activeCommand?.prompt})`);
+            await submitCli(page, '0,0');
+            await submitCli(page, '40,0');
+            await key('Escape');
+            const [r] = await dims();
+            assert(Math.abs(r.p1.x - 225) < 1e-6 && Math.abs(r.p1.y - 15) < 1e-6, `The radius must follow the corner to (225,15) (got ${r.p1.x}, ${r.p1.y})`);
+            assert(r.textPos.x === before.textPos.x && r.textPos.y === before.textPos.y, 'The value stays where it was');
+            for (const input of ['ZOOM', 'W', '205,-2', '245,22']) await submitCli(page, input);
+            await key('Escape');
+            await waitRaf(page);
+            const bgHere = await pixel(240, 20);
+            // Text 2.5: baseline 0.875 above the value's point, capitals 2.625 high, DIMGAP 0.625 around them.
+            const tp = r.textPos;
+            const onLine = (y) => [r.p1.x + ((tp.x - r.p1.x) * (y - r.p1.y)) / (tp.y - r.p1.y), y];
+            const base = tp.y + 0.875;
+            const gapAbove = onLine(base + 2.625 + 0.31);
+            const gapBelow = onLine(base - 0.31);
+            const lineAbove = onLine(base + 2.625 + 0.625 + 1.2);
+            const lineBelow = onLine(base - 0.625 - 3);
+            for (const [x, y] of [gapAbove, gapBelow]) {
+              assert(!differs(await inkNear(x, y), bgHere), `The radius line must stop DIMGAP short of the value: ink at (${x.toFixed(2)}, ${y.toFixed(2)})`);
+            }
+            for (const [x, y] of [lineAbove, lineBelow]) {
+              assert(differs(await inkNear(x, y), bgHere), `The radius line must go on beyond the value at (${x.toFixed(2)}, ${y.toFixed(2)})`);
+            }
+            return 'After STRETCH +40 the R15 corner sits under R15.00; the line stops DIMGAP above and below the digits and goes on to the centre and the arrow';
+          });
+
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);
       } finally {
