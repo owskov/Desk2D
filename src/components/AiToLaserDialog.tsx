@@ -1047,7 +1047,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <LayerRoleButtons
                 name={l.name}
                 layerKey={l.name}
-                role={l.effectiveRole === 'cut' || l.effectiveRole === 'engrave' ? l.effectiveRole : null}
+                // Nothing is chosen yet (User Test R2: a lit »Cut« looked like a choice already made).
+                role={null}
                 choose={chooseUnknownLayer}
               />
             </div>

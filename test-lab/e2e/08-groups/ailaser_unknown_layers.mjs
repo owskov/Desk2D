@@ -121,6 +121,7 @@ export default {
           assert(!/✓/.test(fileStatus), `The file list must not say ✓ before the choice: "${fileStatus}"`);
           for (const r of ['cut', 'engrave', 'remove']) {
             assert(await unknownRows.first().getByTestId(`laser-plan-role-${r}`).isVisible(), `Choice ${r} visible`);
+            assert((await unknownRows.first().getByTestId(`laser-plan-role-${r}`).getAttribute('aria-pressed')) !== 'true', `${r} is not shown as chosen before the choice`);
           }
           // User Test R1: nothing is saved or applied before the choice — the file is marked ⛔ in the Save column with the
           // reason, and the Apply button says what to choose.
