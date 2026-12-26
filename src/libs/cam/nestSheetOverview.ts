@@ -8,27 +8,9 @@ import { computePartLabelPoint, type NestResult, type NestedPartPlacement } from
 import { looksLikeMaterialOrThicknessLayer } from './nestMaterials';
 import { nestLayerName } from './nestLeftOut';
 import { nestSheetNumbers } from './nestSheetCut';
+import { csvDelimiterForLang, decimalMarkForLang, formatOverviewNumber } from './nestDecimal';
 
-const DECIMAL_COMMA_LANGS = new Set<AppLanguage>([
-  'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr',
-]);
-
-/** Decimal mark for the active UI language (',' for EU/Nordic/TR/PL locales, '.' for EN/ZH). */
-export function decimalMarkForLang(lang: AppLanguage): ',' | '.' {
-  return DECIMAL_COMMA_LANGS.has(lang) ? ',' : '.';
-}
-
-/** Excel-native CSV field delimiter matching the UI language (';' for decimal-comma locales, ',' for EN/ZH). */
-export function csvDelimiterForLang(lang: AppLanguage): ';' | ',' {
-  return DECIMAL_COMMA_LANGS.has(lang) ? ';' : ',';
-}
-
-/** Format a finite number with fixed decimals and the language's decimal mark. */
-export function formatOverviewNumber(value: number, decimals: number, lang: AppLanguage): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  const fixed = safe.toFixed(decimals);
-  return decimalMarkForLang(lang) === ',' ? fixed.replace('.', ',') : fixed;
-}
+export { csvDelimiterForLang, decimalMarkForLang, formatOverviewNumber } from './nestDecimal';
 
 /** Format an area value (m² or ft²) with adaptive precision so small test sheets never display 0.00. */
 export function formatOverviewArea(area: number, lang: AppLanguage): string {

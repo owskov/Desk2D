@@ -6,6 +6,7 @@ import type { CadUnit } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { CJK_TEXT_RE, estimateTextWidth, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { decomposeLatinDiacritic, helveticaAdvanceEm, isCjkChar } from '@export/pdfUnicodeAndImages';
+import { formatOverviewNumber } from './nestDecimal';
 
 const UNIT_TO_MM: Record<string, number> = {
   mm: 1,
@@ -196,7 +197,10 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
   // Keep printed height legible (>= 2.5 mm ISO standard; gentler on large sheets, adapts smoothly on narrow sheets)
   const minLegibleH = Math.min(preferredH, Math.max(mmToDoc(2.5), Math.min(preferredH * 0.5, safeSheetW * 0.05)));
 
-  const pct = sheet.utilizationPct.toFixed(1);
+  // The language's decimal mark, as in the overview (nesting-tal-finpuds-01).
+  const pct = formatOverviewNumber(sheet.utilizationPct, 1, lang);
+  const w = formatOverviewNumber(sheet.width, dimPrec, lang);
+  const h = formatOverviewNumber(sheet.height, dimPrec, lang);
   // One number per physical sheet across all materials (nesting-tal-finpuds-01).
   const displayNum = sheet.sheetIndex + 1;
   const matName = sheet.material?.trim() ?? '';
@@ -209,13 +213,13 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
     : sheet.placedCount === 1
       ? trFmt(
           'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
+          { n: displayNum, w, h, units, pct },
           lang,
           'nest',
         )
       : trFmt(
           'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
+          { n: displayNum, w, h, units, count: sheet.placedCount, pct },
           lang,
           'nest',
         );

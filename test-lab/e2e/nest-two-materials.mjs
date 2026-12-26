@@ -25,7 +25,7 @@ export function waitNestFresh(page) {
 }
 
 /** Opens the drawing and 2D Nesting, separate sheets, 1000 × 600, spacing 5; returns the number of sheets. */
-export async function openTwoMaterialNest(ctx, page, name = 'numbers-overview.dxf') {
+export async function openTwoMaterialNest(ctx, page, name = 'numbers-overview.dxf', ribbonTab = 'Output') {
   const { clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
   await page.locator('[data-testid="file-open-input"]').setInputFiles({
     name,
@@ -34,7 +34,7 @@ export async function openTwoMaterialNest(ctx, page, name = 'numbers-overview.dx
   });
   await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 8, null, { timeout: 10000 });
   await waitRaf(page);
-  await clickRibbonTab(page, 'Output');
+  await clickRibbonTab(page, ribbonTab);
   await clickRibbonTool(page, /^2D Nesting$/i);
   await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 8000 });
   const sep = page.getByTestId('nest-material-separate');

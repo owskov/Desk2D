@@ -227,6 +227,11 @@ export interface NestOverviewPdfOptions {
   requestedQtyByPart?: ReadonlyMap<string, number>;
 }
 
+/** "1 part" / "4 parts" in the language: the singular for exactly one (nesting-tal-finpuds-01). */
+export function nestPartCountText(count: number, lang: AppLanguage): string {
+  return `${count} ${count === 1 ? trUi('part', lang, 'nestOverview') : trUi('parts', lang)}`;
+}
+
 /** Format a compact single-line breakdown of parts on a sheet: `"A ×4 · B ×3"`. */
 export function formatNestSheetPartsLine(
   parts: ReadonlyArray<Pick<NestSheetPartCount, 'label' | 'count'>>,
@@ -265,7 +270,7 @@ function buildSummaryPages(
   const colScrapRight = tableRight;
 
   const sheetTitleHeading = trUi('Sheet overview', lang, 'nestOverview');
-  const kpiSummary = `${overview.totalSheets} ${trUi(overview.totalSheets === 1 ? 'sheet' : 'sheets', lang, 'nestOverview')}  ·  ${overview.totalPlacedParts} ${trUi('parts', lang)}  ·  ${fmtArea(overview.totalArea)} ${overview.areaUnit}  ·  ${fmtPct(overview.utilizationPct)}% ${trUi('used', lang)}`;
+  const kpiSummary = `${overview.totalSheets} ${trUi(overview.totalSheets === 1 ? 'sheet' : 'sheets', lang, 'nestOverview')}  ·  ${nestPartCountText(overview.totalPlacedParts, lang)}  ·  ${fmtArea(overview.totalArea)} ${overview.areaUnit}  ·  ${fmtPct(overview.utilizationPct)}% ${trUi('used', lang)}`;
 
   const pages: string[] = [];
   let ops: string[] = [];
@@ -480,7 +485,6 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     options.displayLabelByPartId?.get(partId) ?? fallback;
 
   const sheetWord = trUi('Sheet', lang, 'nest');
-  const partsWord = trUi('parts', lang);
   const usedWord = trUi('used', lang);
   const remnantWord = trUi('Remnant', lang);
   const partsOnSheetHeading = trUi('Parts on this sheet', lang);
@@ -540,7 +544,7 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     // One number per physical sheet across all materials (nesting-tal-finpuds-01).
     const sheetNum = sh.sheetIndex + 1;
     const sheetDenom = totalSheets;
-    const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
+    const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${nestPartCountText(sh.placedCount, lang)}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
     const kpiW = measurePdfTextWidthPt(kpiLine, 9.5, true);
     const titleMaxW = Math.max(80, A4_W_PT - 2 * margin - 24 - kpiW - 14);
     const baseSheetTag = result.remnant ? remnantWord : `${sheetWord} ${sheetNum} / ${sheetDenom}`;
