@@ -3159,11 +3159,33 @@ export function setWireNumber(doc: CadDocument, netId: string, value: string): C
   return { ...doc, entities, wireNets };
 }
 
-/** Wire numbers that more than one wire has, in natural order. Allowed, but the wire list warns about them. */
+/**
+ * Wire numbers on wires that are not connected to each other, in natural order. Allowed, but the wire list warns about
+ * them. Wires that meet at a terminal may share a number without a warning.
+ */
 export function duplicateWireNumbers(doc: Pick<CadDocument, 'wireNets'>): string[] {
-  const seen = new Map<string, number>();
-  for (const n of doc.wireNets ?? []) seen.set(n.wireNumber, (seen.get(n.wireNumber) ?? 0) + 1);
-  return [...seen].filter(([, count]) => count > 1).map(([number]) => number).sort(naturalWireCompare);
+  const byNumber = new Map<string, WireNet[]>();
+  for (const n of doc.wireNets ?? []) byNumber.set(n.wireNumber, [...(byNumber.get(n.wireNumber) ?? []), n]);
+  const pinKey = (p: WirePinRef) => `${p.insertId}\u0000${p.pinId}`;
+  const out: string[] = [];
+  for (const [number, nets] of byNumber) {
+    if (nets.length < 2) continue;
+    // Wires that meet at a terminal (also through other wires with this number) are one potential: one number is right.
+    const parent = new Map<string, string>();
+    const find = (k: string): string => {
+      let r = k;
+      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+      parent.set(k, r);
+      return r;
+    };
+    for (const n of nets) {
+      const a = find(pinKey(n.from));
+      const b = find(pinKey(n.to));
+      if (a !== b) parent.set(a, b);
+    }
+    if (new Set(nets.map((n) => find(pinKey(n.from)))).size > 1) out.push(number);
+  }
+  return out.sort(naturalWireCompare);
 }
 
 /**

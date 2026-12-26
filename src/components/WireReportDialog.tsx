@@ -126,7 +126,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
     const next = setWireNumber(doc, netId, typed);
     if (!next) return;
     onCommitDoc((d) => setWireNumber(d, netId, typed) ?? d, true);
-    const others = (doc.wireNets ?? []).filter((n) => n.id !== netId && n.wireNumber === typed).length;
+    const others = duplicateWireNumbers(next).includes(typed) ? 1 : 0;
     onLog([
       historyLine('WIREREPORT: Wire {old} is now {new}.', { old: oldNumber, new: typed }),
       ...(others > 0 ? [historyLine('WIREREPORT: Note: another wire also has number {new}.', { new: typed })] : []),

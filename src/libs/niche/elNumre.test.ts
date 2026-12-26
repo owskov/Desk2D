@@ -185,6 +185,25 @@ describe('1) a wire number is changed in the wire list', () => {
     expect(duplicateWireNumbers(doc)).toEqual([]);
   });
 
+  it('wires that meet at a terminal may share a number without a warning (User Test R1: one potential, one number)', () => {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    const s1 = addInsert(doc, 'ELEC-PUSHBUTTON', 0, 0, 0, 'S1');
+    const s2 = addInsert(doc, 'ELEC-PUSHBUTTON', 60, 0, 0, 'S2');
+    const k = addInsert(doc, 'ELEC-CONTACT-NO', 60, -40, 0, 'K1');
+    const h = addInsert(doc, 'ELEC-LAMP-PILOT', 160, -40, 0, 'H1');
+    doc = connectBlockPinsWithWire(doc, { insertId: s1.id, pinId: '2' }, { insertId: s2.id, pinId: '1' }).doc;
+    doc = connectBlockPinsWithWire(doc, { insertId: s1.id, pinId: '2' }, { insertId: k.id, pinId: '13' }).doc;
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '13' }, { insertId: h.id, pinId: 'X2' }).doc;
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '14' }, { insertId: h.id, pinId: 'X1' }).doc;
+    const [a, b, c, d] = doc.wireNets!;
+    doc = setWireNumber(doc, a.id, '2')!;
+    doc = setWireNumber(doc, b.id, '2')!; // shares S1:2 with a
+    doc = setWireNumber(doc, c.id, '2')!; // shares K1:13 with b, so the same potential as a
+    expect(duplicateWireNumbers(doc)).toEqual([]);
+    doc = setWireNumber(doc, d.id, '2')!; // K1:14 → H1:X1 is another potential
+    expect(duplicateWireNumbers(doc)).toEqual(['2']);
+  });
+
   it('an empty number or a line break is refused; an unknown wire changes nothing', () => {
     const { doc } = circuit();
     expect(setWireNumber(doc, doc.wireNets![0].id, '  ')).toBeNull();
