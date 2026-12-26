@@ -910,8 +910,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const stock = work[freeJob]?.box;
   const zero = stock && zeroChoice ? workOrigin(stock, zeroChoice) : undefined;
   const loose = through || sheetThickness === null ? work.flatMap((w, index) =>
-    w.loose.map(part => ({ ...part, sheet: gcodeJobs[index].sheet }))) : [];
-  const looseKey = JSON.stringify([cutIds, loose, cutDepth, sheetThickness, toolDiaDoc, camDrill]);
+    w.loose.map(part => {
+      const job = gcodeJobs[index];
+      const origin = job.sheet === null ? zero : job.origin;
+      return { ...part, sheet: job.sheet, x: (part.box.minX + part.box.maxX) / 2 - (origin?.x ?? 0),
+        y: (part.box.minY + part.box.maxY) / 2 - (origin?.y ?? 0) };
+    })) : [];
+  const looseKey = JSON.stringify([cutIds, loose.map(p => p.id), cutDepth, sheetThickness, toolDiaDoc, camDrill]);
   const [choice, setChoice] = useState<{ key: string; entities: CadDocument['entities']; hold: boolean } | null>(null);
   const hold = choice && choice.key === looseKey && choice.entities === doc.entities ? choice.hold : null;
   if (choice && hold === null) setChoice(null);
@@ -1678,7 +1683,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             </div>
             {originNote && (
               <div data-testid="cam-origin-note" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div><strong>⌖</strong> {originNote}</div>
+                <div>{originNote}</div>
                 <div data-testid="cam-z0-note" style={{ color: 'var(--text-dim)' }}>
                   {camZ0NoteText(toolDiaOut, camGcodeUnit, spindleRpm, uiLang)}
                 </div>
@@ -1777,7 +1782,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               <h4 id="cam-step-4" style={stepHead}>
                 <span style={stepNum}>4</span>{tr('Router G-code', 'G-kode til fræser')} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm'})</span>
               </h4>
-              <div style={fieldGrid}>
+              <div style={{ ...fieldGrid, alignItems: 'end' }}>
                 {/* Bit and Machine share their own full row: the bit names ("T8: 1/4" (6.35mm) 2F Flat Endmill
                     (Plywood/MDF)") and the translated GRBL option were clipped in the closed select in a 150 px column. */}
                 <div style={wideSelectRow}>
@@ -1995,9 +2000,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <strong style={{ color: hold ? 'var(--green)' : 'var(--amber)' }}>
                       {hold === null ? __tr('Cutouts may come loose') : hold ? __tr('Two tabs per cutout') : __tr('Cut loose without tabs')} · {loose.length}
                     </strong>
-                    <div style={{ maxHeight: 75, overflowY: 'auto' }}>{loose.map(({ id, box: b, sheet }) => <div key={id}>
+                    <div style={{ maxHeight: 75, overflowY: 'auto' }}>{loose.map(({ id, box: b, sheet, x, y }) => <div key={id}>
                       {sheet !== null && camSheetName(sheet, uiLang) + ' · '}
-                      {num(b.maxX-b.minX)} × {num(b.maxY-b.minY)} {units} · X {num((b.minX+b.maxX)/2)} Y {num((b.minY+b.maxY)/2)} ({zeroLabels.drawing})
+                      {num((b.maxX-b.minX)*docToOut)} × {num((b.maxY-b.minY)*docToOut)} {camGcodeUnit} · X {num(x*docToOut)} Y {num(y*docToOut)}
                     </div>)}</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       <button type="button" ref={innerRef} className={hold === true ? 'mini-btn accent' : 'mini-btn'} aria-pressed={hold === true} data-testid="cam-hold-inner"
@@ -2231,10 +2236,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {onTheLine && !gcodeBlocker && (
                 <div data-testid="cam-online-warning" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <strong>⚠ {camNoKerfOnTheLineText(onTheLineMsg, uiLang)}</strong>
+                  <strong style={{ flex: '1 1 420px' }}>⚠ {camNoKerfOnTheLineText(onTheLineMsg, uiLang)}</strong>
                   <button
                     type="button"
                     className="mini-btn"
+                    style={{ height: 'auto', minHeight: 24, maxWidth: '100%', paddingBlock: 4, whiteSpace: 'normal' }}
                     data-testid="cam-make-kerf-for-bit"
                     onClick={() => {
                       setCutter('tool');
@@ -2289,8 +2295,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />{tr('drill. Scroll to zoom, drag to pan.', 'boring. Rul for at zoome, og træk for at flytte visningen.')}
                   </span>
                   <span style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>＋</button>
-                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>－</button>
+                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>+</button>
+                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>-</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
                   </span>
                 </div>

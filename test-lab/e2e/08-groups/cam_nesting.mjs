@@ -705,6 +705,9 @@ export default {
         });
         assert(drawn >= 2, `toolpath preview shows ${drawn} visible shapes (expected the part + the hole)`);
         assert(/Estimated machine time ≈ .*[0-9]/.test(await page.locator('[data-testid="cam-time-estimate"]').innerText()), 'no machine time estimate');
+        const zoom = page.getByTestId('cam-toolpath-preview').getByRole('button', { name: /^Zoom (in|out)$/ });
+        assert((await zoom.allTextContents()).join('') === '+-', 'zoom controls depend on full-width glyphs');
+        assert(!(await page.getByTestId('cam-origin-note').innerText()).includes('⌖'), 'missing target glyph in datum note');
         const vb0 = await page.locator('[data-testid="cam-toolpath-preview"] svg').getAttribute('viewBox');
         await page.locator('[data-testid="cam-toolpath-preview"] button[aria-label="Zoom in"]').click();
         await waitRaf(page);
@@ -755,7 +758,10 @@ export default {
         assert(xs.some((x) => near(x, 300, 0.01)) && xs.some((x) => near(x, 350, 0.01)), 'selected part (no kerf path) not cut on its outline');
         // …and the user is told the part comes out undersized, with a 1-click fix that makes the Ø3 kerf toolpath
         assert(/cut ON the line/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'on-the-line export not flagged as undersized');
-        await page.locator('[data-testid="cam-make-kerf-for-bit"]').click();
+        const makeKerf = page.getByTestId('cam-make-kerf-for-bit');
+        assert(await makeKerf.evaluate(b => b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth),
+          'kerf button clips its label');
+        await makeKerf.click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="cam-online-warning"]'), null, { timeout: 4000 });
         assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'new toolpaths kept confirmation');
         await reviewTravelAndWaste();

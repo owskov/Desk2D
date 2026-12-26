@@ -102,3 +102,39 @@ it('measures a downloaded-style inch program from the chosen corner, including c
   expect(result.gcode).toContain('G0 X6 Y3');
   expect(result.gcode).toContain('G1 Z-0.18');
 });
+
+it.each(['G20', 'G21'])('measures exact travel and cut limits between arc samples in %s', unit => {
+  for (const move of ['G2', 'G3']) {
+    const sim = simulateGcodeToolpath(`${unit}\nG90\nG0 X3 Y4\n${move} X3 Y4 I-3 J-4 F90`);
+    const bounds = { minX: -5, minY: -5, maxX: 5, maxY: 5 };
+    expect(sim.bbox).toEqual(bounds);
+    expect(cutExtent(sim.segments)).toEqual(bounds);
+  }
+  const short = simulateGcodeToolpath(`${unit}\nG0 X3 Y4\nG3 X-3 Y4 I-3 J-4 F90`);
+  expect(cutExtent(short.segments)).toEqual({ minX: -3, maxX: 3, minY: 4, maxY: 5 });
+});
+
+it('records the unchanged drawing datum when adding cutout tabs alone', () => {
+  const { gcode } = exportDocumentToGcode(plate(), undefined, {
+    cutDepth: 6, toolDiameter: 3, innerTabs: new Set(['2']),
+  });
+  expect(gcode.split('\n')[1]).toContain('XY zero: drawing 0,0');
+});
+
+it('uses both size limits and holds every eligible cutout, leaving small holes untouched', () => {
+  const doc = plate();
+  for (const [id, x, r] of [['4', 590, 6], ['5', 620, 5.9], ['6', 690, 8]] as const) {
+    doc.entities.push({ ...makeBaseProps(doc), type: 'circle', id, center: { x, y: 310 }, radius: r });
+  }
+  const ids = doc.entities.map(e => e.id);
+  const candidates = (bit: number) => measureWork(doc, ids, new Map(), bit, 1).loose.map(o => o.id);
+  expect(candidates(2)).toEqual(['2', '4', '6']);
+  expect(candidates(4)).toEqual(['2', '6']);
+  const result = exportDocumentToGcode(doc, ids, {
+    cutDepth: 6, toolDiameter: 4, holdingTabs: 0, innerTabs: new Set(candidates(4)),
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.gcode.match(/Holding tab/g)).toHaveLength(4);
+  const raised = simulateGcodeToolpath(result.gcode).segments.filter(s => s.tab);
+  expect([...new Set(raised.map(s => s.path))]).toEqual([4, 5]);
+});

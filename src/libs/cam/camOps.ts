@@ -3554,7 +3554,7 @@ export function exportDocumentToGcode(
       `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
-  if (zero) lines.push(comment('XY zero: ' + workZeroNames[zero.name]));
+  if (strictTabs) lines.push(comment('XY zero: ' + workZeroNames[zero?.name ?? 'drawing']));
   const sanitizeHeaderText = (txt: string): string =>
     txt
       .replace(/"/g, 'in')
@@ -4530,11 +4530,21 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
         let px = x;
         let py = y;
         let pz = z;
-        for (let s = 1; s <= steps; s++) {
-          const frac = s / steps;
-          const ang = startAng + sweep * frac;
-          const nx = s === steps ? tx : cx + radius * Math.cos(ang);
-          const ny = s === steps ? ty : cy + radius * Math.sin(ang);
+        // Include each axis extremum on the commanded arc. Chords alone can understate
+        // travel and let an off-sheet cut pass the same check that drives the preview.
+        const quadrant = Math.PI / 2;
+        const direction = cw ? -1 : 1;
+        let nextAxis = (Math.floor(direction * startAng / quadrant) + 1) * direction * quadrant;
+        for (let s = 1; s <= steps; ) {
+          const axisFraction = (nextAxis - startAng) / sweep;
+          const sample = s / steps;
+          const split = axisFraction < sample - 1e-12;
+          const frac = split ? axisFraction : sample;
+          const ang = split ? nextAxis : startAng + sweep * frac;
+          const nx = !split && s === steps ? tx : cx + radius * Math.cos(ang);
+          const ny = !split && s === steps ? ty : cy + radius * Math.sin(ang);
+          if (axisFraction <= sample + 1e-12) nextAxis += direction * quadrant;
+          if (!split) s++;
           const nz = z + (tz - z) * frac;
           segments.push({ kind: 'cut', path, tab, from: pt(px, py), to: pt(nx, ny), zFrom: pz, zTo: nz, feedRate: feed, lineIndex });
           expand(px, py);
