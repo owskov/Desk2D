@@ -1263,6 +1263,13 @@ export interface BlockDefinition {
   designatorPrefix?: string;
   /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
   wallCenterY?: number;
+  /**
+   * The unit the definition's numbers are in, when Desk2D knows it is not simply the drawing's: standard parts and
+   * library symbols are drawn in mm in every drawing and inserted with a unit scale (indsaet-tommer-rest-01). INSERT
+   * proposes that scale, and Paste and UNITSWITCH keep the numbers and change the scale of the copies instead.
+   * Missing: the drawing's own unit, as before.
+   */
+  units?: CadUnit;
 }
 
 export type GeometricConstraintKind =
@@ -1392,6 +1399,8 @@ export interface LayoutConfig {
   author: string;
   drawingNumber: string;
   revision: string;
+  /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
+  material?: string;
   /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */

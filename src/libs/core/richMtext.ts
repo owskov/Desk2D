@@ -25,6 +25,10 @@ export interface RichMTextSpan {
   /** Optional absolute text height override from `\H5;` */
   absHeight?: number;
   color?: string;
+  /** The ACI number of a `\C<n>;` colour, so the run prints through the same pen as an object of that colour. */
+  colorAci?: number;
+  /** True for a `\c<bgr>;` TrueColor run. */
+  colorTrueColor?: boolean;
   /** When present, render as a stacked fraction instead of plain `text` */
   stack?: {
     top: string;
@@ -48,6 +52,8 @@ interface FormatState {
   fontFamily?: string;
   absHeight?: number;
   color?: string;
+  colorAci?: number;
+  colorTrueColor?: boolean;
 }
 
 const MAX_CTRL_ARG_LEN = 128;
@@ -107,6 +113,8 @@ export function parseRichMText(
       ...(st.fontFamily ? { fontFamily: st.fontFamily } : {}),
       ...(st.absHeight !== undefined ? { absHeight: st.absHeight } : {}),
       color: st.color,
+      ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
+      ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
     });
     buf = '';
   };
@@ -209,6 +217,8 @@ export function parseRichMText(
             const aci = parseInt(arg.trim(), 10);
             if (Number.isInteger(aci) && aci >= 1 && aci <= 255) {
               cur().color = aciToHex(aci);
+              cur().colorAci = aci;
+              cur().colorTrueColor = undefined;
             }
           } else if (next === 'c') {
             // 24-bit BGR true-color override (per DXF MTEXT \c<int>; spec)
@@ -219,6 +229,8 @@ export function parseRichMText(
               const g = (bgr >>> 8) & 0xff;
               const b = (bgr >>> 16) & 0xff;
               cur().color = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+              cur().colorAci = undefined;
+              cur().colorTrueColor = true;
             }
           } else if (next === 'S') {
             flushBuf();
@@ -237,6 +249,8 @@ export function parseRichMText(
               ...(st.fontFamily ? { fontFamily: st.fontFamily } : {}),
               ...(st.absHeight !== undefined ? { absHeight: st.absHeight } : {}),
               color: st.color,
+      ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
+      ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
               stack: { top, bottom, divider },
             });
           }
