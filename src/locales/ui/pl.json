@@ -11302,5 +11302,17 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "Zapisano chmurki ({v0}) na warstwie {v1}. Ctrl+Z je usuwa.",
   "The clouds are already saved in the drawing.": "Chmurki są już zapisane w rysunku.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "„{v0}” jest narysowany w {v1}. Porównanie odbywa się w rzeczywistym rozmiarze w {v2}, jednostce tego rysunku.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}” zapisano tylko na tym komputerze. Nic nie zostało wysłane ani przesłane. Wyślij plik osobie, która ma przejrzeć rysunek."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}” zapisano tylko na tym komputerze. Nic nie zostało wysłane ani przesłane. Wyślij plik osobie, która ma przejrzeć rysunek.",
+  "Tracing mode": "Tryb wektoryzacji",
+  "Outline – logo or silhouette": "Kontur – logo lub sylwetka",
+  "Line drawing – centerlines": "Szkic liniowy – linie środkowe",
+  "Skip likely text and small specks": "Pomiń prawdopodobny tekst i drobne plamki",
+  "Reduced resolution": "Obniżona rozdzielczość",
+  "No geometry. Adjust the threshold or invert the image.": "Brak geometrii. Zmień próg lub odwróć kolory obrazu.",
+  "Skipped groups": "Pominięte grupy",
+  "Scale new objects by a known length": "Skaluj nowe obiekty według znanej długości",
+  "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Wybierz dwa punkty na podglądzie. Żółte punkty służą do przyciągania. Obraz pozostaje bez zmian.",
+  "Known length": "Znana długość",
+  "Pick distinct points and enter a positive length.": "Wybierz dwa różne punkty i podaj dodatnią długość.",
+  "Insert geometry": "Wstaw geometrię"
 }

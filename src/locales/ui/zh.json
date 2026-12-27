@@ -11370,5 +11370,17 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "已将 {v0} 个云线保存到图层 {v1}。按 Ctrl+Z 可撤销。",
   "The clouds are already saved in the drawing.": "云线已保存在图纸中。",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "“{v0}”以 {v1} 为单位绘制，将按本图纸的单位 {v2} 以真实尺寸比较。",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "“{v0}”仅保存在这台电脑上，没有发送或上传任何内容。请将文件发给需要审阅图纸的人。"
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "“{v0}”仅保存在这台电脑上，没有发送或上传任何内容。请将文件发给需要审阅图纸的人。",
+  "Tracing mode": "描摹模式",
+  "Outline – logo or silhouette": "轮廓 – 标志或剪影",
+  "Line drawing – centerlines": "线稿 – 中心线",
+  "Skip likely text and small specks": "跳过疑似文字和小斑点",
+  "Reduced resolution": "已降低分辨率",
+  "No geometry. Adjust the threshold or invert the image.": "未找到几何图形。请调整阈值或反转图像。",
+  "Skipped groups": "已跳过的组数",
+  "Scale new objects by a known length": "按已知长度缩放新对象",
+  "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "在预览中选择两个点。可捕捉黄色点。原图保持不变。",
+  "Known length": "已知长度",
+  "Pick distinct points and enter a positive length.": "请选择两个不同的点并输入正长度。",
+  "Insert geometry": "插入几何图形"
 }

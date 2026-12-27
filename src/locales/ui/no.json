@@ -11302,5 +11302,17 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} skyer lagret på laget {v1}. Ctrl+Z fjerner dem.",
   "The clouds are already saved in the drawing.": "Skyene er allerede lagret i tegningen.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» er tegnet i {v1}. Den sammenlignes i riktig størrelse i {v2}, enheten i denne tegningen.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen.",
+  "Tracing mode": "Sporingsmodus",
+  "Outline – logo or silhouette": "Kontur – logo eller silhuett",
+  "Line drawing – centerlines": "Strektegning – midtlinjer",
+  "Skip likely text and small specks": "Hopp over antatt tekst og små flekker",
+  "Reduced resolution": "Redusert oppløsning",
+  "No geometry. Adjust the threshold or invert the image.": "Ingen geometri. Juster terskelen eller inverter bildet.",
+  "Skipped groups": "Utelatte grupper",
+  "Scale new objects by a known length": "Skaler nye objekter etter et kjent mål",
+  "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Velg to punkter i forhåndsvisningen. Gule punkter er festepunkter. Bildet forblir uendret.",
+  "Known length": "Kjent mål",
+  "Pick distinct points and enter a positive length.": "Velg to forskjellige punkter og angi en positiv lengde.",
+  "Insert geometry": "Sett inn geometri"
 }

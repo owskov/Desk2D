@@ -11302,5 +11302,17 @@
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.",
   "The clouds are already saved in the drawing.": "The clouds are already saved in the drawing.",
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.",
-  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing."
+  "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.",
+  "Tracing mode": "Tracing mode",
+  "Outline – logo or silhouette": "Outline – logo or silhouette",
+  "Line drawing – centerlines": "Line drawing – centerlines",
+  "Skip likely text and small specks": "Skip likely text and small specks",
+  "Reduced resolution": "Reduced resolution",
+  "No geometry. Adjust the threshold or invert the image.": "No geometry. Adjust the threshold or invert the image.",
+  "Skipped groups": "Skipped groups",
+  "Scale new objects by a known length": "Scale new objects by a known length",
+  "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Pick two points in the preview. Yellow dots snap. The image stays unchanged.",
+  "Known length": "Known length",
+  "Pick distinct points and enter a positive length.": "Pick distinct points and enter a positive length.",
+  "Insert geometry": "Insert geometry"
 }
