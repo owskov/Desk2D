@@ -289,7 +289,7 @@ export interface HelpFunctionSearchWithPreview extends HelpFunctionSearch {
   previewHits: HelpFunctionHit[];
   /**
    * True when Preview is off and a Preview-only tool should stand at the top
-   * (exact command/alias match, or no Core function matched). When true, `best`
+   * (exact command/alias, stronger everyday phrase, or no Core match). When true, `best`
    * is null so no other tool appears as "Best answer".
    */
   previewPromoted: boolean;
@@ -464,7 +464,7 @@ export function searchHelpFunctions(query: string, fns: readonly HelpFunction[],
 
 /**
  * Search Help functions while also checking Preview-only functions when Preview features are off.
- * If the user searches an exact Preview command name or alias (or when no Core function matches),
+ * If Preview wins by exact command/alias or a stronger everyday phrase, or Core has no match,
  * the Preview tool is promoted to the top and no Core tool is shown as "Best answer".
  */
 export function searchHelpFunctionsWithPreview(
@@ -487,7 +487,9 @@ export function searchHelpFunctionsWithPreview(
   const previewTop = [previewRes.best, ...previewRes.alternatives].filter((h): h is HelpFunctionHit => Boolean(h));
   const previewBeatsCoreExact =
     Boolean(previewRes.best?.exact) && exactRank(previewRes.best?.exact) > exactRank(core.best?.exact);
-  const previewPromoted = Boolean(previewRes.best) && (previewBeatsCoreExact || !core.best);
+  const strongerPhrase = previewRes.best?.everyday && !core.best?.exact &&
+    previewRes.best.score > (core.best?.score ?? 0);
+  const previewPromoted = Boolean(previewRes.best && (previewBeatsCoreExact || strongerPhrase || !core.best));
   if (previewPromoted && previewRes.best) {
     const previewHits = previewTop.slice(0, 3);
     const coreAll = [core.best, ...core.alternatives, ...core.more].filter((h): h is HelpFunctionHit => Boolean(h));

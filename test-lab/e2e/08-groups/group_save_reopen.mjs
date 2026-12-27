@@ -3,6 +3,8 @@
 // question names it, because DWG files from Desk2D do not hold layer states.
 // Only the system Save dialog is simulated: it returns a file in this browser context's private storage (OPFS),
 // which the browser writes and reads for real. The drawing is drawn here (synthetic).
+import { waitForPageCondition } from '../../harness/browser.mjs';
+
 export default {
   id: 'group_save_reopen',
   title: 'Group → save as DXF/DWG → reopen twice keeps the group; a layer state is kept in DXF and named before a DWG save',
@@ -143,7 +145,7 @@ export default {
           assert(!/group/i.test(asked) && !/metadata/i.test(asked), `The DWG question must not mention groups or metadata: "${asked.slice(0, 300)}"`);
           await page.getByTestId('confirm-dialog-secondary').click();
           // The DWG lacks the layer state: it is written as a copy and the tab stays marked unsaved.
-          await page.waitForFunction(async () => {
+          await waitForPageCondition(page, async () => {
             const root = await navigator.storage.getDirectory();
             try { return (await (await root.getFileHandle('with-state.dwg')).getFile()).size > 0; } catch { return false; }
           }, null, { timeout: 10000 });

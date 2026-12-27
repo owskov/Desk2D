@@ -108,7 +108,7 @@ describe('Point 1: TRIM on ellipse and ellipse arc', () => {
     const res = handleCommandPoint(st, { x: 50, y: 0 }, doc, 3);
     expect(res.docPatch).toBeDefined();
     expect(res.pushUndo).toBe(true);
-    expect(res.logs).toEqual(['TRIM: Trimmed object.']);
+    expect(res.logs).toEqual(['TRIM: Opened closed curve.']);
 
     const next = res.docPatch!(doc);
     const trimmed = next.entities.find((e) => e.id === 'el1') as EllipseEntity;

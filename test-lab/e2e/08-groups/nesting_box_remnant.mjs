@@ -156,15 +156,22 @@ export default {
       return m;
     };
 
-    let box1 = [];
+    let restId;
     let firstRun = '';
     let afterFirst = null;
     try {
       await recordStep('Box on a remnant', 'Ribbon › Output › Box Maker › Place, then Output › Nest on Remnant › click the plate', 'All 6 plates on the remnant, names and finished/cut size readable at 1366 × 768', async () => {
         await startBlankViaRibbon(page);
         await cli('ZOOM', 'W', '-100,-1600', '1600,700');
-        box1 = await placeBox(240, 160, 100, { x: 0, y: 0 });
+        await placeBox(240, 160, 100, { x: 0, y: 0 });
         await cli('RECTANG', `${REST.x},${REST.y}`, `${REST.x + REST.w},${REST.y + REST.h}`);
+        const plate = (await getActiveDoc(page)).entities.find((e) => {
+          if (e.type !== 'polyline') return false;
+          const b = boxOf(e);
+          return onRest(b) && Math.abs(b.maxX - b.minX - REST.w) < TOL && Math.abs(b.maxY - b.minY - REST.h) < TOL;
+        });
+        assert(plate, 'the remnant rectangle was created');
+        restId = plate.id;
         await cli('ZOOM', 'E');
         const info = await nestOnRest();
         assert(/900([.,]0+)?\s*×\s*620([.,]0+)?/.test(info) && /\b0 cut-out/i.test(info), `remnant 900 × 620 with 0 cut-outs: ${info}`);
@@ -232,8 +239,12 @@ export default {
         await waitRaf(page);
         const winSel = (await summary()).selectionIds.length;
         await cli('ZOOM', 'E');
-        await clickWorld(REST.x + REST.w / 2, REST.y + REST.h, true);
-        const sel = (await summary()).selectionIds.length;
+        // The first nest puts its sheet label over the middle of the top edge.
+        await clickWorld(REST.x + REST.w, REST.y + REST.h / 2, true);
+        const ids = (await summary()).selectionIds;
+        const sel = ids.length;
+        const picked = (await getActiveDoc(page)).entities.filter((e) => ids.includes(e.id)).map((e) => e.type);
+        assert(ids.includes(restId) && box2.every((e) => ids.includes(e.id)), `expected the original remnant and six new plates, got ${picked}`);
         assert(sel === 7, `the second box and the plate selected, got ${sel} (window ${winSel})`);
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^2D Nesting$/i);

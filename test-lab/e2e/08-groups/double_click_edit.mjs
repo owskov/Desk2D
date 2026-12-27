@@ -29,6 +29,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { waitForPageCondition } from '../../harness/browser.mjs';
 
 /** Synthetic public drawing (no customer data). */
 function makeDxf() {
@@ -510,7 +511,7 @@ export default {
         value: async ({ suggestedName }) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true }),
       }));
       /** Waits until object `id` in the saved Rooms.f2d holds `text` (false if it never does). */
-      const savedFileHolds = (id, text) => page.waitForFunction(async ([eid, t]) => {
+      const savedFileHolds = (id, text) => waitForPageCondition(page, async ([eid, t]) => {
         try {
           const file = await (await (await navigator.storage.getDirectory()).getFileHandle('Rooms.f2d')).getFile();
           const ent = JSON.parse(await file.text()).document.entities.find((e) => e.id === eid);

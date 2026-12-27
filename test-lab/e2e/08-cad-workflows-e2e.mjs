@@ -757,7 +757,12 @@ export async function runCadWorkflowsSuite({
         clicks++;
         await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
         await clickEl('[data-testid="symbol-place-DOOR-SINGLE-90"]');
-        for (const x of [500, 2000, 3500, 5000, 6500]) await clickWorld(x, 75);
+        // A door or window placed on a wall is centred on the click and cuts its opening in the same step; where the
+        // opening would pass the wall's end the wall stays whole and the Command Line says so (plantegning-aabninger,
+        // 2d613aad0, floorPlanPlacement.test.ts). So the first door is clicked where its 980 mm opening fits (x 1000,
+        // not 500: centred there it would pass the wall end at x 0 by about 5 mm).
+        const doorXs = [1000, 2300, 3600, 4900, 6200];
+        for (const x of doorXs) await clickWorld(x, 75);
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed while stamping doors');
         await clickEl('[data-testid="symbol-place-WINDOW-120"]');
         for (const x of [8000, 9500, 11000]) await clickWorld(x, 75);
@@ -785,12 +790,12 @@ export async function runCadWorkflowsSuite({
         assert(JSON.stringify(tags) === JSON.stringify(['F1', 'H1', 'H2', 'S1']), `Auto designators wrong: ${tags}`);
         assert(stampClicks === 18, `Expected 18 clicks for 12 symbols of 5 types, got ${stampClicks}`);
 
-        // --- Wall openings: Home -> Floor Plan -> Wall Opening, then one click per door (wall found automatically) ---
+        // --- Wall openings: already cut on placement. Home -> Floor Plan -> Wall Opening on each door must not cut again ---
         clicks = 0;
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Wall Opening$/i);
         clicks++;
-        for (const x of [500, 2000, 3500, 5000, 6500]) await clickWorld(x + 450, 95); // on the door leaf
+        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf (the door is centred on x)
         const openingClicks = clicks;
         await page.mouse.move(5, 5);
         await page.keyboard.press('Escape');
@@ -861,7 +866,7 @@ export async function runCadWorkflowsSuite({
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in multi-symbol workflow');
         resultDetails = { stampClicks, openingClicks, wireClicks, symbols: ins.length, wires: nets.length };
-        return `12 symbols in ${stampClicks} clicks (1 palette session); 5 openings in ${openingClicks} clicks; 2 wires in ${wireClicks} clicks; designators F1/H1/H2/S1`;
+        return `12 symbols in ${stampClicks} clicks (1 palette session), 8 openings cut on placement; Wall Opening on 5 doors (${openingClicks} clicks) cut nothing twice; 2 wires in ${wireClicks} clicks; designators F1/H1/H2/S1`;
       });
       await context.close();
       return resultDetails;
@@ -1217,6 +1222,7 @@ export async function runCadWorkflowsSuite({
         await submitCli(page, '-50,40');
         await submitCli(page, '');
         await submitCli(page, 'LAYLCK');
+        await submitCli(page, '-50,20');
         await page.locator('.layer-dropdown').selectOption('0');
         await waitRaf(page);
 

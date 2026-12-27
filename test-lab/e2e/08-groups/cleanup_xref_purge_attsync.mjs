@@ -296,6 +296,9 @@ export default {
         await click(40, 0);
         await submitCli(page, 'LAYDEL');
         await waitRaf(page);
+        assert((await getActiveDoc(page)).layers.some((l) => l.name === 'Walls'), 'LAYDEL must wait for confirmation');
+        await submitCli(page, 'D');
+        await waitRaf(page);
         let doc = await getActiveDoc(page);
         const xr = doc.entities.find((e) => e.type === 'xref');
         assert(!doc.layers.some((l) => l.name === 'Walls'), 'Host Walls layer must be deleted');

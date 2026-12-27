@@ -98,6 +98,7 @@ import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileS
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
+import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
@@ -1609,6 +1610,7 @@ interface RawEntityBlock {
 interface ParseEntityCtx {
   dimStyles?: Map<string, DimStyle>;
   defaultDimStyle?: Partial<DimStyle>;
+  styleHandles?: Map<string, string>;
   budget?: DxfExpansionBudget;
   /** What reading replaced (linetypes, hatch patterns, solid fills), for the note on opening. */
   replaced?: OpenReplacements;
@@ -1693,8 +1695,9 @@ function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
 /** Array data (dwg-moenster-advarsel-01) on model-space objects, restored once the whole file is read. */
 const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
-function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+function noteModelXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   const x = desk2dXdata(pairs);
+  if (x) noteProductionData(ent, [x.tag, ...x.strings]);
   if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
   const tag = parseArrayXdata([x.tag, ...x.strings]);
   if (tag) dxfArrayTags.set(ent, tag);
@@ -2150,12 +2153,14 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (cur) pts.push(cur);
       if (pts.length < 2) return null;
       const th = num(40, 0);
+      const leaderStyle = decodeDxfSymbolName(str(7, '').trim()) || undefined;
       return {
         ...base,
         type: 'leader',
         points: pts,
         text: '',
         textHeight: th > 1e-4 ? th : 10,
+        ...(leaderStyle ? { styleName: leaderStyle } : {}),
       };
     }
 
@@ -2774,6 +2779,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       let textContent = '';
       let textHeight = 10;
       let arrowSize: number | undefined;
+      let styleName: string | undefined;
       for (const p of pairs) {
         const vUpper = p.value.trim().toUpperCase();
         if (p.code === 300 && vUpper === 'CONTEXT_DATA{') {
@@ -2839,11 +2845,19 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           else if (p.code === 41) {
             const v = parseFloat(p.value);
             if (Number.isFinite(v) && v > 0) textHeight = v;
+          } else if (p.code === 340 && !styleName) {
+            const h = p.value.trim().toUpperCase();
+            const byH = h ? ctx?.styleHandles?.get(h) : undefined;
+            if (byH) styleName = byH;
+          } else if (p.code === 7 && !styleName) {
+            styleName = decodeDxfSymbolName(p.value.trim()) || undefined;
           }
         } else {
           if (p.code === 42) {
             const v = parseFloat(p.value);
             if (Number.isFinite(v) && v > 0) arrowSize = v;
+          } else if (p.code === 7 && !styleName) {
+            styleName = decodeDxfSymbolName(p.value.trim()) || undefined;
           }
         }
       }
@@ -2879,6 +2893,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         text: cleanAutoCadMText(textContent),
         textHeight,
         ...(arrowSize !== undefined ? { arrowSize } : {}),
+        ...(styleName ? { styleName } : {}),
       };
     }
 
@@ -3144,7 +3159,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       if (measurement) opts.blockMeasurements.set(ent, Number(measurement.value));
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
-    if (!isPaper) noteArrayXdata(ent, body);
+    if (!isPaper) noteModelXdata(ent, body);
     if (!isPaper && acceptsPaperHeight(ent)) {
       const i = body.findIndex(p => p.code === 1001 && p.value.trim().toUpperCase() === PAPER_HEIGHT_APP);
       if (i >= 0 && body[i+1]?.code === 1000) readPaperHeight(ent, body[i+1].value.trim());
@@ -3592,6 +3607,7 @@ function* parseDxfCore(
   const layerHandleToName = new Map<string, string>();
   const dimStylesMap = new Map<string, DimStyle>();
   const textStylesMap = new Map<string, TextStyle>();
+  const styleHandleToName = new Map<string, string>();
   for (const ts of doc.textStyles ?? []) {
     if (ts.name) textStylesMap.set(ts.name.toUpperCase(), { ...ts });
   }
@@ -4174,6 +4190,7 @@ function* parseDxfCore(
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
             k++;
+            let sHandle = '';
             let sName = '';
             let sHeight = 0;
             let sWf = 1;
@@ -4185,7 +4202,8 @@ function* parseDxfCore(
             let inAcadXdata = false;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
-              if (p.code === 2) sName = decodeDxfSymbolName(p.value.trim());
+              if (p.code === 5) sHandle = p.value.trim().toUpperCase();
+              else if (p.code === 2) sName = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 40) sHeight = parseFloat(p.value) || 0;
               else if (p.code === 41) {
                 const v = parseFloat(p.value);
@@ -4199,6 +4217,7 @@ function* parseDxfCore(
             }
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
             if (sName && (sFlags & 1) === 0) {
+              if (sHandle) styleHandleToName.set(sHandle, sName);
               const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
               const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
               putTableRecord(textStylesMap, {
@@ -4279,6 +4298,7 @@ function* parseDxfCore(
         const entityCtx: ParseEntityCtx = {
           dimStyles: dimStylesMap,
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
+          styleHandles: styleHandleToName,
           budget: docBudget,
           tableStyleRefs,
         };
@@ -4879,8 +4899,10 @@ function* parseDxfCore(
   const caseNames = resolveTableNameCase(doc);
   if (caseNames.changes.length) replaced.names = [...caseNames.changes];
   // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
+  const opened = withLayerTableSpelling(caseNames.doc);
+  restoreProductionData(opened);
   return {
-    doc: withLayerTableSpelling(caseNames.doc),
+    doc: opened,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

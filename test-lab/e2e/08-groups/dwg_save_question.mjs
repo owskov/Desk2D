@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { paperPoint } from './mview_position.mjs';
+import { waitForPageCondition } from '../../harness/browser.mjs';
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const FOREIGN = /Some DWG-specific data is not included, such as named views and styles\./;
@@ -368,7 +369,7 @@ export default {
           await h.ctrlS();
           await h.question.waitFor({ timeout: 6000 });
           await page.getByTestId('confirm-dialog-secondary').click();
-          await page.waitForFunction(async ([n, s]) => {
+          await waitForPageCondition(page, async ([n, s]) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle(n)).getFile()).size !== s;
           }, [name, size], { timeout: 8000 });
@@ -381,7 +382,7 @@ export default {
           // The question is not asked again, and the next Ctrl+S updates the same file again.
           await h.drawLinearDimension(-60);
           await h.ctrlS();
-          await page.waitForFunction(async ([n, s]) => {
+          await waitForPageCondition(page, async ([n, s]) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle(n)).getFile()).size !== s;
           }, [name, lossy], { timeout: 8000 });
@@ -430,7 +431,7 @@ export default {
           seen = await h.noticeCount();
           await h.addDimensionToOpened(-60);
           await h.ctrlS();
-          await page.waitForFunction(async (s) => {
+          await waitForPageCondition(page, async (s) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle('Bracket-new.dwg')).getFile()).size !== s;
           }, first, { timeout: 8000 });

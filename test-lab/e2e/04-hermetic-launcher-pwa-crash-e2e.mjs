@@ -21,6 +21,7 @@ import {
   waitForAutosaveRevision,
   waitForDesk2dReady,
   waitForPaintRevision,
+  waitForPageCondition,
 } from '../harness/browser.mjs';
 import { createIsolatedTempDir } from '../harness/mcpClient.mjs';
 import { LabSuiteRunner, LAB_ROOT, REPO_ROOT, assert } from '../harness/runner.mjs';
@@ -232,7 +233,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       await waitForDesk2dReady(page, { requireTestHooks: false });
 
       // Wait for BOTH serviceWorker.ready AND active controller BEFORE touching DWG!
-      await page.waitForFunction(
+      await waitForPageCondition(page,
         async () => {
           const reg = await navigator.serviceWorker.ready;
           return Boolean(reg.active && navigator.serviceWorker.controller);
@@ -282,7 +283,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       await attachDesk2dPageGuards(pageSub);
       await pageSub.goto(srvSub.baseUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(pageSub, { requireTestHooks: false });
-      await pageSub.waitForFunction(
+      await waitForPageCondition(pageSub,
         async () => {
           const reg = await navigator.serviceWorker.ready;
           return Boolean(reg.active && navigator.serviceWorker.controller);

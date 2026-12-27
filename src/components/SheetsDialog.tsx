@@ -1,15 +1,16 @@
+import { SheetViewContext, ViewScale } from './SheetViewport';
 import { editedView } from '@core/paperHeight';
 import { usePanelState } from './panelUndo';
 import { SheetActions } from './SheetActions';
-import { copySheet, moveSheet } from '@core/sheetOrder';
+import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
   trBi,
   trFmt,
   tUi,
-  type CadDocument,
   createId,
+  type CadDocument,
   type LayoutConfig,
   PAPER_SIZES_MM,
   type PaperSizeName,
@@ -33,16 +34,16 @@ import {
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
-  nextSheetName,
+  newPaperSheet,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
   viewportFrameCornersInModel,
   viewportsOffPaper,
-  VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
 import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { refreshDocumentFields } from '@scripting/index';
+import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
@@ -237,7 +238,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [nameTakenFor, setNameTakenFor] = useState<'rename' | 'add' | null>(null);
   const reservedNames = [tUi('status.model', uiLang)];
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const sheetView = React.useContext(SheetViewContext);
   const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
+
+  const [chosen, setChosen] = useState(layerPanelId ?? sheetView?.vp?.id);
+  const selectedView = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (section === 'sheets') selectedView.current?.scrollIntoView({ block: 'nearest' });
+  }, [section, selId]);
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
@@ -337,22 +345,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       return;
     }
     setNameTakenFor(null);
-    const name = typed || nextSheetName(doc.layouts, t('Sheet', 'Ark'), newSize, reservedNames);
-    const nl: LayoutConfig = {
-      id: createId('layout'),
-      name,
-      autoName: !typed,
-      paperSize: newSize,
-      orientation: newOrientation,
-      scale: 0,
-      monochrome: false,
-      showTitleBlock: true,
-      title: '',
-      author: '',
-      drawingNumber: '',
-      revision: '',
-    };
-    onCommitDoc((d) => refreshDocumentFields({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
+    const nl = newPaperSheet(doc, uiLang, { name: typed, paperSize: newSize, orientation: newOrientation });
+    onCommitDoc(d => addPaperSheet(d, nl), true);
     setSelId(nl.id);
     setNewName('');
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
@@ -525,7 +519,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const windowCount = (n: number) => n === 1 ? '1 visningsvindue' : `${n} visningsvinduer`;
   const vpCount = (l: LayoutConfig) => l.viewports?.length ?? 0;
-  const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : `1:${sc}`);
+  const scaleText = (sc: number) => formatDrawingScale(sc, t('Fit (auto)', 'Tilpas (auto)'));
 
   return (
     <>
@@ -536,13 +530,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         </h3>
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
+      <div className="mini-row" role="tablist" style={{ flex: 'none', margin: '10px 14px 0', flexWrap: 'wrap' }}>
+        {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
+        {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
+        {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
+      </div>
       <div className="modal-body">
-        <div className="mini-row" role="tablist" style={{ marginBottom: 10 }}>
-          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
-          {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
-          {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
-        </div>
-
         {section !== 'publish' && (
           <div className="sheets-overview-grid" data-testid="sheets-overview-grid" aria-label={t('Sheets', 'Ark')}>
             {doc.layouts.map((l) => {
@@ -627,7 +620,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">1:{l.scale}</span>}
+                      {l.scale > 0 && <span className="sheet-meta-pill">{formatDrawingScale(l.scale)}</span>}
                     </div>
                   </div>
                 </button>
@@ -738,27 +731,20 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   </p>
                 ) : (
                   (activeLayout.viewports ?? []).map((vp, idx) => {
-                    const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
-                      ? VIEWPORT_SCALE_PRESETS
-                      : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
                     const detailsOpen = Boolean(openDetails[vp.id]);
+                    const choose = () => {
+                      setChosen(vp.id);
+                      if (sheetView?.layout.id === activeLayout.id) sheetView.pick(vp.id);
+                    };
                     return (
-                      <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
+                      <div key={vp.id} ref={chosen === vp.id ? selectedView : null}
+                        data-view-selected={chosen === vp.id || undefined} onFocus={choose} onClick={choose}
+                        style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong>{t('Viewport', 'Visningsvindue')} {idx + 1}</strong>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
-                            <select
-                              aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
-                              value={vp.scale}
-                              disabled={vp.locked}
-                              onChange={(e) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, scale: Number(e.target.value) }))}
-                              title={vp.locked
-                                ? t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')
-                                : t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
-                            >
-                              {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
-                            </select>
+                            <ViewScale doc={doc} vp={vp} index={idx} change={next => updateViewport(vp.id, () => next)} />
                           </label>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')}>
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
@@ -925,7 +911,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har visningsvinduer')}>
               {t('Scale when the whole model is shown', 'Målestok, når hele modellen vises')}
               <select value={activeLayout.scale} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, scale: Number(e.target.value) }))}>
-                {(VIEWPORT_SCALE_PRESETS.includes(activeLayout.scale) ? VIEWPORT_SCALE_PRESETS : [...VIEWPORT_SCALE_PRESETS, activeLayout.scale]).map((sc) => (
+                {drawingScaleOptions(activeLayout.scale).map((sc) => (
                   <option key={sc} value={sc}>{scaleText(sc)}</option>
                 ))}
               </select>

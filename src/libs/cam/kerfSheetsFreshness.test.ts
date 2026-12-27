@@ -28,6 +28,7 @@ import {
   planKerfToolpaths,
 } from './camOps';
 import { KERF_MATCH_TOL_MM, kerfMatchTolerance, kerfWidthMatches } from './kerfValidation';
+import { productionDataDropped } from './productionExchange';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D } from './nestingEngine';
 import { sheetLocalCutDoc, sheetTranslation, splitCutByNestSheet } from './nestSheetCut';
@@ -374,7 +375,7 @@ describe('Sheets-only kerf path freshness and shared validation tolerance', () =
     expect(getKerfPaths(scaled2x).get('c1')?.fresh).toBe(false);
   });
 
-  it('3a) MOVE, COPY and ROTATE of a compensated sheet (ring, arced frame, spline, holes) keep valid paths and exact NC offsets', () => {
+  it('3a) MOVE, COPY and ROTATE of a compensated sheet (ring, arced frame, spline, holes) keep valid paths and exact NC offsets', async () => {
     const src = makeMixedSheetDoc();
     const srcIds = src.entities.map((e) => e.id);
     const nested = nestParts2D(src, srcIds, {
@@ -402,6 +403,26 @@ describe('Sheets-only kerf path freshness and shared validation tolerance', () =
     const sheetDist = measureNcOffsetDistances(sheetNc[0].gcode, sheetNc[0].localSrc);
     expect(sheetDist.minDist).toBeGreaterThanOrEqual(1.48);
     expect(sheetDist.maxDist).toBeLessThanOrEqual(1.52);
+
+    // A package can write all three formats from the same document. No duplicate cut curves.
+    const sheets = nestSheetsOnlyDoc(full);
+    const dxf = writeDxf(sheets);
+    for (const back of [parseDxf(dxf), (await parseDwg(writeDwgR2000(sheets))).doc]) {
+      expect(back.entities.filter(e => !e.camKerf)).toHaveLength(5);
+      expect(back.entities.filter(e => e.camKerf)).toHaveLength(5);
+      expect([...getKerfPaths(back).values()].filter(k => k.fresh)).toHaveLength(5);
+      expect(exportSheetsNc(back, 3)[0].gcode).toBe(sheetNc[0].gcode);
+    }
+    for (const back of [parseDxf(writeDxf(full)), (await parseDwg(writeDwgR2000(full))).doc]) {
+      expect(productionDataDropped(back)).toBe(false);
+      expect([...getKerfPaths(back).values()].filter(k => k.fresh)).toHaveLength(5);
+      expect(exportSheetsNc(back, 3)[0].gcode).toBe(sheetNc[0].gcode);
+    }
+    const edited = dxf.replace(/(\nAcDbSpline\r?\n[\s\S]*?\n11\r?\n)([-.\d]+)/, (_, prefix, x) => prefix + (Number(x) + 0.01));
+    expect(edited).not.toBe(dxf);
+    const changed = parseDxf(edited);
+    expect(productionDataDropped(changed)).toBe(true);
+    expect(getKerfPaths(changed).size).toBe(0);
 
     // MOVE entire sheet (parts + frame + kerf paths) by (123.456, -78.912)
     const sheetAllIds = new Set(full.entities.filter((e) => e.nestCopy || e.camKerf).map((e) => e.id));

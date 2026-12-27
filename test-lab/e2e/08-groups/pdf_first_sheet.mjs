@@ -87,8 +87,18 @@ export default {
       await ctx.recordStep('The user’s own choice is kept', 'Plot PDF › A3, 1:2 › Download › Plot PDF again', 'Mouse', async () => {
         await openPlot();
         await paper().selectOption('A3');
+        // The enlarged part is 2000 mm wide. Neither 1:1 nor 1:2 fits on A3.
+        const consent = page.getByTestId('plot-crop-consent');
+        const button = page.getByRole('button', { name: /Download Vector PDF/ });
+        await scaleBox().fill('1:1');
+        await waitRaf(page);
+        assert.ok(await button.isDisabled(), 'A cropped PDF was offered without consent');
+        await consent.check();
+        assert.ok(await button.isEnabled(), 'Accepting the crop did not enable the download');
         await scaleBox().fill('1:2');
         await waitRaf(page);
+        assert.ok(!await consent.isChecked() && await button.isDisabled(), 'Changing scale reused consent for a different crop');
+        await consent.check();
         const pdf = await download();
         const [w] = mediaMm(pdf.text);
         assert.ok(Math.abs(w - 420) < 0.1, `${pdf.name}: the chosen A3 was not used (${w.toFixed(1)} mm wide)`);
@@ -98,6 +108,7 @@ export default {
         await openPlot();
         assert.equal(await paper().inputValue(), 'A3', 'Reopening the PDF dialog replaced the chosen A3');
         assert.equal(await scaleOf(), 2, 'Reopening the PDF dialog replaced the chosen 1:2');
+        assert.ok(!await consent.isChecked() && await button.isDisabled(), 'Reopening Plot reused the previous crop approval');
         await page.keyboard.press('Escape');
         return 'A3 and 1:2 kept on the next opening';
       });

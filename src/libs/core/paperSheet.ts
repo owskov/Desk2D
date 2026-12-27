@@ -2,9 +2,10 @@
  * Paper Space sheet helpers shared by the canvas (MVIEW mouse placement), the Layouts dialog
  * and the sheet/publish exporters. Pure functions only (no DOM, no React).
  */
+import { drawingScaleOptions, formatDrawingScale } from './drawingScale';
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
-import type { Point2D } from '@geom/index';
+import { pointInPolygon, type Point2D } from '@geom/index';
 import {
   type CadDocument,
   type LayoutConfig,
@@ -37,7 +38,8 @@ export const PAPER_SHEET_SIDE_PAD = 36;
 export const PAPER_SHEET_BOTTOM_PAD = 24;
 /** Default sheet margin (mm) used by the paper renderer & PDF title block. */
 export const PAPER_SHEET_MARGIN_MM = 10;
-export const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+/** Fit (0) and the shared drawing scales, for the sheet and viewport pickers. */
+export const VIEWPORT_SCALE_PRESETS: readonly number[] = drawingScaleOptions();
 const TITLE_HEIGHT_MM = 22;
 
 /** Warn about intersections without changing the two corners the user picked. */
@@ -344,6 +346,16 @@ export function normalizePaperRect(
   const height = Math.round((y2 - y1) * 10) / 10;
   if (width < 5 || height < 5) return null;
   return { x: Math.round(x1 * 10) / 10, y: Math.round(y1 * 10) / 10, width, height };
+}
+
+export function viewportContains(v: PaperViewport, p: Point2D, slack = 0) {
+  if (v.clipPolygon && v.clipPolygon.length >= 3) return pointInPolygon(p, v.clipPolygon);
+  return p.x >= v.x - slack && p.y >= v.y - slack && p.x <= v.x + v.width + slack && p.y <= v.y + v.height + slack;
+}
+
+export function viewAt(views: readonly PaperViewport[], point: Point2D) {
+  for (let i = views.length - 1; i >= 0; i--) if (viewportContains(views[i], point)) return views[i];
+  return null;
 }
 
 /** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
@@ -686,6 +698,19 @@ export function nextSheetName(
   }
 }
 
+export function newPaperSheet(doc: CadDocument, lang: AppLanguage, options: {
+  paperSize?: LayoutConfig['paperSize']; orientation?: LayoutConfig['orientation']; name?: string; withViewport?: boolean;
+} = {}): LayoutConfig {
+  const paperSize = options.paperSize ?? (doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3');
+  const name = options.name || nextSheetName(doc.layouts, trUi('Sheet', lang), paperSize);
+  const sheet: LayoutConfig = {
+    id: createId('layout'), name, autoName: !options.name, paperSize, orientation: options.orientation ?? 'landscape',
+    scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '',
+  };
+  if (options.withViewport) sheet.viewports = [createViewportFromRect(paperDrawingArea(sheet), doc, 0)];
+  return sheet;
+}
+
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
 const DEFAULT_LAYOUT_NAME_RE = /^layout\s*\d+(\s*\([^)]*\))?$/i;
 
@@ -799,7 +824,7 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
 export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'): string {
   const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
   if (layout.viewports?.some((viewport) => viewport.scale !== first)) return titleBlockLabels(lang).asShown;
-  return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
+  return formatDrawingScale(first, titleBlockLabels(lang).fit);
 }
 
 /** Human-readable list of viewport scales for the PDF dialog when a sheet uses viewports (never shows "0"). */
@@ -810,7 +835,7 @@ export function viewportScalesSummary(layout: Pick<LayoutConfig, 'viewports'>, l
   const seen = new Set<string>();
   const labels: string[] = [];
   for (const vp of vps) {
-    const label = vp.scale > 0 ? `1:${Number(vp.scale.toFixed(2))}` : fit;
+    const label = formatDrawingScale(vp.scale, fit);
     if (!seen.has(label)) {
       seen.add(label);
       labels.push(label);

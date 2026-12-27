@@ -54,6 +54,7 @@ import {
   NEST_PART_ROTATION_OPTIONS,
   NEST_ROTATION_PRESETS,
   grainRotationsDeg,
+  nestDrawingScope,
   nestPartGrainDeg,
   nestPartKerf,
   nestPartThickness,
@@ -114,8 +115,8 @@ import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, withoutReplacedNests, type PriorNest } from '../libs/cam/nestReplace';
-import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
-import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
+import { isKerfToolpath, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
+import { camAddedHolesText, camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
 import { earlierNestParts, isEarlierNestSheetFile, keptNestPartCount } from '../libs/cam/nestEarlierSheets';
 
 export interface NestingOpenTabOption {
@@ -572,15 +573,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [excludeNonCutting, setExcludeNonCutting] = usePanelState(true);
 
   const includeBaseDoc = effectiveScope !== 'files-only';
-  const baseEntityIds = useMemo(() => {
-    if (!includeBaseDoc) return [];
-    if (effectiveScope === 'selection' && selectedPartIds.length > 0) {
-      return remnantEntityIds ? nestSourceIds(doc, selectedPartIds, remnantEntityIds) : selectedPartIds;
-    }
-    return doc.entities
-      .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
-      .map((e) => e.id);
-  }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
   // Nests of the same parts already in the drawing (User Test r2 bug 5): an untouched one is replaced by Apply, one
   // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
@@ -634,7 +626,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // A title block or drawing frame is never a part without a word: a sure one is left out (it can be nested with one
   // click), an unsure one stays with a warning. Leaving a frame out can free the parts it held, so look again.
-  const { composite, suspects } = useMemo(() => {
+  const { composite, suspects, skippedHoles, addedHoles } = useMemo(() => {
     const opts = {
       groupHoles,
       attachMarkings: true,
@@ -645,7 +637,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       layerChoices,
       undecidedLayers: 'mark' as const,
     };
-    let ids = baseEntityIds;
+    const selection = effectiveScope === 'selection' ? selectedPartIds : null;
+    const source = includeBaseDoc ? nestDrawingScope(doc, selection, remnantEntityIds, opts) : null;
+    let ids = source?.ids ?? [];
     let comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     const found: NestNonPartSuspect[] = [];
     const seen = new Set<string>();
@@ -662,8 +656,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       ids = ids.filter((id) => !drop.has(id));
       comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     }
-    return { composite: comp, suspects: found };
-  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+    let addedHoles = 0;
+    if (selection && source) {
+      for (const part of comp.parts) {
+        if (comp.partMetaById.get(part.id)?.sourceKind !== 'drawing') continue;
+        for (const hole of part.holes) {
+          if (!hole.sourceEntityIds.some(id => source.picked.has(id))) addedHoles++;
+        }
+      }
+    }
+    return { composite: comp, suspects: found, skippedHoles: source?.skippedHoles, addedHoles };
+  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
@@ -2016,6 +2019,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return map;
   }, [composite.parts, previewSnapshot?.extractedParts]);
 
+  const hoveredSize = hoveredPlacement && (extractedPartById.get(hoveredPlacement.partId)?.cutSize ?? hoveredPlacement);
   const placementsBySheet = useMemo(() => {
     const map = new Map<number, NestedPartPlacement[]>();
     if (!previewResult) return map;
@@ -3818,6 +3822,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               );
             })()}
+            {(addedHoles > 0 || skippedHoles) && (
+              <div className="nest-parts-changed-banner" data-testid="nest-selection-info" role="status">
+                <span>
+                  {addedHoles > 0 && camAddedHolesText(addedHoles, lang)}
+                  {skippedHoles && __tr('Holes selected without their part are left out. Select the outer outline or use Whole Drawing.')}
+                </span>
+              </div>
+            )}
             {displayDoubtfulLayers.length > 0 && (
               <NestLayerQuestions
                 layers={displayDoubtfulLayers}
@@ -4252,6 +4264,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           (partQty[part.id] === undefined || partQty[part.id] === part.suggestedQty) &&
                           qtyDrafts[part.id] === undefined,
                         );
+                        const size = part.cutSize ?? part;
+                        const kerf = nestPartKerf(part);
                         const qtyDisplay =
                           qtyDrafts[part.id] !== undefined ? qtyDrafts[part.id] : enabled ? String(qty) : '0';
                         const partMaterialName = hasMultipleMaterials ? materialDetection.materialByPartId.get(part.id) : undefined;
@@ -4363,18 +4377,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       {rowLabel.file}
                                     </div>
                                   )}
-                                  <div className={`nest-part-sub${nestPartKerf(part) !== undefined ? ' nest-part-sub-wrap' : ''}`}>
-                                    {nestPartKerf(part) !== undefined ? (
+                                  <div className={`nest-part-sub${kerf !== undefined ? ' nest-part-sub-wrap' : ''}`}>
+                                    {kerf !== undefined ? (
                                       <span className="nest-part-dims nest-part-finished-cut" data-testid="nest-part-finished-cut">
                                         {/* Finished size and cut size each on their own line; in a narrow column they wrap
                                             between words and never run under the tags below them. */}
-                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)
+                                        {formatFinishedAndCutSize(size.width, size.height, kerf, doc.settings.units, lang)
                                           .split(' · ')
                                           .map((line, i) => <span key={i} className="nest-part-size-line">{line}</span>)}
                                       </span>
                                     ) : (
                                     <span className="nest-part-dims">
-                                      {fmtUi(part.width, dimPrec)}×{fmtUi(part.height, dimPrec)} {doc.settings.units}
+                                      {fmtUi(size.width, dimPrec)}×{fmtUi(size.height, dimPrec)} {doc.settings.units}
                                     </span>
                                     )}
                                     {nestPartThickness(part) !== undefined && (
@@ -5114,11 +5128,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               )}
 
-              {hoveredPlacement && (
+              {hoveredPlacement && hoveredSize && (
                 <div className="nest-hover-hud">
                   <strong>{partCustomNames[hoveredPlacement.partId]?.trim() || showPartLabel(hoveredPlacement.partLabel)}</strong>
                   <span>
-                    {fmtUi(hoveredPlacement.width, dimPrec)} × {fmtUi(hoveredPlacement.height, dimPrec)} {doc.settings.units}
+                    {fmtUi(hoveredSize.width, dimPrec)} × {fmtUi(hoveredSize.height, dimPrec)} {doc.settings.units}
                   </span>
                   <span>{__tr("Rot:")} {hoveredPlacement.rotationDeg}°</span>
                   <span>
