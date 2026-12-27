@@ -3626,6 +3626,7 @@
   "ent.": "ent.",
   "Enter a command, e.g. CIRCLE.": "Inserisci un comando, es. CIRCLE.",
   "Enter a cut depth greater than 0.": "Inserisci una profondità di taglio maggiore di 0.",
+  "Enter a length greater than zero. The value is unchanged.": "Inserisci una lunghezza maggiore di zero. Il valore resta invariato.",
   "Enter a height greater than zero.": "Inserisci un'altezza maggiore di zero.",
   "Enter a kerf width greater than 0.": "Inserisci una larghezza taglio maggiore di 0.",
   "Enter a non-negative tolerance for each row.": "Inserisci una tolleranza non negativa per ogni riga.",

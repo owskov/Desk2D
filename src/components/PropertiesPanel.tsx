@@ -1,3 +1,5 @@
+import { currentInputUnits, isImperialUnits } from '@core/coords';
+import { formatNumberForInput } from './numberInputModel';
 import { chooseLinearFormat, fractional } from '@core/dimensionUnits';
 import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
 import { SheetViewContext, ViewControls } from './SheetViewport';
@@ -107,7 +109,7 @@ const DraftNumberInput: React.FC<{
     drawingLength={drawingLength}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
-    value={value === null ? null : Number(value.toFixed(4))}
+    value={value === null || (drawingLength && isImperialUnits(currentInputUnits())) ? value : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
       if (v === null) onEmpty?.();
@@ -205,7 +207,7 @@ interface PropertiesPanelProps {
   selectedIds: Set<string>;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   uiLang?: AppLanguage;
-  onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  onUpdateEntities: (updater: (e: CadEntity) => CadEntity, undoLabel?: string) => void;
   /**
    * Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too, and by
    * shared size fields that also update a size rule). `onOutcome` reports whether the change was kept.
@@ -342,7 +344,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
   };
 
-  const updateSingle = (fn: (copy: CadEntity) => void) => {
+  const updateSingle = (fn: (copy: CadEntity) => void, undoLabel?: string) => {
     if (!single || singleLocked) return;
     // Probe mutation first so rejected/no-op values (e.g. Radius <= 0) NEVER push phantom undo entries or dirty the doc!
     const probe = cloneEntity(single);
@@ -353,7 +355,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       const c = cloneEntity(e);
       fn(c);
       return c;
-    });
+    }, undoLabel);
   };
 
   /** Insert X, Y, rotation and scale: imported attribute text keeps its place on the block (#176). */
@@ -570,6 +572,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
   const linearOnly = sharedFrom.every(e => e.type === 'dimension' && e.dimType !== 'angular');
   const fractionOnly = linearOnly && sharedFrom.every(e => e.type === 'dimension' && fractional(resolveDimStyle(e, doc).unitFormat));
+  const showFormatFirst = inInches && single?.type === 'dimension' && linearOnly;
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
@@ -695,7 +698,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
         </div>
         {invalidLength === label && (
           <p ref={invalidLengthRef} role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
-            {trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
+            {label === 'Length' ? tr('Enter a length greater than zero. The value is unchanged.')
+              : trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
             {inInches && <span style={{ display: 'block' }}>16′ · 1′-4 5/16″ · 5/16″</span>}
           </p>
         )}
@@ -775,7 +779,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             <div className="prop-kv"><span>{tr("Constraints")}</span><strong>{doc.constraints?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Parameters")}</span><strong>{doc.parameters?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Units")}</span><strong>{doc.settings.units}</strong></div>
-            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{doc.settings.gridSpacing}</strong></div>
+            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{inInches ? formatNumberForInput(doc.settings.gridSpacing, 8) : doc.settings.gridSpacing}</strong></div>
 
             <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
               <div className="prop-section-title">
@@ -963,6 +967,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
                 🔒 {allLocked ? (selected.length > 1 ? tr('The selected objects are on locked layers (read-only).') : tr('Selected object is on a locked layer (read-only).')) : tr('Some selected objects are on locked layers and will be skipped.')}
+              </div>
+            )}
+            {showFormatFirst && (
+              <div className="prop-section">
+                <div className="prop-section-title">{tr('Dimension format')}</div>
+                <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                {dimensionFields()}
               </div>
             )}
             <div className="prop-section">
@@ -1387,7 +1398,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         if (!lineEndAtLength(single, value)) { setInvalidLength('Length'); return; }
                         updateSingle(c => {
                           if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
-                        });
+                        }, `${tr('Length')} ${formatNumberForInput(metrics.length!)} → ${formatNumberForInput(value)} ${doc.settings.units}`);
                       }, 0.125)}
                     {lineInches > 0 && <div className="prop-hint" style={{ textAlign: 'right' }}>
                       {Math.abs(lineInches * 64 - Math.round(lineInches * 64)) > 1e-8 && '≈ '}
@@ -1488,7 +1499,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
-                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                    {!showFormatFirst && <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>}
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField
@@ -1507,7 +1518,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (updated.dimScale === undefined) delete c.dimScale;
                       else c.dimScale = updated.dimScale;
                     }), 0.1)}
-                    {dimensionFields()}
+                    {!showFormatFirst && dimensionFields()}
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">
                         <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
@@ -2098,7 +2109,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {metrics && Object.keys(metrics).length > 0 && (
               <div className="prop-section">
                 <div className="prop-section-title">{tr("Measurements (")}{doc.settings.units})</div>
-                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
+                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{lineInches && Number(metrics.length.toFixed(prec)) !== metrics.length
+                  ? formatNumberForInput(metrics.length) : metrics.length.toFixed(prec)}</strong></div>}
                 {metrics.perimeter !== undefined && <div className="prop-kv"><span>{tr("Perimeter")}</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
                 {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
                 {metrics.angleDeg !== undefined && <div className="prop-kv"><span>{tr("Angle")}</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}

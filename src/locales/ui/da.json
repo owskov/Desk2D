@@ -3013,6 +3013,7 @@
   "ent.": "obj.",
   "Enter a command, e.g. CIRCLE.": "Skriv et kommandonavn, fx CIRCLE.",
   "Enter a cut depth greater than 0.": "Indtast en skæredybde større end 0.",
+  "Enter a length greater than zero. The value is unchanged.": "Angiv en længde større end nul. Værdien er uændret.",
   "Enter a height greater than zero.": "Angiv en højde større end nul.",
   "Enter a kerf width greater than 0.": "Indtast en snitbredde større end 0.",
   "Enter a non-negative tolerance for each row.": "Angiv en tolerance på nul eller derover i hver række.",

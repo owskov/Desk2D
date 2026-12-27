@@ -3500,6 +3500,19 @@ export function computeDimensionTextPos(g: ComputedDimension, textHeight: number
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
 }
 
+/** Model-screen reading aid for long spans. The picker and the canvas must agree
+ * on where this larger label appears, without changing snap or plot geometry. */
+export function enlargedSpanLabel(
+  dim: DimensionEntity, g: ComputedDimension, ds: DimStyle, doc: CadDocument, height: number, zoom: number,
+): boolean {
+  return height * zoom < 10 && (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+    (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
+    !dim.inspection && !dim.userTextPos && !dim.paperHeightMm &&
+    !ds.multilineWrapWidth && !g.label.includes('\n') &&
+    Math.hypot(g.dimLineEnd.x - g.dimLineStart.x, g.dimLineEnd.y - g.dimLineStart.y) * zoom >=
+      Math.max(96, 12 * g.label.length + 24);
+}
+
 /**
  * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
  * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
@@ -4881,7 +4894,7 @@ function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
  * Split dimension hit-test distance into `main` (dimension line / arc / jog path / arrows / text / external leader)
  * and `ext` (extension lines only, for linear/aligned/angular/arcLength dimensions).
  */
-function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument): { main: number; ext: number } {
+function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument, screenZoom?: number): { main: number; ext: number } {
   const g = computeDimensionGeometry(entity, doc);
   // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
   // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
@@ -4909,6 +4922,11 @@ function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDoc
     // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
     // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
     if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) main = 0;
+    else if (screenZoom && enlargedSpanLabel(entity, g, ds, doc, th, screenZoom)) {
+      // The 15px font has a 10px cap height. Its baseline sits 0.35 cap heights above the line.
+      const cap = 10 / screenZoom;
+      if (ly >= 0 && ly <= 1.5 * cap && Math.abs(lx) <= estimateTextWidth(g.label, cap) / 2) main = 0;
+    }
   }
   const hasExtensionLines =
     entity.dimType === 'linear' ||
@@ -6273,7 +6291,9 @@ export function pickBestEntity(
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
   pickInterior = false,
+  screenZoom?: number,
 ): CadEntity | null {
+  const modelZoom = doc.activeSpace === 'model' ? screenZoom : undefined;
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
@@ -6324,7 +6344,7 @@ export function pickBestEntity(
         }
       }
     } else if (e.type === 'dimension') {
-      const parts = dimensionDistanceParts(e, worldPt, doc);
+      const parts = dimensionDistanceParts(e, worldPt, doc, modelZoom);
       rawD = Math.min(parts.main, parts.ext);
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
@@ -6373,7 +6393,8 @@ export function pickBestEntity(
 
   if (isLargeDocumentForIndex(doc)) {
     const idx = getDocumentSceneIndex(doc);
-    const pad = Math.max(pickTol, 0.5) + 1e-6;
+    const labelPad = modelZoom && (doc.settings.units === 'in' || doc.settings.units === 'ft') ? 15 / modelZoom : 0;
+    const pad = Math.max(pickTol, labelPad, 0.5) + 1e-6;
     const hitIndices = idx.topBvh.query(worldPt.x - pad, worldPt.y - pad, worldPt.x + pad, worldPt.y + pad);
     for (let k = 0; k < idx.infiniteIndices.length; k++) {
       const entIdx = idx.infiniteIndices[k];

@@ -3589,6 +3589,7 @@
   "ent.": "nes.",
   "Enter a command, e.g. CIRCLE.": "Bir komut girin, örn. CIRCLE.",
   "Enter a cut depth greater than 0.": "0'dan büyük bir kesme derinliği girin.",
+  "Enter a length greater than zero. The value is unchanged.": "Sıfırdan büyük bir uzunluk girin. Değer değişmedi.",
   "Enter a height greater than zero.": "Sıfırdan büyük bir yükseklik girin.",
   "Enter a kerf width greater than 0.": "0'dan büyük bir kesim aralığı genişliği girin.",
   "Enter a non-negative tolerance for each row.": "Her satır için negatif olmayan bir tolerans girin.",

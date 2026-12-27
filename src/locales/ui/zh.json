@@ -3589,6 +3589,7 @@
   "ent.": "对象",
   "Enter a command, e.g. CIRCLE.": "输入命令，例如 CIRCLE。",
   "Enter a cut depth greater than 0.": "请输入大于 0 的切削深度。",
+  "Enter a length greater than zero. The value is unchanged.": "请输入大于零的长度。原值未变。",
   "Enter a height greater than zero.": "请输入大于零的高度。",
   "Enter a kerf width greater than 0.": "请输入大于 0 的切缝宽度。",
   "Enter a non-negative tolerance for each row.": "请为每一行输入非负公差。",

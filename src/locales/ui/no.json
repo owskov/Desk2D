@@ -3626,6 +3626,7 @@
   "ent.": "obj.",
   "Enter a command, e.g. CIRCLE.": "Skriv inn en kommando, f.eks. CIRCLE.",
   "Enter a cut depth greater than 0.": "Angi en skjæredybde større enn 0.",
+  "Enter a length greater than zero. The value is unchanged.": "Angi en lengde større enn null. Verdien er uendret.",
   "Enter a height greater than zero.": "Angi en høyde større enn null.",
   "Enter a kerf width greater than 0.": "Angi en snittbredde større enn 0.",
   "Enter a non-negative tolerance for each row.": "Angi en ikke-negativ toleranse for hver rad.",

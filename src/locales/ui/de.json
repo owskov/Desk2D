@@ -3626,6 +3626,7 @@
   "ent.": "Obj.",
   "Enter a command, e.g. CIRCLE.": "Befehl eingeben, z. B. CIRCLE.",
   "Enter a cut depth greater than 0.": "Geben Sie eine Schnitttiefe größer als 0 ein.",
+  "Enter a length greater than zero. The value is unchanged.": "Geben Sie eine Länge größer als null ein. Der Wert bleibt unverändert.",
   "Enter a height greater than zero.": "Geben Sie eine Höhe größer als null ein.",
   "Enter a kerf width greater than 0.": "Geben Sie eine Schnittspaltbreite größer als 0 ein.",
   "Enter a non-negative tolerance for each row.": "Geben Sie für jede Zeile eine nicht-negative Toleranz ein.",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
+  pickBestEntity,
   screenInkColor,
   type CadDocument,
   type CadEntity,
@@ -267,6 +268,13 @@ describe('inch and foot dimensions at drawing extents', () => {
       };
       expect(fonts()).toEqual(units === 'mm' ? [] : [15]);
       expect(fonts(true).every(px => px < 15)).toBe(true);
+      const zoom = doc.camera.zoom;
+      const labelPoint = { x: n / 2, y: n / 10 + 11 / zoom };
+      // Only a screen pick gets the enlarged label. Plot, export and snap geometry stay exact.
+      expect(pickBestEntity(doc, labelPoint, 8 / zoom)).toBeNull();
+      expect(pickBestEntity(doc, labelPoint, 8 / zoom, undefined, false, zoom)?.id)
+        .toBe(units === 'mm' ? undefined : 'span');
+      expect(pickBestEntity(doc, { ...labelPoint, y: n / 10 + 19 / zoom }, 8 / zoom, undefined, false, zoom)).toBeNull();
       doc.camera.zoom /= 100;
       expect(fonts()).toEqual([]);
     });

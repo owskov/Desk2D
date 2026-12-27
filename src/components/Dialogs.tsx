@@ -3757,7 +3757,7 @@ const UnitsModal: React.FC<{
   const gridField = (key: 'gridSpacing' | 'snapSpacing', label: string) => {
     return <label>{label} ({pendingChoice ? settings.units : s.units})
       <NumberInput disabled={pendingChoice} min={0.001} max={1e9} step="any"
-        value={gridValue(key)} displayDigits={showConverted ? 8 : undefined} onChange={e => {
+        value={gridValue(key)} displayDigits={isImperialUnits(s.units) ? 8 : undefined} onChange={e => {
           const n = Number(e.target.value);
           if (!Number.isFinite(n)) return;
           const spacing = Math.max(0.001, Math.min(1e9, n));

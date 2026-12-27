@@ -9072,7 +9072,6 @@ export function handleCommandInput(
   // Unmarked distances are arithmetic in drawing units. Show the difference at the point of entry.
   if (state.name === 'LINE' && isImperialUnits(doc.settings.units)) {
     const distance = /^([0-9]+)-([0-9]+)$/.exec(rawInput.trim());
-    const suffix = /^([0-9]+(?:[.,][0-9]+)?)\s*ft$/i.exec(rawInput.trim());
     if (distance && out.docPatch) {
       const [, feet, inches] = distance;
       const units = doc.settings.units;
@@ -9083,8 +9082,14 @@ export function handleCommandInput(
         return { ...out, logs: [...(out.logs ?? []), hint] };
       }
     }
-    if (suffix && !out.docPatch && out.logs?.some(line => line.startsWith('Invalid input'))) {
-      return { ...out, logs: [...out.logs, `${suffix[0]} → ${suffix[1]}'  ·  ${suffix[1]}'-0"`] };
+    if (!out.docPatch && out.logs?.some(line => line.startsWith('Invalid input'))) {
+      const typed = rawInput.trim();
+      const marked = typed.replace(/(\d)\s*(ft|in)(?=$|[,;<])/gi, (_, digit, unit) =>
+        digit + (unit.toLowerCase() === 'ft' ? "'" : '"'));
+      if (typed !== marked) {
+        const extra = /^\d+'$/.test(marked) ? `  ·  ${marked}-0"` : '';
+        return { ...out, logs: [...out.logs, `${typed} → ${marked}${extra}`] };
+      }
     }
   }
   if (!readings.length) return out;

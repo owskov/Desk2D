@@ -1955,17 +1955,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
-    const tol = 8 / Math.max(camZoom, MIN_CAMERA_ZOOM);
-    return pickBestEntity(doc, wp, tol)?.id ?? null;
+    const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
+    return pickBestEntity(doc, wp, 8 / zoom, undefined, false, zoom)?.id ?? null;
   };
 
   /** Like findEntityAtWorld, but where a selected object lies exactly under the picked one (two objects on top of
    *  each other), Shift+click takes the selected one out instead of adding the other one. */
   const findShiftPickAtWorld = (wp: Point2D, camZoom: number): string | null => {
     const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
-    const best = pickBestEntity(doc, wp, 8 / zoom);
+    const best = pickBestEntity(doc, wp, 8 / zoom, undefined, false, zoom);
     if (!best || selectedIds.has(best.id)) return best?.id ?? null;
-    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id));
+    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id), false, zoom);
     const samePlace = picked &&
       Math.abs(entityDistanceToPoint(picked, wp, doc) - entityDistanceToPoint(best, wp, doc)) <= 1 / zoom;
     return samePlace ? picked.id : best.id;
@@ -2886,7 +2886,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // SKETCHDIM (Preview): double-click a dimension on one line / polyline edge to type its value in place.
     if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
       const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
-      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
+      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc), false, paneCam.zoom);
       if (dimHit?.type === 'dimension' && sketchTargetFromDimension(doc, dimHit)) {
         setSelectedConstraintHit(null);
         setSketchDimEdit({ dimId: dimHit.id, error: null });

@@ -8956,6 +8956,15 @@ export const App: React.FC = () => {
     );
   }, [gapFor, activeCommand?.name, currentTab.tabId, doc.entities]);
 
+  // The layer action belongs to the dimension just drawn. Once another edit has
+  // replaced it at the top of Undo, don't leave its old move action over the drawing.
+  useEffect(() => {
+    if (commandOutcome?.dimLayerNotice && commandOutcome.undoDepth !== undefined &&
+        commandOutcome.undoDepth !== undoStack.length && (doc.settings.units === 'in' || doc.settings.units === 'ft')) {
+      setCommandOutcome(previous => previous === commandOutcome ? null : previous);
+    }
+  }, [commandOutcome, undoStack.length, doc.settings.units]);
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -14971,7 +14980,7 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
+            onUpdateEntities={(updater, undoLabel) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel })}
             onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
