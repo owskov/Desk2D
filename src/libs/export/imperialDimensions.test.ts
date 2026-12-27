@@ -1,4 +1,4 @@
-import { convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
+import { chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
@@ -27,6 +27,31 @@ async function reopen(d: CadDocument) {
     ...(['AC1015', 'AC1024', 'AC1032'] as const).map(version => parseDxf(writeDxf(d, { version }))),
     (await parseDwg(writeDwgR2000(d))).doc];
 }
+
+it('keeps a local inch format when the shared foot style becomes decimal', async () => {
+  const feet = apply(apply(sample(), 'DIMLUNIT', '4'), 'UNITSWITCH', 'ft');
+  dim(feet).styleOverrides = chooseLinearFormat(feet.dimStyle, 'ft', 5);
+  expect(label(feet)).toBe('192');
+  const decimal = apply(feet, 'DIMLUNIT', '2');
+  const dialog = setCurrentDimStyle(feet, decimal.dimStyle);
+  for (const doc of [decimal, dialog, ...await reopen(decimal)]) {
+    expect(label(doc)).toBe('192');
+    expect(resolveDimStyle(dim(doc), doc).linearFactor).toBe(12);
+    expect(dim(doc).p2.x).toBe(16);
+  }
+  expect(dim(feet).styleOverrides?.linearFactor).toBeUndefined();
+  expect(followLinearFormat(dim(decimal), decimal.dimStyle, 'ft').styleOverrides).toBeUndefined();
+});
+
+it('converts an independent multiplier only when its display follows the style', () => {
+  const feet = apply(apply(sample(), 'DIMLUNIT', '4'), 'UNITSWITCH', 'ft');
+  dim(feet).styleOverrides = { linearFactor: 24 };
+  const decimal = apply(feet, 'DIMLUNIT', '2');
+  expect(dim(decimal).styleOverrides?.linearFactor).toBe(2);
+  expect(label(apply(decimal, 'DIMLUNIT', '4'))).toBe("32'-0\"");
+  dim(feet).styleOverrides = { unitFormat: 5, linearFactor: 24 };
+  expect(label(apply(feet, 'DIMLUNIT', '2'))).toBe('384');
+});
 
 it('keeps architectural inches through UNITSWITCH and all exchange files', async () => {
   const d = sample();

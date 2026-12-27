@@ -62,6 +62,22 @@ export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: 
   return change;
 }
 
+// A local DIMLUNIT and a local DIMLFAC can each exist without the other.
+// When the parent changes between feet and inches, preserve the displayed
+// distance. Never infer units or rewrite a factor while importing a drawing.
+export function overridesForDimStyle(dim: DimensionEntity, doc: CadDocument, next: DimStyle) {
+  const own = dim.styleOverrides;
+  if (doc.settings.units !== 'ft' || dim.dimType === 'angular' || !own) return own;
+  const previous = doc.dimStyles?.find(s => s.name === dim.styleName) ?? doc.dimStyle;
+  if (inchDisplay(previous.unitFormat) === inchDisplay(next.unitFormat)) return own;
+  if (own.unitFormat !== undefined) {
+    if (own.linearFactor !== undefined || (previous.linearFactor ?? 1) === (next.linearFactor ?? 1)) return own;
+    return { ...own, linearFactor: previous.linearFactor ?? 1 };
+  }
+  if (own.linearFactor === undefined || own.linearFactor <= 0) return own;
+  return { ...own, linearFactor: inchDisplay(next.unitFormat) ? own.linearFactor * 12 : own.linearFactor / 12 };
+}
+
 const formatFields = ['unitFormat', 'fractionFormat', 'precision', 'zeroSuppression'] as const;
 
 export function hasLinearOverride(dim: DimensionEntity): boolean {

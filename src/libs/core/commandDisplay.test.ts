@@ -5,6 +5,10 @@ import { commandHistoryLine, commandPrompt, danishHistoryLine, drawingCounts, ov
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
+  it('identifies corrected lengths as suggestions', () => {
+    expect(commandHistoryLine("Try again · @16',0", 'da')).toBe("Prøv igen · @16',0");
+  });
+
   it('shows the same DIMSTYLE canvas instruction in the prompt and command history', async () => {
     const prompt = 'DIMSTYLE: Select the dimensions to restyle on the canvas (click, or W/C window), then press Enter:';
     for (const lang of SUPPORTED_APP_LANGUAGES) {

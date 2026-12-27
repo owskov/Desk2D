@@ -1,6 +1,6 @@
 import { currentInputUnits, isImperialUnits } from '@core/coords';
 import { formatNumberForInput } from './numberInputModel';
-import { chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
+import { overridesForDimStyle, chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
 import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
 import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
@@ -577,7 +577,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
-        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v
+          ? { ...e, styleName: v, styleOverrides: overridesForDimStyle(e, doc, doc.dimStyles?.find(s => s.name === v) ?? doc.dimStyle) }
+          : e)}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
       {linearOnly && sharedSelect('Dimension format',
         e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr),

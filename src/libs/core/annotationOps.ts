@@ -3,6 +3,7 @@ import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
+import { overridesForDimStyle } from './dimensionUnits';
 import { COMMAND_CATALOG } from './commands';
 import { isEntityLocked } from './colors';
 import { splitLocked } from './lockedLayers';
@@ -475,8 +476,21 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
   const prevScale = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
   const nextScale = saved.scale > 0 && Number.isFinite(saved.scale) ? saved.scale : 1;
   const syncAnnoScale = nextCurrent && Math.abs(nextScale - prevScale) > 1e-9;
+  const previous = doc.dimStyles?.find(s => s.name === saved.name) ?? (isCurrent ? doc.dimStyle : undefined);
+  const adjust = (e: CadEntity): CadEntity => {
+    if (e.type !== 'dimension' || !e.styleOverrides || (e.styleName ?? doc.dimStyle.name) !== saved.name) return e;
+    const styleOverrides = overridesForDimStyle(e, doc, saved);
+    return styleOverrides === e.styleOverrides ? e : { ...e, styleOverrides };
+  };
+  const changeUnits = doc.settings.units === 'ft' && previous && previous.unitFormat !== saved.unitFormat;
   return {
     ...doc,
+    ...(changeUnits ? {
+      entities: doc.entities.map(adjust),
+      layouts: doc.layouts.map(l => l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(adjust) } : l),
+      blocks: Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) =>
+        [name, { ...block, entities: block.entities.map(adjust) }])),
+    } : {}),
     dimStyles: styles,
     dimStyle: nextCurrent ? saved : doc.dimStyle,
     ...(syncAnnoScale ? { settings: { ...doc.settings, annotativeScale: nextScale } } : {}),

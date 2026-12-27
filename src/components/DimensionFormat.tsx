@@ -7,6 +7,11 @@ import type { CadUnit, DimStyle } from '@core/types';
 export function formatOptions(tr: (key: string) => string) {
   return linearFormats.map((name, i) => ({ value: String(i + 2), label: tr(name) }));
 }
+export function dimensionPrecision(style: DimStyle) {
+  if (!fractional(style.unitFormat)) return style.precision;
+  return style.precision ? '1/' + (2 ** style.precision) : '1″';
+}
+
 export function fractionOptions(precision: number) {
   return Array.from({ length: Math.max(6, precision) + 1 }, (_, n) =>
     ({ value: String(n), label: n ? '1/' + (2 ** n) : '1″' }));

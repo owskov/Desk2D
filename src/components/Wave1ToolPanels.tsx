@@ -1,5 +1,5 @@
-import { chooseLinearFormat, fractional } from '@core/dimensionUnits';
-import { DimensionFormat, fractionOptions } from './DimensionFormat';
+import { overridesForDimStyle, chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { DimensionFormat, dimensionPrecision, fractionOptions } from './DimensionFormat';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
@@ -1993,7 +1993,7 @@ const StylesPanel: React.FC<{
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadDimStyleIntoForm(ds)}
                     >
-                      <strong>{ds.name}</strong> · H={formatNumberForInput(ds.textHeight, 6)} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{fractional(ds.unitFormat) && ds.precision > 0 ? `1/${2 ** ds.precision}` : ds.precision}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
+                      <strong>{ds.name}</strong> · H={formatNumberForInput(ds.textHeight, 6)} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{dimensionPrecision(ds)}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
                     </button>
                     <button
                       type="button"
@@ -2022,7 +2022,7 @@ const StylesPanel: React.FC<{
                             ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
                             // Applying a style gives the dimensions its decimal mark, as DIMSTYLE Apply in AutoCAD drops the
                             // dimension's own DIMDSEP. Other own values stay.
-                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name, styleOverrides: withoutOwnDecimalMark(e.styleOverrides) } : e)),
+                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name, styleOverrides: withoutOwnDecimalMark(overridesForDimStyle(e, d, ds)) } : e)),
                           }),
                           true,
                           { undoLabel: `Apply Dim Style: ${ds.name}` },

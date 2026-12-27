@@ -1,3 +1,5 @@
+import { dimensionPrecision } from './DimensionFormat';
+import { formatNumberForInput } from './numberInputModel';
 import { isImperialUnits } from '@core/coords';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
@@ -4658,7 +4660,7 @@ const UnitsModal: React.FC<{
         >
           <div style={{ fontSize: 12 }}>
             <div>
-              <strong>{dimStyle.name}</strong> · H={dimStyle.textHeight} {__tr("· Arrow=")}{dimStyle.arrowSize} · {da ? { arrow: 'pil', archtick: 'skråstreg', dot: 'punkt' }[dimStyle.tickStyle] : dimStyle.tickStyle} {__tr("· Prec=")}{dimStyle.precision}
+              <strong>{dimStyle.name}</strong> · H={formatNumberForInput(dimStyle.textHeight, 6)} {__tr("· Arrow=")}{formatNumberForInput(dimStyle.arrowSize, 6)} · {da ? { arrow: 'pil', archtick: 'skråstreg', dot: 'punkt' }[dimStyle.tickStyle] : dimStyle.tickStyle} {__tr("· Prec=")}{dimensionPrecision(dimStyle)}
               {dimStyle.unitSuffix ? ` · ${da ? 'Endelse' : 'Suffix'}="${dimStyle.unitSuffix}"` : ''} {__tr("· Scale=")}{dimStyle.scale ?? 1}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>

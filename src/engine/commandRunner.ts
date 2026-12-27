@@ -9088,7 +9088,7 @@ export function handleCommandInput(
         digit + (unit.toLowerCase() === 'ft' ? "'" : '"'));
       if (typed !== marked) {
         const extra = /^\d+'$/.test(marked) ? `  ·  ${marked}-0"` : '';
-        return { ...out, logs: [...out.logs, `${typed} → ${marked}${extra}`] };
+        return { ...out, logs: [...out.logs, `Try again · ${marked}${extra}`] };
       }
     }
   }

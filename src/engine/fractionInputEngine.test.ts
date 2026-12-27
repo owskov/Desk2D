@@ -125,7 +125,7 @@ it('explains unmarked LINE subtraction and suggests explicit feet without changi
   for (const [text, suggested] of [['@16ft<0', "@16'<0"], ['@5in<90', '@5"<90'], ['@16 ft,0', "@16',0"]]) {
     const bad = runCmd('LINE', 'in', [start, { ...entry, text }]);
     expect(bad.added).toHaveLength(0);
-    expect(bad.logs.join(' ')).toContain(suggested);
+    expect(bad.logs.join(' ')).toContain('Try again · ' + suggested);
   }
   const metric = runCmd('LINE', 'mm', [start, entry]);
   expect(len(metric.added[0])).toBe(16);
