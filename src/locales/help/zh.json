@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "创建、打开和保存图纸（DWG、DXF、F2D、PDF、AI、SVG）",
+      "title": "创建、打开和保存图纸（DWG、DXF、F2D、PDF、Illustrator (.ai)、SVG）",
       "summary": "打开二进制 .DWG、.DXF、.F2D、.DWT 样板、矢量 PDF、Adobe Illustrator (.ai) 或 SVG 文件，配置默认文件格式，并完整无误地保存。",
-      "coreTitle": "创建、打开和保存图纸（DWG、DXF、F2D、PDF、SVG）",
-      "coreSummary": "打开二进制 .DWG、.DXF、.F2D、.DWT 样板、矢量 PDF 或 SVG 文件，配置默认文件格式，并完整无误地保存。",
       "keywords": [
         "新建",
         "打开",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai 导入",
+        "导入 illustrator",
+        ".ai",
         "svg",
         "激光",
         "拖动",
@@ -86,7 +88,7 @@
         "导入 SVG 时会读取各数值的百分比和单位。导入消息会显示因尺寸无法读取而跳过的对象数量。",
         "导入 PDF 和 SVG 时，带孔的实体填充将保留为图案填充，描边保持独立。摘要会列出已跳过的背景、字形、图案和渐变的数量。",
         "对于无描边的图形，可选择填充区域、切割轮廓或两者。绘图和切割分别记住上次的选择。脚本和 MCP 会直接保留填充和现有描边，不弹出对话框。",
-        "通过 插入 → AI 导入 (AIIMPORT) 或拖放导入 Adobe Illustrator (.ai) 图稿。",
+        "通过 插入 → 导入 Illustrator (AIIMPORT) 或拖放导入 Adobe Illustrator (.ai) 图稿。",
         "在 Windows 上，Ctrl+S 可将经过验证的 DXF、R2000 DWG 或 F2D 原位保存。如果转换可能丢失数据，请使用新文件名。Ctrl+Shift+S 打开“另存为”。文件 → 恢复以前的版本 会在新选项卡中打开本地备份。保存时，超过 30 天或超出存储上限（默认 4 GiB）的较旧副本会被清理。请另外保留独立备份。",
         "对于包含表格或引线的 DXF，在您编辑简单的模型图形时，“保存”可以保持原始记录完整。如果某项编辑无法验证，原文件将保持不变。选择“另存为”可创建单独的副本。",
         "按 Ctrl+S（或“保存”）以图纸的当前格式保存，或使用 DWGOUT、DXFOUT、SVGOUT、PNG 和 PLOT 进行显式导出。",

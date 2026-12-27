@@ -6,7 +6,7 @@
  * `src/components/helpPlaces.test.ts`, which fails as soon as the two drift apart.
  * Regenerate with `UPDATE_HELP_PLACES=1 npx vitest run src/components/helpPlaces.test.ts`.
  */
-import { COMMAND_CATALOG, localizeCommandMeta, type CommandMeta } from './commands';
+import { COMMAND_CATALOG, localizeCommandMeta, previousCommandLabels, type CommandMeta } from './commands';
 import {
   FEATURE_REGISTRY,
   getRibbonTabLabel,
@@ -374,6 +374,7 @@ function getIndexedFunctions(fns: readonly HelpFunction[], lang: AppLanguage): I
     const groups = [...new Set(fn.places.flatMap((p) => (p.group ? [placeText(p, 'group', lang), p.group] : [])))];
     const rawFields: Array<[string, number]> = [
       [fn.id, 12],
+      ...previousCommandLabels(fn.id, lang).map((label): [string, number] => [label, 10]),
       ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
       ...labels.map((l): [string, number] => [l, 10]),
       [fn.name, 9],

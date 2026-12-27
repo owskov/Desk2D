@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Apri file binari .DWG, .DXF, .F2D, modelli .DWT, PDF vettoriali, Adobe Illustrator (.ai) o SVG, imposta il formato file predefinito e salva in modo sicuro.",
-      "coreTitle": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Apri file binari .DWG, .DXF, .F2D, modelli .DWT, PDF vettoriali o SVG, imposta il formato file predefinito e salva in modo sicuro.",
       "keywords": [
         "nuovo",
         "apri",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "importa ai",
+        "importa illustrator",
+        ".ai",
         "svg",
         "laser",
         "trascina",
@@ -86,7 +88,7 @@
         "L’importazione SVG legge le percentuali e le unità dei singoli valori. Il messaggio di importazione indica quanti oggetti sono stati ignorati a causa di misure illeggibili.",
         "I riempimenti solidi con fori nei PDF e negli SVG vengono importati come tratteggi. I tratti restano separati. Il riepilogo indica quanti sfondi, forme di lettere, motivi e sfumature sono stati omessi.",
         "Per le forme senza tratto scegli riempimenti, contorni di taglio o entrambi. Disegno e taglio ricordano le scelte separatamente. Gli script e MCP mantengono i riempimenti e i tratti esistenti senza chiedere conferma.",
-        "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa AI (AIIMPORT) o trascinamento.",
+        "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa Illustrator (AIIMPORT) o trascinamento.",
         "Su Windows, Ctrl+S può salvare sul posto un file DXF, DWG R2000 o F2D verificato. Se la conversione potesse scartare dati, usa un nuovo nome. Ctrl+Shift+S apre Salva con nome. File → Ripristina versione precedente apre un backup locale in una nuova scheda. Le copie più vecchie vengono eliminate al salvataggio dopo 30 giorni o al superamento del limite di spazio (4 GiB predefiniti). Conserva backup indipendenti.",
         "Per i DXF contenenti tabelle o direttrici, Salva può mantenere intatti i record originali mentre modifichi la geometria semplice del modello. Se una modifica non può essere verificata, l'originale resta intatto. Scegli Salva con nome per creare una copia separata.",
         "Premi Ctrl+S (o Salva) per salvare nel formato attivo del disegno, oppure usa DWGOUT, DXFOUT, SVGOUT, PNG e PLOT per esportazioni esplicite.",

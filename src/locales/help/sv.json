@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er, Adobe Illustrator (.ai) eller SVG-filer, välj standardfilformat och spara säkert.",
-      "coreTitle": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er eller SVG-filer, välj standardfilformat och spara säkert.",
       "keywords": [
         "ny",
         "öppna",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai-import",
+        "illustrator-import",
+        ".ai",
         "svg",
         "laser",
         "dra",
@@ -86,7 +88,7 @@
         "SVG-import läser procent och enheter för enskilda värden. Importmeddelandet visar hur många objekt som hoppades över på grund av oläsliga mått.",
         "Vid import av PDF och SVG bevaras fyllda ytor med hål som skrafferingar. Linjerna förblir separata. Sammanfattningen visar antalet utelämnade bakgrunder, bokstavsformer, mönster och övertoningar.",
         "Välj fyllda ytor, skärkonturer eller båda för former utan linje. Ritning och skärning sparar varsitt val. Skript och MCP behåller fyllningar och befintliga linjer utan att fråga.",
-        "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
+        "Importera Adobe Illustrator-filer (.ai) via Infoga → Illustrator-import (AIIMPORT) eller dra-och-släpp.",
         "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
         "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
         "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export.",

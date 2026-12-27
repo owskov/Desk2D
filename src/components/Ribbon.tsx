@@ -1295,7 +1295,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
                   {feat('ai_laser_studio') && (
-                    <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
+                    <ToolBtn cmd="AIIMPORT" label="Illustrator Import" icon="OPEN" onClick={props.onImportAi} />
                   )}
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
@@ -1312,8 +1312,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">
                 {tr(feat('advanced_blocks_xref')
-                  ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
+                  ? (feat('ai_laser_studio') ? 'Xref, PDF/Illustrator, Trace & Parts' : 'Xref, PDF, Trace & Parts')
+                  : (feat('ai_laser_studio') ? 'PDF/Illustrator, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>

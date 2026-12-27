@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Abre archivos binarios .DWG, .DXF, .F2D, plantillas .DWT, archivos PDF vectoriales, Adobe Illustrator (.ai) o SVG, configura tu formato de archivo predeterminado y guarda con limpieza.",
-      "coreTitle": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Abre archivos binarios .DWG, .DXF, .F2D, plantillas .DWT, archivos PDF vectoriales o SVG, configura tu formato de archivo predeterminado y guarda con limpieza.",
       "keywords": [
         "nuevo",
         "abrir",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "importar ai",
+        "importar illustrator",
+        ".ai",
         "svg",
         "láser",
         "arrastrar",
@@ -86,7 +88,7 @@
         "La importación de SVG admite porcentajes y unidades en cada valor. En el mensaje de importación puede ver cuántos objetos se han omitido por tener medidas ilegibles.",
         "Al importar archivos PDF y SVG se conservan los rellenos sólidos con huecos como sombreados. Los trazos quedan separados. En el resumen puede ver cuántos fondos, formas de letras, patrones y degradados se omitieron.",
         "Para figuras sin trazo, elija rellenos, contornos de corte o ambos. El dibujo y el corte recuerdan su elección por separado. Los scripts y MCP conservan los rellenos y trazos existentes sin preguntar.",
-        "Importa gráficos de Adobe Illustrator (.ai) mediante Insertar → Importar AI (AIIMPORT) o arrastrando y soltando.",
+        "Importa gráficos de Adobe Illustrator (.ai) mediante Insertar → Importar Illustrator (AIIMPORT) o arrastrando y soltando.",
         "En Windows, Ctrl+S puede guardar un DXF verificado, DWG R2000 o F2D en su ubicación original. Si la conversión pudiera descartar datos, usa un nombre nuevo. Ctrl+Shift+S abre Guardar como. Archivo → Restaurar versión anterior abre una copia de seguridad local en una nueva pestaña. Las copias antiguas se eliminan al guardar pasados 30 días o al superar el límite de almacenamiento (4 GiB por defecto). Mantén copias de seguridad independientes.",
         "En archivos DXF con tablas o directrices, Guardar puede mantener intactos los registros originales mientras editas geometría sencilla del modelo. Si una edición no puede verificarse, el original permanece intacto. Elige Guardar como para crear una copia aparte.",
         "Pulsa Ctrl+S (o Guardar) para guardar en el formato activo del dibujo, o usa DWGOUT, DXFOUT, SVGOUT, PNG y PLOT para exportaciones explícitas.",
