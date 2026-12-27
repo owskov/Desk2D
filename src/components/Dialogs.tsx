@@ -150,6 +150,7 @@ import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
+import { clippedView } from './sheetView';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { HatchGallery, HatchPatternSvg, usePatternLabel } from './HatchGallery';
@@ -1385,6 +1386,12 @@ const PlotModal: React.FC<{
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
     [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
   );
+  // A fixed viewport may be an intentional detail. Ask once for this exact
+  // plot, also when the fit advice has scrolled out of view.
+  const cropped = useMemo(() => Boolean(sheetFit || (hasViewports && cfgVps?.some(v => clippedView(plotDoc, v)))),
+    [sheetFit, hasViewports, cfgVps, plotDoc]);
+  const [acceptedCrop, setAcceptedCrop] = useState(false);
+  useEffect(() => setAcceptedCrop(false), [effectiveCfg, effectivePlotArea, plotDoc, sourceId]);
   const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
     () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
@@ -2225,7 +2232,14 @@ const PlotModal: React.FC<{
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
+        {cropped && !printsNothing && (
+          <label className="plot-crop-consent">
+            <input type="checkbox" data-testid="plot-crop-consent" checked={acceptedCrop}
+              onChange={e => setAcceptedCrop(e.target.checked)} />
+            {tr('Include only the visible part in the PDF. The rest will be cut off.')}
+          </label>
+        )}
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || (cropped && !acceptedCrop) || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
           // Downloading remembers choices without silently rewriting the sheet; for a real sheet with changed settings,
           // pass `update` so App offers the one-click "Update sheet" receipt. Pure Model never prompts to overwrite a sheet.
           const update =

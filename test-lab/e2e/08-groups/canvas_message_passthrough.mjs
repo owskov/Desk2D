@@ -304,7 +304,7 @@ export default {
         await key('Escape');
         await bar.waitFor({ state: 'detached', timeout: 2000 });
 
-        await submitCli(page, 'MSPACE');
+        await page.getByTestId('space-tab-model').click();
         await waitRaf(page);
 
         // 4) Locked layer refusal clears on Esc and on next command!

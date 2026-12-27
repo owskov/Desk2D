@@ -579,6 +579,8 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
+import { newPaperSheet } from '@core/paperSheet';
+import { SheetViewContext, useSheetView } from './components/SheetViewport';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
@@ -631,7 +633,7 @@ import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentCo
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
-import { copySheet, moveSheet } from '@core/sheetOrder';
+import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -4404,6 +4406,8 @@ export const App: React.FC = () => {
     [currentTab.tabId, mutateTab],
   );
 
+  const sheetView = useSheetView(doc, currentTab.tabId, !!activeCommand, commitDocChange);
+
   const handleStartPlaceSymbol = useCallback(
     (
       block: BlockDefinition,
@@ -6396,7 +6400,7 @@ export const App: React.FC = () => {
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
-          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.`,
         ]);
         return;
       }
@@ -9352,7 +9356,7 @@ export const App: React.FC = () => {
       clearRibbonHighlight();
       if (selectedIds.size > 0) setSelectedIds(new Set());
       const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`;
+      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model") first.`;
       appendLogs(opts?.logCmdHeader ? [`> ${cmd}`, msg] : [msg]);
       publishOutcome(
         {
@@ -9603,6 +9607,18 @@ export const App: React.FC = () => {
         appendLogs([`> ${resolved}`, finishBlockBeforeLayout]);
         return;
       }
+
+      // Interactive MSPACE navigates a viewport, never the model drawing.
+      // Keep scripts' document-space semantics separate from this UI state.
+      if (sheetView && (resolved === 'MSPACE' || resolved === 'PSPACE')) {
+        if (resolved === 'MSPACE') {
+          setSelectedIds(new Set());
+          sheetView.enter(sheetView.vp?.id ?? sheetView.views[0].id);
+        }
+        else sheetView.leave();
+        return;
+      }
+      if (sheetView?.inside && !['LAYOUT', 'PROPERTIES', 'UNDO', 'REDO'].includes(resolved)) sheetView.leave();
 
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
@@ -10106,6 +10122,7 @@ export const App: React.FC = () => {
     },
     [
       activeCommand,
+      sheetView,
       currentTab.tabId,
       currentTab.beditSession,
       currentTab.undoStack,
@@ -10593,6 +10610,7 @@ export const App: React.FC = () => {
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
+    if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -10603,7 +10621,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -13544,6 +13562,7 @@ export const App: React.FC = () => {
 
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
+    <SheetViewContext.Provider value={sheetView}>
     <div
       className="cad-app"
       data-theme={theme}
@@ -15352,6 +15371,13 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={switchSpace}
+        onAddSheet={() => {
+          if (currentTab.beditSession) { appendLogs([finishBlockBeforeLayout]); return; }
+          clearAllCommands();
+          setSelectedIds(new Set());
+          const sheet = newPaperSheet(doc, uiLang, { withViewport: true });
+          commitDocChange(d => addPaperSheet(d, sheet), true);
+        }}
         onSheetAction={(id, to) => {
           if (currentTab.beditSession) {
             appendLogs([finishBlockBeforeLayout]);
@@ -16752,6 +16778,7 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+    </SheetViewContext.Provider>
     </UiLanguageProvider>
   );
 };
