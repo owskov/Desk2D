@@ -278,6 +278,12 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'ELLIPSE other axis', build: () => walkToState(createBlankDocument(), 'ELLIPSE', [{ pt: { x: 100, y: 100 } }, { pt: { x: 150, y: 100 } }]) },
       { name: 'POLYGON radius', build: () => walkToState(createBlankDocument(), 'POLYGON', [{ text: '6' }, { pt: { x: 100, y: 100 } }]) },
       { name: 'SCALE factor', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }], true) },
+      { name: 'DIMEDIT angle', build: () => {
+        const doc = createBlankDocument();
+        doc.entities.push({ ...makeBaseProps(doc), type: 'dimension', dimType: 'aligned',
+          p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 25 } });
+        return walkToState(doc, 'DIMEDIT', [], true);
+      } },
       { name: 'SCALE REF_BASE', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }], true) },
       { name: 'SCALE REF_NEW', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '50' }], true) },
       { name: 'ROTATE angle', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }], true) },
@@ -324,7 +330,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     // Every command that produces a prompt matching promptExpectsNumber must be explicitly accounted for here.
     const COVERED_COMMANDS = new Set([
       'RECTANG', 'OFFSET', 'CIRCLE', 'FILLET', 'FILLETRAD', 'CHAMFER', 'SCALE', 'ROTATE', 'ELLIPSE', 'POLYGON',
-      'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
+      'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'DIMEDIT', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
       'DIVIDE', 'MEASURE', 'PEDIT', 'PLACEBLOCK', 'XATTACH', 'SPIRAL', 'CETRANSPARENCY', 'SKETCH', 'SYMOFFSET',
       'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE',
       'DCHORIZ', 'DCVERT', 'DCALIGNED', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',

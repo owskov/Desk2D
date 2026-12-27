@@ -41,6 +41,11 @@ interface Ids { rect: string; line: string; arc: string }
 const P = (x: number, y: number): Act => ['p', x, y];
 const I = (t: string): Act => ['i', t];
 
+function startIsoEllipse(doc: CadDocument) {
+  doc.settings.isometricSnap = true;
+  return startCommand('ELLIPSE', doc, new Set()).nextState!;
+}
+
 const rows: Row[] = [
   // Factor, angle, width and count steps. The field takes the bare number.
   { prompt: 'SCALE Specify scale factor or [Copy/Reference]:', kind: 'factor', start: 'SCALE', select: 'rect', flow: [P(0, 0)] },
@@ -62,6 +67,8 @@ const rows: Row[] = [
   { prompt: 'POLYGON (* sides, *', kind: 'length', start: 'POLYGON', flow: [I('6'), P(0, 0)] },
   { prompt: 'RECTANG Specify length (width X):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D')] },
   { prompt: 'RECTANG (Width=*) Specify height (Y):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D'), I('10')] },
+  { prompt: 'ELLIPSE (ISO) Specify radius or [Diameter]:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0)] },
+  { prompt: 'ELLIPSE (ISO) Specify diameter of circle:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0), I('D')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
   // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
   { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
