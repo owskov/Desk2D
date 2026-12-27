@@ -15132,6 +15132,13 @@ export const App: React.FC = () => {
               )
             }
             onSelectIds={setSelectedIds}
+            onJoinMore={(id) => {
+              const pick = startCommand('JOIN', doc, new Set()).nextState;
+              if (!pick) return;
+              setCommandOutcome(null);
+              setSelectedIds(new Set([id]));
+              setActiveCommand({ ...pick, entityIds: [id] });
+            }}
             onClose={closePropsPanelByUser}
             onIsoLinkAction={(linkId, keyword) => {
               const res = isoLinkAction(doc, linkId, keyword);
