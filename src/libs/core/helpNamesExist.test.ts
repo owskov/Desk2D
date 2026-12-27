@@ -56,7 +56,8 @@ const LOCAL_WORDS: Readonly<Partial<Record<AppLanguage, readonly string[]>>> = {
  * Words that are also a command alias but name something else in the English text, so a translation may write them
  * out: OS (operating system, the OSNAP alias), AI (artificial intelligence), DOF (the DOF Check button).
  */
-const ALSO_PLAIN_WORDS = new Set(['OS', 'AI', 'DOF']);
+// LT: also the Properties field "LT Scale", which translations name in their own words (stregtype-indgang-01).
+const ALSO_PLAIN_WORDS = new Set(['OS', 'AI', 'DOF', 'LT']);
 
 /** Status bar buttons whose label is translated in some languages (Polish SIATKA for GRID). */
 const STATUS_LABELS: Readonly<Record<string, string>> = {

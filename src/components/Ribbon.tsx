@@ -21,6 +21,8 @@ import {
   hasActionableAppUpdate,
   isDrawingTemplateId,
   isFeatureEnabled,
+  type LinetypeChoiceState,
+  type LinetypeName,
   RibbonTabId,
   SAMPLE_DRAWING_TEMPLATES,
   setRibbonTabVisibility,
@@ -43,6 +45,7 @@ import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
 import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
 import { getRibbonReveal, isRibbonInventoryMode, isRibbonInventoryNarrow, useRibbonReveal } from './ribbonReveal';
+import { LinetypePicker } from './LinetypePicker';
 
 export type RibbonTab = RibbonTabId;
 
@@ -434,6 +437,9 @@ interface RibbonProps {
   onOpenDialog: (dlg: Exclude<ActiveDialog, null>, tab?: string) => void;
   onUpdateSettings?: (patch: Partial<DrawingSettings>) => void;
   onSetCurrentLayer: (layerName: string) => void;
+  /** Home › Linetype: what the selection has (or the next lines get), and the choice (stregtype-indgang-01). */
+  linetypeState?: LinetypeChoiceState;
+  onChooseLinetype?: (lt: LinetypeName) => void;
   onToggleTheme: () => void;
   welcomeConfirmed: boolean;
   onOpenWelcome: () => void;
@@ -451,6 +457,8 @@ interface RibbonProps {
 const HOME_MIN_FIT = 0.78;
 // With the full Illustrator name, Insert needs up to 24% narrowing at 1280 px (French, Italian, Dutch).
 const ILLUSTRATOR_MIN_FIT = 0.76;
+
+const NEXT_BYLAYER: LinetypeChoiceState = { target: 'next', count: 0, locked: 0, value: 'BYLAYER' };
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -1168,6 +1176,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </RibbonHintButton>
                   </div>
                 </div>
+                <LinetypePicker
+                  state={props.linetypeState ?? NEXT_BYLAYER}
+                  layerLinetype={getLayer(doc, doc.currentLayer)?.linetype ?? 'CONTINUOUS'}
+                  onChoose={(lt) => props.onChooseLinetype?.(lt)}
+                />
               </div>
               <div className="ribbon-group-title">{tr("Layers & Blocks")}</div>
             </div>

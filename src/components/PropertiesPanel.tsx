@@ -58,6 +58,8 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { dimensionTextMovable } from '@core/entityOps';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
@@ -1046,25 +1048,33 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
               <div className="prop-row">
                 <label>{tr("Linetype")}</label>
-                <select
-                  disabled={allLocked}
-                  value={String(commonVal((e) => e.linetype))}
-                  onChange={(e) => {
-                    const lt = e.target.value as LinetypeName;
-                    if ((lt as string) === '*VARIES*') return;
-                    // The user's choice wins over the file's own linetype name (linjetyper-bevares-01).
-                    updateUnlockedSelected((ent) => {
-                      const { linetypeName: _fileName, ...rest } = ent;
-                      return { ...rest, linetype: lt } as CadEntity;
-                    });
-                  }}
-                >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
-                  <option value="BYLAYER">{tr("ByLayer")}</option>
-                  {ALL_LINETYPES.map((lt) => (
-                    <option key={lt} value={lt}>{lt}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const ltShown = commonVal((e) => e.linetype);
+                  // A file's own linetype name (DASHED_X, FENCELINE1) is shown as it is; the stored name never changes here.
+                  const ownName = ltShown === '*VARIES*' ? undefined : commonVal((e) => linetypeOwnName(e.linetype, e.linetypeName, doc.settings));
+                  const own = ownName !== '*VARIES*' ? ownName : undefined;
+                  return (
+                    <select
+                      disabled={allLocked}
+                      value={own ? OWN_LINETYPE_VALUE + own : String(ownName === '*VARIES*' ? ownName : ltShown)}
+                      onChange={(e) => {
+                        const lt = e.target.value as LinetypeName;
+                        if ((lt as string) === '*VARIES*' || e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                        updateUnlockedSelected((ent) => {
+                          const { linetypeName: _fileName, ...rest } = ent;
+                          return { ...rest, linetype: lt } as CadEntity;
+                        });
+                      }}
+                    >
+                      {(ltShown === '*VARIES*' || ownName === '*VARIES*') && <option value="*VARIES*">{tr("Varies")}</option>}
+                      {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                      <option value="BYLAYER">{linetypeOptionText(tr, 'BYLAYER')}</option>
+                      {ALL_LINETYPES.map((lt) => (
+                        <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
 
               {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (

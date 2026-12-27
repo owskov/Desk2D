@@ -10,6 +10,7 @@ import {
   type CadEntity,
   type LayoutConfig,
 } from '@core/index';
+import { applyLinetypeToSelection, linetypeOwnName } from '@core/linetypeChoice';
 import { openReplacementsLine } from '@core/openReplacements';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { parseDxfWithStats } from '../dxf/parser';
@@ -151,6 +152,35 @@ describe('simple file linetypes (DXF)', () => {
     // Nothing of it is replaced, so opening says nothing about linetypes.
     expect(Object.keys(replaced.linetypes)).toEqual([]);
     expect(openReplacementsLine('received.dxf', replaced)).toBeNull();
+  });
+
+  it('identifies custom names by this drawing’s patterns, including on layers', () => {
+    const { doc } = read(dxfText());
+    for (const item of [lineAt(doc, 0), lineAt(doc, 10), getLayer(doc, 'FENCE_L')]) {
+      expect(linetypeOwnName(item.linetype, item.linetypeName, doc.settings)).toBe(item.linetypeName);
+    }
+    expect(linetypeOwnName('CONTINUOUS', 'FENCE', doc.settings)).toBeUndefined();
+  });
+
+  it.each(['F2D', 'DXF', 'DWG'])('a built-in choice replaces even a similar file pattern after reopening %s', async (format) => {
+    const { doc } = read(dxfText());
+    const selected = [0, 10, 30].map((y) => lineAt(doc, y).id);
+    const { doc: changed, changedIds } = applyLinetypeToSelection(doc, new Set(selected), 'DASHED');
+    expect(changedIds).toEqual(selected);
+    expect(applyLinetypeToSelection(changed, new Set(selected), 'DASHED').changedIds).toEqual([]);
+    const reopened = format === 'F2D' ? deserializeProject(serializeProject(changed))
+      : format === 'DXF' ? read(writeDxf(changed)).doc : (await parseDwg(writeDwgR2000(changed), 'chosen.dwg')).doc;
+    for (const y of [0, 10, 30]) {
+      const e = lineAt(reopened, y);
+      expect(e.linetype).toBe('DASHED');
+      expect(e.linetypeName).toBeUndefined();
+      expect(entityLinetypeDashes(e, reopened, 'DASHED')).toEqual([8, 4]);
+    }
+    expect(lineAt(reopened, 40).linetypeName).toBe('DOTS3');
+    expect(getLayer(reopened, 'FENCE_L').linetypeName).toBe('FENCE');
+    expect(reopened.blocks.B.entities[0].linetypeName).toBe('FENCE');
+    expect(lineAt(doc, 10).linetypeName).toBe('GRENZE');
+    expect(entityLinetypeDashes(lineAt(doc, 10), doc, 'DASHED')).toEqual([5, 5]);
   });
 
   it('shows the own pattern on screen, also through ByLayer and in a block', () => {

@@ -15,6 +15,8 @@ import { spaceEntities } from '@core/spaceEntities';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
+  fmtMeasureNum,
+  safeMeasurePrecision,
   formatAreaLog,
   formatDistanceLog,
   handleMeasureGeomInput,
@@ -1514,6 +1516,16 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /**
+   * A DIST / AREA result (stregtype-indgang-01): the bar offers Copy with `copyText`, the number exactly as shown, and
+   * keeps clear of the measured `points`.
+   */
+  measure?: { copyText: string; points: Point2D[] };
+}
+
+/** The result bar for a finished DIST / AREA: the same line as the history, plus Copy. */
+function measureOutcome(cmd: 'DIST' | 'AREA', line: string, copyText: string, points: Point2D[]): CommandActionOutcome {
+  return { cmd, summary: line, tone: 'info', measure: { copyText, points } };
 }
 
 export interface CommandActionResult {
@@ -1660,7 +1672,8 @@ export interface CommandActionResult {
   wblockRequest?: WBlockRequest;
   /** What -PLOT in a script writes (page, area, file name). */
   plotRequest?: ScriptPlotRequest;
-  togglePanel?: 'properties' | 'layers';
+  /** `linetype`: open Home › Linetype (stregtype-indgang-01). */
+  togglePanel?: 'properties' | 'layers' | 'linetype';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
   /** Explicitly marks a log-only command (e.g. REGEN, LIST, AUDIT) as having executed cleanly rather than rejecting. */
@@ -2770,6 +2783,8 @@ function startCommandInner(
       return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
       return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
+    case 'LINETYPE':
+      return { nextState: null, togglePanel: 'linetype', executed: true };
     case 'UNITS': return { nextState: null, openDialog: 'units', dialogTab: 'drawingUnits' };
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };
@@ -8758,7 +8773,7 @@ function handleCommandPointInner(
       return {
         nextState: null,
         logs: [reading],
-        outcome: { cmd: 'DIST', summary: reading, tone: 'info', persistent: true },
+        outcome: { ...measureOutcome('DIST', reading, fmtMeasureNum(dist(state.points[0], worldPt), safeMeasurePrecision(doc)), [state.points[0], worldPt]), persistent: true },
       };
     }
 
@@ -8767,10 +8782,8 @@ function handleCommandPointInner(
         const picked = measureClosedObjectAt(doc, worldPt, pickTol);
         if (picked.kind === 'none') return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
         if (picked.kind === 'notClosed') return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-        return {
-          nextState: null,
-          logs: [formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined)],
-        };
+        const line = formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined);
+        return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(picked.area, safeMeasurePrecision(doc)), [worldPt]) };
       }
       const pts = [...state.points, worldPt];
       return {
@@ -10584,10 +10597,8 @@ function handleCommandInputInner(
     }
     if (state.name === 'AREA' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
     if (state.name === 'STRETCH' && state.points.length === 2) {
       return {
@@ -12130,10 +12141,8 @@ function handleCommandInputInner(
     }
     if (upper === 'CALC' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
   }
 
