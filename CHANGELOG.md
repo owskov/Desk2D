@@ -143,6 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Room Area Tag stops at open doorways instead of silently including the next room.** Clicking inside a room with a narrow door opening (up to 1200 mm, scaled to the drawing unit) in single-line or double-line walls now closes the doorway in the calculation without adding lines, measures only the clicked room, states the opening width, and offers one click (**Include next room**) to measure across it. Wide passages (such as open-plan kitchen-living rooms) or multiple openings between the same two rooms measure the whole area and mention the opening instead of guessing.
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

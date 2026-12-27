@@ -1514,6 +1514,17 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /** ROOMTAG closed a narrow door opening to a neighbor room: the banner offers one click to include the next room. */
+  roomTagIncludeNeighbor?: {
+    seedPt: Point2D;
+    roomName: string;
+    decimalComma: boolean;
+    maxOpening: number;
+    replacedIds: string[];
+    openingWidths: string;
+    openingCount: number;
+    excludedBridges: Array<{ a: Point2D; b: Point2D; width: number; single?: boolean; collinear?: boolean }>;
+  };
 }
 
 export interface CommandActionResult {
@@ -5104,6 +5115,7 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
     case 'SKETCH':
       return {
         step: state.step,
+        numbers: state.numbers?.slice(),
         prompt: state.prompt,
         options: state.options,
         roomTagMarks: state.roomTagMarks,
@@ -5180,6 +5192,7 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
       return {
         ...state,
         ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
         ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
         ...(p.options !== undefined ? { options: p.options } : {}),
         ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
@@ -5516,14 +5529,14 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, update?: string | ActiveCommandState | null): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
   const next = state.name === 'TRIM' || state.name === 'EXTEND'
     ? { ...state, step: state.step + 1 }
-    : state.name === 'HATCH' && repairedHatchId
-      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
-      : state;
+    : state.name === 'HATCH' && typeof update === 'string'
+      ? { ...state, lastHatchId: update, pendingHatchGap: undefined }
+      : state.name === 'ROOMTAG' && update && typeof update !== 'string' ? update : state;
   const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
     ...next,

@@ -489,6 +489,8 @@ export interface BaseEntity {
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */

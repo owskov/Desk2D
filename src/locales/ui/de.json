@@ -12284,5 +12284,13 @@
   "Go to cell {cell}": "Zu Zelle {cell}",
   "Go to {cell}": "Zu {cell}",
   "Edit {cell}": "{cell} bearbeiten",
-  "Cell {cell}": "Zelle {cell}"
+  "Cell {cell}": "Zelle {cell}",
+  "Include next room": "Nachbarraum einbeziehen",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Türöffnung ({widths}) geschlossen — nur dieser Raum wird gemessen.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Türöffnungen ({widths}) geschlossen — nur dieser Raum wird gemessen.",
+  "roomtag::Included the next room across the {widths} opening.": "Nachbarraum über die Öffnung ({widths}) einbezogen.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Angrenzende Räume über die Öffnungen ({widths}) einbezogen.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Gesamte Fläche über die Öffnung ({widths}) gemessen (breiter als {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Gesamte Fläche über die Öffnungen ({widths}) gemessen (breiter als {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Gesamte Fläche über die Öffnungen ({widths}) gemessen — zeichnen Sie eine Linie, um die Räume zu teilen."
 }
