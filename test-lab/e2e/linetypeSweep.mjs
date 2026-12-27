@@ -12,7 +12,7 @@ function linetypeList(waitForOpen) {
   const usable = Boolean(
     list?.id && list.getAttribute('role') === 'listbox' && trigger?.getAttribute('aria-controls') === list.id &&
     options >= 10 && box?.width && box.height && option.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-    !option.closest('[aria-disabled="true"], [inert]') &&
+    !option.closest(':disabled, [aria-disabled="true"], [inert]') &&
     option.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
   );
   if (waitForOpen) return usable;
@@ -24,14 +24,27 @@ export function checkLinetypeTransition(before, after) {
   assert.ok(after.usable, 'LINETYPE did not open a usable list');
 }
 
+// lastLogs is a sliding window. Keep earlier commands out of the check, but
+// don't let a later status message hide an error from this submission.
+function checkLinetypeLogs(before, after) {
+  let retained = Math.min(before.length, after.length);
+  while (retained && !before.slice(-retained).every((line, i) => line === after[i])) retained--;
+  for (const line of after.slice(retained)) assert.doesNotMatch(line, /unknown command/i);
+}
+
 export async function openSweepLinetype(page) {
   const before = await page.evaluate(linetypeList, false);
+  const logs = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
+  const previous = await logs();
   await submitCli(page, 'LINETYPE');
+  const submitted = await logs();
+  checkLinetypeLogs(previous, submitted);
   await page.waitForFunction(linetypeList, true, { timeout: 1500 });
   const after = await page.evaluate(linetypeList, false);
   checkLinetypeTransition(before, after);
-  const last = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs?.at(-1));
-  assert.doesNotMatch(last ?? '', /unknown command/i);
+  const finalLogs = await logs();
+  checkLinetypeLogs(submitted, finalLogs);
+  assert.doesNotMatch(finalLogs.at(-1) ?? '', /unknown command/i);
   return after;
 }
 
@@ -47,17 +60,27 @@ function drawingState(page) {
   });
 }
 
-export function checkLinetypeEdit(before, edited, restored) {
-  const [first, target] = before.entities;
-  assert.equal(before.entities.length, 2);
-  assert.notEqual(first.id, target.id);
-  assert.deepEqual(before.selection, [target.id]);
-  assert.deepEqual([before.undo, before.redo], [2, 0]);
-  for (const entity of before.entities) {
-    assert.equal(entity.type, 'line');
-    assert.equal(entity.linetype, 'BYLAYER');
+function targetLineId(state) {
+  assert.equal(state.entities.length, 2);
+  const ids = new Set();
+  for (const y of [100, 150]) {
+    const line = state.entities.find(e => e.type === 'line' && e.p1.y === y);
+    assert.ok(line, 'Expected a line at y=' + y);
+    assert.deepEqual(line.p1, { x: 0, y }, 'Unexpected start point at y=' + y);
+    assert.deepEqual(line.p2, { x: 200, y }, 'Unexpected end point at y=' + y);
+    assert.equal(line.linetype, 'BYLAYER');
+    assert.ok(typeof line.id === 'string' && line.id.trim() && !ids.has(line.id), 'Expected two distinct line ids');
+    ids.add(line.id);
   }
-  assert.deepEqual(edited.entities, [first, { ...target, linetype: 'DASHED' }]);
+  return state.entities.find(e => e.p1.y === 150).id;
+}
+
+export function checkLinetypeEdit(before, edited, restored) {
+  const targetId = targetLineId(before);
+  assert.deepEqual(before.selection, [targetId]);
+  assert.equal(before.current, 'CONTINUOUS');
+  assert.deepEqual([before.undo, before.redo], [2, 0]);
+  assert.deepEqual(edited.entities, before.entities.map(e => e.id === targetId ? { ...e, linetype: 'DASHED' } : e));
   assert.equal(edited.current, before.current);
   assert.deepEqual([edited.undo, edited.redo], [before.undo + 1, 0]);
   assert.deepEqual(restored.entities, before.entities);
@@ -72,12 +95,31 @@ export async function checkSelectedLinetype(page) {
   }
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  const drawn = await drawingState(page);
+  const targetId = targetLineId(drawn);
+  assert.deepEqual(drawn.selection, [], 'The line must not be selected before the click');
+  assert.deepEqual([drawn.undo, drawn.redo], [2, 0]);
+
+  // BYLAYER is normally omitted in saved settings. Set an explicit value
+  // after drawing so an absent setting cannot pass by comparing undefined.
+  if (drawn.current === undefined) {
+    await openSweepLinetype(page);
+    const active = await page.evaluate(() => document.querySelector(
+      '[data-testid="ribbon-linetype-list"] [aria-selected="true"]',
+    )?.getAttribute('data-linetype'));
+    assert.equal(active, 'BYLAYER', 'Expected the default linetype for new lines');
+    await page.locator('[data-testid="ribbon-linetype-list"] [data-linetype="CONTINUOUS"]').click({ timeout: 1500 });
+    await page.getByTestId('ribbon-linetype-list').waitFor({ state: 'detached', timeout: 1500 });
+  }
   const point = await worldToPagePoint(page, 100, 150);
+  const baseline = await drawingState(page);
+  assert.deepEqual(baseline, { ...drawn, current: 'CONTINUOUS' }, 'Expected explicit current linetype before selection');
   await page.mouse.click(point.x, point.y);
   await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 1, null, { timeout: 1500 });
   const before = await drawingState(page);
-  assert.deepEqual(before.selection, [before.entities[1]?.id], 'Select the second line');
+  assert.deepEqual(before, { ...baseline, selection: [targetId] }, 'Click must only select the line at y=150');
   const list = await openSweepLinetype(page);
+  assert.deepEqual(await drawingState(page), before, 'Opening the list must not edit the drawing or selection');
   await page.locator('[data-testid="ribbon-linetype-list"] [data-linetype="DASHED"]').click({ timeout: 1500 });
   await page.getByTestId('ribbon-linetype-list').waitFor({ state: 'detached', timeout: 1500 });
   await page.waitForFunction((depth) => window.__DESK2D_TEST__.getStateSummary().undoDepth === depth + 1, before.undo, { timeout: 1500 });
@@ -86,5 +128,8 @@ export async function checkSelectedLinetype(page) {
   await page.waitForFunction((depth) => window.__DESK2D_TEST__.getStateSummary().undoDepth === depth, before.undo, { timeout: 1500 });
   const restored = await drawingState(page);
   checkLinetypeEdit(before, edited, restored);
-  return { list, types: edited.entities.map(e => e.linetype), undo: [before.undo, edited.undo, restored.undo], redo: restored.redo };
+  return {
+    list, current: baseline.current, targetId, types: edited.entities.map(e => e.linetype),
+    undo: [before.undo, edited.undo, restored.undo], redo: restored.redo,
+  };
 }
