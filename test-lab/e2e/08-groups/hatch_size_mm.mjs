@@ -79,6 +79,13 @@ export default {
           assert(first.length === 1 && first[0].scale === 1 && first[0].pattern === 'ANSI31', `HATCH must fill the room with the default ANSI31 at scale 1 as before (got ${JSON.stringify(first.map((h) => [h.pattern, h.scale]))})`);
 
           await openSettings();
+          const search = dialog.getByRole('searchbox');
+          await search.fill('insulation');
+          assert(await dialog.locator('[data-hatch-pattern] svg').count() === 2, 'Both insulation previews must be visible');
+          await dialog.getByRole('button', { name: /mineral wool/i }).click();
+          assert(await dialog.locator('.hatch-live-preview').innerText().then(s => s.includes('mineral wool')), 'Show the chosen material');
+          await search.fill('');
+          await dialog.locator('[data-hatch-pattern="ANSI31"]').click();
           const before = await readout();
           assert(before === 'Lines 5 mm apart', `The scale must show its real line spacing (got "${before}")`);
           const suggestion = await page.getByTestId('hatch-scale-suggestion').innerText();

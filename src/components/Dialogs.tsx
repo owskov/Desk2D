@@ -16,7 +16,7 @@ import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { paperSpaceView } from '@core/paperSpaceView';
-import { HatchPatternName, Point2D } from '@geom/index';
+import { isMaterial, HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
   type TypedCommaMode,
@@ -151,9 +151,10 @@ import { PackageExportDialog } from './PackageExportDialog';
 import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
-import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import { HatchGallery, HatchPatternSvg, usePatternLabel } from './HatchGallery';
 import { getActiveAnnotationScale } from '@core/annotationOps';
 import {
+  materialUnitScale,
   formatHatchNumber,
   formatHatchPatternSize,
   hatchDrawingToPaper,
@@ -428,10 +429,6 @@ interface DialogsProps {
   onCaptureCanvasPng?: () => string | null;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
-
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS',
-];
 
 const ENTITY_TYPES: EntityType[] = [
   'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
@@ -2814,43 +2811,6 @@ const BlockInsertModal: React.FC<{
   );
 };
 
-const HatchPatternSvg: React.FC<{
-  pattern: HatchPatternName;
-  width?: number;
-  height?: number;
-  angleDeg?: number;
-  scale?: number;
-}> = React.memo(({ pattern, width = 64, height = 36, angleDeg = 0, scale = 1 }) => {
-  const preview = useMemo(
-    () => buildHatchThumbnailSegments(pattern, { width, height, angleDeg, scale }),
-    [pattern, width, height, angleDeg, scale],
-  );
-  return (
-    <svg
-      viewBox={`0 0 ${preview.width} ${preview.height}`}
-      className="hatch-thumb-svg"
-      aria-hidden="true"
-    >
-      {preview.isSolid ? (
-        <rect x={2} y={2} width={preview.width - 4} height={preview.height - 4} rx={2} fill="currentColor" fillOpacity={0.45} />
-      ) : (
-        preview.segments.map((seg, i) => (
-          <line
-            key={i}
-            x1={seg.p1.x.toFixed(1)}
-            y1={(preview.height - seg.p1.y).toFixed(1)}
-            x2={seg.p2.x.toFixed(1)}
-            y2={(preview.height - seg.p2.y).toFixed(1)}
-            stroke="currentColor"
-            strokeWidth={1.1}
-            strokeLinecap="round"
-          />
-        ))
-      )}
-    </svg>
-  );
-});
-
 /**
  * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
  * a number without a unit. Patterns without one size say so instead of showing a wrong number.
@@ -2867,7 +2827,8 @@ function hatchSizeText(
   if (!ps) return tr('This pattern has no single size. Use the scale.');
   if (size === null) return '';
   let text: string;
-  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  if (ps.kind === 'module') text = trFmt('Pattern repeat {size}', { size });
+  else if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
   else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
   else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
   else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
@@ -2919,9 +2880,21 @@ export const HatchModal: React.FC<{
   const i18n = useUiI18n();
   const { tr, trFmt } = i18n;
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
+  const patternLabel = usePatternLabel();
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
+    ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
+  const choosePattern = (next: HatchPatternName) => {
+    if (next === pattern) return;
+    const fromBuilding = isMaterial(pattern) || pattern === 'AR-BRICK';
+    if (!fromBuilding) rememberScale(scale);
+    if (isMaterial(next)) setScale(materialUnitScale(settings.units));
+    else if (next === 'AR-BRICK') setScale(22 * materialUnitScale(settings.units));
+    else if (fromBuilding) setScale(previousScale);
+    setPattern(next);
+  };
   const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
   const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
@@ -2985,27 +2958,14 @@ export const HatchModal: React.FC<{
       )}
       {tab === 'pattern' ? (
         <div className="modal-body">
-          <div className="hatch-grid" data-testid="hatch-pattern-grid">
-            {HATCH_PATTERNS.map((pat) => (
-              <button
-                key={pat}
-                type="button"
-                aria-pressed={pattern === pat}
-                data-hatch-pattern={pat}
-                className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
-                onClick={() => setPattern(pat)}
-              >
-                <HatchPatternSvg pattern={pat} />
-                <span className="hatch-tile-label">{pat}</span>
-              </button>
-            ))}
-          </div>
+          <HatchGallery value={pattern} onChange={choosePattern} />
+          <small>{tr('Import .PAT files in SECTIONSTYLE.')}</small>
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
-              <strong>{pattern}</strong>
+              <strong>{patternLabel(pattern)}</strong>
               <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
-            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
+            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={isMaterial(pattern) ? scale / materialUnitScale(settings.units) : scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>

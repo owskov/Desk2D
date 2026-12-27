@@ -2699,9 +2699,13 @@ body {
   background: var(--bg-hover);
 }
 
+.hatch-gallery input { box-sizing: border-box; width: 100%; }
+.hatch-options { max-height: min(34vh, 320px); overflow: auto; padding: 2px; }
+.hatch-options strong { display: block; margin: 6px 0; font-size: 12px; }
+.hatch-gallery .hatch-tile { min-width: 0; font: inherit; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .hatch-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
   gap: 6px;
 }
 .hatch-tile {
@@ -10004,11 +10008,13 @@ body {
   display: grid;
   gap: 5px;
 }
+.symbol-weld-fields,
 .symbol-door-sizes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.symbol-weld-fields input:not([type="checkbox"]),
 .symbol-door-sizes input {
   display: block;
   width: 100%;

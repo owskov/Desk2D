@@ -1,3 +1,4 @@
+import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
@@ -2283,7 +2284,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
 
     case 'HATCH': {
       const patRaw = str(2, 'ANSI31').toUpperCase();
-      const known = ['SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS'];
+      const known: readonly string[] = HATCH_PATTERNS;
       const pattern = (known.includes(patRaw) ? patRaw : num(70, 0) === 1 ? 'SOLID' : 'ANSI31') as any;
       noteHatchPattern(ctx?.replaced, patRaw, pattern);
       const scale = Math.max(1e-4, num(41, 1));

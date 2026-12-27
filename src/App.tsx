@@ -4448,6 +4448,7 @@ export const App: React.FC = () => {
       scale: number,
       rotDeg: number,
       workflowId?: UsageWorkflowId,
+      weldValues?: Record<string, string>,
     ) => {
       if (doc.activeSpace !== 'model') {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
@@ -4508,6 +4509,15 @@ export const App: React.FC = () => {
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
+        if (weldValues) {
+          // A variant has its own definition. Keep the current rotation, mirror and scale,
+          // and attach the dimensions to each new INSERT, never to an earlier copy.
+          setActiveCommand({
+            ...switchPlaceBlockSymbol(cur, blockKey, cur.numbers?.[0] ?? scale, pendingDef, rotDeg, cur.numbers?.[1]),
+            fromSymbolLibrary: true, blockValues: { ask: false, values: weldValues },
+          });
+          return;
+        }
         // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
         setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
@@ -8954,6 +8964,17 @@ export const App: React.FC = () => {
                   gapPoints: res.outcome.gapPoints,
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
+                  ...(res.outcome.cmd === 'HATCH' && res.outcome.changedIds?.length === 1
+                    ? { extraAction: {
+                        label: trUi('Search patterns', uiLang), tone: 'primary' as const, testId: 'outcome-hatch-pattern',
+                        onClick: () => {
+                          const id = res.outcome!.changedIds![0];
+                          setCommandOutcome(null);
+                          setSelectedIds(new Set([id]));
+                          openPropsPanel();
+                        },
+                      } }
+                    : {}),
                   ...(res.outcome.dimLayerMove && finalDoc
                     ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
@@ -14635,6 +14656,12 @@ export const App: React.FC = () => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
               else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
             }}
+            weldValues={activeCommand?.blockValues?.values}
+            onWeldChange={(block, values) => {
+              if (placingSymbol && activeCommand?.name === 'PLACEBLOCK') {
+                handleStartPlaceSymbol(block, placingSymbol.label, 1, activeCommand.numbers?.[2] ?? 0, 'palettes', values);
+              }
+            }}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
@@ -16010,6 +16037,13 @@ export const App: React.FC = () => {
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
         onUpdateSettings={(patch, opts) => {
           updateSettings(patch, opts);
+          if (patch.hatchPattern && activeCommand?.name === 'HATCH') {
+            const pattern = patch.hatchPattern;
+            setActiveCommand(cur => cur?.name === 'HATCH' ? {
+              ...cur, pendingText: undefined,
+              prompt: cur.prompt.replace(/Pattern=[^,)]+/, `Pattern=${pattern}`),
+            } : cur);
+          }
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }

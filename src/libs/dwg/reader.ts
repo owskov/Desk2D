@@ -40,7 +40,7 @@ import {
   type ExactLoopArea,
   DEG2RAD,
   dist,
-  HatchPatternName,
+  HatchPatternName, HATCH_PATTERNS,
   midpoint,
   normalizeAngle,
   Point2D,
@@ -374,21 +374,7 @@ function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
   }
 }
 
-const KNOWN_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const KNOWN_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 
 /**
  * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
