@@ -198,6 +198,7 @@
         "inch"
       ],
       "steps": [
+        "Een gouden ring markeert het ingevoerde punt voordat u op Enter drukt. Ligt het punt buiten beeld, dan geeft een pijl aan de rand de richting aan. Wis de invoer om de muis weer te volgen.",
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",

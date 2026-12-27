@@ -190,6 +190,7 @@
         "tommer"
       ],
       "steps": [
+        "En gul ring viser det tastede punkt, før du trykker Enter. Ligger punktet uden for udsnittet, viser en pil i kanten retningen. Slet teksten for at følge musen igen.",
         "Absolutte koordinater: skriv X,Y (for eksempel 100,50) for at placere et punkt i forhold til origo (0,0).",
         "Relative koordinater: sæt @ foran (for eksempel @50,25) for at måle fra det forrige punkt.",
         "Polære koordinater: skriv @afstand<vinkel i grader mod uret (for eksempel @120<45).",

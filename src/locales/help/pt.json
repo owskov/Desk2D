@@ -190,6 +190,7 @@
         "polegada"
       ],
       "steps": [
+        "Antes de pressionar Enter, um anel dourado indica o ponto digitado. Se o ponto estiver fora da vista, uma seta na borda indica a direção. Apague o texto para voltar a seguir o mouse.",
         "Coordenadas absolutas: digite X,Y (por exemplo, 100,50) para posicionar um ponto em relação à origem (0,0).",
         "Coordenadas relativas: preceda com @ (por exemplo, @50,25) para medir a partir do ponto anterior.",
         "Coordenadas polares: digite @distância<ângulo em graus no sentido anti-horário (por exemplo, @120<45).",

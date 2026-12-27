@@ -38,10 +38,6 @@ import {
   LineEntity,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
-  parseCadInput,
-  parseNumberExpr,
-  parseAngleExpr,
-  withInputUnits,
   type CommaReading,
   type CommaRefuseReason,
   type TypedCommaMode,
@@ -107,6 +103,7 @@ import {
   isPickingRotationReference,
   isRectSizeStep,
   isRotateAngleStep,
+  inspectCommandDraft,
   rectSizeRotationRad,
   snapDocForCommandStep,
   cursorValueKind,
@@ -130,14 +127,12 @@ const SHEET_MOUSE_HINT_KEY = 'desk2d.sheetMouseHint.v1';
 import { paperSpaceView } from '@core/paperSpaceView';
 import type { LayoutConfig } from '@core/types';
 import {
-  cursorCommaText,
+  cursorFieldEntry,
+  cursorFieldDraft,
   formatRectReadout,
   inspectRectCursorComma,
-  normalizeCursorNumber,
   placeRectHud,
   rectLocalDelta,
-  resolveCursorEntry,
-  resolveTypedRectPreviewCorner,
 } from '../engine/cursorEntry';
 import { SheetViewContext, ViewOverlay } from './SheetViewport';
 import { panView, updateView } from './sheetView';
@@ -218,9 +213,10 @@ interface CadCanvasProps {
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
   /** Freehand drag stroke for SKETCH (world points, world units per screen pixel). */
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
-  rotationDraft?: string;
-  submitRotationDraft?: () => void;
-  clearRotationDraft?: () => void;
+  draftSink?: React.MutableRefObject<((text: string) => void) | null>;
+  commandCursor?: React.RefObject<Point2D>;
+  submitCommandDraft?: () => void;
+  clearCommandDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   commaMode?: TypedCommaMode | null;
@@ -314,9 +310,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandPoint,
   onPowerTrim,
   onCommandStroke,
-  rotationDraft,
-  submitRotationDraft,
-  clearRotationDraft,
+  draftSink,
+  commandCursor,
+  submitCommandDraft,
+  clearCommandDraft,
   onLeaveReferenceAngle,
   onCommandInput,
   commaMode,
@@ -1051,20 +1048,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!rotateDegrees) setAngleOrigin(null);
   }, [rotateDegrees]);
 
-  // A focused command line can receive degrees instead of the DYN editor.
-  // Use the same scalar as Enter for the preview, readout and placement click.
-  const cliAngle = useMemo(() => {
-    if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
-    // Degrees as Enter reads them: 45-1/2 is 44.5 in every unit (vinkel-broek-og-valg-01).
-    const input = withInputUnits(doc.settings.units, () => parseCadInput(rotationDraft), true).result;
-    return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput, doc.settings.units]);
-  const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
-    ? parseAngleExpr(dynAng) : null);
+  const [commandDraft, setCommandDraft] = useState('');
+  useLayoutEffect(() => {
+    if (!draftSink) return;
+    draftSink.current = setCommandDraft;
+    return () => { draftSink.current = null; };
+  }, [draftSink]);
+  const fieldDraft = activeCommand?.basePoint && doc.settings.dynInput && (dynDist || dynAng)
+    ? cursorFieldDraft(activeCommand, doc, liveInference?.point ?? snap?.point ?? cursorWorld ?? activeCommand.basePoint,
+        dynDist, dynAng, commaMode ?? null)
+    : '';
+  const draft = commandDraft || fieldDraft;
+  // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
+  const editor = draft && activeCommand && doc.activeSpace === 'model'
+    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
+  const typedRotation = editor?.rotation ?? null;
+  const cliAngle = commandDraft ? typedRotation : null;
   const typedReference = referenceDirection ? typedRotation : null;
-  // A positive factor typed at the cursor. The preview and a click use it, like Enter.
-  const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
-  const typedFactor = typedFactorRaw !== null && typedFactorRaw > 0 ? typedFactorRaw : null;
+  const typedFactor = editor?.scaleFactor ?? null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1404,6 +1405,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Compute preview entities (active command OR active grip / dynamic block grip drag!)
     let previewEntities: typeof doc.entities = [];
+    let typedPoint: Point2D | undefined;
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
     // On a layout the cursor is in paper millimetres (model snaps do not apply there).
@@ -1442,29 +1444,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           viewZoom = (active.index === 0 ? (activeCam ?? doc.camera) : (paneCameras[active.index] ?? active.defaultCamera)).zoom;
         }
       }
-      // Keep the preview on the entered direction, including when the mouse hasn't moved.
-      let previewPoint = effectiveCursor;
-      if (typedRotation !== null && activeCommand.basePoint) {
-        const base = activeCommand.basePoint;
-        const radius = Math.max(1, effectiveCursor ? dist(base, effectiveCursor) : 0);
-        const angle = typedRotation * Math.PI / 180;
-        previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
-      } else if (rectSize && activeCommand.basePoint && (dynDist.trim() || dynAng.trim())) {
-        const typedCorner = resolveTypedRectPreviewCorner(
-          activeCommand,
-          activeCommand.basePoint,
-          effectiveCursor ?? activeCommand.basePoint,
-          dynDist,
-          dynAng,
-          doc.settings.units,
-          commaMode ?? null,
-          doc.ucs,
-        );
-        if (typedCorner) previewPoint = typedCorner;
-      }
-      // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
-      const prev = computeCommandPreviewInSpace(activeCommand, previewPoint ?? null, doc, viewZoom,
-        typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
+      const prev = computeCommandPreviewInSpace(activeCommand, effectiveCursor, doc, viewZoom,
+        editor ? { target: editor } : draft && sheetCommand ? { draft, commaMode, draftCursor: commandCursor?.current } : undefined);
+      typedPoint = prev.typedPoint;
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
@@ -1594,7 +1576,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       rubberBands,
       selectionBox: effectiveSelectionBox,
       // The typed target supersedes the cursor direction until the draft is cleared.
-      snap: typedReference === null ? snap : null,
+      typedPoint,
+      snap: typedPoint ? null : snap,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       gripLabel: (name) => __tr(name, 'dynamicParam'),
       uiLang,
@@ -1620,7 +1603,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           hot: !!paperGrip && paperGrip.grip.entityId === g.entityId && paperGrip.grip.gripId === g.gripId,
         }))
         : undefined,
-      inferredConstraints: liveInference?.inferred,
+      inferredConstraints: typedPoint ? undefined : liveInference?.inferred,
       hoveredConstraintId,
       selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
     });
@@ -1824,6 +1807,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     __tr,
     cursorScreen,
     cursorWorld,
+    draft,
     typedRotation,
     typedFactor,
     rectSize,
@@ -2617,14 +2601,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand) {
       // A reference draft still needs Enter. A click must not finish the
       // measurement and turn that draft into a target angle instead.
-      if (needsReferenceAngle && rotationDraft && e.button === 0) return;
+      if (needsReferenceAngle && commandDraft && e.button === 0) return;
       if (typedRotation !== null && e.button === 0) {
-        if (cliAngle !== null) submitRotationDraft?.();
+        if (cliAngle !== null) submitCommandDraft?.();
         else commitDynInput();
         return;
       }
-      if (typedFactor !== null && e.button === 0) {
-        commitDynInput();
+      if (cursorKind === 'factor' && typedFactor !== null && e.button === 0) {
+        if (commandDraft) submitCommandDraft?.();
+        else commitDynInput();
         return;
       }
       // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
@@ -3365,27 +3350,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
-    const commaText = cursorCommaText(activeCommand, distVal, angVal);
-    if (commaText !== null) {
-      onCommandInput(commaText, effectiveSuppress ? { suppressConstraints: true } : undefined);
-      clearDynFields();
-      return;
-    }
-    const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
-    const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
-    const rectDelta = rectSize ? rectLocalDelta(base, livePt, rectSizeRotationRad(activeCommand, doc.ucs)) : null;
-    // One rule for every step: what the command asks for decides what the typed number means (cursorEntry.ts).
-    const entry = resolveCursorEntry(activeCommand, distVal, angVal, {
-      liveDist: dist(base, livePt),
-      liveAngleUcs: ((curAWorld - ucsRotDeg) % 360 + 360) % 360,
-      inferConstraints: Boolean(doc.settings.inferConstraints),
-      liveDx: rectDelta?.dx,
-      liveDy: rectDelta?.dy,
-      units: doc.settings.units,
-      commaMode: commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null),
-      ucs: doc.ucs,
-    });
+    const entry = cursorFieldEntry(activeCommand, doc, livePt, distVal, angVal,
+      commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null));
     if (entry.kind === 'none') return;
     const lineLike = activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc');
     const directional = () => liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
@@ -3467,8 +3433,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
-    && Math.abs(cursorScreen.x - size.width / 2) < 300;
+  const nearPrompt = !!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300);
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
@@ -3484,7 +3450,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandInput && (() => {
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
-          const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
+          const hudPoint = editor?.point ?? liveInference?.point ?? snap?.point ?? cursorWorld;
           const measuredHudW = dynHudRef.current?.offsetWidth;
           const hudW = rotateDegrees
             ? angleHud.width
@@ -3659,7 +3625,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               onFocus={() => {
                 if (cliAngle !== null) {
                   setDynAng(String(cliAngle));
-                  clearRotationDraft?.();
+                  clearCommandDraft?.();
                 }
                 setDynFieldFocused('ang');
                 setDynAnchor((prev) => prev ?? hudPos);

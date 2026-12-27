@@ -188,6 +188,7 @@
         "pollice"
       ],
       "steps": [
+        "Prima di premere Invio, un anello dorato indica il punto digitato. Se il punto è fuori dalla vista, una freccia sul bordo ne indica la direzione. Cancella il testo per seguire di nuovo il mouse.",
         "Coordinate assolute: digita X,Y (ad esempio 100,50) per posizionare un punto rispetto all'origine (0,0).",
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",

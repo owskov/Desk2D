@@ -189,6 +189,7 @@
         "inç"
       ],
       "steps": [
+        "Enter tuşuna basmadan önce altın renkli bir halka girdiğiniz noktayı gösterir. Nokta görünümün dışındaysa kenardaki ok yönü gösterir. Fareyi tekrar izlemek için metni silin.",
         "Mutlak koordinatlar: bir noktayı orijine (0,0) göre yerleştirmek için X,Y yazın (örneğin 100,50).",
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",

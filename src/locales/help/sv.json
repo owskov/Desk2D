@@ -193,6 +193,7 @@
         "tum"
       ],
       "steps": [
+        "En gul ring visar den inmatade punkten innan du trycker på Enter. Om punkten ligger utanför vyn visar en pil i kanten riktningen. Radera texten för att följa musen igen.",
         "Absoluta koordinater: skriv X,Y (till exempel 100,50) för att placera en punkt relativt origo (0,0).",
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",

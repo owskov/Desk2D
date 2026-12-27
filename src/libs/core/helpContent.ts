@@ -244,6 +244,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
     keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal', 'fraction', 'inch'],
     steps: [
+      'Before you press Enter, a gold ring shows the point you typed. An arrow at the edge points to it outside the view. Clear the input to follow the mouse again.',
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
