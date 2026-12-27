@@ -151,6 +151,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SUPERHATCH: 'SuperHatch',
   NCOPY: 'NCopy',
   ISOPROJECT: 'IsoProject',
+  ISOLINK: 'IsoLink',
   SPLINECV: 'SplineCV',
   ELLIPSEARC: 'EllipseArc',
   BREAKATPOINT: 'BreakAtPoint',
@@ -305,6 +306,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
+  SCALEBAR: [{ location: 'insert', feature: 'symbol_library' }],
+  NORTHARROW: [{ location: 'insert', feature: 'symbol_library' }],
   TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -356,6 +359,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DATALINK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   ARCTEXT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMALIGNED: [{ location: 'annotate' }],
+  DIMEDIT: [{ location: 'annotate' }],
   DIMANGULAR: [{ location: 'annotate' }],
   DIMRADIUS: [{ location: 'annotate' }],
   DIMDIAMETER: [{ location: 'annotate' }],
@@ -480,6 +484,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   FLATTEN: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   NCOPY: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   ISOPROJECT: [{ location: 'poweredit', feature: 'power_edit_tools' }],
+  ISOLINK: [{ location: 'poweredit', feature: 'linked_iso_views' }],
   ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
 
   // Output

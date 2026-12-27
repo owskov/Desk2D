@@ -17,6 +17,7 @@ import {
   startCommand,
 } from './commandRunner';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
+import { commandOutcomeText } from '@core/commandOutcomeText';
 import { COMMAND_CATALOG } from '@core/commands';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi } from '@core/i18n';
 
@@ -442,10 +443,15 @@ describe('K5 · Blocks, Xrefs, and .f2d / DXF / DWG persistence', () => {
     const doc = planDoc();
     const s0 = startCommand('LAYOFF', doc, new Set()).nextState!;
     const ask = handleCommandPoint(s0, { x: 50, y: 0 }, doc, 5).nextState!;
-    const onLine = startCommand('LAYON', {
+    const mixed = {
       ...doc,
       layers: doc.layers.map((l) => (l.name === 'VAEG' ? { ...l, visible: false } : l.name === 'EL' ? { ...l, frozen: true } : l)),
-    }, new Set()).logs![0];
+    };
+    const onLine = startCommand('LAYON', mixed, new Set()).logs![0];
+    const thawLine = startCommand('LAYTHW', mixed, new Set()).logs![0];
+    const dist = startCommand('DIST', doc, new Set()).nextState!;
+    const first = handleCommandPoint(dist, { x: 0, y: 0 }, doc, 5).nextState!;
+    const reading = handleCommandPoint(first, { x: 30, y: 40 }, doc, 5).outcome!;
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       if (lang === 'en') continue;
       await loadAppLanguage(lang);
@@ -455,6 +461,13 @@ describe('K5 · Blocks, Xrefs, and .f2d / DXF / DWG persistence', () => {
       expect(pAsk, `${lang} confirm prompt`).not.toBe(ask.prompt);
       const shownOn = commandHistoryLine(onLine, lang);
       expect(shownOn, `${lang} LAYON result`).not.toBe(onLine);
+      expect(commandHistoryLine(thawLine, lang), `${lang} LAYTHW result`).not.toBe(thawLine);
+      const summary = commandOutcomeText('DIST', reading.summary, lang);
+      expect(summary, `${lang} DIST result`).not.toBe(reading.summary);
+      expect(summary).toContain('50.00 mm');
+      for (const key of ['Show layer', 'New objects on this hidden layer will not be visible.']) {
+        expect(trUi(key, lang), `${lang} ${key}`).not.toBe(key);
+      }
       expect(shownOn).not.toMatch(/\{(count|frozen|off|remaining|layer)\}/);
     }
     // Regression checks for User Test R1 findings:

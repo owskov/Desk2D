@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "7a2cf773239f4c2efcc39bcfaa9ad71ed37385cd0dd5356d0380d4cb693d36a0",
-    "featureRegistry.ts": "509a377acf95303e12417b09162ecc19eecdd899ca9687ca565a2eafbe272e23"
+    "commands.ts": "0b96d78105ceecc4604e5dd87919bef9cba36a4e4c34c45d9ffcc2b6cdcc2ba8",
+    "featureRegistry.ts": "c87a155790da516d730176ef3007fa36338eae20a0287b158480a018b6837154"
   },
   "cleanGroups": [
     {
@@ -167,19 +167,26 @@
       "previewCommands": [
         "LASERHEAL"
       ]
+    },
+    {
+      "id": "linked_iso_views",
+      "graduated": false,
+      "previewCommands": [
+        "ISOLINK"
+      ]
     }
   ],
-  "generatedAt": "2026-12-27T06:21:22.686Z",
+  "generatedAt": "2026-12-27T10:22:28.929Z",
   "totals": {
-    "declared": 310,
-    "v1Active": 307,
-    "v2Active": 310,
+    "declared": 314,
+    "v1Active": 311,
+    "v2Active": 314,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 47,
-      "annotate": 37,
-      "blocks": 24,
+      "modify": 48,
+      "annotate": 38,
+      "blocks": 26,
       "inquiry": 15,
       "view": 24,
       "settings": 33,
@@ -190,7 +197,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 248,
+      "L1": 252,
       "L2": 33,
       "L3": 26
     }
@@ -1604,6 +1611,34 @@
         "cli_coords",
         "raw_pick",
         "osnap_pick"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMEDIT",
+      "aliases": [
+        "DED",
+        "DIMOBLIQUE"
+      ],
+      "label": "Oblique",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
       ],
       "oracleFamily": "annotate",
       "maturity": {
@@ -5875,6 +5910,56 @@
       }
     },
     {
+      "canonicalName": "SCALEBAR",
+      "aliases": [],
+      "label": "Scale bar",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "NORTHARROW",
+      "aliases": [],
+      "label": "North arrow",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "TOOLPALETTES",
       "aliases": [
         "TP",
@@ -8707,6 +8792,34 @@
       }
     },
     {
+      "canonicalName": "ISOLINK",
+      "aliases": [
+        "LINKEDISO",
+        "ISOVIEWLINK"
+      ],
+      "label": "Linked Iso View",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "ISOPROJECT",
       "aliases": [
         "ISOPROJ",
@@ -8768,7 +8881,7 @@
         "ISOFASTENER",
         "TOOLBOX"
       ],
-      "label": "ISO / DIN Parts & Gears",
+      "label": "Standard parts, gears and steel sections",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

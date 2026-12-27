@@ -19,6 +19,7 @@ import {
   sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
   withLayerTableSpelling,
+  sanitizeIsoLinks,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
@@ -563,6 +564,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
+        (e.extensionAngle === undefined || isFiniteNum(e.extensionAngle)) &&
         (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
@@ -1510,6 +1512,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           return Object.keys(clean).length > 0 ? clean : undefined;
         })()
       : undefined,
+    // ISOLINK: keep only well-formed linked iso views; their members are plain entities.
+    isoLinks: sanitizeIsoLinks(src.isoLinks),
     camera: validCamera,
   }, { backfillRepeatedTags }));
   const cleanEntities = sanitizeEntityList(doc.entities);

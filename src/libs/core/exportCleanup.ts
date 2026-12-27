@@ -1,7 +1,7 @@
 import type { CadDocument, CadEntity, LineEntity } from './types';
 import { applyAuditPlan, applyPreflightFix, getPreExportCheck, hasLiveZ, planAudit } from './compareDataQa';
 import { isEntityLocked, isEntityVisible } from './colors';
-import { joinEntities } from './entityOps';
+import { joinEntities, recordReplacementSources } from './entityOps';
 import { linkedEntityIds, overkillDocument } from './modifyOps';
 import { mmPerUnit } from './v4SymbolLibrary';
 import { hasCenterPattern } from './partCenters';
@@ -22,7 +22,7 @@ export function planExportCleanup(source: CadDocument, join = false) {
   if (source.activeTraceId) throw new ExportCleanupError('Exit the review trace first');
   // The same links OVERKILL keeps (constraints, associative dimensions and hatches, CAM, array, nesting, FILLET).
   const linked = linkedEntityIds(source);
-  const editable = (e: CadEntity) => !linked.has(e.id) && !e.groupId && !e.camKerf && !e.cutListMeta &&
+  const editable = (e: CadEntity) => !e.isoLinkId && !linked.has(e.id) && !e.groupId && !e.camKerf && !e.cutListMeta &&
     !e.arrayMeta && !e.url && isEntityVisible(e, source) && !isEntityLocked(e, source);
   const editableEntities = source.entities.filter(editable);
   const safeIds = new Set(editableEntities.map(e => e.id));
@@ -118,9 +118,11 @@ export function planExportCleanup(source: CadDocument, join = false) {
         if (poly.closed && poly.vertices.length < 3) return;
         const ids = result.consumedIdsByChain[i];
         const template = byId.get(ids.values().next().value!)!;
-        additions.set(template.id, {...poly, colorAci:template.colorAci, colorTrueColor:template.colorTrueColor,
+        const joined = {...poly, colorAci:template.colorAci, colorTrueColor:template.colorTrueColor,
           transparency:template.transparency, plotStyleName:template.plotStyleName,
-          sectionStyleId:template.sectionStyleId, annotative:template.annotative});
+          sectionStyleId:template.sectionStyleId, annotative:template.annotative};
+        if (doc.isoLinks?.length) recordReplacementSources(joined, [...ids]);
+        additions.set(template.id, joined);
         for (const id of ids) removed.add(id);
       });
     }

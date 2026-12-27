@@ -16,9 +16,9 @@ export function isRefusedCommandOutcome(outcome: OutcomeLifecycleInfo | null | u
   return Boolean(outcome.zero || outcome.tone === 'warn');
 }
 
-/** Esc on the canvas clears any refused-command notice while keeping committed results with Undo/Move. */
+/** Esc clears a measurement or refusal while keeping committed results with Undo/Move. */
 export function outcomeAfterEscape<T extends OutcomeLifecycleInfo>(prev: T | null): T | null {
-  return prev && isRefusedCommandOutcome(prev) ? null : prev;
+  return prev?.cmd === 'DIST' || isRefusedCommandOutcome(prev) ? null : prev;
 }
 
 /**
@@ -39,9 +39,9 @@ export function outcomeAfterActiveCommandChange<T extends OutcomeLifecycleInfo>(
   return previousCommandName && prev.cmd === previousCommandName ? null : prev;
 }
 
-/** A new non-transparent command starting clears any earlier refused-command notice. */
+/** A new non-transparent command dismisses the same notices as Esc. */
 export function outcomeAfterCommandStart<T extends OutcomeLifecycleInfo>(prev: T | null): T | null {
-  return prev && isRefusedCommandOutcome(prev) ? null : prev;
+  return outcomeAfterEscape(prev);
 }
 
 /** A committed change with no new outcome clears an earlier refusal from the same command (e.g. HATCH succeeding on a later click). */
@@ -66,10 +66,10 @@ export function outcomeAfterCommandStep<T extends OutcomeLifecycleInfo>(
   return prev;
 }
 
-/** A new click on the drawing clears any transient TRIM or EXTEND notice while keeping other Undo banners (e.g. OVERKILL). */
+/** A new click clears the last measurement or trim/extend notice while keeping Undo banners. */
 export function outcomeAfterCanvasClick<T extends OutcomeLifecycleInfo>(prev: T | null): T | null {
   if (!prev) return prev;
-  if (prev.cmd === 'TRIM' || prev.cmd === 'EXTEND') return null;
+  if (prev.cmd === 'DIST' || prev.cmd === 'TRIM' || prev.cmd === 'EXTEND') return null;
   return prev;
 }
 

@@ -80,6 +80,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
   { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
+  { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
   { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from two lines, an arc, or a vertex and two points' },
   { name: 'DIMRADIUS', aliases: ['DRA', 'DIMRAD'], label: 'Radius Dim', category: 'annotate', description: 'Create radius dimension on circle or arc' },
@@ -258,6 +259,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
   { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
   { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'SCALEBAR', aliases: [], label: 'Scale bar', category: 'blocks', description: 'Scale bar' },
+  { name: 'NORTHARROW', aliases: [], label: 'North arrow', category: 'blocks', description: 'North arrow' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
@@ -379,9 +382,10 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks (GAP-02)' },
   { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)' },
   { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language', category: 'settings', description: 'Switch the application UI language to the next of the 13 languages while keeping CAD commands active (GAP-06)' },
+  { name: 'ISOLINK', aliases: ['LINKEDISO', 'ISOVIEWLINK'], label: 'Linked Iso View', category: 'modify', description: 'Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.' },
   { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
   { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
-  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
+  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'Standard parts, gears and steel sections', category: 'blocks', description: 'Standard parts, gears and steel sections' },
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 

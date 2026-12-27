@@ -266,13 +266,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Object Snaps (OSNAP), Ortho, Polar, Grid & Isometric Mode',
     summary: 'Snap accurately to endpoints, midpoints, centers, intersections, perpendiculars, tangents, and alignment guides.',
-    keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
+    keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'isocircle', 'isodraft', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
     steps: [
       'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
       'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
       'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
       'Press F7 to toggle the visual grid and F9 for Grid Snap.',
       'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
+      'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement.',
     ],
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
@@ -426,6 +427,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Search for heating or welding. Before placing a weld, enter a (fillet) or s and the length. Choose both sides or all around as needed.',
       'Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).',
+      'Site plan (SCALEBAR, NORTHARROW) — Choose the plot scale in the model. On a sheet, select a fixed-scale viewport. The bar follows its scale. Point north with two clicks or enter an angle. Set the number of parking spaces before placing the row.',
       'While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.',
       'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away. Choose Width (W) to change the wall thickness. Start or end a partition on a wall to join them. Click a wall to centre a door or window and cut its opening. Ctrl+Z undoes both. Edit either width in the palette. A 900 mm door needs a 980 mm opening with the frame. F flips in place. Switching symbols resets the scale and angle.',
       'Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
@@ -438,7 +440,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
       'Select two electrical symbols first and run Connect Wire: click the pins you want, or press Enter to join the closest free pins.',
     ],
-    relatedCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
+    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },
   {
     id: 'dimensions-annotation',
@@ -458,6 +460,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
       'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. On a bolt pattern, Both draws the pitch circle through the hole centers, a radial centerline through each hole and a horizontal and a vertical main centerline through the center, as on a technical drawing. Center marks puts a plain cross on each hole. Several patterns in one selection, for example two flanges, each get their own pitch circle and centerlines. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR). For DIMANGULAR, click two lines (including polyline segments, lines in blocks, or lines that do not touch) and move the cursor into the quadrant you want for an angle under 180°, click an arc to measure the arc angle, or click a corner with snap (or press Enter) to use three points including angles over 180° with a clear live value preview.',
+      'Select dimensions before or after DIMEDIT → O. Enter a direction, pick two points or choose an axis (30°, 90°, 150°). P restores perpendicular lines.',
       'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles). Decimal Mark writes dimension text as 12.5 or 12,5; only the way the number is written changes, not its value. A DXF or DWG drawing you open keeps its own choice, also when you save it again. Hand-written dimension text stays as typed.',
       'Check English drawing notes for typos with the live SPELL panel — the English dictionary loads only when you open SPELL (and works offline in the installed app). CAD commands, materials, measurements, part numbers, abbreviations, tables and generated fields are skipped, and texts in other languages are noted instead of flagged. Click any flagged word to zoom to it on canvas, pick a suggestion, type your own fix, ignore it, or add it to your persistent custom dictionary; objects on locked layers stay read-only and Ctrl+Z undoes any fix.',
       'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER. TEXT asks for the start point, the height and the rotation: Enter keeps each proposal, and words typed at once become the text. New leaders use the active text style (STYLE) and can be restyled in Properties or from STYLE.',
@@ -470,7 +473,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Double-click a text, multiline text, dimension, leader or table to type its new text in Properties. Enter or leaving the field saves it as one undo step; Esc keeps the old text. A text inside a block, such as a title block from another program, opens its field, or the Block Editor on that text; BSAVE saves the block as one undo step. Find & Replace says how many matches are inside blocks and replaces them too when you tick Include text in blocks.',
       'New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically; if dimensions already exist, nothing changes until you click Match sizes. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix.',
     ],
-    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMEDIT', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'dimension-value-place',
@@ -667,8 +670,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
       'Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.',
       'Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
-      'Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
-      'Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.',
+      'Radius or diameter: Click the centre or rim of a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
+      'Click a line, choose Angle, then click a second straight edge that is not parallel. Move into the desired angle and click to place it.',
       'Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.',
       'If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.',
       'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule.',
@@ -945,7 +948,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Image Tracing, 1:1 Tiled Print, PowerTrim, Sheet Sets, ISO Parts & Extended CAM',
     summary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, PowerTrim by dragging, import CSV/XLSX tables & points, attach live PDF underlays, import .ctb/.stb plot styles, project 2D views, insert ISO/DIN standard parts, and simulate CNC G-code.',
-    keywords: ['imagetrace', 'tracebitmap', 'tiled', 'poster', 'powertrim', 'importpoints', 'csv', 'ocg', 'pdf/a', 'language', 'danish', 'pdfattach', 'pdfclip', 'ctb', 'stb', 'sheetset', 'isoproject', 'datalink', 'xlsx', 'excel', 'mtext', 'stdpart', 'gear', 'iso', 'din', 'cam', 'g41', 'g81', 'g83', 'simulator'],
+    keywords: ['imagetrace', 'tracebitmap', 'tiled', 'poster', 'powertrim', 'importpoints', 'csv', 'ocg', 'pdf/a', 'language', 'danish', 'pdfattach', 'pdfclip', 'ctb', 'stb', 'sheetset', 'isoproject', 'datalink', 'xlsx', 'excel', 'mtext', 'stdpart', 'steel', 'hea', 'heb', 'ipe', 'upn', 'rhs', 'shs', 'chs', 'gear', 'iso', 'din', 'cam', 'g41', 'g81', 'g83', 'simulator'],
     steps: [
       'IMAGETRACE (TRACEBITMAP) converts attached IMAGEATTACH raster blueprints into closed vector polylines with live threshold and arc-fitting controls.',
       'TILEDPLOT (or the 1:1 Tiled Print checkbox in PLOT) splits full-scale drawings across multiple A4/A3/Letter sheets with overlap margins and corner registration marks; enable PDF OCG Layers or Archival XMP + sRGB ICC Profile in the same dialog.',
@@ -956,11 +959,36 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
-      'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
+      'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Choose a steel section and size in STDPART. For tubes, the last number is the wall thickness. EN 10210 and EN 10219 use different corner radii. Place the centre on the drawing, press R to rotate and click again for another copy. Esc or Enter finishes.',
       'LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.',
       'An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
+  },
+  {
+    id: 'linked-iso-views',
+    requiresFeatures: ['linked_iso_views'],
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS['editing'],
+    title: 'Linked Iso Views (ISOLINK, Preview)',
+    summary: 'Make an iso view that stays linked to its 2D originals: move, stretch, scale, fillet, trim or delete the originals, or add a hole, and the view updates in the same Ctrl+Z step.',
+    keywords: ['isolink', 'linked iso', 'associative', 'live link', 'iso view', 'isometric', 'isoproject', 'projection', 'break link'],
+    steps: [
+      'Turn on Settings -> Show Preview / Experimental Features, open the Power Edit tab and click Linked Iso View in the Power Draw group, under Iso Projection (or type ISOLINK).',
+      'Select the originals first, or click the button first, click the originals on the canvas and press Enter.',
+      'Choose a projection (Iso Top, Iso Left, Iso Right, Dimetric, Cabinet, Cavalier or Cylinder). The view follows the mouse: click to place it, or press Enter to put it beside the originals.',
+      'Edit the originals as usual: the view updates in the same undo step. Pieces made by Trim, Break or Fillet become originals automatically. To move the whole view, click any of its lines (that selects the whole view) and use Move; it stays linked.',
+      'Click any line of the view and then Linked Iso View (or start Linked Iso View and click the view) to Switch projection, Add originals (for example a new hole), Remove originals, Select originals, Select view or Break link.',
+      'Editing only part of a linked view is undone with a message and the same choices appear. Break link turns the view into ordinary geometry.',
+    ],
+    tips: [
+      'The projection origin is fixed, so a new or moved hole never makes the rest of the view jump. Moving all originals together leaves the view where it is.',
+      'Blocks can be originals: saving a change in the Block Editor updates the linked views.',
+      'DXF, DWG and PDF exports contain plain 2D geometry only; the link itself is saved in .f2d drawings.',
+      'Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link. Break the link before putting an iso view in a block. Its lines can then be cut.',
+      'A dimension on the view measures the drawn (projected) length, not the true length of the original. It follows the view when the originals change.',
+    ],
+    relatedCommands: ['ISOLINK', 'ISOPROJECT', 'MOVE', 'STRETCH', 'FILLET', 'TRIM', 'BEDIT', 'DIMLINEAR'],
   },
   ...SCRIPTING_HELP_ARTICLES,
   {
@@ -982,6 +1010,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',
     ],
     tips: [
+      'Select whole parts with their holes before opening Split Parts. Only their labels appear. Each tab uses the export filename. Removing a subset deletes the checked parts and their labels from the original after confirmation. Save copies first. Ctrl+Z restores everything in one step.',
       'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
       'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
       'Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel.',
@@ -2135,6 +2164,8 @@ function studioTip(id: string, lang: AppLanguage): string | undefined {
     case 'engrave-file-name': return [size, shiftPan, full].join(' ');
     case '2d-sheet-nesting': return size;
     case 'layouts-plotting-pdf': return [size, pan, full, print].join(' ');
+    case 'finger-joint-box':
+    case 'dimensions-annotation':
     case 'cnc-cam-workflow':
     case 'ai-to-laser-studio':
     case 'dxf-laser-cleanup': return [size, pan, full].join(' ');

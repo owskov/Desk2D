@@ -93,7 +93,7 @@ describe('CUTLIST', () => {
     const tbl = out.entities[out.entities.length - 1] as TableEntity;
     expect(tbl.type).toBe('table');
     expect(tbl.position).toEqual(pt(1000, 500));
-    expect(tbl.layer).toBe(doc.currentLayer);
+    expect(tbl.layer).toBe('CUTLIST-NOTES');
     expect(tbl.rows).toBe(3); // header + 2 panels
     expect(tbl.cells[1][1]).toBe('Birch');
     expect(tbl.cells[1][2]).toBe('9');
@@ -446,7 +446,7 @@ describe('CNC / CAM council round 2 regressions', () => {
     const d = { ...doc, entities: [rect(doc, 0, 0, 300, 200)] };
     const report = generateWoodworkingCutList(d, undefined, { material: 'Birk', thickness: 18.5 });
     const table = cutListToTableEntity(report, d, pt(0, 0), 'da');
-    expect(table.title).toBe('Skæreliste — Birk 18,5 mm · 1 emne · 0,06 m²');
+    expect(table.title).toBe('Skæreliste — Birk 18,5 mm · 1 emne · Nettoareal 0,06 m²');
     expect(table.cells[0]).toContain('Huller');
     expect(table.cells[1][2]).toBe('18,5');
     expect(table.cells[1][8]).toBe('0,06');

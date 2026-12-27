@@ -1,5 +1,5 @@
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
-import { isRevisionCloudLayer } from '@core/compareClouds';
+import { isDrawingNoteLayer } from '@core/cutLayerNames';
 import type { CadDocument, CadEntity } from '@core/types';
 
 /**
@@ -31,10 +31,11 @@ export function withoutLaserFileExtras(doc: CadDocument): CadDocument {
   return laserFileDocument(doc, false);
 }
 
-/** Keeping dimensions and sheets never opts into cutting saved comparison marks. */
+/** Keeping dimensions and sheets never opts into cutting drawing notes. */
 export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDocument {
   // BEND carries both fold axes and instructions. Normal drawing DXF keeps them.
-  const excluded = (e: CadEntity) => isRevisionCloudLayer(e.layer) || e.layer.toUpperCase() === 'BEND'
+  const excluded = (e: CadEntity) => !!e.isoLinkId || isDrawingNoteLayer(e.layer)
+    || e.layer.toUpperCase() === 'BEND'
     || (!keepExtras && e.type === 'dimension');
   function filter(entities: CadEntity[]): CadEntity[] {
     return entities.filter(e => !excluded(e))
@@ -49,8 +50,8 @@ export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDoc
   }
   const layouts = keepExtras ? doc.layouts.map(l => l.paperEntities?.length
     ? { ...l, paperEntities: filter(l.paperEntities) } : l) : [];
-  const layers = doc.layers.some(l => isRevisionCloudLayer(l.name))
-    ? doc.layers.filter(l => !isRevisionCloudLayer(l.name)) : doc.layers;
-  const currentLayer = isRevisionCloudLayer(doc.currentLayer) ? '0' : doc.currentLayer;
-  return { ...doc, layers, currentLayer, blocks, entities: filter(doc.entities), layouts, activeSpace: keepExtras ? doc.activeSpace : 'model' };
+  const layers = doc.layers.some(l => isDrawingNoteLayer(l.name))
+    ? doc.layers.filter(l => !isDrawingNoteLayer(l.name)) : doc.layers;
+  const currentLayer = isDrawingNoteLayer(doc.currentLayer) ? '0' : doc.currentLayer;
+  return { ...doc, isoLinks: undefined, layers, currentLayer, blocks, entities: filter(doc.entities), layouts, activeSpace: keepExtras ? doc.activeSpace : 'model' };
 }

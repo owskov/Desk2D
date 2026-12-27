@@ -244,7 +244,8 @@
         "Tryck på F8 för ORTHO (låser rörelsen till 0°/90°/180°/270°) eller F10 för POLAR-spårning med valbara vinkelsteg (15°, 30°, 45°, 90°).",
         "Tryck på F11 för OTRACK och hovra över befintliga snäppunkter för att hämta tillfälliga projektionslinjer för justering.",
         "Tryck på F7 för att visa/dölja rutnätet och F9 för rutnätssnap.",
-        "Tryck på F5 (eller Ctrl+E / ISOPLANE) för att aktivera isometriskt snap och växla mellan ovansida, höger och vänster isoplan."
+        "Tryck på F5 (eller Ctrl+E / ISOPLANE) för att aktivera isometriskt snap och växla mellan ovansida, höger och vänster isoplan.",
+        "Aktivera ISODRAFT och välj Isocirkel (I) i ELLIPSE. Välj centrum och ange radie eller välj diameter (D). F5 växlar plan medan du ritar."
       ],
       "tips": [
         "Du kan slå på och av rithjälpmedel transparent mitt i ett kommando med F3/F7/F8/F9/F10/F11/F12 eller genom att skriva 'ORTHO / 'OSNAP."
@@ -536,6 +537,7 @@
       "steps": [
         "Sök efter värme eller svets. Ange a-mått för kälsvets eller s-mått och längd före placering. Välj vid behov båda sidor eller runt om.",
         "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler. Start → Planritning → Dörr / fönster öppnar det direkt på Dörrar och fönster; Vägg (MLINE) i samma grupp ritar väggar som dubbellinje (skriv W för tjockleken).",
+        "Situationsplan (SCALEBAR, NORTHARROW) — Välj utskriftsskala i modellen. Välj ett visningsfönster med fast skala på arket. Skalstocken följer fönstrets skala. Ange norr med två klick eller skriv en vinkel. Välj antal platser innan du placerar raden.",
         "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
         "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort. Ändra väggtjockleken med Bredd (W). Börja eller avsluta en mellanvägg på en annan vägg för att foga ihop dem. Klicka på väggen för att centrera dörren eller fönstret och skapa öppningen. Ctrl+Z ångrar båda stegen. Ändra en av bredderna i paletten. En dörr på 900 mm behöver 980 mm med karm. F speglar på plats. En ny symbol har egen skala och vinkel.",
         "Start → Planritning → Väggöppning (WALLOPENING): klicka på en dörr eller ett fönster placerat på en vägg — väggen hittas automatiskt, dörren centreras i den och en rak öppning skärs ut. På MLINE-väggar följer öppningen dörren vid MOVE och stängs när dörren tas bort. Väggar ritade med LINE/PLINE får ett engångssnitt genom båda sidorna; om flera parallella linjer löper längs dörren klickar du på ena väggsidan och sedan på den andra (parallella vägg-/luftspaltslinjer mellan sidorna skärs också av över öppningen). Rumsetikett mäter till väggsidorna: varje linje som går från vägg till vägg (en mellanvägg eller bänkskivelinje) delar rummet.",
@@ -595,6 +597,7 @@
         "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Ett par B-rader anger ändpunkter för en linje på ett bockningslager. Verifiera bockningsuppgifter separat. Detaljförslag använder modellkoordinater.",
         "Anteckna → Bulthål (BOLTHOLES) lägger till centrummarkeringar och en delningscirkel för ett hålmönster i ett steg. På ett bultmönster ritar Båda delningscirkeln genom hålens centrum, en radiell centrumlinje genom varje hål och en vågrät och en lodrät huvudcentrumlinje genom mitten, som på en teknisk ritning. Centrummarkeringar sätter ett vanligt kors på varje hål. Flera mönster i samma markering, till exempel två flänsar, får var sin delningscirkel och sina centrumlinjer. Markera hålen först, eller starta verktyget och klicka på hålen eller dra en ruta, och tryck Enter. Förhandsvisningen visar resultatet: välj Båda, Centrummarkeringar eller Delningscirkel, klicka på ett hål för att ta med eller utesluta det och tryck Enter för att tillämpa. Ett centrumhål i mitten tas inte med i delningscirkeln. Om hålen inte ligger på en cirkel anger verktyget vilket hål som avviker och ritar ingen delningscirkel. Allt hamnar på lagret CENTER och Ctrl+Z ångrar det i ett steg.",
         "Skapa associativa måttsättningar med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) och DIMORDINATE (DOR). Med DIMANGULAR klickar du på två linjer (även polylinjesegment, linjer i block eller linjer som inte möts) och för muspekaren till önskad sektor för en vinkel under 180°, klickar på en båge för bågens vinkel, eller klickar i ett hörn med snap (eller trycker Enter) för tre punkter med tydlig förhandsvisning av värdet, även över 180°.",
+        "Välj mått före eller efter DIMEDIT → O. Ange en riktning, välj två punkter eller välj en axel (30°, 90°, 150°). P gör hjälplinjerna vinkelräta igen.",
         "Konfigurera textstilar, måttexthöjd, pil-/streckstil, toleranser och precision direkt i sidopanelen med STYLE och DIMSTYLE (nås även via Inställningar → Redigera måttstilar). Decimaltecken skriver måttexten som 12.5 eller 12,5; bara skrivsättet ändras, inte talet. En DXF- eller DWG-ritning som du öppnar behåller sitt eget val, även när du sparar den igen. Handskriven måttext står kvar som den skrevs.",
         "Kontrollera engelska ritningsnoter för stavfel med den öppna SPELL-panelen — den engelska ordlistan läses först in när du öppnar SPELL (och fungerar utan nät i den installerade appen). CAD-kommandon, material, mått, artikelnummer, förkortningar, tabeller och genererade fält hoppas över, och texter på andra språk meddelas i stället för att markeras som fel. Klicka på ett markerat ord för att zooma till det, välj ett förslag, skriv en egen rättelse, ignorera det eller lägg till det i din egen ordlista; objekt på låsta lager är skrivskyddade och Ctrl+Z ångrar varje rättelse.",
         "Placera enradig TEXT (DT), radbruten flerradig MTEXT (MT) eller hänvisningslinjer med LEADER / MLEADER. TEXT frågar efter startpunkt, höjd och rotation: Enter behåller varje förslag, och ord du skriver direkt blir texten. Nya hänvisningar använder den aktiva textstilen (STYLE) och kan ändras i Egenskaper eller från STYLE.",
@@ -953,8 +956,8 @@
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
         "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
         "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
-        "Radie eller diameter: klicka på en cirkel, en båge eller ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
-        "Vinkel: klicka på en linje och sedan på en andra linje eller rak kant som inte är parallell. Flytta musen in i den vinkel du vill ha (måttet visar vilken) och klicka för att placera det.",
+        "Radie eller diameter: Klicka i mitten eller på kanten av en cirkel, på en båge eller på ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
+        "Klicka på en linje, välj Vinkel och klicka på en annan rak kant som inte är parallell. Klicka inuti önskad vinkel för att placera måttet.",
         "Skriv värdet i rutan i måttet och tryck Enter: geometrin ändras direkt. Både 12,5 och 12.5 fungerar. Enter utan nytt värde behåller det nuvarande värdet. Esc i rutan går tillbaka så att du kan klicka på ett annat objekt; ett till Esc avslutar verktyget.",
         "Om andra mått eller regler är i vägen nämner rutan dem med vanliga ord och markerar dem med rött i ritningen. Ändra eller ta bort dem först, eller klicka på Lägg till som drivet för att behålla det nya måttet inom parentes.",
         "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
@@ -1392,9 +1395,39 @@
         "PLOTSTYLE importerar och exporterar standardfiler i .ctb- och namngivna .stb-format.",
         "SHEETSET samlar flera .f2d-/.dxf-filer i ett autonumrerat paket med innehållsförteckning och sammanslagen PDF-export.",
         "ISOPROJECT projicerar 2D-geometri till isometriska, dimetriska, kabinett-, kavaljer- eller cylindriska vyer med exakt omvandling från cirkel till ellips.",
-        "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul.",
+        "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Välj stålprofil och storlek i STDPART. För rör anger det sista talet godstjockleken. EN 10210 och EN 10219 använder olika hörnradier. Placera mitten på ritningen, rotera med R och klicka igen för en kopia. Avsluta med Esc eller Enter.",
         "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva.",
         "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Länkade iso-vyer (ISOLINK, förhandsversion)",
+      "summary": "Skapa en iso-vy som förblir länkad till 2D-originalen: flytta, sträck, skala, avrunda, trimma eller radera originalen, eller lägg till ett hål, så uppdateras vyn i samma Ctrl+Z-steg.",
+      "keywords": [
+        "isolink",
+        "länkad iso",
+        "associativ",
+        "levande länk",
+        "iso-vy",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryt länk"
+      ],
+      "steps": [
+        "Slå på Inställningar -> Visa förhandsversion / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy i gruppen Kraftritning under Iso-projektion (eller skriv ISOLINK).",
+        "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
+        "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn klickar du på någon av dess linjer (det markerar hela vyn) och använder Flytta; den förblir länkad.",
+        "Klicka på valfri linje i vyn och sedan på Länkad iso-vy (eller starta Länkad iso-vy och klicka på vyn) för att välja Byt projektion, Lägg till original (till exempel ett nytt hål), Ta bort original, Markera original, Markera vy eller Bryt länk.",
+        "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
+        "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
+        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar.",
+        "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken. Bryt länken innan du lägger en iso-vy i ett block. Då kan linjerna skäras.",
+        "Ett mått på vyn mäter den ritade (projicerade) längden, inte originalets verkliga längd. Det följer vyn när originalen ändras."
       ]
     },
     "split-parts-to-files": {
@@ -1428,6 +1461,7 @@
         "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."
       ],
       "tips": [
+        "Markera hela delar med hål innan du delar upp ritningen. Bara deras texter visas. Varje flik får exportfilens namn. Vid ett delurval tar bekräftelsen bort de förbockade delarna och deras texter från originalet. Spara kopior först. Ctrl+Z återställer allt på en gång.",
         "När du öppnar en uppdelad DXF- eller F2D-fil i Desk2D utan markering visas dess fria egna egenskapsfält i Egenskaper under Egna egenskaper.",
         "Använd Spara som kundprofil och Exportera/Importera JSON för att standardisera uppdelningsregler för olika kunder.",
         "Dra avdelaren mellan kartan och detaljlistan (eller fokusera den och använd ←/→) för att ge kartan mer utrymme; dubbelklicka för att återställa. Avmarkera Närbild för att dölja närbildspanelen.",

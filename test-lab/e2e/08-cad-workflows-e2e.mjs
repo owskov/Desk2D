@@ -1815,15 +1815,25 @@ export async function runCadWorkflowsSuite({
         );
         assert(docAfterLayout.activeSpace !== 'model', 'LAYOUT creation did not activate the newly created Paper Space sheet');
 
-        // Clicking Ribbon Insert -> Symbol Library in Paper Space MUST be blocked (no modal, no PLACEBLOCK, no doc mutation!)
+        // On a sheet only the two north arrows and the scale bar are available. Opening
+        // the palette must not start placement or register any blocks in the drawing.
         await clickRibbonTab(page, 'Insert');
         await clickRibbonTool(page, /^Symbol Library$/i);
         await waitRaf(page);
         assert(!(await page.locator('.modal-card').isVisible()), 'Paper Space allowed Symbol Library modal to open!');
-        assert((await page.locator('[data-testid="symbol-palette"]').count()) === 0, 'Paper Space opened the Symbol Library palette!');
+        const sheetPalette = page.getByTestId('symbol-palette');
+        await sheetPalette.waitFor({ state: 'visible', timeout: 3000 });
+        const sheetTiles = await sheetPalette.locator('[data-testid^="symbol-place-"]').evaluateAll(
+          (nodes) => nodes.map((node) => node.dataset.testid.slice('symbol-place-'.length)).sort(),
+        );
+        assert(sheetTiles.join(',') === 'NORTH-ARROW,SITE-BAR,SITE-NORTH', `Unexpected paper symbols: ${sheetTiles.join(', ')}`);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Paper Space activated PLACEBLOCK!');
-        assert((await getActiveDoc(page)).entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
-        assert(Object.keys((await getActiveDoc(page)).blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');
+        const docWithPalette = await getActiveDoc(page);
+        assert(docWithPalette.entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
+        assert(Object.keys(docWithPalette.blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');
+        assert(JSON.stringify(docWithPalette.layouts) === JSON.stringify(docAfterLayout.layouts), 'Opening symbols changed the sheet!');
+        await sheetPalette.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+        await sheetPalette.waitFor({ state: 'hidden', timeout: 3000 });
 
         // Return to Model Space cleanly
         await page.click('[data-testid="space-tab-model"]');
@@ -1850,7 +1860,7 @@ export async function runCadWorkflowsSuite({
         assert(((await getActiveDoc(page)).constraints ?? []).length === 0, 'TRACE mode leaked a base-drawing constraint!');
         await page.keyboard.press('Escape');
 
-        return 'LAYOUT create/rename verified; Paper Space blocked Symbol Library/PLACEBLOCK; TRACE mode blocked FIX constraint with clear alert';
+        return 'LAYOUT create/rename verified; only sheet annotations offered, no automatic placement; TRACE mode blocked FIX constraint with clear alert';
       });
 
       await recordStep('Bidirectional Command-Ribbon Learning Hints', 'CLI <-> Ribbon Learning', 'L3 UX Workflow', async () => {

@@ -465,6 +465,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
+  const currentLayer = getLayer(doc, doc.currentLayer);
   const showPreview = props.showPreviewFeatures === true;
   const aiEnabled = showPreview && (COMPILE_ENABLE_AI || COMPILE_ENABLE_MCP) && props.aiEnabled === true;
   const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
@@ -1127,15 +1128,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <span>{tr("Layers")}</span>
                 </RibbonHintButton>
                 <div className="layer-quick-col">
-                  <label className="mini-label">{tr("Current Layer")}</label>
+                  <label className="mini-label">
+                    {tr("Current Layer")}
+                    {currentLayer.locked && <CadIcon name="LAYLCK" size={12} />}
+                  </label>
                   <select
                     className="layer-dropdown"
-                    value={getLayer(doc, doc.currentLayer).name}
+                    value={currentLayer.name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
+                        ● {l.name} {l.locked ? tr('(Locked)') : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>
@@ -1187,7 +1191,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('symbol_library') && (
-                  <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                  <>
+                    <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="SCALEBAR" label="Scale bar" />
+                      <ToolBtn cmd="NORTHARROW" label="North arrow" />
+                    </div>
+                  </>
                 )}
                 {feat('advanced_blocks_xref') ? (
                   <>
@@ -1290,7 +1300,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
+                  <ToolBtn cmd="STDPART" label="Parts & Steel" icon="INSERT" />
                   <ToolBtn cmd="GEAR" label="Spur Gear" icon="CIRCLE" />
                   <ToolBtn cmd="XLINE" label="XLine" />
                 </div>
@@ -1345,15 +1355,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
-                {feat('advanced_annotate_gdt') ? (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
-                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
-                  </div>
-                ) : (
-                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                  <ToolBtn cmd="DIMEDIT" label="Oblique" icon="DIMALIGNED" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
@@ -1876,7 +1882,36 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
+        {activeTab === 'poweredit' && feat('power_edit_tools') && (
+          <PowerEditRibbonGroups
+            Btn={ToolBtn}
+            extra={feat('linked_iso_views') ? {
+              'pe-draw': (
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              ),
+            } : undefined}
+          />
+        )}
+        {activeTab === 'poweredit' && !feat('power_edit_tools') && feat('linked_iso_views') && (
+          <div className="ribbon-group" data-ribbon-group="pe-linked-views">
+            <div className="ribbon-group-body">
+              <div className="ribbon-col">
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              </div>
+            </div>
+            <div className="ribbon-group-title">{tr("Linked Views")}</div>
+          </div>
+        )}
 
         {activeTab === 'output' && (
           <>

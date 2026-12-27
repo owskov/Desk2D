@@ -44,6 +44,7 @@ import {
   resolveSnap,
   snapApertureWorld,
   SnapResult,
+  selectionUnitKey,
   type AppLanguage,
   type TypedCommaMode,
 } from '@core/index';
@@ -105,6 +106,7 @@ import {
   ActiveCommandState,
   CommandPointMeta,
   computeCommandPreview,
+  curveEditPreview,
   isObjectPickStep,
   isPickingRotationReference,
   isRectSizeStep,
@@ -432,6 +434,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   sizeRef.current = size;
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const curvePicker = useMemo(() =>
+    hoveredId && activeCommand && doc.activeSpace === 'model'
+      ? curveEditPreview(doc, activeCommand, hoveredId) : null,
+    [doc, activeCommand, hoveredId]);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
@@ -1606,9 +1612,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
+    const edit = curvePicker && cursorWorld && !powerTrimRef.current ? curvePicker(cursorWorld) : null;
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
-      hoveredId,
+      hoveredId: edit ? null : hoveredId,
+      curveEdit: edit,
       hoveredGrip,
       activeGrip,
       previewEntities,
@@ -1937,9 +1945,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const selectHit = (hitId: string, shift: boolean) => {
     const clicked = getEntityById(doc, hitId);
+    const unit = clicked ? selectionUnitKey(clicked) : undefined;
     const idsToToggle =
-      clicked?.groupId
-        ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
+      unit
+        ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
     const next = new Set(selectedIds);
     if (shift) {
@@ -2052,7 +2061,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
       if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
-        if (ent.groupId) hitGroups.add(ent.groupId);
+        const unit = selectionUnitKey(ent);
+        if (unit) hitGroups.add(unit);
         else directIds.add(ent.id);
       }
     };
@@ -2064,7 +2074,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     for (const gid of hitGroups) {
       const members = doc.entities
-        .filter((ent) => ent.groupId === gid && isEntityVisible(ent, doc))
+        .filter((ent) => selectionUnitKey(ent) === gid && isEntityVisible(ent, doc))
         .map((ent) => ent.id);
       const allSelected = shiftKey && members.length > 0 && members.every((id) => selectedIds.has(id));
       for (const id of members) {
@@ -2331,7 +2341,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
-      setHoveredId(draggingStretchBox ? null : findEntityAtWorld(wp, paneCam.zoom));
+      const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
+      setHoveredId(draggingStretchBox ? null : curvePick
+        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+        : findEntityAtWorld(wp, paneCam.zoom));
       return;
     }
 

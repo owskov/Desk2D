@@ -9,6 +9,7 @@
  * 2. Everything else the studio does not use is listed by kind and layer (`text.leftOut`) and stays in the drawing on
  *    Apply (`applyAiLaserKeepingLeftOut`): Apply only removes what went into the laser file.
  */
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import type { BBox, Point2D } from '@geom/index';
 import {
   arctextGlyphs,
@@ -366,6 +367,8 @@ export function prepareAiForLaserWithText(
   lang: AppLanguage = 'en',
   onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserTextResult {
+  // Exclude projections before text becomes fresh polylines without member IDs.
+  doc = withoutIsoIllustrations(doc);
   const view = flatten(doc, scopeIds, options);
   const takeLayers = new Set(options.engraveTextLayers ?? []);
   // A layer that holds only text is ignored by Auto, unless its name says engraving (GRAVERING, ENGRAVE …).
@@ -659,7 +662,7 @@ export function applyAiLaserKeepingLeftOut(
   if (opts.append || !info || (info.keepIds.length === 0 && info.keepLoose.length === 0)) return applyAiLaserToDocument(doc, result, opts);
   const keep = new Set(info.keepIds);
   const scope = opts.scopeIds && opts.scopeIds.size > 0 ? opts.scopeIds : null;
-  const kept = doc.entities.filter((e) => (scope && !scope.has(e.id)) || keep.has(e.id));
+  const kept = doc.entities.filter((e) => e.isoLinkId || (scope && !scope.has(e.id)) || keep.has(e.id));
   // Added to what stays, so the drawing keeps its units and the laser output is scaled into them.
   return applyAiLaserToDocument({ ...doc, entities: [...kept, ...info.keepLoose.map((e) => ({ ...e, id: createId() }))] }, result, { append: true });
 }

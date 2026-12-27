@@ -3,7 +3,7 @@ import { createBlankDocument, type CadDocument, type CadEntity } from '@core/typ
 import { makeBaseProps } from '@core/entityOps';
 import { parseDxf } from './parser';
 import { writeDxf } from './writer';
-import { laserFileExtras, withoutLaserFileExtras } from './laserFile';
+import { laserFileDocument, laserFileExtras, withoutLaserFileExtras } from './laserFile';
 
 const base = { layer: '0', color: 'BYLAYER', lineType: 'BYLAYER', lineWeight: -1 } as const;
 const shelf = (): CadDocument => {
@@ -62,6 +62,22 @@ function blockedShelf() {
   doc.entities = [insert];
   return { doc, insert, basePoint };
 }
+
+it('keeps bends, drawing notes and linked views out of laser blocks even when dimensions are kept', () => {
+  const { doc } = blockedShelf();
+  const line = { ...base, type: 'line' as const, p1: { x: 0, y: 1 }, p2: { x: 10, y: 1 } };
+  doc.blocks.SHELF.entities.push(
+    { ...line, id: 'fold', layer: 'bend' },
+    { ...line, id: 'note', layer: 'CUTLIST-NOTES' },
+    { ...line, id: 'cloud', layer: 'REVISION_CLOUDS' },
+    { ...line, id: 'view', isoLinkId: 'iso' },
+  );
+  const original = structuredClone(doc);
+  const kept = laserFileDocument(doc, true);
+  expect(kept.blocks.SHELF.entities.map(e => e.id)).toEqual(['width', 'r', 'h1', 'h2']);
+  expect(withoutLaserFileExtras(doc).blocks.SHELF.entities.map(e => e.id)).toEqual(['r', 'h1', 'h2']);
+  expect(doc).toEqual(original);
+});
 
 // Independent ASCII DXF group reader. Inspect the records inside BLOCKS too, including anonymous dimension graphics.
 function records(text: string) {
