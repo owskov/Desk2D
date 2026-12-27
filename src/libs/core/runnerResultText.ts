@@ -347,6 +347,8 @@ const HATCH_SUMMARY_LINES: ReadonlySet<string> = new Set([
   'No closed boundary found around click point.',
 ]);
 const HATCH_SUMMARY: readonly Template[] = [
+  [re(`Boundary is open \\((\\d+) gaps, max ${NUM} (\\S*)\\) — gaps marked on canvas\\.`),
+    'Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.', ['count', 'gap', 'unit']],
   [re(`Boundary is open \\(~${NUM} (\\S*)\\) — gap marked on canvas\\.`), 'Boundary is open (~{gap} {unit}) — gap marked on canvas.', ['gap', 'unit']],
   [re(`Open gap \\(~${NUM} (\\S*)\\) is too wide to bridge automatically — close the opening first\\.`),
     'Open gap (~{gap} {unit}) is too wide to bridge automatically — close the opening first.', ['gap', 'unit']],

@@ -11517,5 +11517,22 @@
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: seleziona una seconda linea retta.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: seleziona una seconda linea diversa.",
   "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: le linee selezionate sono parallele e non formano un angolo.",
-  "Insert at cursor": "Inserisci al cursore"
+  "Insert at cursor": "Inserisci al cursore",
+  "Hatch Leaks": "Aperture tratt.",
+  "Zoom to gap": "Zoom sull’apertura",
+  "Next gap ({v0}/{v1})": "Prossima apertura ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Controlla le aperture del contorno che impediscono il tratteggio e segnala ogni punto sul disegno (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Nessuna apertura di contorno trovata nella selezione.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Nessuna apertura di contorno trovata — tutti i contorni sono chiusi.",
+  "cmd.history::1 boundary gap found ({size}).": "1 apertura di contorno trovata ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} aperture di contorno trovate ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} aperture di contorno trovate ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Il contorno è aperto ({count} aperture, max {gap}) — aperture segnate sul disegno.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Il contorno è aperto ({count} aperture, max {gap}) — aperture segnate sul disegno.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Nessuna apertura di contorno trovata nella selezione.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Nessuna apertura di contorno trovata — tutti i contorni sono chiusi.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 apertura di contorno trovata ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} aperture di contorno trovate ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} aperture di contorno trovate ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Il contorno è aperto ({count} aperture, max {gap} {unit}) — aperture segnate sul disegno."
 }

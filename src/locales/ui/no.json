@@ -11517,5 +11517,22 @@
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Velg en annen rett linje.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Velg en annen linje.",
   "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valgte linjene er parallelle og danner ingen vinkel.",
-  "Insert at cursor": "Sett inn ved markøren"
+  "Insert at cursor": "Sett inn ved markøren",
+  "Hatch Leaks": "Skraveringsgap",
+  "Zoom to gap": "Zoom til gap",
+  "Next gap ({v0}/{v1})": "Neste gap ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Finn åpne konturgap som hindrer skravering, og merk dem på tegningen (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Ingen konturgap funnet i utvalget.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Ingen konturgap funnet — alle konturer er lukket.",
+  "cmd.history::1 boundary gap found ({size}).": "1 konturgap funnet ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} konturgap funnet ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} konturgap funnet ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Konturen er åpen ({count} gap, maks. {gap}) — gap merket på tegningen.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Konturen er åpen ({count} gap, maks. {gap}) — gap merket på tegningen.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Ingen konturgap funnet i utvalget.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Ingen konturgap funnet — alle konturer er lukket.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 konturgap funnet ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} konturgap funnet ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} konturgap funnet ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Konturen er åpen ({count} gap, maks. {gap} {unit}) — gap merket på tegningen."
 }

@@ -11584,5 +11584,22 @@
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: İkinci bir düz çizgi seçin.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Farklı bir ikinci çizgi seçin.",
   "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Seçilen çizgiler paraleldir ve açı oluşturmaz.",
-  "Insert at cursor": "İmleç konumuna ekle"
+  "Insert at cursor": "İmleç konumuna ekle",
+  "Hatch Leaks": "Tarama boşluk.",
+  "Zoom to gap": "Boşluğa yakınlaş",
+  "Next gap ({v0}/{v1})": "Sonraki boşluk ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Kapalı taramayı engelleyen açık sınır boşluklarını denetleyin ve çizimde işaretleyin (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Seçimde sınır boşluğu bulunamadı.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Sınır boşluğu bulunamadı — tüm konturlar kapalı.",
+  "cmd.history::1 boundary gap found ({size}).": "1 sınır boşluğu bulundu ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} sınır boşluğu bulundu ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} sınır boşluğu bulundu ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Seçimde sınır boşluğu bulunamadı.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Sınır boşluğu bulunamadı — tüm konturlar kapalı.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 sınır boşluğu bulundu ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap} {unit}) — boşluklar çizimde işaretlendi."
 }

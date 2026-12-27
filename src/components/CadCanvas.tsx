@@ -90,6 +90,7 @@ import {
   LassoMode,
   type StretchCommandOverlay,
   type UxCanvasOverlay,
+  type UxSafeInsets,
   PaperViewTransform,
   type PaperViewportScreenTransform,
   paperSheetPlacement,
@@ -188,6 +189,7 @@ interface CadCanvasProps {
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
+  uxSafeInsets?: UxSafeInsets;
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
@@ -297,6 +299,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
+  uxSafeInsets,
   activeBeditBlock,
   activeTraceName,
   overlayPanels,
@@ -1636,6 +1639,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       paperMeasureVp,
       compareOverlay: compareOverlay ?? null,
       uxOverlay: uxOverlay ?? wireOverlay,
+      uxSafeInsets,
       stretchOverlay,
       lassoOrFence,
       activePaneIdx,
@@ -1870,6 +1874,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     hoveredConstraintId,
     selectedConstraintHit,
     uxOverlay,
+    uxSafeInsets,
     wireOverlay,
     sketchDimEdit,
   ]);

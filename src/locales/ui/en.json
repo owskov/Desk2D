@@ -11517,5 +11517,22 @@
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Select a second straight line.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Select a different second line.",
   "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: The selected lines are parallel and do not form an angle.",
-  "Insert at cursor": "Insert at cursor"
+  "Insert at cursor": "Insert at cursor",
+  "Hatch Leaks": "Hatch Leaks",
+  "Zoom to gap": "Zoom to gap",
+  "Next gap ({v0}/{v1})": "Next gap ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "No boundary gaps found in the selection.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "No boundary gaps found — all contours are closed.",
+  "cmd.history::1 boundary gap found ({size}).": "1 boundary gap found ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} boundary gaps found ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} boundary gaps found ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: No boundary gaps found in the selection.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: No boundary gaps found — all contours are closed.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 boundary gap found ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} boundary gaps found ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas."
 }

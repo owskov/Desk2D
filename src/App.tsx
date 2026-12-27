@@ -90,6 +90,9 @@ import {
   symbolUnitScale,
   boundsOfEntities,
   buildOneShotGapFill,
+  formatGapDistance,
+  formatGapNumber,
+  maxLeakGapForUnits,
   insertFillInDrawOrder,
   CadAssociationExt,
   CadDocument,
@@ -1903,6 +1906,8 @@ export const App: React.FC = () => {
   // again on the same drawing, and another drawing never gets them without being told.
   const [plotMemory] = useState(() => new PlotChoiceMemory());
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
+  const uxOverlayRef = useRef<UxCanvasOverlay | null>(null);
+  uxOverlayRef.current = uxOverlay;
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   /** Set below once the outcome bar helpers exist; Ctrl+X (declared earlier) uses it (laast-lag-besked-01). */
   const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
@@ -8799,14 +8804,16 @@ export const App: React.FC = () => {
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [commandOutcome?.cmd, activeCommand?.name]);
 
-  // The open-gap marks of a failed HATCH / GRADIENT click, and their warning, go with that command in that drawing:
-  // Esc (or any other end of the command) and showing another drawing remove them (gns-maal-tekst-02 b).
+  // Open-gap marks (failed HATCH / GRADIENT click, or HATCHLEAKS check) and their warning go away when
+  // the owning command ends (HATCH/GRADIENT), or when the user edits / starts a command / switches tabs (HATCHLEAKS).
   const gapFor = uxOverlay?.gapFor;
   useEffect(() => {
-    if (!gapFor || !gapMarksStale(gapFor, activeCommand?.name, currentTab.tabId)) return;
+    if (!gapFor || !gapMarksStale(gapFor, activeCommand?.name, currentTab.tabId, doc.entities)) return;
     setUxOverlay(withoutGapMarks);
-    setCommandOutcome((prev) => (prev && prev.zero && prev.cmd === gapFor.command ? null : prev));
-  }, [gapFor, activeCommand?.name, currentTab.tabId]);
+    setCommandOutcome((prev) =>
+      prev && (prev.zero || prev.cmd === 'HATCHLEAKS') && prev.cmd === gapFor.command ? null : prev,
+    );
+  }, [gapFor, activeCommand?.name, currentTab.tabId, doc.entities]);
 
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
@@ -9285,21 +9292,92 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.outcome) {
           const hatchOffer = res.outcome.hatchGapRepair;
-          if (hatchOffer && res.outcome.gapPoints && res.outcome.gapPoints.length > 0) {
+          let leaksNextAction: CommandOutcomeAction | undefined;
+          if (res.outcome.cmd === 'HATCHLEAKS') {
+            const foundGaps = res.outcome.boundaryGaps ?? [];
+            if (foundGaps.length > 0) {
+              const unit = doc.settings.units || 'mm';
+              const gapWord = trUi('Gap', uiLang);
+              setUxOverlay({
+                gapFor: {
+                  command: 'HATCHLEAKS',
+                  tabId: currentTab.tabId,
+                  persistWhileIdle: true,
+                  entitiesRef: doc.entities,
+                },
+                markers: foundGaps.map((g) => ({
+                  point: g.point,
+                  span: [g.p1, g.p2] as const,
+                  kind: 'gap' as const,
+                  label: `${gapWord} ${formatGapDistance(g.size, unit)}`,
+                })),
+                activeIndex: 0,
+              });
+              let stepIdx = -1;
+              const zoomToGap = (idx: number) => {
+                const g = foundGaps[idx];
+                if (!g) return;
+                setUxOverlay((prev) => (prev ? { ...prev, activeIndex: idx } : prev));
+                const half = Math.max(g.size * 12, maxLeakGapForUnits(unit) * 0.4);
+                const win = fitWindowInCurrentCanvas([
+                  { x: g.point.x - half, y: g.point.y - half },
+                  { x: g.point.x + half, y: g.point.y + half },
+                ]);
+                handleZoomWindow(win[0], win[1]);
+              };
+              const nextBtnLabel = (displayIdx: number) =>
+                foundGaps.length > 1
+                  ? trFmt('Next gap ({v0}/{v1})', { v0: displayIdx + 1, v1: foundGaps.length }, uiLang)
+                  : trUi('Zoom to gap', uiLang);
+              const stepNextGap = () => {
+                stepIdx = (stepIdx + 1) % foundGaps.length;
+                zoomToGap(stepIdx);
+                const nextDisplay = (stepIdx + 1) % foundGaps.length;
+                setCommandOutcome((prev) =>
+                  prev && prev.cmd === 'HATCHLEAKS' && prev.extraAction
+                    ? { ...prev, extraAction: { ...prev.extraAction, label: nextBtnLabel(nextDisplay) } }
+                    : prev,
+                );
+              };
+              leaksNextAction = {
+                label: nextBtnLabel(0),
+                tone: 'primary',
+                testId: 'outcome-next-gap-btn',
+                onClick: stepNextGap,
+              };
+            } else {
+              setUxOverlay(withoutGapMarks);
+            }
+          } else if (hatchOffer && ((hatchOffer.gaps && hatchOffer.gaps.length > 0) || (res.outcome.gapPoints && res.outcome.gapPoints.length > 0))) {
             const unit = doc.settings.units || 'mm';
-            const gapLabel =
-              hatchOffer.measuredGap != null
-                ? `${trBi("Gap", "Gab", uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
-                : trBi("Gap", "Gab", uiLang);
-            setUxOverlay({
-              gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
-              markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
-                point: p,
-                kind: 'gap' as const,
-                label: idx === 0 ? gapLabel : undefined,
-              })),
-              activeIndex: 0,
-            });
+            const gapWord = trUi('Gap', uiLang);
+            const roomGaps = hatchOffer.gaps ?? [];
+            if (roomGaps.length > 0) {
+              setUxOverlay({
+                gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
+                markers: roomGaps.slice(0, 24).map((g) => ({
+                  point: g.point,
+                  span: [g.p1, g.p2] as const,
+                  kind: 'gap' as const,
+                  label: `${gapWord} ${formatGapDistance(g.size, unit)}`,
+                })),
+                activeIndex: 0,
+              });
+            } else {
+              const gapLabel =
+                hatchOffer.measuredGap != null
+                  ? `${gapWord} ~${formatGapDistance(hatchOffer.measuredGap, unit)}`
+                  : gapWord;
+              setUxOverlay({
+                gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
+                markers: (res.outcome.gapPoints ?? []).slice(0, 12).map((p, idx) => ({
+                  point: p,
+                  kind: 'gap' as const,
+                  label: idx === 0 ? gapLabel : undefined,
+                })),
+                activeIndex: 0,
+              });
+            }
           } else if (res.outcome.cmd === 'HATCH' || res.outcome.cmd === 'GRADIENT') {
             // A later click of the same command (filled, or another message): the old gap marks are stale.
             setUxOverlay(withoutGapMarks);
@@ -9309,7 +9387,7 @@ export const App: React.FC = () => {
               ? (() => {
                   const tol = hatchOffer.suggestedTol;
                   const unit = doc.settings.units || 'mm';
-                  const tolStr = Number(tol.toFixed(2));
+                  const tolStr = formatGapNumber(tol, unit);
                   const verb =
                     hatchOffer.command === 'GRADIENT'
                       ? trBi("fill gradient", "fyld gradient", uiLang)
@@ -9324,6 +9402,7 @@ export const App: React.FC = () => {
                         command: hatchOffer.command,
                         point: hatchOffer.point,
                         gapTolerance: tol,
+                        gaps: hatchOffer.gaps,
                         customPatternName: hatchOffer.customPatternName,
                         gradientStyle: hatchOffer.gradientStyle,
                       });
@@ -9332,8 +9411,15 @@ export const App: React.FC = () => {
                         return;
                       }
                       const ent = built.entity;
+                      const closingIds = built.closingEntities.map((c) => c.id);
                       commitDocChange(
-                        (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent) }),
+                        (d) => {
+                          const withClosers =
+                            built.closingEntities.length > 0
+                              ? { ...d, entities: [...d.entities, ...built.closingEntities] }
+                              : d;
+                          return { ...withClosers, entities: insertFillInDrawOrder(withClosers, ent) };
+                        },
                         true,
                         {
                           undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
@@ -9349,7 +9435,7 @@ export const App: React.FC = () => {
                                 summary:
                                   trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
                                 tone: 'success',
-                                changedIds: [ent.id],
+                                changedIds: [...closingIds, ent.id],
                               },
                               finalDoc ?? doc,
                             );
@@ -9428,6 +9514,7 @@ export const App: React.FC = () => {
               gapPoints: res.outcome.gapPoints,
               details: res.outcome.details,
               extraAction:
+                leaksNextAction ??
                 hatchExtraAction ??
                 (res.outcome.lockedLayers && res.outcome.lockedLayers.length > 0 ? unlockLayersAction(res.outcome.lockedLayers) : undefined) ??
                 (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
@@ -9913,6 +10000,12 @@ export const App: React.FC = () => {
           showPreviewGateNotice(resolved, rawCmd, previewGroup);
           return;
         }
+      }
+
+      // Starting any other command clears idle HATCHLEAKS canvas markers & outcome bar.
+      if (resolved !== 'HATCHLEAKS' && uxOverlayRef.current?.gapFor?.command === 'HATCHLEAKS') {
+        setUxOverlay(withoutGapMarks);
+        setCommandOutcome((prev) => (prev?.cmd === 'HATCHLEAKS' ? null : prev));
       }
 
       if (resolved === 'BSAVE') {
@@ -10974,6 +11067,9 @@ export const App: React.FC = () => {
       }
     } else if (toolPanel?.id === 'array') {
       closeToolPanel();
+    } else if (uxOverlayRef.current?.gapFor?.command === 'HATCHLEAKS') {
+      setUxOverlay(withoutGapMarks);
+      setCommandOutcome((prev) => (prev?.cmd === 'HATCHLEAKS' ? null : prev));
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (symbolPaletteOpen) {
@@ -13286,9 +13382,9 @@ export const App: React.FC = () => {
 
       if (e.key === 'Escape' && target?.closest('.command-outcome-bar')) {
         e.preventDefault();
-        setCommandOutcome((prev) => outcomeAfterEscape(prev));
+        setCommandOutcome((prev) => prev?.cmd === 'HATCHLEAKS' ? null : outcomeAfterEscape(prev));
         setUxOverlay((prev) => {
-          const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
+          const next = (prev?.gapFor?.whenIdle || prev?.gapFor?.command === 'HATCHLEAKS') ? withoutGapMarks(prev) : prev;
           return next?.flash ? { ...next, flash: null } : next;
         });
         cliInputRef.current?.focus({ preventScroll: true });
@@ -14723,6 +14819,22 @@ export const App: React.FC = () => {
           quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
+          uxSafeInsets={{
+            left:
+              !isNarrowViewport &&
+              ((showPropsPanel && !panelPinned.props && sidePanelLayout.props.side === 'left') ||
+                (showLayersPanel && !panelPinned.layers && sidePanelLayout.layers.side === 'left'))
+                ? 300
+                : 0,
+            right:
+              !isNarrowViewport &&
+              ((showLayersPanel && !panelPinned.layers && sidePanelLayout.layers.side === 'right') ||
+                (showPropsPanel && !panelPinned.props && sidePanelLayout.props.side === 'right'))
+                ? 300
+                : 0,
+            top: activeCommand ? 52 : 8,
+            bottom: commandOutcome ? 64 : 8,
+          }}
           overlayPanels={
             <>
               {currentTab.compareSession ? (
@@ -14805,7 +14917,7 @@ export const App: React.FC = () => {
                 onDismiss={() => {
                   setCommandOutcome(null);
                   setUxOverlay((prev) => {
-                    const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
+                    const next = (prev?.gapFor?.whenIdle || prev?.gapFor?.command === 'HATCHLEAKS') ? withoutGapMarks(prev) : prev;
                     return next?.flash ? { ...next, flash: null } : next;
                   });
                 }}

@@ -193,6 +193,8 @@ export interface UxInspectMarker {
   stackWithSnap?: boolean;
   box?: { minX: number; minY: number; maxX: number; maxY: number };
   point?: Point2D;
+  /** Optional gap span endpoints `[p1, p2]` drawn as a short dashed highlight when zoomed in. */
+  span?: readonly [Point2D, Point2D];
   label?: string;
   kind: 'issue' | 'match' | 'gap' | 'changed' | 'removed';
 }
@@ -206,6 +208,13 @@ export interface UxOutcomeFlash {
   durationMs: number;
 }
 
+export interface UxSafeInsets {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export interface UxCanvasOverlay {
   /**
    * The space the marks belong to ('model' or a layout id). Set: drawn only while that space is shown, also on a
@@ -213,11 +222,11 @@ export interface UxCanvasOverlay {
    */
   space?: string;
   /**
-   * Set when the marks show the open gap of a failed HATCH / GRADIENT click (or a finished JOIN with a gap):
-   * they belong to that command in that drawing tab, and go away when the command ends / next command starts or
-   * another drawing is shown.
+   * Set when the marks show open gaps (failed HATCH / GRADIENT click or HATCHLEAKS): they belong to that command in
+   * that drawing tab. When `persistWhileIdle` is true (HATCHLEAKS), they remain until the user edits the drawing,
+   * starts a new command, presses Esc, or switches tabs.
    */
-  gapFor?: { command: string; tabId: string; whenIdle?: boolean };
+  gapFor?: { command: string; tabId: string; whenIdle?: boolean; persistWhileIdle?: boolean; entitiesRef?: readonly CadEntity[] };
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
@@ -297,6 +306,8 @@ export interface RenderOverlayState {
   hoveredConstraintId?: string | null;
   /** Non-mutating PASS 2 inspection highlights, markers, and post-action flashes */
   uxOverlay?: UxCanvasOverlay | null;
+  /** Viewport edge insets occupied by floating/flyout side panels or bottom/top HUD bars so labels never clip. */
+  uxSafeInsets?: UxSafeInsets;
   /** STRETCH / MSTRETCH live selection highlight and caught-vertex markers (PASS 2) */
   stretchOverlay?: StretchCommandOverlay | null;
   selectedConstraintId?: string | null;
@@ -1692,7 +1703,7 @@ function renderCadPass(
       }
       if (sheetUx) {
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
-        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout, overlay.uxSafeInsets);
       }
       if (drawing) drawPaperCommandGuides(ctx, overlay, paperToScreen, width, height);
       if (overlay.selectionBox) drawPaperSelectionBox(ctx, overlay.selectionBox, paperToScreen);
@@ -2050,7 +2061,19 @@ function renderModelPaneOverlay(
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
   if (overlay.uxOverlay && (overlay.uxOverlay.space ?? 'model') === 'model') {
-    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
+    drawUxCanvasOverlay(
+      ctx,
+      doc,
+      overlay.uxOverlay,
+      toScreen,
+      camera.zoom,
+      overlay.theme,
+      viewDiagWorld,
+      width,
+      height,
+      'model',
+      overlay.uxSafeInsets,
+    );
   }
 
   // 3d. STRETCH / MSTRETCH live selection highlight & caught-vertex markers (PASS 2)
@@ -4669,6 +4692,41 @@ export function renderPaperSpaceLayout(
 const UX_OVERLAY_ENTITY_CAP = 150;
 const UX_OVERLAY_MARKER_CAP = 200;
 
+/**
+ * Place a canvas inspection marker label cleanly inside the visible safe area (flipping left when near the right
+ * edge or a side panel, and clamping inside window edges and floating panel insets).
+ */
+export function placeClampedMarkerLabel(
+  sp: Point2D,
+  markerRadius: number,
+  labelWidth: number,
+  labelHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  safeInsets?: UxSafeInsets,
+  terminal = false,
+): { x: number; y: number; width: number; height: number } {
+  const margin = Math.max(LABEL_MARGIN, 8);
+  const insetL = Math.max(0, safeInsets?.left ?? 0);
+  const insetR = Math.max(0, safeInsets?.right ?? 0);
+  const insetT = Math.max(0, safeInsets?.top ?? 0);
+  const insetB = Math.max(0, safeInsets?.bottom ?? 0);
+  const minLx = insetL + margin;
+  const maxLx = Math.max(minLx + labelWidth, canvasWidth - insetR - margin);
+  const minLy = insetT + margin;
+  const maxLy = Math.max(minLy + labelHeight, canvasHeight - insetB - margin);
+
+  const offset = markerRadius + 5;
+  let bx = terminal ? sp.x - labelWidth / 2 : sp.x + offset;
+  let by = terminal ? sp.y + markerRadius + 4 : sp.y - labelHeight / 2;
+  if (!terminal && bx + labelWidth > maxLx) {
+    bx = sp.x - offset - labelWidth;
+  }
+  bx = Math.max(minLx, Math.min(maxLx - labelWidth, bx));
+  by = Math.max(minLy, Math.min(maxLy - labelHeight, by));
+  return { x: bx, y: by, width: labelWidth, height: labelHeight };
+}
+
 function drawUxCanvasOverlay(
   ctx: CanvasRenderingContext2D,
   doc: CadDocument,
@@ -4680,6 +4738,7 @@ function drawUxCanvasOverlay(
   width: number,
   height: number,
   fieldSpace: FieldEvalContext['space'] = 'model',
+  safeInsets?: UxSafeInsets,
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -4773,10 +4832,41 @@ function drawUxCanvasOverlay(
 
   // 2. Explicit inspection markers (issues, matches, gaps, points)
   if (ux.markers && ux.markers.length > 0) {
-    const limit = Math.min(ux.markers.length, UX_OVERLAY_MARKER_CAP);
+    const totalMarkers = ux.markers.length;
+    const crowded = totalMarkers > 24;
+    const MAX_GAP_LABELS = 12;
+    const placedLabels: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+    const placedDots: Array<{ x: number; y: number }> = [];
+    let gapLabelsDrawn = 0;
+
+    // Draw the active marker first so it always receives priority for its full highlight & label.
+    const drawOrder: number[] = [];
+    const limit = Math.min(totalMarkers, UX_OVERLAY_MARKER_CAP);
+    const activeIdx =
+      ux.activeIndex !== undefined && ux.activeIndex >= 0 && ux.activeIndex < totalMarkers ? ux.activeIndex : -1;
+    if (activeIdx >= 0) drawOrder.push(activeIdx);
     for (let i = 0; i < limit; i++) {
+      if (i !== activeIdx) drawOrder.push(i);
+    }
+
+    const overlapsAnyLabel = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (let k = 0; k < placedLabels.length; k++) {
+        const b = placedLabels[k];
+        if (x0 < b.x1 + 3 && x1 > b.x0 - 3 && y0 < b.y1 + 3 && y1 > b.y0 - 3) return true;
+      }
+      return false;
+    };
+
+    const margin = Math.max(LABEL_MARGIN, 8);
+    const minLx = Math.max(0, safeInsets?.left ?? 0) + margin;
+    const maxLx = Math.max(minLx + 20, width - Math.max(0, safeInsets?.right ?? 0) - margin);
+    const minLy = Math.max(0, safeInsets?.top ?? 0) + margin;
+    const maxLy = Math.max(minLy + 20, height - Math.max(0, safeInsets?.bottom ?? 0) - margin);
+
+    for (let oi = 0; oi < drawOrder.length; oi++) {
+      const i = drawOrder[oi];
       const m = ux.markers[i];
-      const isActive = ux.activeIndex === i;
+      const isActive = i === activeIdx;
       const color =
         m.kind === 'gap' || m.kind === 'issue'
           ? accentAmber
@@ -4787,10 +4877,44 @@ function drawUxCanvasOverlay(
         drawBox(m.box, isActive ? accentAmber : color, isActive ? 2.5 : 1.5, m.kind === 'removed', m.label);
       } else if (m.point) {
         const sp = toScreen(m.point);
-        const r = isActive ? 11 : 8;
+        // Cull markers clearly outside the canvas viewport
+        if (sp.x < -30 || sp.x > width + 30 || sp.y < -30 || sp.y > height + 30) continue;
+
+        // Under heavy clutter (50+ gaps zoomed out), skip nearly-coincident inactive dots so the screen stays readable
+        if (crowded && !isActive && m.kind === 'gap') {
+          let nearExisting = false;
+          for (let k = 0; k < placedDots.length; k++) {
+            const dx = placedDots[k].x - sp.x;
+            const dy = placedDots[k].y - sp.y;
+            if (dx * dx + dy * dy < 100) {
+              nearExisting = true;
+              break;
+            }
+          }
+          if (nearExisting) continue;
+        }
+        placedDots.push(sp);
+
+        const r = isActive ? 11 : crowded && m.kind === 'gap' ? 5 : 8;
         ctx.save();
+        // When zoomed in, draw the exact opening span [p1, p2] as a crisp dashed accent segment
+        if (m.span) {
+          const sa = toScreen(m.span[0]);
+          const sb = toScreen(m.span[1]);
+          const spanPx = Math.hypot(sb.x - sa.x, sb.y - sa.y);
+          if (spanPx >= 4) {
+            ctx.strokeStyle = isActive ? accentAmber : color;
+            ctx.lineWidth = isActive ? 2.5 : 2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(sb.x, sb.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
         ctx.strokeStyle = isActive ? accentAmber : color;
-        ctx.lineWidth = isActive ? 2.5 : 2;
+        ctx.lineWidth = isActive ? 2.5 : crowded && m.kind === 'gap' ? 1.75 : 2;
         ctx.setLineDash([]);
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
@@ -4805,26 +4929,39 @@ function drawUxCanvasOverlay(
           ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
           ctx.stroke();
         }
-        if (m.label) {
+        if (m.label && (!crowded || m.kind !== 'gap' || isActive || gapLabelsDrawn < MAX_GAP_LABELS)) {
           ctx.font = '700 11px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(m.label).width + 10;
+          const bh = 18;
           const offset = r + 5;
-          let bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
-          let by = m.terminal ? sp.y + r + 4 : sp.y - 9;
+          let bx: number;
+          let by: number;
           if (m.stackWithSnap) {
-            if (bx + tw > width - LABEL_MARGIN) bx = Math.max(LABEL_MARGIN, sp.x - offset - tw);
+            bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
+            if (bx + tw > maxLx) bx = Math.max(minLx, sp.x - offset - tw);
             const top = snapLabelTop(sp.y, height);
             const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
-            by = below + 18 <= height - LABEL_MARGIN ? below : top - 5 - 18;
+            by = below + bh <= maxLy ? below : top - 5 - bh;
+            bx = Math.max(minLx, Math.min(maxLx - tw, bx));
+            by = Math.max(minLy, Math.min(maxLy - bh, by));
+          } else {
+            const placed = placeClampedMarkerLabel(sp, r, tw, bh, width, height, safeInsets, Boolean(m.terminal));
+            bx = placed.x;
+            by = placed.y;
           }
-          ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
-          ctx.fillRect(bx, by, tw, 18);
-          ctx.strokeStyle = isActive ? accentAmber : color;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(bx, by, tw, 18);
-          ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(m.label, bx + 5, by + 9);
+          const skipForOverlap = !isActive && m.kind === 'gap' && overlapsAnyLabel(bx, by, bx + tw, by + bh);
+          if (!skipForOverlap) {
+            placedLabels.push({ x0: bx, y0: by, x1: bx + tw, y1: by + bh });
+            if (m.kind === 'gap') gapLabelsDrawn++;
+            ctx.fillStyle = isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.95)';
+            ctx.fillRect(bx, by, tw, bh);
+            ctx.strokeStyle = isActive ? accentAmber : color;
+            ctx.lineWidth = isActive ? 1.5 : 1;
+            ctx.strokeRect(bx, by, tw, bh);
+            ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(m.label, bx + 5, by + bh / 2);
+          }
         }
         ctx.restore();
       }

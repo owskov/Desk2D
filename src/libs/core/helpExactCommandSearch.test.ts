@@ -180,6 +180,7 @@ describe('F1 Help: exact command name and alias always wins across all 13 langua
 
     expect(searchHelpFunctionsWithPreview('pdf', daFns, da).top?.fn.id).toBe('PLOT');
     expect(searchHelpFunctionsWithPreview('pdf', enFns, en).top?.fn.id).toBe('PLOT');
+    expect(searchHelpFunctionsWithPreview('skraveringsgab', daFns, da).top?.fn.id).toBe('HATCHLEAKS');
     expect(searchHelpFunctionsWithPreview('skraver', daFns, da).top?.fn.id).toBe('HATCH');
     expect(searchHelpFunctionsWithPreview('skravering', daFns, da).top?.fn.id).toBe('HATCH');
     expect(searchHelpFunctionsWithPreview('laser', daFns, da).top?.fn.id).toBe('DXFOUT');

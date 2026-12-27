@@ -60,6 +60,7 @@ import {
   createJoggedRadiusDim,
   createQuickDimensions,
   computeSuperHatch,
+  formatGapDistance,
   superHatchWorkEstimate,
   detectFillArea,
   insertFillInDrawOrder,
@@ -3403,33 +3404,53 @@ export function tryHandleV3CommandPoint(
       const style = (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear';
       if (!area.loops) {
         const unit = doc.settings.units || 'mm';
-        const gapText = area.measuredGap != null ? ` (~${Number(area.measuredGap.toFixed(2))} ${unit})` : '';
-        const summary =
-          area.leakPoints.length > 0
-            ? area.canAutoBridge
-              ? historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
-              : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
-            : 'No closed area around that point.';
+        const roomGaps = area.roomGaps ?? [];
+        const gapStr = area.measuredGap != null ? formatGapDistance(area.measuredGap, unit) : '';
+        const gapText = gapStr ? ` (~${gapStr})` : '';
+        const hasGaps = roomGaps.length > 0 || area.leakPoints.length > 0;
+        const summary = hasGaps
+          ? area.canAutoBridge
+            ? roomGaps.length > 1 && gapStr
+              ? historyLine('Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.', {
+                  count: roomGaps.length,
+                  gap: gapStr,
+                })
+              : historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+            : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', {
+                gap: gapText,
+              })
+          : 'GRADIENT: No closed area around that point.';
+        const logLine = hasGaps
+          ? area.canAutoBridge
+            ? roomGaps.length > 1 && gapStr
+              ? historyLine('GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.', {
+                  count: roomGaps.length,
+                  gap: gapStr,
+                })
+              : historyLine('GRADIENT: Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+            : historyLine('GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.', {
+                gap: gapText,
+              })
+          : 'GRADIENT: No closed area around that point.';
+        const markerPts = roomGaps.length > 0 ? roomGaps.map((g) => g.point) : area.leakPoints.slice(0, 12);
         return {
           nextState: state,
-          logs: [area.leakPoints.length > 0
-            ? area.canAutoBridge
-              ? historyLine('GRADIENT: Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
-              : historyLine('GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
-            : 'GRADIENT: No closed area around that point.'],
+          logs: [logLine],
           outcome: {
             cmd: 'GRADIENT',
             summary,
             tone: 'warn',
             zero: true,
-            persistent: area.leakPoints.length > 0,
-            gapPoints: area.leakPoints.slice(0, 12),
+            persistent: markerPts.length > 0,
+            gapPoints: markerPts,
+            boundaryGaps: roomGaps,
             hatchGapRepair: {
               command: 'GRADIENT',
               point: pt,
               measuredGap: area.measuredGap ?? null,
               suggestedTol: area.suggestedTol ?? null,
               canAutoBridge: Boolean(area.canAutoBridge),
+              gaps: roomGaps,
               gradientStyle: style,
             },
           },

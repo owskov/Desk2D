@@ -11517,5 +11517,22 @@
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Wählen Sie eine zweite gerade Linie.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Wählen Sie eine andere zweite Linie.",
   "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Die gewählten Linien sind parallel und bilden keinen Winkel.",
-  "Insert at cursor": "Am Cursor einfügen"
+  "Insert at cursor": "Am Cursor einfügen",
+  "Hatch Leaks": "Schraffurlücken",
+  "Zoom to gap": "Auf Lücke zoomen",
+  "Next gap ({v0}/{v1})": "Nächste Lücke ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Offene Umgrenzungslücken prüfen, die eine Schraffur verhindern, und auf der Zeichnung markieren (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Keine Umgrenzungslücken in der Auswahl gefunden.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Keine Umgrenzungslücken gefunden — alle Konturen sind geschlossen.",
+  "cmd.history::1 boundary gap found ({size}).": "1 Umgrenzungslücke gefunden ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} Umgrenzungslücken gefunden ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Keine Umgrenzungslücken in der Auswahl gefunden.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Keine Umgrenzungslücken gefunden — alle Konturen sind geschlossen.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 Umgrenzungslücke gefunden ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap} {unit}) — Lücken in der Zeichnung markiert."
 }
