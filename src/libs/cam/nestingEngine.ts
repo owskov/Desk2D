@@ -274,6 +274,8 @@ export interface NestOptions {
    * agents nest as before) or `mark` (Nesting Studio: nothing on it is cut before the user has chosen).
    */
   undecidedLayers?: NestLayerChoice;
+  /** Studio's answer for untagged CAM_KERF loops in a mixed drawing. Other callers retain their existing policy. */
+  legacyKerf?: 'omit' | 'pack';
   /** Text that travels with a part as marking: as text (default) or as the lines of its letters. */
   markTextAs?: 'text' | 'strokes';
   /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
@@ -480,6 +482,7 @@ export interface PartExtractionResult {
   doubtfulLayers?: NestDoubtfulLayer[];
   /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
   detachedHoleCount: number;
+  legacyKerfCount?: number;
 }
 
 export interface NestedPartPlacement {
@@ -4612,6 +4615,7 @@ type NestExtractOptions = Pick<
   | 'excludeNonCuttingLayers'
   | 'layerChoices'
   | 'undecidedLayers'
+  | 'legacyKerf'
 > & { exchangeSources?: ReadonlySet<string> };
 
 /**
@@ -4710,6 +4714,11 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
 }
 
 const NEST_TEXT_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'arctext']);
+
+function isLegacyKerfLoop(loop: RawExtractedLoop): boolean {
+  return nestLayerName(loop.layer).toUpperCase() === 'CAM_KERF' &&
+    loop.entities.every(e => nestLayerName(e.layer).toUpperCase() === 'CAM_KERF' && !e.nestCopy);
+}
 
 function collectNestLoops(
   doc: CadDocument,
@@ -5012,6 +5021,27 @@ function collectNestLoops(
     }
   }
 
+  // Decide before containment. An old offset outside the outline would otherwise turn the part into a hole.
+  // Count loops (including chains and block contents), independently for each drawing in a batch.
+  let legacyKerfCount = 0;
+  if (options?.legacyKerf && rawLoops.some(isLegacyKerfLoop)) {
+    const mixed = new Set<string>();
+    for (const loop of rawLoops) {
+      if (!isLegacyKerfLoop(loop) && !isMarkingLayer(loop.layer) && !isNonCuttingLayer(nestLayerName(loop.layer))) {
+        mixed.add(sourceBoundaryKey(loop.sourceEntityIds[0]));
+      }
+    }
+    let kept = 0;
+    for (const loop of rawLoops) {
+      if (isLegacyKerfLoop(loop) && mixed.has(sourceBoundaryKey(loop.sourceEntityIds[0]))) {
+        legacyKerfCount++;
+        if (options.legacyKerf === 'omit') continue;
+      }
+      rawLoops[kept++] = loop;
+    }
+    rawLoops.length = kept;
+  }
+
   // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
   for (let i = 0; i < rawLoops.length; i++) rawLoops[i].extractOrder = i;
 
@@ -5122,7 +5152,7 @@ function collectNestLoops(
     }
   }
 
-  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount,
     groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc };
 }
 
@@ -5156,7 +5186,11 @@ export function nestDrawingScope(
   if (!selected || all.every(id => picked.has(id))) return { ids: all, picked, skippedHoles: false };
   if (!picked.size) return { ids: [], picked, skippedHoles: false };
 
-  const { rawLoops, parentIdx, depth, looseMarks } = collectNestLoops(doc, all, options, null);
+  // A selection confined to CAM_KERF is intentional. Otherwise expand the original outline without
+  // treating a surrounding offset as its parent. Keep picked offsets in scope for the Studio question.
+  const onlyKerf = options.legacyKerf && candidates.every(e => !picked.has(e.id) || nestLayerName(e.layer).toUpperCase() === 'CAM_KERF');
+  const scopeOptions: NestExtractOptions = options.legacyKerf ? { ...options, legacyKerf: onlyKerf ? undefined : 'omit' } : options;
+  const { rawLoops, parentIdx, depth, looseMarks } = collectNestLoops(doc, all, scopeOptions, null);
   const included = new Set<number>();
   const closed = new Set<string>();
   const ids = new Set<string>();
@@ -5197,7 +5231,7 @@ function extractPartsOnce(
   options: NestExtractOptions | undefined,
   markedLayers: ReadonlySet<string> | null,
 ): PartsOnce {
-  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount,
     groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc } = collectNestLoops(doc, entityIds, options, markedLayers);
   const holeLayers = new Map<string, number>();
   const holeLayersByPart = new Map<string, Map<string, number>>();
@@ -5668,7 +5702,7 @@ function extractPartsOnce(
     }
   }
 
-  return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
+  return { result: { parts, skipped, detachedHoleCount, legacyKerfCount }, holeLayers, holeLayersByPart, outlineLayers };
 }
 
 /** Compare dimensions and hole positions independently of where and how a part was rotated on the sheet. */
@@ -7498,6 +7532,7 @@ function nestPartsByMaterialGroups(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const qtyOfPart = (p: ExtractedNestPart): number => {
@@ -7739,6 +7774,7 @@ function nestParts2DOnClock(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const jobs: PreparedPart[] = [];

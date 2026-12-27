@@ -196,6 +196,7 @@ interface NestDialogDraft {
   nonPartChoice?: Record<string, NestSuspectState>;
   /** Cut or mark, per layer whose role the name does not tell; how marking text goes into the files. */
   layerChoices?: Record<string, NestLayerChoice>;
+  packKerfFor?: string;
   markTextAs?: 'text' | 'strokes';
   /** Remembered multi-material mode and remnant material choice across canvas round-trips. */
   materialMode?: 'separate' | 'combined' | null;
@@ -601,6 +602,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     },
     [doc.id],
   );
+  // A decision to include old paths must not carry over to another set of drawings.
+  const kerfSources = JSON.stringify([includeBaseDoc ? doc.id : null, ...externalSources.map(s => s.sourceId)]);
+  const [packKerfFor, setPackKerfFor] = usePanelState(restored?.packKerfFor ?? '');
+  const legacyKerf: NonNullable<NestOptions['legacyKerf']> = packKerfFor === kerfSources ? 'pack' : 'omit';
   const [markTextAs, setMarkTextAs] = usePanelState<'text' | 'strokes'>(restored?.markTextAs ?? recalled?.markTextAs ?? 'text');
   // Multi-material choice (nesting-materialer-01): asked once per drawing; defaults safely to separate sheets so materials never mix unasked.
   const [materialModeChoice, setMaterialModeChoice] = useState<'separate' | 'combined' | null>(
@@ -638,6 +643,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       chainTolerance: bridgeTol ?? undefined,
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
+      legacyKerf,
       layerChoices,
       undecidedLayers: 'mark' as const,
     };
@@ -670,7 +676,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }
     }
     return { composite: comp, suspects: found, skippedHoles: source?.skippedHoles, addedHoles };
-  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, legacyKerf, layerChoices]);
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
@@ -1652,6 +1658,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
       outputLayer: useDedicatedLayer ? 'NESTED' : undefined,
+      legacyKerf,
       layerChoices,
       undecidedLayers: 'mark',
       markTextAs,
@@ -1687,6 +1694,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       bridgeTol ?? '-',
       resolveBlocks,
       excludeNonCutting,
+      legacyKerf,
       Object.entries(layerChoices).sort().map(([k, v]) => `${k}=${v}`).join(','),
       markTextAs,
       placementMode,
@@ -1710,6 +1718,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     effectiveMaterialMode,
     hasMultipleMaterials,
     isPartOn,
+    legacyKerf,
     layerChoices,
     markTextAs,
     materialDetection.groups,
@@ -3095,6 +3104,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       includeLabelsInDxf,
       bridgeTol,
       nonPartChoice,
+      packKerfFor,
       layerChoices,
       markTextAs,
       materialMode: materialModeChoice,
@@ -3856,6 +3866,29 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               );
             })()}
+            {composite.legacyKerfCount > 0 && (
+              <div className="nest-material-banner pending" data-testid="nest-legacy-kerf" role="group" aria-labelledby="nest-legacy-kerf-label">
+                <span className="nest-material-banner-text" id="nest-legacy-kerf-label">
+                  {__trFmt('Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.',
+                    { count: composite.legacyKerfCount }, 'nestLayers')}
+                </span>
+                <span className="nest-material-banner-actions">
+                  {(['omit', 'pack'] as const).map(choice => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className={`mini-btn${legacyKerf === choice ? ' accent' : ''}`}
+                      aria-pressed={legacyKerf === choice}
+                      data-testid={`nest-legacy-${choice}`}
+                      onClick={() => setPackKerfFor(choice === 'pack' ? kerfSources : '')}
+                    >
+                      {legacyKerf === choice && '✓ '}
+                      {choice === 'omit' ? __tr('Leave them out', 'nestLayers') : __tr('Nest them as parts', 'nestLayers')}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
             {(addedHoles > 0 || skippedHoles) && (
               <div className="nest-parts-changed-banner" data-testid="nest-selection-info" role="status">
                 <span>

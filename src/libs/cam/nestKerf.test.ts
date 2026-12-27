@@ -7,8 +7,8 @@ import { parseDwg, writeDwgR2000 } from '../dwg/index';
 import { runWorkshopTool } from '../agent/workshopTools';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
 import { withoutSourcesAndKerf } from './kerfSources';
-import { analyzeNestCandidates, applyKerfToolpathPlan, exportDocumentToGcode, planKerfToolpaths } from './camOps';
-import { extractNestableParts, nestParts2D } from './nestingEngine';
+import { analyzeNestCandidates, applyKerfToolpathPlan, exportDocumentToGcode, getKerfPaths, planKerfToolpaths } from './camOps';
+import { extractNestableParts, nestDrawingScope, nestParts2D } from './nestingEngine';
 import { buildCompositeNestDocument } from './nestingBatch';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestAgainRequest, withoutNestRun } from './nestAgain';
@@ -177,4 +177,85 @@ it('preserves DOGBONE geometry and discards only the old offset', () => {
   const nc = sheetNC(res.doc);
   expect(nc.match(/^G1 Z-2/gm), nc).toHaveLength(1);
   expect(nc).toEqual(sheetNC(nestParts2D(relief, ids(relief), opts).doc));
+});
+
+function legacyRing() {
+  const d = ring();
+  for (const e of d.entities) delete e.camKerf;
+  return d;
+}
+
+const studio = { ...opts, legacyKerf: 'omit' as const, attachMarkings: true, undecidedLayers: 'mark' as const, excludeNonCuttingLayers: true };
+
+async function reopen(d: CadDocument, format: string) {
+  if (format === 'DXF') return parseDxf(writeDxf(d), 'Ring.dxf');
+  if (format === 'DWG') return (await parseDwg(writeDwgR2000(d), 'Ring.dwg')).doc;
+  return deserializeProject(serializeProject(d));
+}
+
+it.each(['DXF', 'DWG', 'F2D'])('legacy %s ring uses the same choice for preview, placement and sheet output', async format => {
+  const doc = await reopen(legacyRing(), format);
+  expect(paths(doc)).toEqual([]);
+  const original = structuredClone(doc);
+  for (const legacyKerf of ['omit', 'pack'] as const) {
+    const options = { ...studio, legacyKerf };
+    const batch = buildCompositeNestDocument(doc, ids(doc), true, [], options);
+    const res = nestParts2D(batch.compositeDoc, batch.sourceEntityIds, options);
+    const count = legacyKerf === 'omit' ? 1 : 2;
+    expect(batch.legacyKerfCount).toBe(2);
+    expect(batch.parts).toHaveLength(count);
+    expect(res.placedCount).toBe(count);
+    expect(res.placements.map(p => p.previewHoles.length)).toEqual(Array(count).fill(1));
+    expect(doc).toEqual(original);
+    const packed = res.addedEntities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
+    const cut = applyKerfToolpathPlan(res.doc, planKerfToolpaths(res.doc, packed, 6));
+    for (const sheetsOnly of [false, true]) {
+      const saved = await reopen(sheetsOnly ? nestSheetsOnlyDoc(cut) : cut, format);
+      const contours = saved.entities.filter(e => e.nestCopy?.role === 'part' && !e.camKerf);
+      expect(contours.map(e => e.type === 'circle' ? e.radius : 0).sort((a, b) => a - b))
+        .toEqual(count === 1 ? [14, 42] : [11, 14, 42, 45]);
+      expect(saved.entities.filter(e => e.type === 'circle' && !e.nestCopy && !e.camKerf)).toHaveLength(sheetsOnly ? 0 : 4);
+      const fresh = getKerfPaths(saved);
+      expect(contours.every(e => fresh.get(e.id)?.fresh)).toBe(true);
+      const sheet = splitCutByNestSheet(saved, paths(saved)).sheets;
+      expect(sheet).toHaveLength(1);
+      const depthById = new Map(saved.entities.filter(e => e.camKerf).map(e => [e.id, e.camKerf!.outer ? 0 : 1]));
+      const nc = exportDocumentToGcode(sheetLocalCutDoc(saved, sheet[0].ids, sheet[0].origin), sheet[0].ids,
+        { postProcessor: 'linuxcnc', toolDiameter: 6, cutDepth: 2, stepDown: 2, depthById }).gcode;
+      if (count === 1) checkRing(nc);
+      else expect(nc.match(/^G1 Z-/gm)).toHaveLength(4);
+    }
+  }
+});
+
+it('legacy choice counts chains once, ignores open lines and never mixes drawings, marking layers or tagged paths', () => {
+  const d = legacyRing();
+  const pure = legacyRing();
+  pure.entities = pure.entities.slice(2);
+  const external = { kind: 'file' as const, sourceId: 'other', fileName: 'other.dxf', doc: pure, originalUnits: 'mm' as const };
+  expect(buildCompositeNestDocument(d, ids(d), true, [external], studio)).toMatchObject({
+    legacyKerfCount: 2, partCountBySourceId: new Map([['drawing', 1], ['other', 1]]),
+  });
+  const marked = ring();
+  expect(buildCompositeNestDocument(marked, ids(marked), true, [], studio).legacyKerfCount).toBe(0);
+  pure.entities.push({ ...makeBaseProps(pure), type: 'circle', center: pt(0, 0), radius: 5, layer: 'ENGRAVE' });
+  expect(extractNestableParts(pure, ids(pure), studio).legacyKerfCount).toBe(0);
+  const corners = [pt(0, 0), pt(20, 0), pt(20, 10), pt(0, 10)];
+  d.entities = d.entities.slice(0, 2);
+  d.entities.push({ ...makeBaseProps(d), type: 'line', layer: 'CAM_KERF', p1: pt(25, 0), p2: pt(30, 0) });
+  expect(extractNestableParts(d, ids(d), studio).legacyKerfCount).toBe(0);
+  corners.forEach((p1, i) => d.entities.push({ ...makeBaseProps(d), type: 'line', layer: 'CAM_KERF', p1, p2: corners[(i + 1) % 4] }));
+  expect(extractNestableParts(d, ids(d), studio).legacyKerfCount).toBe(1);
+  expect(nestParts2D(d, ids(d), studio).placedCount).toBe(1);
+  expect(nestParts2D(d, ids(d), { ...studio, legacyKerf: 'pack' }).placedCount).toBe(2);
+});
+
+it('keeps the original outline and its hole in scope when toggling old paths in a selection', () => {
+  const d = legacyRing();
+  for (const legacyKerf of ['omit', 'pack'] as const) {
+    const options = { ...studio, legacyKerf };
+    const scope = nestDrawingScope(d, [d.entities[0].id, d.entities[2].id], null, options);
+    expect(scope.ids).toEqual(ids(d).slice(0, 3));
+    expect(nestParts2D(d, scope.ids, options).placedCount).toBe(legacyKerf === 'omit' ? 1 : 2);
+  }
 });
