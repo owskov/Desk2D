@@ -525,6 +525,14 @@ export default {
         await waitRaf(page);
         assert((await modal.locator('.sheet-overview-name').first().textContent()).startsWith(copied[1]), 'Sheet cards out of order');
         await page.getByTestId('sheet-right').click();
+        await waitRaf(page);
+        const selected = modal.locator('.sheet-overview-card.active .sheet-overview-name');
+        await page.getByTestId('sheet-copy').click();
+        await waitRaf(page);
+        assert(!(await selected.textContent()).startsWith(copied[1] + ' ·'), 'Copy must be selected');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await selected.textContent()).startsWith(copied[1] + ' ·'), 'Undo copy must select the source card');
         await closeSheets();
         assert(JSON.stringify(await tabs.allTextContents()) === JSON.stringify(copied), 'Dialog and tabs must agree');
         return 'Copy beside original, keyboard move, one-step undo and both directions in Sheets';

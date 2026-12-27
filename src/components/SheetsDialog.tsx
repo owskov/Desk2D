@@ -226,7 +226,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [newName, setNewName] = useState('');
   const [newSize, setNewSize] = usePanelState<PaperSizeName>(defaultSize);
   const [newOrientation, setNewOrientation] = usePanelState<'landscape' | 'portrait'>('landscape');
-  const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
+  // Undoing a copy removes the selected id. Show the restored source, and keep the id for Redo.
+  const activeLayout = doc.layouts.find(l => l.id === selId)
+    ?? doc.layouts.find(l => l.id === doc.activeSpace)
+    ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // A sheet name is used once: a rename or new sheet with a name another sheet (or the Model tab) has is refused.
