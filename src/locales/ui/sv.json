@@ -1,4 +1,6 @@
 {
+  "text matched": "text matchad",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Öppnade flikar: {v0} av {v1}. Originalet är oförändrat.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Ta bort delar ({v0}) · Geometri: {v1} · Texter: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Endast text · Ta bort: {v0} · Flytta: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Ta bort delarna i listan med hål och texter från den aktiva ritningen? Inga filer sparas. Ctrl+Z återställer allt.",

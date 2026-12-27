@@ -1824,7 +1824,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }));
     onOpenDocsAsTabs(docs, { fromActiveDrawing: !activeExtDoc });
     onLog([
-      `SPLITPARTS: Opened ${docs.length} split part(s) as Desk2D tabs${enabledParts.length > maxTabs ? ` (capped at ${maxTabs}; use Export ZIP for all ${enabledParts.length})` : ''}.`,
+      'SPLITPARTS: ' + trFmt("Tabs opened: {v0} of {v1}. The original is unchanged.", {
+        v0: docs.length, v1: enabledParts.length,
+      }, uiLang) + (enabledParts.length > maxTabs ? ' ' + tr("Export ZIP") : ''),
     ]);
     onClose();
   };
@@ -2083,7 +2085,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </span>
               )}
               <span className="split-pill">
-                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {tr("texts matched")}
+                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {analysis.texts.length === 1 ? tr("text matched") : tr("texts matched")}
               </span>
               {analysis.frames.length > 0 && (
                 <span className="split-pill warn">
@@ -2262,7 +2264,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               {selectedIds.size > 0 && (
                 <button
                   type="button"
-                  className={`mini-btn${activeSourceId === 'active-selection' ? ' accent' : ''}`}
+                  className={`mini-btn split-active-source${activeSourceId === 'active-selection' ? ' accent' : ''}`}
                   onClick={() => switchSource('active-selection')}
                 >
                   {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}

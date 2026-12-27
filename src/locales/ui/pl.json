@@ -1,4 +1,6 @@
 {
+  "text matched": "dopasowany tekst",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Otwarte karty: {v0} z {v1}. Oryginał pozostaje bez zmian.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Usuń części ({v0}) · Geometria: {v1} · Teksty: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Tylko tekst · Usuń: {v0} · Przenieś: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Usunąć wymienione części wraz z otworami i opisami z aktywnego rysunku? Żadne pliki nie zostaną zapisane. Ctrl+Z przywraca wszystko.",

@@ -1,4 +1,6 @@
 {
+  "text matched": "段文字已匹配",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "已打开 {v0} 个标签页，共 {v1} 个。原图未改动。",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "移除零件（{v0}）· 几何对象：{v1} · 文字：{v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "仅文字 · 删除：{v0} · 移动：{v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "从当前图纸中移除列出的零件及其孔和标注文字吗？不会保存任何文件。按 Ctrl+Z 可全部恢复。",

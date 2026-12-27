@@ -1,4 +1,6 @@
 {
+  "text matched": "tekst gekoppeld",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Geopende tabbladen: {v0} van {v1}. Het origineel is ongewijzigd.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Delen verwijderen ({v0}) · Geometrie: {v1} · Teksten: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Alleen tekst · Verwijderen: {v0} · Verplaatsen: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "De vermelde delen met gaten en teksten uit de actieve tekening verwijderen? Er worden geen bestanden opgeslagen. Ctrl+Z herstelt alles.",

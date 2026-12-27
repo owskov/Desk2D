@@ -1,4 +1,6 @@
 {
+  "text matched": "Text zugeordnet",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Geöffnete Registerkarten: {v0} von {v1}. Das Original bleibt unverändert.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Teile entfernen ({v0}) · Geometrie: {v1} · Texte: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Nur Texte · Löschen: {v0} · Verschieben: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Die aufgeführten Teile mit Bohrungen und Texten aus der aktiven Zeichnung entfernen? Es werden keine Dateien gespeichert. Strg+Z stellt alles wieder her.",

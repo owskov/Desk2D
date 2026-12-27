@@ -661,11 +661,13 @@ export default {
         );
         assert(await page.locator('.split-text-item-unassigned').count() === 0,
           'A partial selection must not offer the other part or sheet notes for reassignment');
-        assert(/1\s*\/\s*1 texts matched/.test(await page.getByTestId('split-parts-dialog').innerText()),
+        assert(/1\s*\/\s*1 text matched/.test(await page.getByTestId('split-parts-dialog').innerText()),
           'Only the selected part label should count');
         const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
         const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
         assert(!wrapped, 'The Active Drawing source label must stay on one line');
+        assert(await page.getByRole('button', { name: 'Selection (1)', exact: true })
+          .evaluate(button => getComputedStyle(button).whiteSpace === 'nowrap'), 'Keep the selection count on the same line');
         await page.getByTestId('split-clean-active-btn').click();
         const selectedChanges = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
         assert(selectedChanges.length === 1 && selectedChanges[0].includes('Pos 102'),

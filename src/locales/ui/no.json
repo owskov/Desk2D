@@ -1,4 +1,6 @@
 {
+  "text matched": "tekst koblet",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Åpnede faner: {v0} av {v1}. Originalen er uendret.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Fjern deler ({v0}) · Geometri: {v1} · Tekster: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Bare tekst · Slett: {v0} · Flytt: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Fjerne delene i listen med hull og tekster fra den aktive tegningen? Ingen filer lagres. Ctrl+Z gjenoppretter alt.",

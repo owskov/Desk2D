@@ -1,4 +1,6 @@
 {
+  "text matched": "metin eşleşti",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Açılan sekmeler: {v0} / {v1}. Asıl çizim değişmedi.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Parçaları kaldır ({v0}) · Geometri: {v1} · Metin: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Yalnız metin · Sil: {v0} · Taşı: {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Listelenen parçalar delikleri ve etiketleriyle birlikte etkin çizimden kaldırılsın mı? Dosya kaydedilmez. Ctrl+Z tümünü geri getirir.",

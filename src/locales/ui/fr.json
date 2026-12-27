@@ -1,4 +1,6 @@
 {
+  "text matched": "texte associé",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Onglets ouverts : {v0} sur {v1}. L’original est inchangé.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Retirer les pièces ({v0}) · Géométrie : {v1} · Textes : {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Textes seuls · Supprimer : {v0} · Déplacer : {v1}",
   "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Retirer du dessin actif les pièces indiquées avec leurs trous et textes ? Aucun fichier ne sera enregistré. Ctrl+Z rétablit le tout.",
