@@ -1459,6 +1459,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       (ctx.activeCmd.mode === 'SELECT' ||
         ctx.activeCmd.name === 'ERASE' ||
         ctx.activeCmd.name === 'EXPLODE' ||
+        (ctx.activeCmd.name === 'BREAK' && !ctx.activeCmd.entityIds?.length) ||
         isObjectPickStep(ctx.activeCmd));
     if (isSelectTargetStep) {
       const entityIdSet = new Set(ctx.doc.entities.map((e) => e.id));

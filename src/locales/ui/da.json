@@ -10460,7 +10460,7 @@
   "Already black & white in Monochrome mode": "Allerede sort-hvid i monokrom tilstand",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Gør gule, cyan og lyse linjer og tekster mørkere på hvidt papir (udfyldninger bevarer deres lyshed)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Vælg en linje, polylinje, cirkel, bue, ellipse eller spline.",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: En lukket cirkel eller ellipse kræver to forskellige brudpunkter.",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK: Vælg to forskellige punkter længere fra hinanden på den lukkede kurve.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: Samlede {count} objekter til 1 linje.",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN: Samlede {count} objekter til {out} linjer.",
   "Merged {count} objects into 1 line.": "Samlede {count} objekter til 1 linje.",

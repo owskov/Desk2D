@@ -190,10 +190,10 @@ describe('BREAKATPOINT object pick + OSNAP split point + preselection', () => {
 });
 
 describe('BREAK First point option and preselection with OSNAP', () => {
-  it('offers [First point] (F) after picking object so both break points can use OSNAP', () => {
+  it('snaps the initial BREAK point and offers [First point] (F) to replace it', () => {
     const doc = crossDoc();
     const s0 = startCommand('BREAK', doc, new Set());
-    expect(isObjectPickStep(s0.nextState)).toBe(true);
+    expect(isObjectPickStep(s0.nextState)).toBe(false);
 
     const s1 = handleCommandPoint(s0.nextState!, { x: 500, y: 2000 }, doc, 10);
     expect(s1.nextState?.entityIds).toEqual(['h1']);

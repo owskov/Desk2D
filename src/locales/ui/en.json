@@ -10420,7 +10420,7 @@
   "Already black & white in Monochrome mode": "Already black & white in Monochrome mode",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: A closed circle or ellipse needs two different break points.",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK: Pick two different points farther apart on the closed curve.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: Merged {count} objects into 1 line.",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN: Merged {count} objects into {out} lines.",
   "Merged {count} objects into 1 line.": "Merged {count} objects into 1 line.",
