@@ -62,6 +62,41 @@ export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: 
   return change;
 }
 
+function inchDisplayFactor(s: Partial<DimStyle>, to: CadUnit): number {
+  const factor = s.linearFactor ?? 1;
+  return inchDisplay(s.unitFormat) && factor > 0 ? factor * (to === 'ft' ? 12 : 1 / 12) : factor;
+}
+
+/** Settings can relabel a drawing without resizing anything. Inch-based displays
+ * still need inches per drawing unit, even if the dimension has its own format.
+ * This is only for a user switching between inches and feet, never an import. */
+export function relabelInchDimensions(doc: CadDocument, to: CadUnit): CadDocument {
+  const from = doc.settings.units;
+  if (!((from === 'in' && to === 'ft') || (from === 'ft' && to === 'in'))) return doc;
+  const style = (s: DimStyle) => {
+    const linearFactor = inchDisplayFactor(s, to);
+    return linearFactor === (s.linearFactor ?? 1) ? s : { ...s, linearFactor };
+  };
+  const adjust = (e: CadEntity): CadEntity => {
+    if (e.type === 'xref') return { ...e, entities: e.entities.map(adjust) };
+    if (e.type !== 'dimension' || e.dimType === 'angular' || !e.styleOverrides) return e;
+    const base = doc.dimStyles?.find(s => s.name === e.styleName) ?? doc.dimStyle;
+    const linearFactor = inchDisplayFactor({ ...base, ...e.styleOverrides }, to);
+    const inherited = e.styleOverrides.linearFactor ?? inchDisplayFactor(base, to);
+    if (linearFactor === inherited) return e;
+    return { ...e, styleOverrides: { ...e.styleOverrides, linearFactor } };
+  };
+  return {
+    ...doc,
+    dimStyle: style(doc.dimStyle),
+    dimStyles: doc.dimStyles?.map(style),
+    entities: doc.entities.map(adjust),
+    blocks: Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) => [
+      name, block.units ? block : { ...block, entities: block.entities.map(adjust) },
+    ])),
+  };
+}
+
 export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit, to: CadUnit): T {
   const factor = docUnitToMm(from) / docUnitToMm(to);
   const out: SwitchStyle = scaleDimLengths(s, factor);
@@ -73,7 +108,7 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
   if (ansi) Object.assign(out, { unitFormat: 4, precision: 4, fractionFormat: 2, zeroSuppression: 1 });
   if ((from === 'in' || from === 'ft') && (to === 'ft' || to === 'in') && inchDisplay(out.unitFormat)) {
     // Paper-only negative factors retain their special CAD meaning.
-    if ((s.linearFactor ?? 1) > 0) out.linearFactor = (s.linearFactor ?? 1) * (to === 'ft' ? 12 : 1 / 12);
+    if ((s.linearFactor ?? 1) > 0) out.linearFactor = inchDisplayFactor(out, to);
     for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key];
     return out as T;
   }

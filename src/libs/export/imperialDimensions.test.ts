@@ -1,6 +1,6 @@
 import { convertDimStyleUnits, fitDimDisplay } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
-import { computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
+import { applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
 import { commitNumberDraft } from '../../components/numberInputModel';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
@@ -173,4 +173,48 @@ it.each([4, 5])('keeps half-step rounding through foot conversion and exchange (
   }
   dim(d).p2.x -= 1e-8;
   expect(label(apply(d, 'UNITSWITCH', 'ft'))).toBe(unitFormat === 4 ? "16'-0 1/4\"" : '192 1/4');
+});
+
+it('reinterprets existing coordinates in feet without changing geometry or adapting sizes twice', async () => {
+  const d = apply(sample(), 'DIMLUNIT', '4');
+  const changed = applyUnitChange(d, { units: 'ft' });
+  expect(changed.needsStylePrompt).toBe(true);
+  expect(changed.doc.dimStyle.textHeight).toBe(d.dimStyle.textHeight);
+  for (const f of [changed.doc, ...await reopen(changed.doc)]) {
+    expect(dim(f).p2.x).toBe(192);
+    expect.soft(label(f)).toBe("192'-0\"");
+    expect.soft(label(applyUnitChange(f, { units: 'in' }).doc)).toBe("16'-0\"");
+  }
+  const matched = matchUnitNotice(changed.doc, 'in', 'ft');
+  expect(label(matched)).toBe("192'-0\"");
+  expect(matched.dimStyle.textHeight).toBeCloseTo(d.dimStyle.textHeight / 12);
+  expect(label(applyUnitChange(d, { units: 'ft' }, { convertDrawing: true }).doc)).toBe("16'-0\"");
+  dim(d).p2.x = 5 / 16;
+  expect(label(applyUnitChange(d, { units: 'ft' }).doc)).toBe("0'-3 3/4\"");
+});
+
+it('matches inch displays in local overrides, respecting explicit factors and decimal exceptions', () => {
+  const d = sample();
+  dim(d).styleOverrides = { unitFormat: 5, linearFactor: 2, precision: 4 };
+  const feet = applyUnitChange(d, { units: 'ft' }).doc;
+  expect(label(feet)).toBe('4608');
+  expect(label(matchUnitNotice(feet, 'in', 'ft'))).toBe('4608');
+  expect(label(applyUnitChange(feet, { units: 'in' }).doc)).toBe('384');
+  const arch = apply(d, 'DIMLUNIT', '4');
+  dim(arch).styleOverrides = { unitFormat: 2, precision: 2 };
+  expect(label(applyUnitChange(arch, { units: 'ft' }).doc)).toBe('192.00');
+});
+
+it('updates unnamed F2D dimensions when editing their current style in place', () => {
+  const d = sample();
+  delete dim(d).styleName;
+  const raw = JSON.parse(serializeProject(d));
+  delete raw.document.dimStyle;
+  delete raw.document.dimStyles;
+  const opened = deserializeProject(JSON.stringify(raw));
+  const edited = setCurrentDimStyle(opened, { ...opened.dimStyle, unitFormat: 4, precision: 4, zeroSuppression: 1, textHeight: 5 });
+  expect(label(edited)).toBe("16'-0\"");
+  expect(resolveDimStyle(dim(edited), edited).textHeight).toBe(5);
+  expect(label(deserializeProject(serializeProject(edited)))).toBe("16'-0\"");
+  expect(edited.dimStyles?.some(style => style.name.includes('-previous'))).toBe(false);
 });

@@ -488,9 +488,15 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
   const previous = doc.dimStyle;
   const library = doc.dimStyles ?? [];
   const names = new Set(library.map((item) => item.name));
-  const usesFallback = (entity: CadEntity) => entity.type === 'dimension' && !names.has(entity.styleName ?? '');
   const previousKey = previous.name.toLowerCase();
   const sameName = style.name.toLowerCase() === previousKey;
+  const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
+  // An unnamed F2D dimension uses the current style. Editing it in place should
+  // update that dimension too. Switching styles or resolving a name collision
+  // still needs a snapshot of the old fallback.
+  const editInPlace = sameName && (!savedPrevious || sameDimStyleDefinition(savedPrevious, previous));
+  const usesFallback = (entity: CadEntity) => entity.type === 'dimension' &&
+    (entity.styleName ? !names.has(entity.styleName) : !editInPlace);
   const legacyEntities = doc.entities.some(usesFallback);
   const legacyLayouts = doc.layouts.filter((layout) => layout.paperEntities?.some(usesFallback));
   const legacyBlocks = Object.entries(doc.blocks).filter(([, block]) => block.entities.some(usesFallback));
@@ -498,7 +504,6 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
     return upsertDimStyle(doc, style, true);
   }
 
-  const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
   let preservedName = savedPrevious?.name ?? previous.name;
   let base = doc;
   if (sameName || (savedPrevious && !sameDimStyleDefinition(savedPrevious, previous))) {
