@@ -120,6 +120,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const abortRef = useRef<AbortController | null>(null);
   const jobRef = useRef(0);
   const requestRef = useRef<HTMLTextAreaElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const setupRef = useRef<HTMLSelectElement>(null);
   const proposalRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -135,11 +136,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (probe) probeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [probe]);
+
   // AISCRIPT: open the section and put the cursor where the user starts.
   useEffect(() => {
     if (props.openSignal <= 0) return;
     setExpanded(true);
-    requestAnimationFrame(() => requestRef.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => requestRef.current?.focus());
   }, [props.openSignal]);
 
   const cancel = () => {
@@ -427,7 +432,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
                 <button type="button" className="mini-btn" data-testid="script-ai-test" onClick={testConnection}>{t('Test connection', 'Test forbindelse')}</button>
                 <button type="button" className="btn-primary" data-testid="script-ai-save" onClick={saveSetup}>{t('Save', 'Gem')}</button>
               </div>
-              {probe && <div role="status" className={`prop-hint ${probe.ok ? '' : 'script-ai-bad'}`} data-testid="script-ai-probe">{probe.text}</div>}
+              {probe && <div ref={probeRef} role="status" className={`prop-hint ${probe.ok ? '' : 'script-ai-bad'}`} data-testid="script-ai-probe">{probe.text}</div>}
             </div>
           )}
           {ready && !setupOpen && (

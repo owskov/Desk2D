@@ -60,6 +60,11 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-url').fill('https://api.example.com/v1');
           await id('script-ai-save').click();
           await id('script-ai-probe').filter({ hasText: /only uses an AI app on this PC/ }).waitFor();
+          assert(await id('script-ai-probe').evaluate(el => {
+            const panel = el.closest('[data-testid="script-console"]').getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return r.top >= panel.top && r.bottom <= panel.bottom + 1;
+          }), 'Connection feedback outside the visible panel');
           await id('script-ai-preset').selectOption('custom');
           await id('script-ai-url').fill(server.baseUrl + '/v1');
           await id('script-ai-model').fill('workshop-coder');

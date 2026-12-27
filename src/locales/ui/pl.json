@@ -11404,5 +11404,6 @@
   "aiStart::Check the address and access in AI settings.": "Sprawdź adres i dostęp w ustawieniach AI.",
   "aiStart::Enter your OpenAI API key.": "Wpisz klucz API OpenAI.",
   "aiStart::Connection code": "Kod połączenia",
-  "aiStart::Check connection": "Sprawdź połączenie"
+  "aiStart::Check connection": "Sprawdź połączenie",
+  "aiStart::API key for this session": "Klucz API dla tej sesji"
 }

@@ -11463,5 +11463,6 @@
   "aiStart::Check the address and access in AI settings.": "Kontrollér adresse og adgang i AI-indstillinger.",
   "aiStart::Enter your OpenAI API key.": "Indtast din OpenAI API-nøgle.",
   "aiStart::Connection code": "Forbindelseskode",
-  "aiStart::Check connection": "Kontrollér forbindelsen"
+  "aiStart::Check connection": "Kontrollér forbindelsen",
+  "aiStart::API key for this session": "API-nøgle til denne session"
 }

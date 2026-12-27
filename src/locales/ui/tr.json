@@ -11471,5 +11471,6 @@
   "aiStart::Check the address and access in AI settings.": "Yapay zekâ ayarlarında adresi ve erişimi kontrol edin.",
   "aiStart::Enter your OpenAI API key.": "OpenAI API anahtarınızı girin.",
   "aiStart::Connection code": "Bağlantı kodu",
-  "aiStart::Check connection": "Bağlantıyı kontrol et"
+  "aiStart::Check connection": "Bağlantıyı kontrol et",
+  "aiStart::API key for this session": "Bu oturum için API anahtarı"
 }

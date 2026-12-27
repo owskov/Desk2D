@@ -203,7 +203,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [bridgeUrl, setBridgeUrl] = useState('http://127.0.0.1:54321');
   const [bridgeToken, setBridgeToken] = useState('');
   const [bridgeStatus, setBridgeStatus] = useState<LiveBridgeStatus>('disconnected');
-  const [bridgeDetail, setBridgeDetail] = useState('Off (loopback only)');
+  const [bridgeDetail, setBridgeDetail] = useState('');
   const [bridgeBoundTabId, setBridgeBoundTabId] = useState<string | null>(null);
   const [bridgeBoundTabName, setBridgeBoundTabName] = useState<string>('');
   const [bridgeHasConflict, setBridgeHasConflictRaw] = useState<boolean>(false);
@@ -2808,7 +2808,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       <div className="dock-header ai-dock-header">
         <div className="ai-title-wrap">
           <span className="ai-badge">AI</span>
-          <span>{tr("AI &amp; Voice")}</span>
+          <span>{tr("AI Chat")}</span>
           <span className="ai-provider-chip" title={`${presetLabel(activePreset)} · ${settings.model}`}>
             {settings.preset === 'ollama' ? (da ? 'Lokal' : 'Local') : da && settings.preset === 'custom' ? 'Egen' : settings.preset.toUpperCase()}
           </span>
@@ -2838,8 +2838,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               setShowBridge((v) => !v);
               setShowSettings(false);
             }}
-            title={tr("Live Co-pilot Bridge (External MCP sync)")}
-            aria-label={tr("Toggle Live Co-pilot Bridge settings")}
+            title={tr('Connect external AI')}
+            aria-label={tr('Connect external AI')}
           >
             ⇄
           </button>
@@ -2904,19 +2904,19 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               type="text"
               value={settings.model}
               onChange={(e) => updateSettings({ model: e.target.value })}
-              placeholder={tr("qwen2.5:14b")}
+              placeholder={activePreset.defaultModel}
             />
           </div>
           <div className="ai-field">
             <label htmlFor="ai-api-key">
-              {tr("API Key (")}{endpointOrigin || 'endpoint'} {tr("· sessionStorage only)")}
+              {tr('API key for this session', 'aiStart')} {endpointOrigin}
             </label>
             <input
               id="ai-api-key"
               type="password"
               value={apiKey}
               onChange={(e) => handleApiKeyChange(e.target.value)}
-              placeholder={activePreset.requiresKey ? 'sk-...' : da ? 'Afhænger af udbyderen' : 'Depends on provider'}
+              placeholder={activePreset.requiresKey ? 'sk-...' : ''}
               autoComplete="off"
             />
           </div>
@@ -2970,7 +2970,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
       {/* Collapsible Live Co-pilot Bridge Drawer */}
       {showBridge && (
-        <div className="ai-drawer" role="region" aria-label={tr("Live Co-pilot Bridge")}>
+        <div className="ai-drawer" role="region" aria-label={tr('Connect external AI')}>
           <div className="ai-drawer-note">
             {tr('Connect AI Agent lets another AI app work in Desk2D via MCP.', 'aiStart')}
           </div>
@@ -3043,7 +3043,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   disabled={bridgeStatus === 'connecting'}
                   onClick={handleConnectBridge}
                 >
-                  {bridgeStatus === 'connecting' ? 'Connecting…' : 'Connect Bridge'}
+                  {bridgeStatus === 'connecting' ? tr('Connecting…') : tr('Connect external AI')}
                 </button>
                 {bridgeStatus === 'connecting' && (
                   <button type="button" className="mini-btn ai-danger-btn" onClick={() => handleDisconnectBridge()}>
@@ -3064,7 +3064,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             </div>
           )}
           <div data-testid="bridge-status" className={`ai-bridge-status status-${bridgeHasConflict ? 'error' : bridgeStatus}`}>
-            {tr("Status:")} <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}
+            {bridgeStatus === 'disconnected' && !bridgeDetail
+              ? tr('Not connected', 'agentConnect')
+              : <>{tr("Status:")} <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}</>}
           </div>
         </div>
       )}

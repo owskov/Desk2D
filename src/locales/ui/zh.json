@@ -11472,5 +11472,6 @@
   "aiStart::Check the address and access in AI settings.": "请在 AI 设置中检查地址和访问权限。",
   "aiStart::Enter your OpenAI API key.": "请输入 OpenAI API 密钥。",
   "aiStart::Connection code": "连接码",
-  "aiStart::Check connection": "检查连接"
+  "aiStart::Check connection": "检查连接",
+  "aiStart::API key for this session": "本次会话的 API 密钥"
 }
