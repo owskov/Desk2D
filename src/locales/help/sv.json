@@ -1012,6 +1012,28 @@
         "Nästlingsfönstret utnyttjar hela webbläsarfönstret med en smal kant och visar en skivöversikt med material, tjocklek, skivmått, detaljer, utnyttjande och spill samt total per material (antal skivor, area och detaljer) och eventuella oplacerade detaljer. Identiska skivor samlas på en rad (t.ex. \"3 × Skiva 1\"); klicka på en rad eller använd piltangenter och Enter för att visa skivan stort. Samma översikt hamnar som första sida i Exportera PDF och som Excel-kompatibel CSV (Exportera CSV), och detaljetiketter krymps, visar nummer med förklaring i översikten eller utelämnas så de aldrig sticker ut över detaljen."
       ]
     },
+    "sheet-unfold": {
+      "title": "Bred ut plåt (UNFOLD)",
+      "summary": "Utbredd plåt med bocklinjer",
+      "keywords": [
+        "Bred ut plåt",
+        "Bocktillägg",
+        "Bockavdrag från utvändiga mått",
+        "K = 0,44 är ett startvärde. Kontrollera med en provbockning i din maskin med ditt material.",
+        "Bocktexter",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Välj Bred ut plåt under Export. Välj en profil eller ange längderna till de tänkta skarpa hörnen. Vinkeln anger riktningsändringen.",
+        "Ange tjocklek, invändig radie och bredd. Välj K, BA eller BD för varje bock. Klicka för att placera. R roterar delen och Esc avslutar."
+      ],
+      "tips": [
+        "Utbredd längd",
+        "Nesting tar med BEND tillsammans med CUT. Laserfilen utelämnar BEND. Exportera bara de nestade plåtarna för att hålla ursprungsprofilen utanför skärfilen."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nästla på en plåtrest (NESTREMNANT)",
       "summary": "Använd en plåtrest som plåt: välj en sluten kontur på ritytan (en sned rest, en L-formad rest eller en plåt med hål) och nästla detaljer inuti den med kantmarginal, spalt, snittbredd och rotation.",

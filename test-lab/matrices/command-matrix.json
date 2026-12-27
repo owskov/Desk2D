@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "a09792777ad1c7a68bc75b4945226086147bd8625889a4a8e93522a1f4cda254",
-    "featureRegistry.ts": "8b911969ceaa540a4e3393e020f30f60bdab1b69fe2a42c35985d5b97dc46b3a"
+    "commands.ts": "0b96d78105ceecc4604e5dd87919bef9cba36a4e4c34c45d9ffcc2b6cdcc2ba8",
+    "featureRegistry.ts": "c87a155790da516d730176ef3007fa36338eae20a0287b158480a018b6837154"
   },
   "cleanGroups": [
     {
@@ -18,6 +18,13 @@
       "id": "nesting_2d",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "sheet_unfold",
+      "graduated": false,
+      "previewCommands": [
+        "UNFOLD"
+      ]
     },
     {
       "id": "nesting_remnant",
@@ -169,11 +176,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T09:10:08.407Z",
+  "generatedAt": "2026-12-27T10:22:28.929Z",
   "totals": {
-    "declared": 313,
-    "v1Active": 310,
-    "v2Active": 313,
+    "declared": 314,
+    "v1Active": 311,
+    "v2Active": 314,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -186,13 +193,13 @@
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 25
+      "express": 26
     },
     "byMaturity": {
       "L0": 3,
       "L1": 252,
       "L2": 33,
-      "L3": 25
+      "L3": 26
     }
   },
   "commands": [
@@ -8231,6 +8238,38 @@
       }
     },
     {
+      "canonicalName": "UNFOLD",
+      "aliases": [
+        "UDFOLD",
+        "PLADEUDFOLDNING",
+        "AFVIKLING",
+        "BUKKETILLÆG",
+        "FLATPATTERN"
+      ],
+      "label": "Unfold sheet",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
       "canonicalName": "FINGERBOX",
       "aliases": [
         "BOX",
@@ -8842,7 +8881,7 @@
         "ISOFASTENER",
         "TOOLBOX"
       ],
-      "label": "ISO / DIN Parts & Gears",
+      "label": "Standard parts, gears and steel sections",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

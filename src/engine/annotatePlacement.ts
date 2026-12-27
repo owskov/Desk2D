@@ -22,6 +22,7 @@ import {
   DimensionEntity,
   entityBBox,
   cloneEntity,
+  Layer,
   LeaderEntity,
   makeBaseProps,
   parseCadInput,
@@ -41,6 +42,10 @@ export interface PlaceEntitiesRequest {
   label: string;
   /** Entities built at `anchor`; they are moved so `anchor` lands on the picked point. */
   entities: CadEntity[];
+  /** Missing layers created atomically with the first stamp. */
+  layers?: Layer[];
+  /** Calculation record to keep in history after the user commits a stamp. */
+  report?: string[];
   /** Reference point that follows the cursor (e.g. the table's top-left corner). */
   anchor: Point2D;
   /** Offer a leader: first click = arrow tip on the feature, second click = where the object goes. */
@@ -131,6 +136,8 @@ export function createPlaceEntitiesCommandState(req: PlaceEntitiesRequest): Acti
     mode: leader ? 'LEADER' : 'PLACE',
     pendingText: req.label,
     pendingEntities: req.entities,
+    pendingLayers: req.layers,
+    placeReport: req.report,
     placeAnchor: { ...req.anchor },
     numbers: [],
     points: [],
@@ -290,11 +297,14 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
     return {
       // Stay in placement for the next copy. Once something is placed, Esc ends here instead of reopening the dialog.
       nextState: { ...rest, placeStamp: { ...stamp, placed: placedCount }, prompt: stampPrompt(label, placedCount), options: stampOptions(placedCount, false) },
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
+      docPatch: (d) => {
+        const missing = state.pendingLayers?.filter(l => !d.layers.some(old => old.name === l.name));
+        return { ...d, layers: missing?.length ? [...d.layers, ...missing] : d.layers, entities: [...d.entities, ...all] };
+      },
       pushUndo: true,
       selection: new Set(placed.map((e) => e.id)),
       ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
-      logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
+      logs: state.placeReport ?? [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
     };
   }
   return {

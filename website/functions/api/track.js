@@ -120,6 +120,7 @@ const ALLOWED_ERROR_CODES = new Set([
 const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'core_drafting',
   'nesting_2d',
+  'sheet_unfold',
   'nesting_remnant',
   'parametric_constraints',
   'sketch_dimensions',
@@ -185,6 +186,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'dynamic-parametric-constraints',
   'sketch-dimensions',
   '2d-sheet-nesting',
+  'sheet-unfold',
   'nesting-remnant',
   'engrave-file-name',
   'finger-joint-box',
@@ -237,7 +239,7 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'SPLINEDIT', 'SPLITPARTS', 'STDPART', 'STRETCH', 'STROKEFONT', 'STYLE', 'SUBTRACT',
   'SUPERHATCH', 'SVGIMPORT', 'SVGOUT', 'SYMOFFSET', 'TABLE', 'TCASE', 'TCOUNT', 'TEMPLATE',
   'TEXT', 'TEXTSCR', 'TILEDPLOT', 'TOLERANCE', 'TOOLPALETTES', 'TRACE', 'TRIM', 'TXTEXP', 'UCS',
-  'UNDO', 'UNGROUP', 'UNION', 'UNISOLATEOBJECTS', 'UNITS', 'UNITSWITCH', 'VIEW', 'VPLAYER',
+  'UNDO', 'UNFOLD', 'UNGROUP', 'UNION', 'UNISOLATEOBJECTS', 'UNITS', 'UNITSWITCH', 'VIEW', 'VPLAYER',
   'VPORTS', 'WALLOPENING', 'WBLOCK', 'WIPEOUT', 'WIRECONNECT', 'WIREREPORT', 'WORKSHEET',
   'XATTACH', 'XBIND', 'XCLIP', 'XLINE', 'XREF', 'ZA', 'ZE', 'ZOOM', 'ZW',
 ]);

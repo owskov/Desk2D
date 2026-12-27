@@ -1028,6 +1028,28 @@
         "Das Verschachtelungsfenster nutzt das gesamte Browserfenster mit schmalem Rand und zeigt eine Plattenübersicht mit Material, Stärke, Plattenmaß, Teilen, Ausnutzung und Verschnitt sowie eine Summe pro Material (Plattenanzahl, Fläche und Teile) und nicht platzierte Teile. Identische Platten werden in einer Zeile zusammengefasst (z. B. „3 × Platte 1“); klicken Sie auf eine Zeile oder nutzen Sie Pfeiltasten und Enter, um die Platte groß anzuzeigen. Dieselbe Übersicht erscheint als erste Seite in PDF exportieren sowie als Excel-kompatible CSV-Datei (CSV exportieren); Teilebeschriftungen werden verkleinert, durch eine in der Übersicht erklärte Nummer ersetzt oder weggelassen, damit sie nie über das Teil hinausragen."
       ]
     },
+    "sheet-unfold": {
+      "title": "Blech abwickeln (UNFOLD)",
+      "summary": "Abwicklung mit Biegelinien",
+      "keywords": [
+        "Blech abwickeln",
+        "Biegezugabe",
+        "Biegeabzug von den Außenmaßen",
+        "K = 0,44 ist ein Startwert. Prüfen Sie ihn mit einer Probebiegung an Ihrer Maschine mit Ihrem Material.",
+        "Biegebeschriftung",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Wählen Sie unter Ausgabe die Funktion Blech abwickeln. Wählen Sie ein Profil oder geben Sie die Längen bis zu den theoretisch scharfen Ecken ein. Der Winkel ist die Richtungsänderung.",
+        "Geben Sie Dicke, Innenradius und Breite ein. Wählen Sie für jede Biegung K, BA oder BD. Klicken Sie zum Platzieren. R dreht das Teil, Esc beendet den Vorgang."
+      ],
+      "tips": [
+        "Abwicklungslänge",
+        "Beim Verschachteln bleibt BEND bei CUT. Die Laserdatei lässt BEND weg. Exportieren Sie nur die belegten Bleche, damit das Ausgangsprofil nicht mitgeschnitten wird."
+      ]
+    },
     "nesting-remnant": {
       "title": "Auf einem Reststück verschachteln (NESTREMNANT)",
       "summary": "Ein Reststück als Blech verwenden: Wählen Sie eine geschlossene Kontur auf der Zeichenfläche (schiefer Rest, L-förmiger Rest oder Blech mit Löchern) und verschachteln Sie Teile darin mit Randabstand, Spalt, Schnittspalt und Drehung.",

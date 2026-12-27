@@ -1005,6 +1005,28 @@
         "Nesting-vinduet bruker hele nettleservinduet med en smal kant og viser en plateoversikt med materiale, tykkelse, platemål, deler, utnyttelse og rest samt total per materiale (antall plater, areal og deler) og eventuelle ikke-plasserte deler. Like plater samles på én rad (f.eks. «3 × Plate 1»); klikk på en rad eller bruk piltaster og Enter for å vise platen stort. Den samme oversikten legges som første side i Eksporter PDF og som Excel-klar CSV (Eksporter CSV), og deleetiketter krympes, bruker nummer med forklaring i oversikten eller utelates slik at de aldri løper utenfor delen."
       ]
     },
+    "sheet-unfold": {
+      "title": "Brett ut plate (UNFOLD)",
+      "summary": "Flat plate med bøyelinjer",
+      "keywords": [
+        "Brett ut plate",
+        "Bøyetillegg",
+        "Bøyefradrag fra utvendige mål",
+        "K = 0,44 er et utgangspunkt. Sjekk med en prøvebøy på maskinen med materialet du skal bruke.",
+        "Tekst ved bøy",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Velg Brett ut plate under Eksport. Velg en profil eller angi lengdene til de tenkte skarpe hjørnene. Vinkelen viser retningsendringen.",
+        "Angi tykkelse, innvendig radius og bredde. Velg K, BA eller BD for hver bøy. Klikk for å plassere. R roterer delen og Esc avslutter."
+      ],
+      "tips": [
+        "Utbrettet lengde",
+        "Nesting tar med BEND sammen med CUT. Laserfilen utelater BEND. Eksporter bare de nestede platene for å holde den opprinnelige profilen utenfor skjærefilen."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nest på en platerest (NESTREMNANT)",
       "summary": "Bruk en platerest som plate: velg en lukket kontur på tegneflaten (en skjev rest, en L-formet rest eller en plate med hull) og nest deler innenfor den med kantmarg, avstand, snittbredde og rotasjon.",
