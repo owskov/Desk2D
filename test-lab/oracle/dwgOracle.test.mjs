@@ -13,6 +13,49 @@ const paper = (raw) => raw.blocks.find(b => b.handle === sheet(raw).paperSpaceTa
 const model = (raw) => raw.blocks.find(b => b.name === '*Model_Space');
 const roundTrip = (doc) => readDwgRawDatabase(serializeDrawingDwg(doc).bytes);
 
+describe.each(['model', 'paper'])('one-to-one primitive matching in %s space', space => {
+  function drawing(ys) {
+    const doc = deserializeProject(fixture);
+    const lines = ys.map((y, i) => ({
+      ...doc.entities[0], id: `line-${i}`, p1: { x: 1, y }, p2: { x: 101, y },
+    }));
+    doc.entities = space === 'model' ? lines : [];
+    doc.layouts[0].paperEntities = space === 'paper' ? lines : [];
+    return doc;
+  }
+
+  const orders = ['abc', 'acb', 'bac', 'bca', 'cab', 'cba'];
+  const heights = { a: 1, b: 1.008, c: 1.016 };
+  const ordered = order => drawing([...order].map(k => heights[k]));
+  const files = new Map();
+  beforeAll(async () => {
+    for (const order of orders) files.set(order, await roundTrip(ordered(order)));
+  });
+
+  it.each(orders.flatMap(a => orders.map(b => [a, b])))('matches %s against %s', (a, b) => {
+    expect(measure(files.get(b), ordered(a)).undeclaredLosses).toEqual([]);
+  });
+
+  it('can reassign a chain of occupied candidates without any exact match for the last line', async () => {
+    const raw = await roundTrip(drawing([1.008, 1.016, 1.024, 1.032, 1.040]));
+    expect(measure(raw, drawing([1.008, 1.016, 1.024, 1.032, 1])).undeclaredLosses).toEqual([]);
+  });
+
+  it.each([
+    ['equal duplicates', [1, 1, 1], [1, 1, 1], true],
+    ['missing duplicate', [1, 1, 1], [1, 1], false],
+    ['extra duplicate', [1, 1], [1, 1, 1], false],
+    ['one shared candidate for two lines', [1, 1, 1.024], [1.005, 1.020, 1.024], false],
+    ['displaced line', [1, 1.008, 1.016], [1.1, 1.008, 1], false],
+    ['at tolerance', [0], [0.01], true],
+    ['outside tolerance', [0], [0.010001], false],
+  ])('checks %s', async (_, expected, actual, valid) => {
+    const raw = await roundTrip(drawing(actual));
+    const failures = measure(raw, drawing(expected)).undeclaredLosses;
+    expect(failures.length === 0).toBe(valid);
+  });
+});
+
 describe('AC1015 lossless drawing versus native paper space', () => {
   let baseline;
   beforeAll(async () => {

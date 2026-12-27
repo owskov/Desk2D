@@ -230,17 +230,48 @@ const isPrimitive = e => LOSS_SPEC.neverAllowedLossTypes.includes(String(e.type 
 // These model types have a separate, category-level loss check below.
 const modelCategories = new Set(['insert', 'spline', 'ellipse', 'mtext', 'hatch', 'xline', 'ray', 'image', 'tolerance']);
 
+// Overlapping tolerances can make the first valid pair block a later primitive.
+// Search alternating paths within this block. Only change existing pairs when
+// the path reaches a free member, so every successful search adds one match.
+function assignPrimitive(src, members, assigned) {
+  const free = members.find(e => !assigned.has(e) && matchesRawPrimitive(src, e));
+  if (free) {
+    assigned.set(free, src);
+    return true;
+  }
+
+  const queue = [{ src, via: null }];
+  const parent = new Map();
+  for (const step of queue) {
+    for (const member of members) {
+      if (parent.has(member) || !matchesRawPrimitive(step.src, member)) continue;
+      parent.set(member, step);
+      if (assigned.has(member)) {
+        queue.push({ src: assigned.get(member), via: member });
+        continue;
+      }
+      for (let e = member; e; e = parent.get(e).via) {
+        assigned.set(e, parent.get(e).src);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 function matchPrimitives(expected, members, used, undeclared, space) {
+  const assigned = new Map();
   for (const src of expected) {
     if (!isPrimitive(src)) {
       if (space !== 'Model') undeclared.push(`Unsupported paper entity "${src.type}" on "${space}"`);
       else if (!modelCategories.has(src.type)) undeclared.push(`Unsupported model entity "${src.type}"`);
       continue;
     }
-    const match = members.find(e => !used.has(e) && matchesRawPrimitive(src, e));
-    if (match) used.add(match);
-    else undeclared.push(`Primitive "${src.type}" (${src.id || 'unnamed'}) geometry missing from raw DWG readback in "${space}"`);
+    if (!assignPrimitive(src, members, assigned)) {
+      undeclared.push(`Primitive "${src.type}" (${src.id || 'unnamed'}) geometry missing from raw DWG readback in "${space}"`);
+    }
   }
+  for (const member of assigned.keys()) used.add(member);
 }
 
 // convert() shares entity instances between BLOCK_RECORD and the flat list.
