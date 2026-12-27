@@ -14188,6 +14188,15 @@ div.ribbon-smart-wide {
     }
   }
 }
+/* Make room for the Preview unfold column before Output scales the tool icons. */
+@media (min-width: 1261px) and (max-width: 1599px) {
+  .ribbon-row:has([data-ribbon-cmd="UNFOLD"]) {
+    & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { column-gap: 1px; }
+    & .cad-tool-btn.compact { padding-inline: 1px; gap: 2px; }
+  }
+}
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
    (measured, never below HOME_MIN_FIT = 0.8) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
