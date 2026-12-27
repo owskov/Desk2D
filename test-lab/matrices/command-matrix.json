@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
-    "featureRegistry.ts": "08a792784ea0921047e2d0116a16d51729636853772d65ebfc172eb9d2340363"
+    "commands.ts": "f26cd4211ed76d45442718d2ac48d691fe748dffebb21d716cdd3d3e9e8a719f",
+    "featureRegistry.ts": "389171e2992ea02dd306500e5e0a452a0d4b83d346b9554ed89685c3494410bc"
   },
   "cleanGroups": [
     {
@@ -159,17 +159,17 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T21:44:44.426Z",
+  "generatedAt": "2026-12-27T01:27:49.899Z",
   "totals": {
-    "declared": 308,
-    "v1Active": 305,
-    "v2Active": 308,
+    "declared": 310,
+    "v1Active": 307,
+    "v2Active": 310,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 47,
       "annotate": 37,
-      "blocks": 24,
+      "blocks": 26,
       "inquiry": 15,
       "view": 23,
       "settings": 33,
@@ -180,7 +180,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 247,
+      "L1": 249,
       "L2": 33,
       "L3": 25
     }
@@ -5843,6 +5843,56 @@
         "PCLIP"
       ],
       "label": "Clip PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SCALEBAR",
+      "aliases": [],
+      "label": "Scale bar",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "NORTHARROW",
+      "aliases": [],
+      "label": "North arrow",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
