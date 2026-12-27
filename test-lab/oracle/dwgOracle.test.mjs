@@ -13,6 +13,76 @@ const paper = (raw) => raw.blocks.find(b => b.handle === sheet(raw).paperSpaceTa
 const model = (raw) => raw.blocks.find(b => b.name === '*Model_Space');
 const roundTrip = (doc) => readDwgRawDatabase(serializeDrawingDwg(doc).bytes);
 
+describe.each(['model', 'paper'])('closed polylines in %s space', space => {
+  function drawing(vertices, closed = true) {
+    const doc = deserializeProject(fixture);
+    const poly = doc.entities.find(e => e.type === 'polyline');
+    poly.vertices = vertices;
+    poly.closed = closed;
+    doc.entities = space === 'model' ? [poly] : [];
+    doc.layouts[0].paperEntities = space === 'paper' ? [poly] : [];
+    return doc;
+  }
+
+  async function compare(left, right, valid, closed = true) {
+    const a = drawing(left, closed), b = drawing(right, closed);
+    const ra = await roundTrip(a), rb = await roundTrip(b);
+    expect(measure(ra, a).undeclaredLosses).toEqual([]);
+    expect(measure(rb, b).undeclaredLosses).toEqual([]);
+    for (const errors of [measure(ra, b).undeclaredLosses, measure(rb, a).undeclaredLosses]) {
+      if (valid) expect(errors).toEqual([]);
+      else expect(errors).toContainEqual(expect.stringContaining('Primitive "polyline"'));
+    }
+  }
+
+  const box = y => [{ x: 1, y }, { x: 101, y }, { x: 101, y: y + 50 }, { x: 1, y: y + 50 }];
+  const rotate = v => [...v.slice(1), v[0]];
+  const repeat = v => [...v, { ...v[0], bulge: 0 }];
+
+  it.each([0, 1, -10000, 1e9])('preserves short closing segments at y = %s', async y => {
+    const corners = box(y);
+    for (const nm of [1, 9999, 10000, 10001]) {
+      const end = { x: 1, y: (y * 1e6 + nm) / 1e6 };
+      const straight = [...corners, end];
+      const arc = [...corners, { ...end, bulge: 5 }];
+      await compare(arc, straight, false);
+      await compare(arc, corners, false);
+      await compare(straight, corners, false);
+      await compare(arc, rotate(arc), true);
+      await compare(straight, rotate(straight), true);
+      await compare(arc, repeat(arc), true);
+    }
+  });
+
+  it('moves and negates each outgoing bulge when reversed', async () => {
+    const [a, b, c, d] = box(1);
+    const e = { x: 1, y: 1.01 };
+    const forward = [a, { ...b, bulge: -0.5 }, c, d, { ...e, bulge: 5 }];
+    const reversed = [{ ...a, bulge: -5 }, e, d, { ...c, bulge: 0.5 }, b];
+    await compare(forward, reversed, true);
+    await compare(repeat(forward), repeat(rotate(reversed)), true);
+    await compare(repeat(forward), rotate(repeat(forward)), true);
+    await compare(repeat(forward), rotate(repeat(reversed)), true);
+    await compare(forward, [{ ...a, bulge: 5 }, ...reversed.slice(1)], false);
+    await compare(forward, [a, { ...e, bulge: -5 }, ...reversed.slice(2)], false);
+  });
+
+  it('only treats an exact closing repeat without an outgoing arc as redundant', async () => {
+    const corners = box(1);
+    await compare(corners, repeat(corners), true);
+    await compare(corners, repeat(corners), false, false);
+    await compare(corners, [...corners, { ...corners[0], bulge: 5 }], false);
+    await compare(repeat(corners), [...corners, { ...corners[0], bulge: 0.0005 }], false);
+    await compare(repeat(corners), [...corners, { x: 1, y: 1.000001 }], false);
+    await compare(corners, rotate(repeat(corners)), false);
+    const edge = y => [...corners, { x: 1, y, bulge: 5 }];
+    await compare(edge(1), edge(1.01), false);
+    await compare(edge(1.01), edge(1.010001), true);
+    await compare(edge(1.01), edge(1.02), true);
+    await compare(edge(1.01), edge(1.020001), false);
+  });
+});
+
 describe('inclusive 0.01 mm DWG tolerance', () => {
   const types = ['line', 'circle', 'arc', 'polyline', 'point', 'text'];
 

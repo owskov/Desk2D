@@ -120,15 +120,17 @@ const lengthsMatch = (a, b) => withinMm(a, b, 0, 0);
 function polylineVerticesMatch(srcVerts, rawVerts, isClosed, bulgeTol = 1e-3) {
   if (!Array.isArray(srcVerts) || !Array.isArray(rawVerts)) return false;
   if (!rawVerts.every(v => Number.isFinite(v.x) && Number.isFinite(v.y))) return false;
-  // Drop redundant closing duplicate vertex if present on closed polyline
-  const trimClosing = (arr) => {
-    if (isClosed && arr.length >= 2 && pointsMatch(arr[0], arr[arr.length - 1])) {
-      return arr.slice(0, -1);
-    }
-    return arr;
-  };
-  const s = trimClosing(srcVerts);
-  const r = trimClosing(rawVerts);
+  // Only an exact repeat with no outgoing arc is a closing marker.
+  // Even within the distance tolerance a distinct vertex owns a real segment.
+  const coincident = (a, b) => a.x === b.x && a.y === b.y;
+  const repeatsStart = v => isClosed && v.length > 1 &&
+    coincident(v.at(-1), v[0]) && (v.at(-1).bulge ?? 0) === 0;
+  const srcRepeat = repeatsStart(srcVerts), rawRepeat = repeatsStart(rawVerts);
+  // With equal counts a single closing marker may have rotated into the
+  // other list. Keep both full cycles and match that zero edge in place.
+  const trim = srcVerts.length !== rawVerts.length || (srcRepeat && rawRepeat);
+  const s = trim && srcRepeat ? srcVerts.slice(0, -1) : srcVerts;
+  const r = trim && rawRepeat ? rawVerts.slice(0, -1) : rawVerts;
   if (s.length === 0 || s.length !== r.length) return false;
   const n = s.length;
   const segCount = isClosed ? n : n - 1;
@@ -141,9 +143,14 @@ function polylineVerticesMatch(srcVerts, rawVerts, isClosed, bulgeTol = 1e-3) {
         const sb = s[i].bulge === undefined || s[i].bulge === null ? 0 : Number(s[i].bulge);
         // Forward: segment s[i]->s[i+1] matches r[ri]->r[ri+1] with bulge r[ri].bulge.
         // Reversed: segment s[i]->s[i+1] matches reversed r[ri-1]->r[ri] with negated bulge -r[ri-1].bulge.
-        const rawBulgeVal = dir === 1 ? r[ri].bulge : r[(ri - 1 + n) % n].bulge;
-        const rb = dir === 1 ? Number(rawBulgeVal ?? 0) : -Number(rawBulgeVal ?? 0);
+        const start = dir === 1 ? ri : (ri - 1 + n) % n;
+        const rb = dir * Number(r[start].bulge ?? 0);
         if (!Number.isFinite(sb) || !Number.isFinite(rb) || Math.abs(sb - rb) > bulgeTol) return false;
+        if (isClosed) {
+          const zeroChord = coincident(s[i], s[(i + 1) % n]);
+          if (zeroChord !== coincident(r[start], r[(start + 1) % n])) return false;
+          if (zeroChord && (sb === 0) !== (rb === 0)) return false;
+        }
       }
     }
     return true;
