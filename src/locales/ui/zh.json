@@ -11270,6 +11270,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "盒子生成器的板件已包含切缝宽度，按绘制的轮廓切割（不再偏移）。",
   "splitParts::Open in Tabs": "在选项卡中打开",
   "splitParts::{count}h": "{count}孔",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer}.{fraction}",
   "cutListTable::Plywood": "胶合板",
   "cutListTable::Acrylic": "亚克力",

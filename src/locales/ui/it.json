@@ -11202,6 +11202,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "I pannelli del generatore di scatole includono già la larghezza di taglio e vengono tagliati come disegnati (senza nuovo offset).",
   "splitParts::Open in Tabs": "Apri in schede",
   "splitParts::{count}h": "{count}f",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer},{fraction}",
   "cutListTable::Plywood": "Compensato",
   "cutListTable::Acrylic": "Acrilico",

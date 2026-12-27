@@ -11202,6 +11202,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "As placas do gerador de caixas já incluem a largura de corte e são cortadas como desenhadas (sem novo deslocamento).",
   "splitParts::Open in Tabs": "Abrir em abas",
   "splitParts::{count}h": "{count}f",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer},{fraction}",
   "cutListTable::Plywood": "Contraplacado",
   "cutListTable::Acrylic": "Acrílico",

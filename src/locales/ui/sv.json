@@ -11202,6 +11202,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Skivor från lådgeneratorn har redan snittbredden med och skärs som de är ritade (ingen ny förskjutning).",
   "splitParts::Open in Tabs": "Öppna i flikar",
   "splitParts::{count}h": "{count}h",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer},{fraction}",
   "cutListTable::Plywood": "Plywood",
   "cutListTable::Acrylic": "Akryl",

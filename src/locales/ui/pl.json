@@ -11202,6 +11202,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Płyty z generatora pudełek mają już uwzględnioną szerokość cięcia i są cięte tak, jak narysowano (bez ponownego odsunięcia).",
   "splitParts::Open in Tabs": "Otwórz w kartach",
   "splitParts::{count}h": "{count}otw.",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer},{fraction}",
   "cutListTable::Plywood": "Sklejka",
   "cutListTable::Acrylic": "Akryl",

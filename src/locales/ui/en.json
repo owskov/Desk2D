@@ -11202,6 +11202,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Box Maker plates already include the kerf and are cut as drawn (not offset again).",
   "splitParts::Open in Tabs": "Open in Tabs",
   "splitParts::{count}h": "{count}h",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer}.{fraction}",
   "cutListTable::Plywood": "Plywood",
   "cutListTable::Acrylic": "Acrylic",

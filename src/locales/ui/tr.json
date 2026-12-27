@@ -11269,6 +11269,8 @@
   "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Kutu oluşturucunun plakaları kesim genişliğini zaten içerir ve çizildiği gibi kesilir (yeniden ötelenmez).",
   "splitParts::Open in Tabs": "Sekmelerde aç",
   "splitParts::{count}h": "{count}d",
+  "cmd.history::{value} ft²": "{value} ft²",
+  "cmd.history::{value} m²": "{value} m²",
   "cmd.history::{integer}.{fraction}": "{integer},{fraction}",
   "cutListTable::Plywood": "Kontrplak",
   "cutListTable::Acrylic": "Akrilik",
