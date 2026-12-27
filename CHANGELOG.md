@@ -136,6 +136,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Closing polylines in Properties.** A straight final edge that falls short of its starting corner by up to 0.5 mm now reaches the corner without an extra segment. For larger openings in nearly closed contours, Properties shows the gap and lets you keep the endpoints or use JOIN. Moving the end to the start is limited to 5 mm and protected against collapsing short edges or reshaping arcs.
+
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

@@ -59,7 +59,8 @@ import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExc
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { dimensionTextMovable } from '@core/entityOps';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi } from '@core/i18n';
+import { closeFromProperties, planPolylineClose } from './polylineClose';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
@@ -221,6 +222,7 @@ interface PropertiesPanelProps {
   onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
+  onJoinMore?: (id: string) => void;
   onClose: () => void;
   /** Screen edge the panel is docked on (default left). */
   dockSide?: 'left' | 'right';
@@ -246,6 +248,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onAddBlockField,
   onUpdateCustomProperties,
   onSelectIds,
+  onJoinMore,
   onClose,
   dockSide = 'left',
   dockFlyout = false,
@@ -318,6 +321,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
+  const [pendingClose, setPendingClose] = useState<CadEntity | null>(null);
+  useEffect(() => setPendingClose(null), [single, doc.settings.units]);
+  const closePlan = single?.type === 'polyline' && !single.closed && pendingClose === single
+    ? planPolylineClose(doc, single) : null;
+  const closePolyline = (choice?: 'merge' | 'segment') => {
+    if (single?.type !== 'polyline' || single.closed || singleLocked || !onUpdateDoc) return;
+    if (!choice && planPolylineClose(doc, single).kind === 'ask') {
+      setPendingClose(single);
+      return;
+    }
+    setPendingClose(null);
+    onUpdateDoc(d => closeFromProperties(d, single, choice));
+  };
+  const fixedPolyline = single?.type === 'polyline' && !single.closed &&
+    doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.includes(single.id));
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
   const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
@@ -1436,9 +1454,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         id={`${checkUid}-3`}
                         type="checkbox"
                         checked={single.closed}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
+                        disabled={fixedPolyline}
+                        onChange={(e) => {
+                          if (e.target.checked) closePolyline();
+                          else updateSingle(c => { if (c.type === 'polyline') c.closed = false; });
+                        }}
                       />
                     </div>
+                    {fixedPolyline && <p className="prop-hint">{trUi('Nothing changed. Unlock the fixed point or object first.', uiLang, 'cmd.history')}</p>}
+                    {closePlan?.kind === 'ask' && (
+                      <div role="group" aria-label={tr("Closed")} data-testid="props-close-gap"
+                        style={{ display: 'grid', gap: 5, marginBottom: 8 }}
+                        onKeyDown={e => {
+                          if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            setPendingClose(null);
+                            document.getElementById(`${checkUid}-3`)?.focus();
+                          }
+                        }}>
+                        <strong role="status">{tr("Gap")} {Number(closePlan.gap.toPrecision(6))} {doc.settings.units}</strong>
+                        {closePlan.tolerance != null && (
+                          <button type="button" className="mini-btn" onClick={() => closePolyline('merge')}>
+                            {tr("Move end to start")}
+                          </button>
+                        )}
+                        <button type="button" className="mini-btn" onClick={() => closePolyline('segment')}>
+                          {tr("Close with a segment")}
+                        </button>
+                        {onJoinMore && doc.activeSpace === 'model' && (
+                          <button type="button" className="mini-btn" onClick={() => {
+                            setPendingClose(null);
+                            onJoinMore(single.id);
+                          }}>{tr("Select more objects")} (JOIN)</button>
+                        )}
+                        <button type="button" className="mini-btn" autoFocus onClick={() => setPendingClose(null)}>
+                          {tr("Cancel")}
+                        </button>
+                      </div>
+                    )}
                     {polylineWidthField()}
                   </>
                 )}
