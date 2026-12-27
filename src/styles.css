@@ -902,6 +902,10 @@ body {
   font-size: 10px;
   color: var(--text-muted);
 }
+.layer-quick-col .mini-label svg {
+  margin-left: 3px;
+  vertical-align: middle;
+}
 .layer-dropdown {
   height: 23px;
   background: var(--bg-chrome);
@@ -1934,6 +1938,18 @@ body {
 .layer-current-line strong {
   color: var(--text-main);
 }
+.layer-hidden-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--amber) 14%, var(--bg-panel));
+  color: var(--text-main);
+}
+.layer-hidden-notice .mini-btn {
+  flex: none;
+}
 .layer-card-top {
   display: flex;
   align-items: center;
@@ -1989,6 +2005,9 @@ body {
   flex-shrink: 0;
 }
 .ltog {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   width: 18px;
   height: 18px;
   border: 1px solid transparent;
@@ -2019,7 +2038,7 @@ body {
 }
 /* slet-lag-spoerg-01 (K2): off, frozen and locked show by shape, not only by colour, in both themes.
    Off: the sun is struck through. Frozen and locked: the button is framed (pressed). A layer that is off or frozen
-   gets a dashed card and an italic, dimmed name. The list keeps its size. */
+   gets a dashed grey card and an italic name. The list keeps its size. */
 .ltog.off {
   opacity: 1;
   position: relative;
@@ -2048,11 +2067,22 @@ body {
 .layer-card:has(.ltog.off),
 .layer-card:has(.ltog.frozen) {
   border-style: dashed;
+  background: color-mix(in srgb, var(--text-main) 15%, var(--bg-panel));
+  color: var(--text-dim);
+}
+/* Keep the actual colour swatch and the current-layer tick readable. */
+.layer-card:has(.ltog.off, .ltog.frozen) :is(.layer-card-meta, .layer-toggles, .layer-count) {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+.layer-card:has(.ltog.off, .ltog.frozen) :is(.layer-card-meta, .layer-toggles):is(:hover, :focus-within) {
+  filter: none;
+  opacity: 1;
 }
 .layer-card:has(.ltog.off) .layer-name,
 .layer-card:has(.ltog.frozen) .layer-name {
   font-style: italic;
-  opacity: 0.6;
+  color: var(--text-main);
 }
 
 .layer-card-meta {
@@ -12672,6 +12702,8 @@ body {
 .trace-layer-actions .mini-btn { flex: 0 0 auto; white-space: nowrap; }
 .trace-layer-actions .trace-delete-confirm { height: auto; min-height: 20px; padding-block: 2px; }
 .preflight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+/* The dock already scrolls. A second scrollbar can leave the first finding half hidden. */
+.tool-dock-inner .preflight-list { max-height: none; overflow: visible; }
 .preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
 .preflight-confirm-list { max-height: 160px; overflow-y: auto; margin: 2px 0 6px; padding-left: 18px; }
 .preflight-list li.has-issue { border-color: #f59e0b; }

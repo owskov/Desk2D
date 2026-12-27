@@ -8,11 +8,13 @@ import {
   LinetypeName,
   STANDARD_LINEWEIGHTS,
   findTableName,
+  sameTableName,
   isValidTableName,
   xrefLayerGroups,
   type XrefLayerPatch,
 } from '@core/index';
 import { XrefLayerGroups } from './XrefLayerGroups';
+import { CadIcon } from './CadIcons';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
@@ -71,6 +73,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const [marked, setMarked] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const layerStates = doc.layerStates ?? [];
+  const current = doc.layers.find((layer) => sameTableName(layer.name, doc.currentLayer));
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
   const statesOpen = onToggleLayerStates ? layerStatesExpanded : localStatesOpen;
@@ -150,6 +153,15 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         </div>
       </div>
 
+      {current && (!current.visible || current.frozen) && (
+        <div className="layer-hidden-notice" role="status">
+          <span>{tr('New objects on this hidden layer will not be visible.')}</span>
+          <button type="button" className="mini-btn" data-testid="show-current-layer"
+            onClick={() => onUpdateLayer(current.name, { visible: true, frozen: false })}>
+            {tr('Show layer')}
+          </button>
+        </div>
+      )}
       <div className="dock-body">
         <div className="layer-current-line">
           {tr("Current layer")}: <strong data-testid="layer-current-name">{doc.currentLayer}</strong>
@@ -266,7 +278,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         )}
         <div className="layer-list">
           {filterByLayerName(doc.layers, layerFilter, (layer) => layer.name).map((layer) => {
-            const isCurrent = doc.currentLayer === layer.name;
+            const isCurrent = current === layer;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (
               <div key={layer.name} data-layer-name={layer.name}
@@ -305,6 +317,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.visible ? 'on' : 'off'}`}
+                      aria-pressed={!layer.visible}
                       onClick={() => onUpdateLayer(layer.name, { visible: !layer.visible })}
                       title={layer.visible ? tr('Hide Layer (On)') : tr('Show Layer (Off)')}
                     >
@@ -323,10 +336,11 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
                       aria-pressed={layer.locked}
+                      aria-label={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
-                      {layer.locked ? '🔒' : '🔓'}
+                      <CadIcon name={layer.locked ? 'LAYLCK' : 'LAYULK'} size={14} />
                     </button>
                     <button
                       type="button"
