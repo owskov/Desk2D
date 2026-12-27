@@ -98,6 +98,9 @@ export default {
     };
     const newContext = async (locale) => {
       const context = await browser.newContext({ locale, viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' });
+      // Exercise the manual update button in both tabs. With empty start drawings the default
+      // automatic mode can already have reloaded both pages before applyUpdate sees the button.
+      await context.addInitScript(() => localStorage.setItem('desk2d_app_update_mode_v2', 'notify'));
       await context.addInitScript(firstScreenProbe);
       contexts.push(context);
       return context;

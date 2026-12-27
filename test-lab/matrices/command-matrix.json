@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "583125948cb58c6dec2f3a46ea1a35b05c75307141879485d9b117be92de2150",
-    "featureRegistry.ts": "04f178d6e82f6be8eb7f794aef80131012af52801bdebc75d15113c10c43516b"
+    "commands.ts": "2a626a16d5eb193f7eb53fcbb01dd8d5e38c7f648e187e4b0bb609f40e5684f0",
+    "featureRegistry.ts": "003f2e70c9a2a8734122596c0a34cb859ba0823b266dc552257a5e89911dc862"
   },
   "cleanGroups": [
     {
@@ -21,10 +21,8 @@
     },
     {
       "id": "nesting_remnant",
-      "graduated": false,
-      "previewCommands": [
-        "NESTREMNANT"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "cam_nesting",
@@ -119,10 +117,8 @@
     },
     {
       "id": "dxf_laser_cleanup",
-      "graduated": false,
-      "previewCommands": [
-        "LASERCLEAN"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "ai_laser_studio",
@@ -131,10 +127,8 @@
     },
     {
       "id": "academy_mode",
-      "graduated": false,
-      "previewCommands": [
-        "ACADEMY"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "sketch_dimensions",
@@ -150,10 +144,8 @@
     },
     {
       "id": "laser_box_maker",
-      "graduated": false,
-      "previewCommands": [
-        "FINGERBOX"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_heal",
@@ -163,7 +155,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T14:44:12.396Z",
+  "generatedAt": "2026-12-26T22:58:34.620Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -7932,7 +7924,7 @@
         "CAL2P",
         "POWERSCALE"
       ],
-      "label": "PowerScale",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -8122,6 +8114,7 @@
     {
       "canonicalName": "FINGERBOX",
       "aliases": [
+        "BOX",
         "BOXGEN",
         "LASERBOX"
       ],

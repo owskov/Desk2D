@@ -221,8 +221,6 @@ interface CadCanvasProps {
   clearRotationDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
-  /** SKETCHDIM inline value box: submits a plain number/formula directly without triggering the command-line comma dialog. */
-  onSketchDimPlaceInput?: (input: string) => void;
   commaMode?: TypedCommaMode | null;
   onCursorCommaAsk?: (sampleRaw: string, acceptsPoint: boolean, onChosen: (mode: TypedCommaMode) => void) => void;
   onCursorCommaLog?: (readings: readonly CommaReading[]) => void;
@@ -319,7 +317,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   clearRotationDraft,
   onLeaveReferenceAngle,
   onCommandInput,
-  onSketchDimPlaceInput,
   commaMode,
   onCursorCommaAsk,
   onCursorCommaLog,
@@ -3933,8 +3930,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && (
-          <div className="canvas-command-banner paper-banner" data-testid="sheet-banner">
-            <span className="cmd-prompt">
+          <div className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
+            <span className="cmd-prompt" tabIndex={0}>
               {mviewLayout
                 ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
                 : vplayerPickLayout
@@ -3943,7 +3940,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
             {sheetHint && !mviewLayout && !vplayerPickLayout && (
-              <span className="sheet-mouse-hint" data-testid="sheet-mouse-hint" role="status">
+              <span className="sheet-mouse-hint" tabIndex={0} data-testid="sheet-mouse-hint" role="status">
                 {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
               </span>
             )}
@@ -4154,9 +4151,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
-            onSubmit={(v, edited) => (onSketchDimPlaceInput ?? onCommandInput)?.(edited ? v : '')}
-            onCancel={() => (onSketchDimPlaceInput ?? onCommandInput)?.('REPICK')}
-            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => (onSketchDimPlaceInput ?? onCommandInput)?.('DRIVEN') } : undefined}
+            onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
+            onCancel={() => onCommandInput?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
             avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
           />

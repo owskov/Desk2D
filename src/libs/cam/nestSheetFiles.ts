@@ -143,6 +143,8 @@ export function nestSheetFilesMessage(args: {
   file: string;
   format: string;
   remnant?: boolean;
+  /** Remnant: whether its outline is in the file (on NEST_SHEET, never cut). */
+  remnantOutline?: boolean;
   lang: AppLanguage;
 }): string {
   const { sheets, file, format, lang } = args;
@@ -152,7 +154,12 @@ export function nestSheetFilesMessage(args: {
   const inFiles = new Set(files.flat());
   const vars = { sheets: n, files: files.length, fmt: format, file };
   const out: string[] = [];
-  if (args.remnant && n === 1) out.push(f('Exported the remnant as {fmt} file “{file}”.', vars, lang));
+  if (args.remnant && n === 1) {
+    out.push(f('Exported the remnant as {fmt} file “{file}”.', vars, lang));
+    if (args.remnantOutline !== undefined) {
+      out.push(t(args.remnantOutline ? 'The remnant outline is in the file on layer NEST_SHEET, which is not cut.' : 'The remnant outline is not in the file.', lang));
+    }
+  }
   else if (n === 1) out.push(f('Exported 1 sheet as {fmt} file “{file}”.', vars, lang));
   else if (typeof s === 'number') out.push(f('Exported only sheet {n} of {sheets}, as {fmt} file “{file}”.', { ...vars, n: s + 1 }, lang));
   else if (s === 'combined') out.push(f('Exported {sheets} sheets in 1 {fmt} file “{file}”.', vars, lang));

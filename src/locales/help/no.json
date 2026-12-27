@@ -82,7 +82,7 @@
         "Opprett en tom tegning med +, + Ny, Ctrl+N (appmodus), Alt+N (nettmodus) eller kommandoen NEW / QNEW. Bruk pilen ved siden av + eller Fil › Ny fra mal for å velge en tom mal (for eksempel Tomt plantegningsark (mm, 1:50)), åpne en .dwt/.f2dt-malfil eller åpne en eksempeltegning. En tegning startet fra en mal åpnes som en ny, navnløs tegning og ber om filnavn ved første lagring, slik at malen aldri overskrives. Hver mal viser enhet, målestokk (1:1 for Deler og verksted, 1:50 for Tomt plantegningsark) og formål før du velger den. Etter valget viser Desk2D kort målestokk og aktivt lag, og målestokken på statuslinjen (1:1, 1:50, …) følger alltid mål og tekst.",
         "Hurtigoppsett lar deg velge en tom mal (inkludert Tomt plantegningsark (mm, 1:50)) eller en eksempeltegning, tema, språk og enheter. Det vises ved oppstart helt til du merker av for «Ikke vis velkomstskjermen ved oppstart» og bekrefter. Hopp over og Esc beholder bare språket du valgte, og forkaster de andre valgene. Bruk Hjem → Velkommen for å åpne det igjen (der avbryter Esc uten å lagre), eller Innstillinger → Oppstart og standarder. Fjern avmerkingen og lagre for å vise det ved oppstart igjen. Standard enhet gjelder bare nye tegninger. Bruk UNITS for den gjeldende tegningen.",
         "Nye tegninger lagres som tapsfrie Desk2D-filer (.f2d), som beholder mål og skraveringer. Åpnede DWG- og DXF-filer beholder sitt eget format. Vil du starte nye tegninger som .dwg eller .dxf, velg Innstillinger (⚙ Innstillinger eller OPTIONS) -> Standard filtype for nye tegninger.",
-        "Åpne eksisterende filer med Ctrl+O, Åpne filer…, Sett inn → PDF-import / SVG-import, eller ved å dra og slippe .dwg, .dxf, .f2d, .dwt, .pdf, .svg eller rasterbilder direkte på tegneflaten. Når du åpner eller importerer en PDF, spør et lite vindu om siden (eller alle sider ved siden av hverandre) og tegningens målestokk (1:1, 1:50 … eller en annen 1:N). En målestokk som står i PDF-en, foreslås. Kontroller etterpå et kjent mål, og klikk på Kalibrer skala i meldingen for å rette den ut fra to punkter med kjent avstand.",
+        "Åpne eksisterende filer med Ctrl+O, Åpne filer…, Sett inn → PDF-import / SVG-import, eller ved å dra og slippe .dwg, .dxf, .f2d, .dwt, .pdf, .svg eller rasterbilder direkte på tegneflaten. Når du åpner eller importerer en PDF, spør et lite vindu om siden (eller alle sider ved siden av hverandre) og tegningens målestokk (1:1, 1:50 … eller en annen 1:N). Desk2D foreslår en tydelig angitt målestokk for tegningen. Hvis målestokken er uklar eller det vises flere, må du velge en før importen. Kontroller etterpå et kjent mål, og klikk på Kalibrer skala i meldingen for å rette den ut fra to punkter med kjent avstand.",
         "SVG-import leser prosent og enheter for hver verdi. Importmeldingen viser hvor mange objekter som ble hoppet over på grunn av uleselige mål.",
         "Importer Adobe Illustrator-grafikk (.ai) via Sett inn → AI-import (AIIMPORT) eller dra-og-slipp.",
         "På Windows kan Ctrl+S lagre en verifisert DXF, R2000 DWG eller F2D på stedet. Hvis konvertering kan forkaste data, bruk et nytt filnavn. Ctrl+Shift+S åpner Lagre som. Fil → Gjenopprett tidligere versjon åpner en lokal sikkerhetskopi i en ny fane. Eldre kopier ryddes ved lagring etter 30 dager eller når lagringsgrensen (4 GiB som standard) overskrides. Ta egne uavhengige sikkerhetskopier.",
@@ -96,7 +96,7 @@
         "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
         "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal.",
         "Velger du en annen starttegning i Hjem → Velkommen og klikker Lagre innstillinger, tilbyr resultatlinjen Ny tegning nå. Den åpnes i en ny fane; tegningen du har åpen, blir som den er, også med ulagret arbeid.",
-        "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Ville filen også få mål eller arkene med teksten på dem, spør den først: La dem være ute (også Enter) gir en fil med bare emnet, Behold dem lagrer alt. Tegningen din blir som den er. Etter Eksporter DXF sier resultatlinjen det samme og tilbyr Lagre uten dem.",
+        "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Ville filen også få mål eller arkene med teksten på dem, spør den først: La dem være ute (også Enter) gir en fil med bare emnet, Behold dem lagrer alt. Tegningen din blir som den er. Etter Eksporter DXF sier resultatlinjen det samme og tilbyr Lagre uten dem. Dette fjerner også mål inne i blokker.",
         "Første gang er Tom metrisk tegning (mm) valgt i Hurtigoppsett, så du starter på et tomt ark. Eksempelplantegningen er ett klikk unna under Eksempeltegninger: Arkitektonisk plantegning (mm). En starttegning du har valgt før, blir som den er."
       ]
     },
@@ -570,6 +570,7 @@
         "målestokk"
       ],
       "steps": [
+        "Velg mål, tekst, henvisningslinjer eller tabeller i modellen. Slå på samme høyde på papiret i alle målestokker under Egenskaper og angi høyden én gang. Eldre tekst med Annotative beholder størrelsen til da.",
         "Merknad → Smart målsetting (SMARTDIM) forhåndsviser én flat del i Modellrom. Velg konturen og alle hull først, eller bruk Velg del. Fra nullpunkt (grunnlinje) måler fra venstre og nederste kant, Kjede måler fra forrige sentrum. Bruk eller Enter legger til redigerbare målsettinger, sentermerker for hull og verifiserte horisontale eller vertikale symmetriakser på laget CENTER. Esc avbryter og Ctrl+Z angrer. Rett opp roterte deler først. Kontroller referanser, spor, radier, utskjæringer og toleranser separat.",
         "Merknad → Arbeidstegning tilpasser en komplett del til et tegningsark. Start i Modellrom, eventuelt ved å velge konturen og alle hull først. Kontroller forhåndsvisningen og advarslene, velg en lokal arkprofil eller oppgi materiale og toleranse, og velg Opprett ark. Bruk Plott for PDF eller Lagre som for DXF. Angre fjerner arket og de nye målsettingene samlet.",
         "Auto bruker en hulltabell ved tette hullplasseringer og buede ender uten rette referansekanter. Et virtuelt nedre venstre punkt er hjørnet i omskrivende boks. Bekreft maskineringsreferansen separat. P-rader følger en lukket trinnvis kontur. Spor viser bredde × totallengde og vinkel fra X. Avskjæringer viser horisontal × vertikal katet ved det opprinnelige hjørnet. Oppdater tabeller etter redigeringer.",
@@ -793,11 +794,11 @@
         "audit"
       ],
       "steps": [
-        "Verktøy › DWG-sammenligning: åpne begge revisjonene og klikk på Sammenlign; dialogen foreslår hvilken tegning som er eldst ut fra revisjonen, datoen lagret i filen, filens dato eller rekkefølgen de ble åpnet i, spør når ingenting avgjør det, og Bytt om snur rekkefølgen. Rød − = fjernet, grønn + = lagt til, blå → = flyttet, oransje Δ = endret (før → etter; klikk på en linje i listen over endringer for å zoome til den), regnet fra eldre til nyere tegning. Resultatkortet blir liggende ved siden av tegningen med filtre, Eksporter CSV og «Kopier tillagte objekter» (hopper over duplikater og linjer med lengde null).",
+        "Verktøy › DWG-sammenligning: åpne begge revisjonene og klikk på Sammenlign; dialogen foreslår hvilken tegning som er eldst ut fra revisjonen, datoen lagret i filen, filens dato eller rekkefølgen de ble åpnet i, spør når ingenting avgjør det, og Bytt om snur rekkefølgen. Rød − = fjernet, grønn + = lagt til, blå → = flyttet, oransje Δ = endret (før → etter; klikk på en linje i listen over endringer for å zoome til den), regnet fra eldre til nyere tegning. Resultatkortet blir liggende ved siden av tegningen med filtre, Eksporter CSV og «Kopier tillagte objekter» (hopper over duplikater og linjer med lengde null). «Lagre skyer i tegningen» beholder endringsskyene som revisjonsskyer på et eget lag, REVISION_CLOUDS: ett Ctrl+Z fjerner dem, de lagres i F2D, DXF og DWG, og de kommer aldri med i en skjærefil. Er bare én tegning åpen, lar «Åpne tegning for sammenligning →» Sammenlign være åpen og sammenligner med tegningen du velger; tegninger i ulike enheter sammenlignes i riktig størrelse.",
         "Verktøy › Tell: teller hele tegningen eller utvalget ditt, advarer om blokker som ligger stablet oppå hverandre («Velg ekstra kopier» og deretter Delete), og plasserer en telletabell der du klikker. Blokker inni andre blokker telles også: en rad viser f.eks. «KRAKK 4 (1 i tegningen, 3 i andre blokker)», og Velg merker de løse kopiene og blokkene som inneholder resten.",
         "Verktøy › Deleliste (BOM): én rad per blokk med Antall og én kolonne per attributt (f.eks. varenummer). Velg rader, blokktyper og kolonner, og velg deretter Last ned CSV (bruk \";\" for norsk/europeisk Excel) eller plasser tabellen på tegneflaten med forhåndsvisning og objektfang. «Tell blokker inni andre blokker» er på som standard: en blokk som inneholder andre (f.eks. en kjøkkenøy), har sin egen rad, og hver blokk inni den telles én gang i sin egen rad, så ingenting telles to ganger. Slå det av for bare å vise blokkene som ligger direkte i tegningen. Tell, delelisten, tabellen og CSV-filen gir de samme tallene. Objekter på skjulte eller frosne lag telles ikke, heller ikke inni blokker, med mindre du huker av for «Inkluder objekter på skjulte lag».",
         "Verktøy › Kontroll før eksport → Rydd og klargjør forhåndsviser reparasjoner, overlappende linjer og valgfri sammenslåing på samme lag (0,001 mm). Bruk én gang, angre med Ctrl+Z. Gjennomgå eventuelle gjenværende funn før DXF-eksport. Kontrollen lister opp tegningsfeil, objekter med lengde null, høydeverdier (Z), løse linjeender, overlappende målsettinger og stablede kopier – hver med «Velg og zoom» og en rettelse. Kontroller og reparer spør før noe slettes (Ctrl+Z angrer). Åpnet fra PDF-dialogen nevner sjekken punktet som skal ses på, og tilbyr ‹ Tilbake til PDF-dialogen med valgene dine beholdt. For laser og CNC følger åpne ender og doble baner de samme reglene som Laser-studio, med ett klikk videre til opprydding i Laser-studio. En tegning som ikke ser ut som skjærearbeid, for eksempel en plantegning, får i stedet én kort merknad. AUDIT kontrollerer bare tegningens data, ikke om filen kan skjæres. På et ark ryddes det bare i modellen. Arket forblir åpent. Esc avbryter forhåndsvisningen. Ved bekreftelse avsluttes en aktiv gjennomgang og kommentarene beholdes.",
-        "Visning › Gjennomgå Trace: et rødt kommentarlag oppå tegningen; selve tegningen endres aldri. Verktøy › Del til gjennomgang lagrer en frakoblet HTML-side til kunden; kundens lagrede .json-fil tas inn igjen med Importer merknader som et nytt (inaktivt) gjennomgangslag."
+        "Visning › Gjennomgå Trace: et rødt kommentarlag oppå tegningen; selve tegningen endres aldri. Verktøy › Del til gjennomgang lagrer en frakoblet HTML-side til kunden; kundens lagrede .json-fil tas inn igjen med Importer merknader som et nytt (inaktivt) gjennomgangslag. Siden er på appens språk, og filen lagres bare på datamaskinen din: ingenting sendes."
       ]
     },
     "autosave-recovery": {
@@ -979,9 +980,9 @@
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
         "NEST bruker de opprinnelige konturene selv om du bare velger fresebaner. Kjør KERFCOMP på de plasserte delene før GCODEOUT.",
         "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen. Nester du de samme emnene igjen, erstatter Bruk den tidligere nestingen når platene er urørte, med en melding og Angre; er platene endret for hånd, eller er bare noen av emnene med i den nye, spør vinduet først og tilbyr Erstatt den tidligere nestingen. Det du selv har tegnet, og nestinger av andre emner blir alltid liggende. Erstatt fjerner bare de tidligere kopiene av delene du nester igjen; plater som fortsatt har andre deler, blir liggende.",
-        "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP.",
+        "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP. En platerest (laget, blokken eller en tekst inni sier RESTPLATE, PLATEREST, REMNANT …) kommer inn uten hake og merket «platerest»: Nest på denne plateresten → legger de andre delene på den, og Nest den som del tar den med igjen. Bare hele ord teller, og ingenting gjettes ut fra formen. En plate som en tidligere nesting i tegningen brukte som platerest, merkes på samme måte.",
         "Deler bruker tekst ved eller inne i delen eller blokknavnet (tvetydig tekst beholder nummeret, og du kan gi nytt navn til hver del direkte) og beholder rekkefølgen i tegningen. Plate-DXF beholder delenes egne lag og farger (f.eks. CUT og HOLES) som standard, legger platekanten på NEST_SHEET og merker på NEST_LABELS som egne valg du kan slå av, og har samlet NESTED-lag som valg. Snarveien Kun plater (DXF) etter Bruk gir samme 0,0-koordinater uten overlappende plater. Antall, merkevalg, platestørrelse, avstand, Fyll plate og lagvalg huskes når du åpner igjen for samme deler, og vinduet sier fra hvis delene er endret.",
-        "Når deler ligger på flere materiale- eller tykkelseslag (for eksempel STEEL_3MM og ALU_5MM), viser Nesting-studioet en Materiale-kolonne og spør én gang om hvert materiale skal på egen plate eller alle sammen (lag for hull, knekking og gravering inne i deler regnes ikke som egne materialer). Med egne plater holdes plateoversikt, oversikts-PDF, DXF-filer, Bruk på tegning og restplater adskilt per materiale, filnavn får med materialet og overskriver aldri to eksporter på rad, tekster som \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\" eller \"2 stk.\" foreslår antallet (mål som 40x20 ignoreres), runde skiver får navn fra teksten som andre deler, og spørsmål for knekke- og graveringslag viser tydelig hvilket valg som er aktivt, skalerer telleren med antallet og bevarer stiplede linjetyper i eksporterte DXF-filer.",
+        "Når deler ligger på flere materiale- eller tykkelseslag (for eksempel STEEL_3MM og ALU_5MM), viser Nesting-studioet en Materiale-kolonne og spør én gang om hvert materiale skal på egen plate eller alle sammen (lag for hull, knekking og gravering inne i deler regnes ikke som egne materialer). Med egne plater holdes plateoversikt, oversikts-PDF, DXF-filer, Bruk på tegning og restplater adskilt per materiale, filnavn får med materialet og overskriver aldri to eksporter på rad, tekster som \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\" eller \"2 stk.\" foreslår antallet (mål som 40x20 ignoreres), runde skiver får navn fra teksten som andre deler, og spørsmål for knekke- og graveringslag viser tydelig hvilket valg som er aktivt, skalerer telleren med antallet og bevarer stiplede linjetyper i eksporterte DXF-filer. En merknad som «A-01, 5 stk., bøy 90°» foreslår 5. Hvis antallet kan høre til flere deler, sjekk de merkede radene og angi antallene.",
         "Nesting-vinduet bruker hele nettleservinduet med en smal kant og viser en plateoversikt med materiale, tykkelse, platemål, deler, utnyttelse og rest samt total per materiale (antall plater, areal og deler) og eventuelle ikke-plasserte deler. Like plater samles på én rad (f.eks. «3 × Plate 1»); klikk på en rad eller bruk piltaster og Enter for å vise platen stort. Den samme oversikten legges som første side i Eksporter PDF og som Excel-klar CSV (Eksporter CSV), og deleetiketter krympes, bruker nummer med forklaring i oversikten eller utelates slik at de aldri løper utenfor delen."
       ]
     },
@@ -1001,7 +1002,7 @@
         "snittbredde"
       ],
       "steps": [
-        "Slå på Innstillinger -> Vis forhåndsvisning / eksperimentelle funksjoner, og klikk Utdata -> Nest på platerest (eller skriv NESTREMNANT).",
+        "Klikk Utdata -> Nest på platerest (eller skriv NESTREMNANT). I 2D-nesting tilbyr en platerest som er tegnet mellom delene, også Nest på denne plateresten ->.",
         "Klikk på platerestens kontur på tegneflaten, eller klikk inne i den. Er objekter allerede valgt, er den største valgte lukkede konturen plateresten, og de andre valgte objektene er delene.",
         "Nesting-studioet åpnes med Nest på: Platerest. Lukkede konturer inne i plateresten (hull, tidligere utsparinger) holdes fri. Still inn antall, Avstand, Marg og Snittbredde som vanlig.",
         "Sjekk forhåndsvisningen og verdien Platerest brukt, og klikk Bruk på tegning: delene plasseres på selve plateresten i ett angre-trinn."
@@ -1048,7 +1049,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio – Illustrator-filer (.ai) til laserklare filer (AILASER)",
-      "summary": "Klargjør komplekse Adobe Illustrator- (.ai), SVG-, PDF- eller åpne CAD-tegninger automatisk for laserskjæring uten detaljtap: lag-/operasjonskartlegging (CUT / SCORE / ENGRAVE), lukking av mikrospalter, sammenslåing av overlapp, automatiske sjablongbroer på frittstående øyer, jevn tangentiell buetilpasning og 1-klikks DXF-/SVG-eksport.",
+      "summary": "Klargjør .ai-, SVG-, PDF- eller CAD-tegninger for laserskjæring. Rensingen kan fjerne doble baner, lukke gap og forenkle kurver innenfor valgt toleranse. Sammenlign Før og Etter før du bruker eller eksporterer resultatet.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1084,7 +1085,8 @@
         "Klikk Bruk på tegning for å erstatte aktiv tegneflate med rene CUT/SCORE/ENGRAVE-lag i ett angretrinn (Ctrl+Z), eller klikk Lagre for å eksportere laserklare DXF R12, DXF R2000 eller 1:1 mm SVG (enkeltfil eller batch-ZIP + CSV-/JSON-rapport)."
       ],
       "tips": [
-        "Innvendige åpne linjer inne i lukkede former (dekorative detaljer, årer, brettelinjer) sendes automatisk til SCORE slik at ingen fine detaljer går tapt mens CUT forblir 100 % lukket.",
+        "Åpne baner innenfor en lukket kontur kan flyttes til SCORE for merking i stedet for skjæring.",
+        "Laser-Heal kan fjerne støvstreker og mikrohull under de valgte grensene og erstatte smale, rette spalter med en SCORE-linje. Er det bare støv, fjerner Bruk det fra tegningen eller utvalget. Ctrl+Z gjenoppretter det. Et tomt resultat kan ikke lagres.",
         "Frittstående indre øyer (dybde ≥ 2 inne i en utskjæring) forankres automatisk med skarpe, motstående sjablongbroer slik at ingenting faller ut under skjæring. Øyer som ikke når kanten av hullet, får en bro til en naboøy som allerede holdes (Hold indre øyer via naboøyer, på som standard).",
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
@@ -1094,7 +1096,7 @@
     },
     "academy-mode": {
       "title": "Academy-modus — den korte videoen til kommandoen du starter (ACADEMY)",
-      "summary": "En læringshjelp i forhåndsvisning: mens den er slått på, viser hver kommando du starter fra båndet eller kommandolinjen, sin korte video i en smal kolonne ved siden av tegningen, for eksempel LINE-videoen når du starter LINE.",
+      "summary": "Academy viser korte filmer om blant annet LINE ved siden av tegningen. Du kan øve uten nett og uten å spille av en film.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1109,7 +1111,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner, kryss av for Academy-modus under den, og klikk Lagre. Du kan også klikke Visning → Academy eller skrive ACADEMY for å slå den av og på.",
+        "Slå Academy av eller på under Visning → Academy eller i innstillingene. Prøv LINE på et tomt ark. Klikk på to punkter og trykk Enter for å avslutte.",
         "Start en kommando som vanlig, fra en knapp på båndet eller ved å skrive den (for eksempel L for LINE). Kommandoen kjører som normalt; en smal kolonne ved siden av tegningen (aldri oppå den) viser plakaten og tittelen på den korte videoen.",
         "Klikk på plakaten for å se videoen. Den åpnes på YouTube i et eget nettleservindu; tillater ikke nettleseren det, åpnes den i en ny fane som før. Ingenting lastes fra YouTube før du klikker.",
         "Velg nederst i kolonnen hvordan den vises. Åpne av seg selv (standard): den venter som en smal stripe i kanten, åpnes av seg selv når du starter en kommando med video, og felles sammen igjen ved en kommando uten video. Den åpnes aldri under musepekeren eller mens du holder en museknapp nede; den venter til du flytter musen bort. Alltid: den forblir åpen. Manuelt: den forblir en stripe til du klikker på den.",
@@ -1119,7 +1121,7 @@
       ],
       "tips": [
         "Panelet tar aldri tastaturet: Esc i tegningen avbryter først kommandoen som kjører, og objekter du merket først, forblir merket.",
-        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo."
+        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo. LASERCLEAN og NESTREMNANT er tilgjengelige som standard. Velg om mål skal tas med i DXF-filen for laser."
       ]
     },
     "quick-band": {
@@ -1195,7 +1197,7 @@
         "r12"
       ],
       "steps": [
-        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen.",
+        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen. Etter 2D-nesting renses den åpne tegningen som Bare plater (de pakkede delene med gravering), uten originalene, platerammene og plateresten; velg Hele tegningen for å rense alt.",
         "Klikk + Legg til filer… eller + Legg til mappe… (eller slipp filer/mapper i vinduet) for å rydde mange DXF-/DWG-filer samtidig – ingenting skrives ennå.",
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",
@@ -1212,7 +1214,7 @@
         "Hvis en fil ender med «Ingen skjæregeometri igjen», legger du dellaget til i Behold lag eller slår av den aktuelle regelen for den filen.",
         "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding.",
         "Vil du beholde bøyelinjer som markering, fjerner du haken ved Bøyelinjer under Fjern, eller legger bøyelaget til under Behold lag. De skjæres aldri: de blir på sitt eget lag (BEND eller lagets eget navn) i Etter, etter Bruk på tegning og i den lagrede DXF-filen, så skjæreprogrammet kan hoppe over laget. Er et objekt på et bøyelag ikke en rett linje, spør Laser Clean om det er en bøyelinje eller et skjær før du lagrer.",
-        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene."
+        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene. Filer med et slikt lag står under Til kontroll, og et søk på lagnavnet finner dem."
       ]
     },
     "finger-joint-box": {
@@ -1248,7 +1250,7 @@
         "Konturene inkluderer allerede snittbredden: fingre tegnes én snittbredde bredere og spor én snittbredde smalere, så begge blir nøyaktig fingerbredden etter skjæring. Sett kerf-forskyvningen i laserprogrammet til 0.",
         "Mål snittbredden med et prøvekutt: skjær et kvadrat på 20 mm, mål det og bruk 20 minus det målte. En skjøt som er for løs, trenger større snittbredde; en som er for stram, mindre.",
         "For en CNC-fres legger du til hjørneavlastninger med Hjørneavlastninger (DOGBONE), slik at de firkantede sporhjørnene passer.",
-        "Platene er lukkede polylinjer på det gjeldende laget."
+        "Platene er lukkede polylinjer på det gjeldende laget. Bruk NEST til platene eller lagre en laserfil i DXF. Velg om mål skal tas med. Kuttlisten krever Preview."
       ]
     },
     "cnc-cam-workflow": {
@@ -1284,8 +1286,8 @@
         "Kappeliste (CUTLIST) – ved materialplanlegging: velg materiale og tykkelse, og klikk der tabellen skal plasseres. Hull inne i en plate telles for den platen, og åpne konturer får en 1-klikks Geometridoktor-rettelse. Gi navn til deler og angi antall og fiberretning i Egenskaper-panelet (Kappelistepost). Plater fra eskegeneratoren beholder egne navn og tykkelse, og materialet står åpent med mindre du skriver et. Skriv CSV (eller klikk Lagre CSV) for å lagre kappelisten som en CSV-fil som åpnes riktig i Excel på ditt språk; Egenskaper › Eksporter tabell-CSV lagrer en plassert kappeliste på samme måte. Med plater i ulike tykkelser (en eske i 6 mm og en i 3 mm) nevner kappelisten hver tykkelse, og et materiale du skriver, gjelder platene med tykkelsen du skriver, f.eks. \"Bjørk 6\". Filen bruker semikolon og desimalkomma når appens eller PC-ens språk bruker desimalkomma, ellers komma og punktum; meldingen etter lagring sier formatet og lagrer det andre med ett klikk."
       ],
       "tips": [
-        "Velg et hjørne, midten eller tegningens nullpunkt. Kontroller XY-bevegelsen og de nummererte banene. Grønne merker viser fester. Velg to fester eller tillat løse biter for store gjennomgående utskjæringer.",
-        "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt.",
+        "Velg et hjørne, midten eller tegningens nullpunkt. Kontroller XY-bevegelsen og de nummererte banene. Grønne merker viser fester. Velg to fester eller tillat løse biter for store gjennomgående utskjæringer. Angi platetykkelsen slik at høyden på tappene måles fra undersiden også ved dypere kutt.",
+        "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt. Velg et verktøy som passer til eskens skjærebredde. Trinn 3 kompenserer bare de andre delene.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst med verktøy, diameter, skjæredybde, antall gjennomganger og enhet. Uten radiuskompensering i styringen freses lukkede konturer alltid i fast medfresingsretning (ytterkontur med klokken, hull mot klokken; motfresing når høyrekompensering velges) uten å endre tegningen.",
         "Rekkefølgen er viktig: rydd → hjørneavlastning (dogbone) → snittbredde → G-code. Hjørneavlastning lagt til etter snittbreddetrinnet gjør snittbreddebanene utdaterte (Studio blokkerer eksport til du kjører snittbredde på nytt); G-code før snittbredde skjærer delene en halv snittbredde for små.",
         "Etter 2D-nesting får hver plate sin egen fil med X0 Y0 i platens nedre venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åpne baneender og baner som freseren ville skåret to ganger.",
@@ -1475,7 +1477,9 @@
         "Linjer som begynner med ; er kommentarer.",
         "Eksempel: LINE 0,0 200,0 200,100 0,100 C   tegner et lukket rektangel med LINE.",
         "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata.",
-        "-ARRAY (eller -AR) spør om verdiene én om gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det siste objektet i 2 rader og 6 kolonner med 1280 og 456 mellom. En kommando som bare åpner en dialog i Desk2D, for eksempel -PLOT, -INSERT eller -VIEW, stopper skriptet på den linjen og sier hvorfor."
+        "-ARRAY (eller -AR) spør om verdiene én om gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det siste objektet i 2 rader og 6 kolonner med 1280 og 456 mellom.",
+        "Kommandoene med strek -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE og -GROUP tar svarene i den rekkefølgen kommandolinjen spør, på samme linje eller ett per linje: -INSERT TITLE 0,0 1 1 0 setter inn blokken TITLE ved 0,0. -PLOT skriver en PDF av Model: i nettleseren havner den i Nedlastinger, på skrivebordet spør lagre-dialogen hvor. Mangler et svar, stopper skriptet med linjen, kommandoen og spørsmålet. En kommando som bare åpner en dialog, for eksempel -TABLE, stopper skriptet på den linjen og sier hvorfor.",
+        "-HATCH P tar mønsteret, skalaen og vinkelen, deretter punktet inne i området: -HATCH P ANSI31 2 45 50,50. -MTEXT tar to hjørner, og deretter er hver linje en linje i teksten frem til en tom linje. IMAGEATTACH og andre kommandoer som åpner et filvalg, hoppes over med en melding; legg ved filen etterpå på kommandolinjen."
       ],
       "tips": [
         "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE).",

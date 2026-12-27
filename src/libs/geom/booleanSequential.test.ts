@@ -3,40 +3,9 @@ import { expectGrowth } from '../../test-support/growth';
 import { booleanLoops2D } from './boolean2d';
 import { subtractEachLoops2D, type SubtractEachStats } from './booleanSequential';
 import type { Point2D } from './types';
+import { rectAlong, rng, type Region } from './booleanFixtures';
 
 // Synthetic regions only: one hole outline with a field of smooth islands, cut by bridge-like rectangles.
-
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-interface Region {
-  loops: Point2D[][];
-  cutters: Point2D[][];
-}
-
-function rectAlong(a: Point2D, b: Point2D, halfW: number, extA: number, extB: number): Point2D[] {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len, uy = dy / len;
-  const nx = -uy * halfW, ny = ux * halfW;
-  const p0 = { x: a.x - ux * extA, y: a.y - uy * extA };
-  const p1 = { x: b.x + ux * extB, y: b.y + uy * extB };
-  return [
-    { x: p0.x + nx, y: p0.y + ny },
-    { x: p1.x + nx, y: p1.y + ny },
-    { x: p1.x - nx, y: p1.y - ny },
-    { x: p0.x - nx, y: p0.y - ny },
-  ];
-}
 
 /** A hole with cols × rows islands; bridges from edge islands to the wall, plus optional long/overlapping ones. */
 function region(seed: number, cols: number, rows: number, verts: number, opts: { long?: number; overlap?: boolean; origin?: Point2D } = {}): Region {
@@ -281,8 +250,7 @@ describe('subtractEachLoops2D (F-031: stencil bridges without re-tracing the who
 
   it('re-traces a contact a bridge creates on a spike thinner than the snap tolerance', () => {
     // The bridge side crosses the spike where it is 0.5 tol wide: both crossings snap to one vertex shared by the
-    // island and the bridge's outline, and cleaning drops it from the straight bridge side only. The next Boolean
-    // splits that side again, whatever its cutter, so the two loops must be re-traced at every later step.
+    // island and the bridge's outline. Both contours must keep it and be re-traced together at later steps.
     const base = region(16, 4, 3, 60);
     const [h0, , h2] = base.loops[0];
     base.loops[0] = [

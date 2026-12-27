@@ -378,6 +378,7 @@ interface RibbonProps {
   quickMeasureActive: boolean;
   /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
   academyMode?: boolean;
+  onToggleAcademy?: () => void;
   /** The Quick Bar (Preview) is shown below the Ribbon. */
   quickBandShown?: boolean;
   /** The QuickCalc tool panel is open. */
@@ -1700,13 +1701,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="ACADEMY"
                     large
                     open={Boolean(props.academyMode)}
+                    onClick={props.onToggleAcademy}
                     desc={trBi(
                       props.academyMode
                         ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
-                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right.',
                       props.academyMode
                         ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
-                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre.',
                       props.uiLang,
                     )}
                   />
@@ -1820,7 +1822,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
                   {feat('nesting_remnant') && (
-                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                   )}
                   {feat('split_parts') && (
                     <ToolBtn
@@ -1981,7 +1983,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
                       title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
                     {feat('nesting_remnant') && (
-                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
                     {feat('laser_box_maker') && (
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />

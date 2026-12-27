@@ -272,8 +272,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
+  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right' },
   { name: 'QUICKBAR', aliases: ['QUICKBAND'], label: 'Quick Bar', category: 'view', description: 'Show or hide the Quick Bar below the Ribbon: icon buttons for your recently used and most used commands and suggestions for the next one (Preview)' },
-  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right (Preview)' },
   { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Toggle dynamic hover distance & angle measurement overlay' },
   { name: 'DWGCOMPARE', aliases: ['COMPARE'], label: 'DWG Compare', category: 'inquiry', description: 'Visually compare current drawing with another DWG/DXF/F2D revision' },
   { name: 'DATAEXTRACTION', aliases: ['DX', 'ATTEXT'], label: 'Parts List (BOM)', category: 'inquiry', description: 'Parts list / BOM: grouped rows with quantities and attribute columns, as CSV or a table placed on the canvas' },
@@ -355,7 +355,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Offset', category: 'express', description: 'CNC step 3 — after dog-bones, before G-code: writes kerf toolpaths on layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf; for a router the kerf is the bit diameter) so parts come out true to size (FR-037)' },
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
-  { name: 'NESTREMNANT', aliases: ['NESTREM', 'REMNANT'], label: 'Nest on Remnant', category: 'express', description: 'Preview: pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation' },
+  { name: 'NESTREMNANT', aliases: ['NESTREM', 'REMNANT'], label: 'Nest on Remnant', category: 'express', description: 'Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation' },
   { name: 'ENGRAVETEXT', aliases: ['ENGRAVE', 'ENGRAVENAME'], label: 'Engrave File Name', category: 'express', description: 'Engrave the file name or free text inside the part on an engraving layer / pen — open drawing or a batch of 100+ DXF files with before/after review' },
   { name: 'FINGERBOX', aliases: ['BOX', 'BOXGEN', 'LASERBOX'], label: 'Finger-Joint Box', category: 'express', description: 'Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas' },
   { name: 'LASERCLEAN', aliases: ['DXFCLEAN', 'LASERPREP'], label: 'DXF Laser Cleanup', category: 'express', description: 'Clean DXF/DWG files for laser cutting (title block, text, dimensions, bend lines, countersinks, threads…), one drawing or a batch of 100+ files with before/after review' },

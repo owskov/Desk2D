@@ -53,21 +53,40 @@
       }
     },
     {
+      "id": "laser-clean",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": false,
+      "since": "1.0.0-beta.6",
+      "status": "shipped",
+      "commands": ["LASERCLEAN", "DXFOUT"],
+      "en": {
+        "title": "Laser Clean: customer DXF/DWG files ready for the laser",
+        "summary": "Under Output → Laser Clean (LASERCLEAN): clean one drawing or a batch of 100+ customer DXF/DWG files for the laser. Title blocks, dimensions, texts, bend lines and thread symbols are removed, every cut stays once, a layer with an unknown name is marked to check, and after 2D Nesting only the packed parts are cleaned. Review before/after per file and save one ZIP; the original files are never changed.",
+        "audience": "Laser cutters, sheet metal & workshops"
+      },
+      "da": {
+        "title": "Laserrens: kunders DXF/DWG-filer klar til laseren",
+        "summary": "Under Eksport → Laserrens (LASERCLEAN): rens én tegning eller en batch på over 100 kunders DXF/DWG-filer til laseren. Tegningshoved, mål, tekster, bukkelinjer og gevindsymboler fjernes, hvert snit kommer kun med én gang, et lag med et ukendt navn markeres til tjek, og efter 2D Nesting renses kun de pakkede dele. Se før/efter for hver fil, og gem én ZIP; originalfilerne ændres aldrig.",
+        "audience": "Laserskæring, plade & værksteder"
+      }
+    },
+    {
       "id": "nesting-studio-2d",
       "category": "cnc",
       "persona": "maker",
       "featured": true,
       "since": "1.0.0-beta.5",
       "status": "shipped",
-      "commands": ["NEST", "DXFOUT", "OVERKILL"],
+      "commands": ["NEST", "NESTREMNANT", "DXFOUT", "OVERKILL"],
       "en": {
         "title": "2D Sheet Nesting Studio with batch import & parts spreadsheet",
-        "summary": "Included by default in Output → 2D Nesting (NEST): batch-import multiple DXF, DWG, SVG or .f2d part files, manage quantities, rotation steps, grain lock and priorities in an Excel-style parts spreadsheet, run true-shape multi-sheet nesting in a background Web Worker with internal holes locked, and export clean per-sheet DXF cut files.",
+        "summary": "Included by default in Output → 2D Nesting (NEST): batch-import multiple DXF, DWG, SVG or .f2d part files, manage quantities, rotation steps, grain lock and priorities in an Excel-style parts spreadsheet, run true-shape multi-sheet nesting in a background Web Worker with internal holes locked, and export clean per-sheet DXF cut files. Output → Nest on Remnant (NESTREMNANT) nests parts inside a leftover plate, also L-shaped or with holes. Planned for the next release: Output → Box Maker (FINGERBOX) will be visible by default. Nest five plates for an open box or six with a lid.",
         "audience": "CNC, laser & sheet metal"
       },
       "da": {
         "title": "2D plade-nesting med batch-import & emne-regneark",
-        "summary": "Indbygget som standard under Output → 2D Nesting (NEST): batch-importér flere DXF-, DWG-, SVG- eller .f2d-filer på én gang, styr antal, rotationsvinkler, åreretning og prioritet i et Excel-lignende emne-regneark, kør true-shape flersidet nesting i en baggrunds-Web Worker med indre huller låst på plads, og eksportér rene DXF-filer pr. plade.",
+        "summary": "Indbygget som standard under Output → 2D Nesting (NEST): batch-importér flere DXF-, DWG-, SVG- eller .f2d-filer på én gang, styr antal, rotationsvinkler, åreretning og prioritet i et Excel-lignende emne-regneark, kør true-shape flersidet nesting i en baggrunds-Web Worker med indre huller låst på plads, og eksportér rene DXF-filer pr. plade. Output → Nest på pladerest (NESTREMNANT) nester emner inden for en pladerest, også L-formet eller med huller. Planlagt til næste version: Eksport → Æskegenerator (FINGERBOX) bliver synlig som standard. Nest fem plader til en åben æske eller seks med låg.",
         "audience": "CNC, laser & plade"
       }
     },
@@ -81,12 +100,12 @@
       "commands": ["TILEDPLOT", "IMAGETRACE", "PDFATTACH", "STDPART", "GEAR", "LANGUAGE", "FEEDBACK"],
       "en": {
         "title": "1:1 tiled PDF printing, raster-to-vector trace, standard parts & EN/DA UI",
-        "summary": "Print full-scale 1:1 templates across tiled A4/A3 sheets with overlap & crop marks (TILEDPLOT), trace raster images into editable vectors (IMAGETRACE), attach/clip PDF underlays, generate ISO bolts/nuts/gears (STDPART, GEAR), switch UI between English and Danish (LANGUAGE), and send privacy-first in-app feedback (FEEDBACK).",
+        "summary": "Print full-scale 1:1 templates across tiled A4/A3 sheets with overlap & crop marks (TILEDPLOT), trace raster images into editable vectors (IMAGETRACE), attach/clip PDF underlays, generate ISO bolts/nuts/gears (STDPART, GEAR), switch UI between English and Danish (LANGUAGE), and send privacy-first in-app feedback (FEEDBACK). Planned for the next release: View → Academy (ACADEMY) will offer optional command guides beside the drawing. Videos open only when you choose Play.",
         "audience": "All 2D CAD users & makers"
       },
       "da": {
         "title": "1:1 fliseprint til PDF, billedsporing, standarddele & dansk/engelsk UI",
-        "summary": "Udskriv 1:1 skabeloner fordelt på A4/A3-ark med overlap og pasmærker (TILEDPLOT), spor rasterbilleder til redigerbare vektorer (IMAGETRACE), vedhæft/klip PDF-underlag, generér ISO-bolte/møtrikker/tandhjul (STDPART, GEAR), skift brugerfladen mellem dansk og engelsk (LANGUAGE), og send privatlivsvenlig feedback direkte i appen (FEEDBACK).",
+        "summary": "Udskriv 1:1 skabeloner fordelt på A4/A3-ark med overlap og pasmærker (TILEDPLOT), spor rasterbilleder til redigerbare vektorer (IMAGETRACE), vedhæft/klip PDF-underlag, generér ISO-bolte/møtrikker/tandhjul (STDPART, GEAR), skift brugerfladen mellem dansk og engelsk (LANGUAGE), og send privatlivsvenlig feedback direkte i appen (FEEDBACK). Planlagt til næste version: Visning → Academy (ACADEMY) giver adgang til korte vejledninger ved siden af tegningen. Film åbner først, når du vælger Afspil.",
         "audience": "Alle 2D CAD-brugere & makers"
       }
     },

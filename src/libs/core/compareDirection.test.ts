@@ -113,8 +113,9 @@ describe('DWG Compare direction and changed objects (sammenlign-retning-01)', ()
     const count = (s: string) => status.filter((x) => x === s).length;
     expect({ removed: count('REMOVED'), added: count('ADDED'), moved: count('MOVED'), changed: count('CHANGED'), unchanged: count('UNCHANGED') })
       .toEqual({ removed: 1, added: 2, moved: 1, changed: 5, unchanged: 2 });
-    expect(csv).toContain('radius 4 → 4.5');
-    expect(csv).toContain('layer CONTOUR → HIDDEN');
+    // A circle by its diameter, in the drawing's unit (sammenlign-panel-01).
+    expect(csv).toContain('Diameter: Ø8 → Ø9 mm');
+    expect(csv).toContain('Layer: CONTOUR → HIDDEN');
   });
 
   describe('order suggestion: what we know, otherwise ask', () => {

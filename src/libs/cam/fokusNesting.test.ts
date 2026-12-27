@@ -514,7 +514,8 @@ describe('fokus-nesting-01 · Red-first regression suite for items 1-6', () => {
     })!;
     const frDxf = parseDxfIndependently(writeDxf(builtFr.exportDoc));
     const frLabels = frDxf.entities.filter((e) => e.layer === 'NEST_LABELS' && e.type === 'TEXT');
-    const titleEnt = frLabels.find((e) => (e.text ?? '').includes('600.0'))!;
+    // French writes the sheet size with a decimal comma, like the rest of the Studio (User Test core-pladerest-01 R1).
+    const titleEnt = frLabels.find((e) => (e.text ?? '').includes('600,0'))!;
     expect(titleEnt).toBeDefined();
     expect(titleEnt.text ?? '').not.toContain('SHEET 1');
     expect(titleEnt.text ?? '').not.toMatch(/\bparts\b/);

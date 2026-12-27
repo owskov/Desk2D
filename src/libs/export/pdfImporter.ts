@@ -3748,6 +3748,15 @@ export async function importPdfToCadDocument(
   fileName = 'Imported.pdf',
   options?: PdfImportOptions,
 ): Promise<PdfImportResult> {
+  return readPdfDrawing(pdfData, fileName, options);
+}
+
+async function readPdfDrawing(
+  pdfData: ArrayBuffer | Uint8Array,
+  fileName: string,
+  options?: PdfImportOptions,
+  onText?: (run: PdfTextRun) => void,
+): Promise<PdfImportResult> {
   const { file, pages } = await loadPdfForImport(pdfData);
 
   const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
@@ -3785,6 +3794,9 @@ export async function importPdfToCadDocument(
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
+  if (onText) {
+    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) onText(run);
+  }
   const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
   const factor = scale / PDF_UNIT_MM[targetUnits];
@@ -3904,65 +3916,133 @@ export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Pr
   };
 }
 
-/** Common drawing scales 1:N. Any other ratio (1:7, 1:10000, a clock time) is never taken as the drawing scale. */
-export const COMMON_DRAWING_SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 75, 100, 200, 250, 500, 1000] as const;
-
 export interface PdfScaleGuess {
-  /**
-   * found: one common scale, stated so that it is clearly the drawing scale. none: no scale. several: different
-   * scales on the page. uncertain: a ratio inside other text. Only 'found' suggests it; the rest suggest 1:1.
-   */
+  /** Only a single, explicitly labelled drawing scale can be accepted without a manual choice. */
   status: 'found' | 'none' | 'several' | 'uncertain';
   suggestion: number;
-  /** The different common scales seen, in the order they stand. */
   found: number[];
 }
 
-const SCALE_RATIO_RE = /(?<![\d:.,])1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)/g;
-/** The word for "scale" in the 13 languages and the usual short forms (M 1:50, Mst., Esc.). */
+// 1:N, or a fractional inch on paper for one foot on the drawing. Exclude times and chained ratios.
+const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
 const SCALE_WORD_BEFORE_RE =
-  /(?:scale|målestok|maalestok|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|比例|\bm)\s*[.:=]?\s*$/iu;
-/** A clock time: "kl. 1:50", "at 1:50", "1:50 pm", "1:50 Uhr". */
+  /(?:(?<![\p{L}\d])(?:scale|målestokk?|maalestokk?|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|m)|比例尺?)\s*\.?\s*[:=]?\s*$/iu;
 const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
-const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h\b|o'clock\b|timer?\b)/iu;
-/** What may follow the scale on its own line: a paper size or a bracket ("1:50 @ A3", "1:50 (A1)"). */
-const SCALE_TAIL_RE = /^[\s()[\]@,;/–-]*(?:(?:iso\s*)?[ab][0-5]\b)?[\s()[\]]*$/iu;
+const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h(?!\p{L})|o'clock\b|timer?\b)/iu;
+// These labels explain a ratio, but do not describe the sheet. Unrecognised labels can never establish a scale.
+const GRADE_RE =
+  /(?<!\p{L})(?:fall|slope|grade|gradient|rise|ramp[ae]?|incline|fald|hældning|stigning|gefälle|gefaelle|steigung|neigung|pendiente|inclinación|pente|inclinaison|montée|pendenza|inclinazione|helling|afschot|stijging|helning|spadek|nachylenie|wzniesienie|inclinação|declive|aclive|lutning|eğim|yokuş)(?!\p{L})|坡度|斜坡|坡道|倾斜|升高|坡比|坡降/iu;
+const LOCAL_RATIO_RE =
+  /(?<!\p{L})(?:details?|detalje?|détail|detalle|dettaglio|detalhe|detal|detay|mix|mixture|mortar|mørtel|mörtel|mortier|mortero|malta|mortel|zaprawa|argamassa|bruk|harç)(?!\p{L})|详图|细节|砂浆|配合比/iu;
 
-/**
- * pdf-import-side-01: the drawing scale stated in a page's texts. Only a common scale counts, never a clock time.
- * Several different scales, or a ratio inside other text, give 1:1 with that status, so the window says so.
- */
+function scaleGuess(values: Set<number>, labelled: boolean): PdfScaleGuess {
+  const found = [...values];
+  const status = found.length === 0 ? 'none' : found.length > 1 ? 'several' : labelled ? 'found' : 'uncertain';
+  return { status, suggestion: status === 'found' ? found[0] : 1, found };
+}
+
+/** A named scale wins over other ratios. A bare ratio, even on a line of its own, needs confirmation. */
 export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
-  const found: number[] = [];
-  let sure = false;
-  for (const line of lines) {
+  const labelled = new Set<number>();
+  const unlabelled = new Set<number>();
+  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC').trim());
+  for (const [i, line] of text.entries()) {
+    let end = 0;
+    let inScaleList = false;
     for (const m of line.matchAll(SCALE_RATIO_RE)) {
-      const n = Number(m[1].replace(',', '.'));
-      if (!(COMMON_DRAWING_SCALES as readonly number[]).includes(n)) continue;
-      const before = line.slice(0, m.index);
-      const after = line.slice(m.index + m[0].length);
-      if (CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
-      if (!found.includes(n)) found.push(n);
-      if (SCALE_WORD_BEFORE_RE.test(before) || SCALE_TAIL_RE.test(after)) sure = true;
+      const before = line.slice(end, m.index);
+      end = m.index + m[0].length;
+      const after = line.slice(end, end + 96);
+      const n = m[1] ? Number(m[1].replace(',', '.')) : 12 * Number(m[3]) / Number(m[2]);
+      if (!(n > 0 && n <= 1e6) || CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
+
+      const label = before.match(SCALE_WORD_BEFORE_RE);
+      const previous = text[i - 1] ?? '';
+      const next = text[i + 1] ?? '';
+      const splitLabel = !before && previous.match(SCALE_WORD_BEFORE_RE)?.index === 0;
+      const continuation = inScaleList && /^\s*(?:[,;/|&–-]|and|or)\s*$/i.test(before);
+      inScaleList = false;
+      if (label || splitLabel || continuation) {
+        const prefix = label ? before.slice(0, label.index) : '';
+        if (LOCAL_RATIO_RE.test(prefix) || GRADE_RE.test(prefix)) continue;
+        const caption = splitLabel ? text[i - 2] : previous;
+        if (!prefix && caption && LOCAL_RATIO_RE.test(caption) && !/1\s*:/.test(caption)) continue;
+        // A separate caption can belong to the next value instead (SCALE / 1:40 / FALL / 1:50).
+        const following = after.trim() || (/1\s*:/.test(next) || /^1\s*:/.test(text[i + 2] ?? '') ? '' : next);
+        if ((splitLabel || continuation) && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
+        labelled.add(n);
+        inScaleList = true;
+      } else {
+        const left = before || (/1\s*:/.test(previous) ? '' : previous);
+        const right = after || (/1\s*:/.test(next) ? '' : next);
+        const context = left + ' ' + right;
+        if (!GRADE_RE.test(context) && !LOCAL_RATIO_RE.test(context)) unlabelled.add(n);
+      }
     }
   }
-  if (found.length === 0) return { status: 'none', suggestion: 1, found };
-  if (found.length > 1) return { status: 'several', suggestion: 1, found };
-  return sure ? { status: 'found', suggestion: found[0], found } : { status: 'uncertain', suggestion: 1, found };
+  return labelled.size ? scaleGuess(labelled, true) : scaleGuess(unlabelled, false);
 }
 
 /**
- * The scale stated on the chosen page(s), and how much they hold (0 vectors and 0 texts: nothing to import).
- * Reads the pages at paper size, as the import itself does.
+ * Some title blocks paint all captions first, then all values. Pair a detached scale
+ * caption only with a nearby value below or to its right, in the caption's own axes.
+ * Limit the search to neighbouring fields even on sheets containing thousands of texts.
  */
+function pageScale(runs: PdfTextRun[]): PdfScaleGuess {
+  const lines = runs.map((r) => r.entity.text.trim());
+  for (const [i, label] of runs.entries()) {
+    if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
+    const caption = lines[i];
+    lines[i] = ''; // Do not pair distant fields merely because the stream puts them together.
+    const cos = Math.cos(label.rotation);
+    const sin = Math.sin(label.rotation);
+    let best = Infinity;
+    let value = -1;
+    for (let j = Math.max(0, i - 16); j <= Math.min(runs.length - 1, i + 16); j++) {
+      if (!/^1\s*[:：]/.test(lines[j])) continue;
+      const run = runs[j];
+      if (Math.cos(run.rotation - label.rotation) < 0.99) continue;
+      const dx = run.entity.position.x - label.entity.position.x;
+      const dy = run.entity.position.y - label.entity.position.y;
+      const size = Math.max(label.size, run.size);
+      const along = (dx * cos + dy * sin) / size;
+      const below = (dx * sin - dy * cos) / size;
+      if (along < -1 || along > 6 || below < -0.5 || below > 3) continue;
+      const distance = Math.hypot(along, below);
+      if (distance < best) {
+        best = distance;
+        value = j;
+      }
+    }
+    if (value < 0) continue;
+    const selected = runs[value];
+    // A neighbouring slope or detail caption may be closer than the scale field.
+    const competing = runs.slice(Math.max(0, value - 16), value + 17).some((r) => {
+      const t = r.entity.text;
+      if (/1\s*[:：]/.test(t) || !(GRADE_RE.test(t) || LOCAL_RATIO_RE.test(t))) return false;
+      const dx = r.entity.position.x - selected.entity.position.x;
+      const dy = r.entity.position.y - selected.entity.position.y;
+      return Math.hypot(dx, dy) <= best * Math.max(label.size, selected.size);
+    });
+    if (!competing && !GRADE_RE.test(lines[value]) && !LOCAL_RATIO_RE.test(lines[value])) {
+      lines[value] = caption + ' ' + lines[value];
+    }
+  }
+  return detectDrawingScale(lines);
+}
+
+/** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
 export async function detectPdfPageScale(
   pdfData: ArrayBuffer | Uint8Array,
   pageOrPages: number | number[],
 ): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
   const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
-  const res = await importPdfToCadDocument(pdfData, 'scale.pdf', { pages });
-  const lines = res.doc.entities.flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []));
-  return { ...detectDrawingScale(lines), vectorCount: res.vectorCount, textCount: res.textCount };
+  const byPage = new Map<number, PdfTextRun[]>(pages.map((page) => [page - 1, []]));
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, (run) => byPage.get(run.page)!.push(run));
+  const guesses = [...byPage.values()].map(pageScale);
+  const values = new Set(guesses.flatMap((g) => g.found));
+  const certain = guesses.every((g) => g.status === 'found');
+  return { ...scaleGuess(values, certain), vectorCount: res.vectorCount, textCount: res.textCount };
 }
 
 /**

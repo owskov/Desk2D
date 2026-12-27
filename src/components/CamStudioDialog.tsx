@@ -1,3 +1,4 @@
+import { PreviewControls, useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -30,6 +31,7 @@ import {
   getContourDepths,
   getDefaultCamParamsForUnits,
   getKerfPaths,
+  kerfScope,
   kerfWidthMatches,
   getRememberedCamBit,
   initialSheetThicknessForCam,
@@ -273,6 +275,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onClose,
 }) => {
   const { tr: __tr } = useUiI18n();
+  const studio = useStudioWindow('cam');
   const tr = (en: string, da: string) => trBi(en, da, uiLang);
   const units = doc.settings.units;
   const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
@@ -622,11 +625,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     () => camSkippedScopeReasons(doc, effectiveMode === 'selection' ? selectedIds : null),
     [doc, effectiveMode, selectedIds],
   );
-  const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
-  const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
+  const { fresh: freshKerf, stale: staleKerf, missing, embedded, active: kerfMode } = kerfScope(scopeData.kerfInfo, partIds);
+  const embeddedWidths = embedded.map(id => scopeData.kerfInfo.get(id)!.width);
+  const plateNote = __tr('Box Maker plates already include the kerf and are cut as drawn (not offset again).');
+  const plateMismatch = __tr('Use the kerf of the box or make the box again for this cutter.');
   const kerfCount = freshKerf.length;
   const toolDiaDoc = toDocUnits(tool.diameterMm);
-  const kerfMode = kerfCount + staleKerf.length > 0;
   // Round holes that ARE the bit size are drilled (G81/G83) when a drill cycle is on — also when step 3 made an
   // exact-fit kerf circle for them. Router only: a laser / plasma file never drills.
   const drillIds = useMemo(() => {
@@ -692,7 +696,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const collapsedSet = new Set(collapsedNoKerf);
   const drillSet = new Set(drillIds);
   // In kerf mode every other outline must have a toolpath; for the G-code a drilled hole needs none
-  const noKerfFile = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !collapsedSet.has(id)) : [];
+  const noKerfFile = missing.filter(id => !collapsedSet.has(id));
   const noKerf = noKerfFile.filter((id) => !drillSet.has(id));
   const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
   // Kerf toolpaths that run closer than the cutter radius to another outline would cut into that neighbour
@@ -802,9 +806,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const fmtW = (ws: number[], digits = 4) => [...new Set(ws.map((w) => Number(w.toPrecision(digits))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for the bit that cuts them (shared 0.001 mm tolerance), and never offset twice by G41/G42. */
   const kerfWidthWrong = kerfWidthsInScope.some((w) => !kerfWidthMatches(w, toolDiaDoc, units));
+  const plateBitWrong = embeddedWidths.some(w => !kerfWidthMatches(w, toolDiaDoc, units));
+  const plateFileWrong = embeddedWidths.some(w => !kerfWidthMatches(w, kerfW, units));
   const gcodeBlocker =
     kerfWidthWrong
-      ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang)
+      ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang) + (plateBitWrong ? ' ' + plateMismatch : '')
       : camComp !== 'none' && compSupported && kerfCount > 0
         ? camDoubleCompText(camComp, uiLang)
         : null;
@@ -817,7 +823,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const fileKerfWidths = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
   /** Laser / plasma / router file: the same 0.001 mm rule as the G-code (a 1 % margin let Ø3 → Ø3.01 through). */
   const fileBlocker = fileKerfWidths.some((w) => !kerfWidthMatches(w, kerfW, units))
-    ? camFileKerfWidthText(fmtW(fileKerfWidths, 6), Number(kerfW.toPrecision(6)), units, uiLang)
+    ? camFileKerfWidthText(fmtW(fileKerfWidths, 6), Number(kerfW.toPrecision(6)), units, uiLang) + (plateFileWrong ? ' ' + plateMismatch : '')
     : null;
   const kerfWarning = kerfBlocker ?? (kerfWidthWrong ? gcodeBlocker : cutter === 'tool' ? null : fileBlocker);
   const pointIds = useMemo(
@@ -985,7 +991,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const customTabs = !!(zero || innerTabs || tabWidth !== undefined || tabHeight !== undefined);
   const gcodeOptions = () => ({
     tabWidth, tabHeight, innerTabs,
-    stockThickness: customTabs ? sheetThickness ?? cutDepth : undefined,
+    // With no thickness the export confirmation explicitly requires stock at least this thick.
+    stockThickness: sheetThickness ?? cutDepth,
     cutDepth,
     stepDown,
     feedRate,
@@ -1084,6 +1091,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return { job, res, sim: res.error ? null : simulateGcodeToolpath(res.gcode) };
   }), [doc, programKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const overview = programs[simJobIndex]?.sim;
+  const confirmTabStock = sheetThickness === null && programs.some(p => p.sim?.segments.some(s => s.tab));
   const range = (b: GcodeSimulationResult['bbox']) => {
     const n = (v: number) => Number(v.toFixed(camGcodeUnit === 'in' ? 4 : 3));
     return `X ${n(b.minX)} … ${n(b.maxX)} · Y ${n(b.minY)} … ${n(b.maxY)} ${camGcodeUnit}`;
@@ -1230,6 +1238,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
 
   const statusRef = useRef<HTMLDivElement>(null);
+  const bitRef = useRef<HTMLSelectElement>(null);
+  const cutterRef = useRef<HTMLSelectElement>(null);
   const kerfActionRef = useRef<HTMLButtonElement>(null);
   const fileReapplyRef = useRef<HTMLButtonElement>(null);
   const pathWarningRef = useRef<HTMLElement>(null);
@@ -1263,7 +1273,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     if (kerfBlocker || gcodeBlocker) {
       setStatusMsg(camGcodeBlockedText((kerfBlocker ?? gcodeBlocker)!, uiLang), 'warn');
-      if (!kerfBlocker) revealBlocker(kerfActionRef);
+      if (!kerfBlocker) revealBlocker(plateBitWrong ? bitRef : kerfActionRef);
       else if (staleMsg || noKerf.length) revealBlocker(updatePathsRef, pathWarningRef);
       else revealBlocker(clashRef);
       return;
@@ -1370,7 +1380,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (fileKerfBlocker || fileBlocker) {
       setStatusMsg(camExportBlockedText((fileKerfBlocker ?? fileBlocker)!, uiLang), 'warn');
       // Same as the G-code: take the user to the one click that makes the toolpaths again.
-      if (!fileKerfBlocker) revealBlocker(fileReapplyRef);
+      if (!fileKerfBlocker) revealBlocker(plateFileWrong ? cutter === 'tool' ? bitRef : cutterRef : fileReapplyRef);
       else if (staleMsg || noKerfFile.length) revealBlocker(updatePathsRef, pathWarningRef);
       else revealBlocker(clashRef);
       return;
@@ -1476,16 +1486,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       );
       return;
     }
+    // Box Maker plates already are the cut path: they are never offset twice (kasse-skaereliste-nest-01).
+    if (embeddedWidths.some(w => !kerfWidthMatches(w, width, units))) {
+      setStatusMsg(plateMismatch, 'warn');
+      return;
+    }
     const plan = planKerfToolpaths(doc, partIds, width);
     const res = plan.result;
-    // Box Maker plates already are the cut path: they are never offset twice (kasse-skaereliste-nest-01).
-    const alreadyKerfNote = plan.alreadyKerfIds.length > 0
-      ? tr('Box Maker plates already include the kerf and are cut as drawn (not offset again).', 'Plader fra Æskegeneratoren har allerede skærebredden med og skæres, som de er tegnet (ikke kompenseret igen).')
-      : '';
     if (!kerfPlanChangesDoc(plan)) {
       setStatusMsg(
         plan.alreadyKerfIds.length > 0 && plan.sourceIds.length === 0
-          ? alreadyKerfNote
+          ? plateNote
           : res.collapsedIds.length > 0
             ? camNoToolpathsText(res.collapsedIds.length, width, units, uiLang)
             : tr('No closed outlines in scope.', 'Ingen lukkede omrids i det valgte område.'),
@@ -1535,7 +1546,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   camSimRef.current = camSim;
   const aspectRef = useRef(aspect);
   aspectRef.current = aspect;
-  const zoomBy = (factor: number) => {
+  const zoomBy = (factor: number, x = 0, y = 0) => {
     const s = camSimRef.current;
     if (!s) return;
     const viewAspect = aspectRef.current;
@@ -1547,7 +1558,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
         span: Math.max(spanY, spanX / viewAspect) * 1.48,
       };
-      return { ...base, span: Math.max(1e-3, base.span * factor) };
+      const span = Math.max(1e-3, base.span * factor);
+      return { span, cx: base.cx + x * (base.span - span), cy: base.cy - y * (base.span - span) };
     });
   };
   // Non-passive wheel listener so scrolling over the preview zooms instead of scrolling the dialog
@@ -1556,7 +1568,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25);
+      const box = el.getBoundingClientRect();
+      if (box.height && e.deltaY) zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25,
+        (e.clientX - box.left - box.width / 2) / box.height, (e.clientY - box.top) / box.height - 0.5);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -1594,7 +1608,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         style={{ width: 1180, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
+        <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
           <div style={{ minWidth: 0 }}>
             <h3 id="cam-studio-title" style={{ margin: 0 }}>{tr('CNC / CAM Studio', 'CNC/CAM-studie')}</h3>
             <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
@@ -1602,6 +1616,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 'Klargør emner til CNC-fræser, laser eller plasma. Følg trinnene i rækkefølge. G-kode i trin 4 er til fræsere.')}
             </span>
           </div>
+          {studio.button}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={tr('Close dialog', 'Luk dialog')} title={tr('Close (Esc) — your settings are kept', 'Luk med Esc. Indstillingerne gemmes.')}>✕</button>
         </div>
 
@@ -1699,11 +1714,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>{camAddedHolesText(scopeData.addedHoles, uiLang)}</>}
               {camScopeCountText(partIds.length - holeCount, holeCount, uiLang).split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}
+              {embedded.length > 0 && <span data-testid="cam-included-kerf">
+                {' '}· {embedded.length} · {plateNote} ({fmtW(embeddedWidths, 6)} {units})
+              </span>}
               {kerfWidthWrong ? (
-                <strong style={{ color: 'var(--amber)' }}> ⚠ {gcodeBlocker} {camReapplyForBitText(toolDiaDoc, units, uiLang)}</strong>
-              ) : kerfCount > 0 ? (
+                <strong style={{ color: 'var(--amber)' }}> ⚠ {gcodeBlocker} {!plateBitWrong && camReapplyForBitText(toolDiaDoc, units, uiLang)}</strong>
+              ) : kerfCount > embedded.length ? (
                 <>
-                  {' '}· <strong>{kerfCount - narrowKerf.length}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
+                  {' '}· <strong>{kerfCount - embedded.length - narrowKerf.length}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
                   {onLineCount > 0 ? <>, {onLineCount} {tr('on the line', 'på linjen')}</> : null}
                 </>
               ) : staleKerf.length === 0 && !kerfMode ? (
@@ -1918,7 +1936,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     in the closed select when it shared the row with the kerf field. */}
                 <label style={{ ...field, gridColumn: '1 / -1' }}>
                   {tr('Cutter', 'Værktøj')}
-                  <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
+                  <select ref={cutterRef} style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
                     <option value="tool">{tr('Router: step 4 bit', 'Fræser fra trin 4')} Ø{toDocUnits(tool.diameterMm)} {units}</option>
                     <option value="laser">{__tr("Laser (")}{laserKerf} {units})</option>
                     <option value="plasma">{__tr("Plasma (")}{plasmaKerf} {units})</option>
@@ -1939,7 +1957,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   />
                 </label>
               </div>
-              {(kerfWidthWrong || (cutter !== 'tool' && fileBlocker)) && (
+              {(plateFileWrong || plateBitWrong) ? (
+                <p style={{ ...hint, color: 'var(--amber)' }} data-testid="cam-kerf-mismatch">
+                  ⚠ {plateFileWrong ? fileBlocker : gcodeBlocker}
+                </p>
+              ) : (kerfWidthWrong || (cutter !== 'tool' && fileBlocker)) && (
                 <p style={{ ...hint, color: 'var(--text-main)' }} data-testid="cam-kerf-mismatch">
                   ⚠ {kerfWidthWrong ? gcodeBlocker : fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}{' '}
                   <button type="button" className="mini-btn" ref={fileReapplyRef} data-testid="cam-kerf-mismatch-reapply"
@@ -1963,7 +1985,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       {tr('Bit', 'Fræseværktøj')}
                       <select
                         style={control}
-                        data-testid="cam-bit"
+                        ref={bitRef} data-testid="cam-bit"
                         value={camToolId}
                         onChange={(e) => {
                           const nextId = e.target.value;
@@ -2226,6 +2248,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 />
                 <span>
                   {camConfirmToolDepthLabel(tool.toolNumber, toolDiaOut, cutDepth, plannedPasses, camGcodeUnit, uiLang)}
+                  {confirmTabStock && <strong data-testid="cam-confirm-tab-stock" style={{ display: 'block', color: 'var(--amber)' }}>
+                    {__tr('Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.')}
+                  </strong>}
                 </span>
               </label>
               <p style={hint} data-testid="cam-cut-direction">
@@ -2345,14 +2370,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                             {camUseKerfBitText(singleKerfWidthInScope, units, uiLang)}
                           </button>
                         )}
-                        <button
+                        {!plateBitWrong && <button
                           type="button"
                           className="mini-btn"
                           ref={kerfActionRef} data-testid="cam-reapply-kerf-for-bit"
                           onClick={() => setPendingReapply(true)}
                         >
                           {camReapplyForBitText(toolDiaDoc, units, uiLang)}
-                        </button>
+                        </button>}
                       </>
                     ) : (
                       <button type="button" className="mini-btn" ref={kerfActionRef} data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
@@ -2360,7 +2385,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       </button>
                     )}
                   </div>
-                  {kerfWidthWrong && pendingReapply && (
+                  {kerfWidthWrong && !plateBitWrong && pendingReapply && (
                     <div
                       data-testid="cam-reapply-confirm"
                       style={{
@@ -2376,7 +2401,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     >
                       <span>
                         {camReapplyConfirmText(
-                          freshKerf.filter((id) => !narrowKerfSet.has(id)).length,
+                          freshKerf.filter((id) => !narrowKerfSet.has(id) && !scopeData.kerfInfo.get(id)?.embedded).length,
                           fmtW(kerfWidthsInScope),
                           toolDiaDoc,
                           units,
@@ -2476,7 +2501,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             const halfH = curView.span / 2;
             const halfW = halfH * aspect;
             return (
-              <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
+              <div ref={previewRef} className="cam-path" data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
                     <strong>{camSim.comp ? tr('Programmed contour', 'Programmeret omrids') : tr('Toolpath preview', 'Visning af værktøjsbane')}</strong>
@@ -2487,6 +2512,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>+</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>-</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
+                    <PreviewControls />
                   </span>
                 </div>
                 {camSim.comp && (
@@ -2506,7 +2532,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   preserveAspectRatio="xMidYMid meet"
                   style={{
                     width: '100%',
-                    height: 'min(380px, 42vh)',
                     background: 'var(--bg-canvas)',
                     borderRadius: 4,
                     border: '1px solid var(--border)',

@@ -148,6 +148,24 @@ export default {
         return 'Export DXF unchanged; Save without them gives the laser file';
       });
 
+      await recordStep('Shelf in a block', 'Select all › BLOCK › SHELF › Laser file (DXF)', 'Count the dimension and omit its graphics', async () => {
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'BLOCK');
+        await page.locator('label:has-text("Block Name") input').fill('SHELF');
+        await page.locator('.modal-card button.btn-primary').first().click();
+        await page.locator('.modal-card').waitFor({ state: 'detached' });
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        assert(/dimensions \(1\)/.test(await asked(4000)), 'SHELF dimension missing from count');
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const dxf = await takeDownload(from);
+        for (const kind of ['DIMENSION', 'TEXT', 'LINE', 'VIEWPORT']) assert(!count(dxf, kind), kind + ' in laser file');
+        assert(count(dxf, 'INSERT') === 1 && count(dxf, 'CIRCLE') === 2 && count(dxf, 'LWPOLYLINE') === 1, 'Shelf geometry changed');
+        assert((await getActiveDoc(page)).blocks.SHELF.entities.some(e => e.type === 'dimension'), 'SHELF changed');
+        return '1 insert, 1 shelf, 2 holes, no dimension graphics';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         'Console/page errors: ' + JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400));
     } finally {

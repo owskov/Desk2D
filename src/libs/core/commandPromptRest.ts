@@ -285,6 +285,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
+  // -HATCH P <pattern> in a script or on the command line: the scale and the angle (script-svar-01).
+  ["prompt.hatch.patternScale", "Specify a scale for the pattern <{v0}>:"],
+  ["prompt.hatch.patternAngle", "Specify an angle for the pattern <{v0}>:"],
   // The first HATCH step (commandRunner HATCH start). The [option list] shows the chip words, like every other prompt.
   ["prompt.hatch.pickInternalPatternIsland", "Pick internal point (Pattern={t0}, Island={t1}, GapTol={t2}) or {o0}:"],
   // CHAMFER
@@ -411,6 +414,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.superhatch.clickInsideArea2", "({t0}): Click inside an area to fill — the preview shows the result. Enter when done:"],
   ["prompt.superhatch.clickObjectsThat", "Click the objects that make up ONE item (e.g. a plant or a tile), Enter to use them:"],
   // CANNOSCALE
+  ["prompt.cannoscale.paperHeight", "Fixed paper height: {v0}. Text following {v1}:{v2}: {v3}. Choose a scale or set paper height for text and dimensions."],
   ["prompt.cannoscale.currentAnnotativeObject", "Current {v0}:{v1}. {v2} annotative object follows this scale. Pick a scale or make text annotative:"],
   ["prompt.cannoscale.currentAnnotativeObjects", "Current {v0}:{v1}. {v2} annotative objects follow this scale. Pick a scale or make text annotative:"],
   // AUDIT

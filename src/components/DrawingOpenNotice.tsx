@@ -50,7 +50,15 @@ export function technicalDetail({ reason, template, format: kind, name }: Failur
 }
 
 /** Why one damaged drawing could not be read, in the UI language. */
-export function failureReason({ reason }: Failure, lang: AppLanguage) {
+export function unreadableDwg(failure: Failure): boolean {
+  return failure.format === 'dwg' && (failure.reason === 'damaged' || failure.reason === 'structure');
+}
+
+export function failureReason(failure: Failure, lang: AppLanguage) {
+  if (unreadableDwg(failure)) {
+    return trUi('The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.', lang);
+  }
+  const { reason } = failure;
   return {
     json: trUi('The file may be incomplete.', lang),
     version: trUi('This file version is not supported.', lang),

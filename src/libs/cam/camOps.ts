@@ -1,4 +1,4 @@
-import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   KERF_MATCH_TOL_MM,
   kerfMatchTolerance,
@@ -46,6 +46,7 @@ import {
   resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
+  isRevisionCloudLayer,
 } from '@core/index';
 import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
@@ -528,7 +529,8 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
 
 // Keep the original remnant untouched. Its boundary is stock only while the drawing holds the nest.
 const remnantCache = new WeakMap<CadDocument, Set<string>>();
-function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
+/** Sheet frames, labels and the remnant a nest was laid on: stock, never a part. Shared by CAM and Laser Clean. */
+export function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
   if (ent.nestCopy) return ent.nestCopy.role === 'sheet';
   let stock = remnantCache.get(doc);
   if (!stock) {
@@ -1145,6 +1147,8 @@ export function camContourSignature(doc: CadDocument, contour: CamContour, byId?
 }
 
 export interface KerfPathInfo {
+  /** The source itself is the finished cut path. Never substitute, drop or offset it again. */
+  embedded?: boolean;
   kerfId: string;
   /** Cutter width the path was generated for (document units). */
   width: number;
@@ -1178,7 +1182,7 @@ function computeExpectedKerfEntity(doc: CadDocument, contourId: string, width: n
   return null;
 }
 
-/** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
+/** Current cut paths keyed by source contour, including outlines that already carry their kerf. */
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
   if (hit) return hit;
@@ -1186,6 +1190,13 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
+  for (const c of analysis.contours) {
+    const width = includedKerf(c.sourceEntityIds.map(id => byId.get(id)));
+    if (width === undefined) continue;
+    out.set(c.id, { kerfId: c.id, width, fresh: true, embedded: true });
+    // Any additional generated path for this plate is a conflicting claim and must be replaced.
+    claims.set(c.id, 1);
+  }
   const tol = kerfMatchTolerance(doc.settings.units);
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
@@ -1234,7 +1245,23 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   return out;
 }
 
-/** Map each closed source outline to its up-to-date kerf toolpath on {@link CAM_KERF_LAYER} (stale paths are left out). */
+/** Readiness in a cut scope, before any job-specific exceptions for drills or narrow cutouts. */
+export function kerfScope(info: ReadonlyMap<string, KerfPathInfo>, ids: readonly string[]) {
+  const fresh: string[] = [], stale: string[] = [], missing: string[] = [], embedded: string[] = [];
+  for (const id of ids) {
+    const path = info.get(id);
+    if (!path) missing.push(id);
+    else if (!path.fresh) stale.push(id);
+    else {
+      fresh.push(id);
+      if (path.embedded) embedded.push(id);
+    }
+  }
+  const active = fresh.length + stale.length > 0;
+  return { fresh, stale, embedded, active, missing: active ? missing : [] };
+}
+
+/** Map each closed source outline to its up-to-date cut path (stale paths are left out). */
 export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
   const info = getKerfPaths(doc);
   const out = new Map<string, string>();
@@ -2195,14 +2222,15 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
     : analysis.contours.map((c) => c.id);
   // A Box Maker plate is drawn as the cut path already (outline + kerf / 2): offsetting it again cuts the kerf twice.
   const entById = new Map(doc.entities.map((e) => [e.id, e]));
-  const kerfOf = (id: string): number | undefined => {
-    const ids = analysis.contourById.get(id)?.sourceEntityIds ?? [id];
-    const ks = ids.map((eid) => entById.get(eid)?.cutListMeta?.kerf);
-    return ks.length > 0 && ks.every((k) => typeof k === 'number' && k > 0) ? ks[0] : undefined;
-  };
-  const alreadyKerfIds = allSourceIds.filter((id) => kerfOf(id) !== undefined);
-  const alreadyKerfs = new Set(alreadyKerfIds.map(kerfOf));
-  const sourceIds = alreadyKerfIds.length > 0 ? allSourceIds.filter((id) => kerfOf(id) === undefined) : allSourceIds;
+  const embedded = new Map<string, number>();
+  for (const id of allSourceIds) {
+    const contour = analysis.contourById.get(id)!;
+    const width = includedKerf(contour.sourceEntityIds.map(eid => entById.get(eid)));
+    if (width !== undefined) embedded.set(id, width);
+  }
+  const alreadyKerfIds = [...embedded.keys()];
+  const alreadyKerfs = new Set(embedded.values());
+  const sourceIds = allSourceIds.filter(id => !embedded.has(id));
   const reqSet = requestedIds ? new Set(requestedIds) : null;
   const issues = reqSet
     ? analysis.issues.filter(
@@ -2212,7 +2240,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       )
     : analysis.issues;
   const blockedContourIds = [...new Set(issues.flatMap((iss) => iss.blockedContourIds))];
-  const srcSet = new Set(sourceIds);
+  const srcSet = new Set(allSourceIds);
   // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
   // so an old path can never be cut by mistake.
   const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
@@ -2237,7 +2265,6 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
     }
   }
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
   result.createdEntities.forEach((e, i) => {
     e.color = 'BYLAYER';
     const srcId = result.sourceIdsOfCreated[i];
@@ -2247,7 +2274,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
         sourceId: srcId,
         ...(contour.sourceEntityIds.length > 1 ? { sourceIds: contour.sourceEntityIds } : {}),
         width: kerfWidth,
-        sourceSig: camContourSignature(doc, contour, byId),
+        sourceSig: camContourSignature(doc, contour, entById),
         pathSig: camGeometrySignature(e),
         outer: contour.depth % 2 === 0,
       };
@@ -2856,6 +2883,7 @@ export interface GcodeExportOptions {
   workZero?: WorkZero;
   /** Explicitly approved through-cut waste, keyed by the actual path (including kerf offsets). */
   innerTabs?: ReadonlySet<string>;
+  /** Material thickness from Z0, in output units. Independent of the selected XY datum. */
   stockThickness?: number;
   cutDepth: number;
   stepDown?: number;
@@ -3409,9 +3437,12 @@ export function exportDocumentToGcode(
   const rpm = Math.max(0, options.spindleRpm ?? 12000);
   const leadIn = Math.max(0, options.leadInLength ?? 0);
   const outerCount = Math.max(0, Math.floor(options.holdingTabs ?? 0));
-  const strictTabs = !!(zero || options.innerTabs || options.stockThickness !== undefined);
+  // Supplying thickness alone must not change XY placement, tab spans or the original-file header.
+  const strictTabs = !!(zero || options.innerTabs || (options.stockThickness !== undefined &&
+    (options.tabHeight !== undefined || options.tabWidth !== undefined)));
   const tabWidth = Math.max(minUnitClamp, options.tabWidth ?? (outUnits === 'in' ? 0.16 : 4));
-  const tabHeight = Math.min(cutDepth * 0.9, Math.max(0, options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5)));
+  const requestedHeight = options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5);
+  const tabHeight = options.stockThickness === undefined ? Math.min(cutDepth * 0.9, Math.max(0, requestedHeight)) : requestedHeight;
 
   const idSet = entityIds ? new Set(entityIds) : null;
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
@@ -3520,6 +3551,8 @@ export function exportDocumentToGcode(
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     if (!allowMarking && isCamMarkingEntity(e)) continue;
     if (isNestStock(doc, e)) continue;
+    // Saved revision clouds are never cut (sammenlign-panel-01).
+    if (isRevisionCloudLayer(e.layer)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {
@@ -3772,18 +3805,20 @@ export function exportDocumentToGcode(
   }
   const finalPassZMils = -Math.round(passes[passes.length - 1] * 1000);
   // The portion cut into the spoilboard is not material that can hold a bridge.
-  const stockDepth = Math.min(cutDepthMils / 1000, options.stockThickness ?? Infinity);
+  const stockDepth = options.stockThickness ?? cutDepthMils / 1000;
   const tabZMils = -Math.max(0, Math.round((stockDepth - tabHeight) * 1000));
   const countFor = (p: typeof paths[number]) => !p.closed ? 0 : p.isOuter ? outerCount : options.innerTabs?.has(p.id) ? 2 : 0;
   const hasTabs = paths.some(p => countFor(p) > 0);
-  if (strictTabs && hasTabs && (!(stockDepth > 0) || tabHeight >= stockDepth ||
+  if ((strictTabs || options.stockThickness !== undefined) && hasTabs && (!(stockDepth > 0) || tabHeight >= stockDepth ||
       (options.tabHeight !== undefined && tabHeight !== options.tabHeight) ||
       (options.tabWidth !== undefined && tabWidth !== options.tabWidth) || -tabZMils >= stockDepth * 1000)) {
     return { gcode: '', pathCount: 0, passCount: 0, skippedCount, invalidTabs: true, error: 'Check tab width and height against stock and cut depth.' };
   }
   if (
     hasTabs &&
-    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) || tabZMils <= finalPassZMils)
+    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) ||
+      // A shallow cut may stop above the bridge altogether. Never plunge farther just to mark a tab.
+      (tabZMils <= finalPassZMils && stockDepth <= -finalPassZMils / 1000))
   ) {
     return {
       gcode: '',
