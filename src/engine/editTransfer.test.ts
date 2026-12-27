@@ -47,6 +47,39 @@ function apply(d: CadDocument, cmd: string) {
   return edit.docPatch!(d);
 }
 
+for (const preselect of [false, true]) {
+  it('BREAKATPOINT releases a hatch when the two new ends coincide (preselected: ' + preselect + ')', () => {
+    const d = plate('closed');
+    const pl = d.entities[0] as PolylineEntity;
+    pl.width = 2;
+    pl.vertices = [p(0), p(80), p(80, 30), p(40, 30), p(40, 60), p(0, 60)];
+    d.constraints = [];
+    const dim = d.entities.find(e => e.type === 'dimension')!;
+    dim.p1 = p(0, 60);
+    dim.p2 = p(40, 60);
+    dim.assocRef1!.vertexIndex = 5;
+    dim.assocRef2!.vertexIndex = 4;
+    const fill = d.entities.find(e => e.type === 'hatch')!;
+    fill.loops = [pl.vertices];
+    let state = startCommand('BREAKATPOINT', d, new Set(preselect ? [pl.id] : [])).nextState!;
+    if (!preselect) state = handleCommandPoint(state, p(40), d, 0.1).nextState!;
+    const edit = handleCommandPoint(state, p(40), d, 0.1);
+    const saved = deserializeProject(serializeProject(edit.docPatch!(d)));
+    const edge = saved.entities[0] as PolylineEntity;
+    expect(edge).toMatchObject({ ...meta, closed: false, width: 2 });
+    expect(edge.vertices[0]).toEqual(edge.vertices.at(-1));
+    const hatch = saved.entities.find(e => e.type === 'hatch')!;
+    expect(hatch.loops).toEqual(fill.loops);
+    expect.soft(hatch.associativeIds).toBeUndefined();
+    expect.soft(edit.outcome).toMatchObject({ tone: 'warn', persistent: true, summary: expect.stringMatching(/fill/i) });
+    expect(fill.associativeIds).toEqual([pl.id]);
+    const scaled = syncAssociativeHatches(syncAssociativeDimensions({ ...saved,
+      entities: saved.entities.map(e => e === edge ? scaleEntity(e, p(0), 2) : e) }), saved);
+    expect(scaled.entities.find(e => e.type === 'dimension')?.p2.x).toBe(80);
+    expect(scaled.entities.find(e => e.type === 'hatch')?.loops).toEqual(fill.loops);
+  });
+}
+
 it('LENGTHEN releases just the opened hatch boundary with a visible warning', () => {
   const d = plate();
   d.constraints = [];

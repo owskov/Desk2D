@@ -1855,7 +1855,7 @@ function cornerWithProperties(edge: CadEntity, a: CadEntity, b: CadEntity): CadE
 
 function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: CommandActionResult): CommandActionResult {
   const cmd = state.name;
-  if (!['BREAK', 'TRIM', 'FILLET', 'CHAMFER', 'LENGTHEN'].includes(cmd)) return res;
+  if (!['BREAK', 'BREAKATPOINT', 'TRIM', 'FILLET', 'CHAMFER', 'LENGTHEN'].includes(cmd)) return res;
   if (!res.docPatch) {
     if (res.logs?.[0]?.includes('Parametric FIX')) return { ...res,
       outcome: { cmd, tone: 'warn', persistent: true, summary: editConflict.lock } };
