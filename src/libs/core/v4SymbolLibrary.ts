@@ -304,6 +304,45 @@ function breakContact(button: boolean): ExpandedSymbolItem {
     entities, { connectionPins: [pin(a, a, -span, 0, 'left'), pin(b, b, span, 0, 'right')] });
 }
 
+/** Height of the terminal numbers next to the pins (the designation is 3.5). */
+const TERMINAL_TEXT_HEIGHT = 2.5;
+
+/**
+ * Terminal numbers shown on the drawing next to each pin, as editable fields TERMINAL1 and TERMINAL2 (13-14 can be
+ * changed to 23-24). They sit just above the pin's lead, so they turn and mirror with the symbol and stay at their pin.
+ */
+const TERMINAL_LABELS: Readonly<Record<string, ReadonlyArray<{ pin: string; x: number }>>> = {
+  'ELEC-CONTACT-NO': [{ pin: '13', x: -13 }, { pin: '14', x: 13 }],
+  'ELEC-PUSHBUTTON': [{ pin: '1', x: -11 }, { pin: '2', x: 11 }],
+  // el-numre-01 (K5): A1/A2 and X1/X2 are drawn at their pins, so they turn and mirror with the symbol
+  'ELEC-RELAY-COIL': [{ pin: 'A1', x: -16 }, { pin: 'A2', x: 16 }],
+  'ELEC-LAMP-PILOT': [{ pin: 'X1', x: -13.5 }, { pin: 'X2', x: 13.5 }],
+};
+
+function withTerminalLabels(item: ExpandedSymbolItem): ExpandedSymbolItem {
+  const labels = TERMINAL_LABELS[item.id];
+  if (!labels || !item.block.connectionPins) return item;
+  const tagOf = new Map(labels.map((l, i) => [l.pin, `TERMINAL${i + 1}`]));
+  return {
+    ...item,
+    block: {
+      ...item.block,
+      connectionPins: item.block.connectionPins.map((p) => (tagOf.has(p.id) ? { ...p, labelTag: tagOf.get(p.id) } : p)),
+      attDefs: [
+        ...(item.block.attDefs ?? []),
+        ...labels.map((l, i) => ({
+          tag: `TERMINAL${i + 1}`,
+          prompt: `Terminal ${i + 1} (pin ${l.pin})`,
+          defaultValue: l.pin,
+          position: pt(l.x, 1),
+          height: TERMINAL_TEXT_HEIGHT,
+          align: 'center' as const,
+        })),
+      ],
+    },
+  };
+}
+
 const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
   ...tradeSymbols,
   // --- INTERIOR & FURNITURE (9; SOFA-3SEAT and DESK-CHAIR are canonical in STANDARD_SYMBOL_LIBRARY) ---
@@ -638,7 +677,7 @@ export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
   return [
     ...baseConverted,
     ...siteSymbols,
-    ...V4_EXTRA_SYMBOLS.map((it) => withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) })),
+    ...V4_EXTRA_SYMBOLS.map((it) => withTerminalLabels(withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) }))),
   ];
 }
 
@@ -692,6 +731,29 @@ export function getDesignatorPrefix(block: Pick<BlockDefinition, 'name' | 'desig
   if (block.designatorPrefix) return block.designatorPrefix;
   const baseName = block.name.replace(/_\d+$/, '');
   return ELEC_DESIGNATOR_PREFIX[baseName] ?? null;
+}
+
+/** A relay's coil or one of its contacts (they share the coil's designation, K1), or null. */
+export function relayRole(block: Pick<BlockDefinition, 'name'> | undefined): 'coil' | 'contact' | null {
+  const baseName = block?.name.replace(/_\d+$/, '');
+  return baseName === 'ELEC-RELAY-COIL' ? 'coil' : baseName === 'ELEC-CONTACT-NO' ? 'contact' : null;
+}
+
+/**
+ * Default to the last coil for a normally open contact. An explicit reference (including
+ * the empty string for "Next free number") takes precedence over that default.
+ */
+export function contactReference(doc: Pick<CadDocument, 'entities' | 'blocks'>, name: string, choice?: string): string | undefined {
+  if (!isAuxiliaryContact(name)) return undefined;
+  if (choice !== undefined) return choice && relayReferences(doc).includes(choice) ? choice : undefined;
+  if (relayRole({ name }) !== 'contact') return undefined;
+  for (let i = doc.entities.length - 1; i >= 0; i--) {
+    const e = doc.entities[i];
+    if (e.type !== 'insert' || relayRole(doc.blocks[e.blockName]) !== 'coil') continue;
+    const tag = e.attributes?.TAG?.trim();
+    if (tag && !tag.endsWith('?')) return tag;
+  }
+  return undefined;
 }
 
 /** Next free reference designator for `prefix` in the drawing (H1, H2 … — one higher than any existing `TAG`). */

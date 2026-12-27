@@ -156,6 +156,11 @@ export interface WireNet {
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
@@ -524,6 +529,8 @@ export interface BaseEntity {
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
@@ -532,6 +539,8 @@ export interface BaseEntity {
   paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
   /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
@@ -1340,6 +1349,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {

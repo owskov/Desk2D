@@ -15,3 +15,4 @@ export * from './exactMeasure';
 export * from './boundaryTrace';
 export * from './splineOps';
 export * from './polylineWidth';
+export * from './simplifyTolerance';

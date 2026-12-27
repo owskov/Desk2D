@@ -101,7 +101,7 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
     columns: [
       [
         { cmd: 'CALIBRATE', label: 'Calibrate Scale', icon: 'SCALE', when: 'Scale selected objects so the distance between two clicked points becomes a known length (scanned sketch, imported PDF).' },
-        { cmd: 'SIMPLIFYCURVES', label: 'Simplify Curves', icon: 'ARC', when: 'Replace many tiny segments (typical after PDF import) with few points and real arcs.' },
+        { cmd: 'SIMPLIFYCURVES', label: 'Simplify Curves', icon: 'ARC', when: 'Smooth jagged lines with too many points (scans, PDF or supplier files) within a tolerance you choose; the preview shows the result first.' },
         { cmd: 'FLATTEN', label: 'Flatten Z', icon: 'MOVE', when: 'Remove all Z heights so the drawing is truly flat (3D exports from other programs).' },
       ],
       [
