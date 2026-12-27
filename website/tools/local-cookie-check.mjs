@@ -11,14 +11,19 @@ export function localTestOrigin(base) {
 // path that no page visits. Never pass the setter arguments to the binding.
 function observeWrites(origin) {
   if (location.origin !== origin) return;
-  const signal = globalThis.__testCookieWrite;
-  if (typeof signal !== 'function') throw new Error('Cookie observer missing');
+  const notify = globalThis.__testCookieWrite;
+  if (typeof notify !== 'function') throw new Error('Cookie observer missing');
+  let clean = true;
+  const signal = () => {
+    clean = false;
+    notify('');
+  };
   if (typeof Document !== 'undefined') {
     const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
     Object.defineProperty(Document.prototype, 'cookie', {
       ...cookie,
       set(value) {
-        signal('');
+        signal();
         return cookie.set.call(this, value);
       },
     });
@@ -26,10 +31,11 @@ function observeWrites(origin) {
   if (typeof CookieStore !== 'undefined') {
     const set = CookieStore.prototype.set;
     CookieStore.prototype.set = function (...args) {
-      signal('');
+      signal();
       return set.apply(this, args);
     };
   }
+  Object.defineProperty(globalThis, '__testCookieClean', { get: () => clean });
   return true;
 }
 
@@ -38,15 +44,18 @@ export async function watchLocalCookies(base, send) {
   const urls = new Set([origin + '/']);
   let violation = false;
   const source = `(${observeWrites})(${JSON.stringify(origin)})`;
+  await send('Page.enable');
+  await send('Runtime.enable');
   await send('Runtime.addBinding', { name: '__testCookieWrite' });
   await send('Page.addScriptToEvaluateOnNewDocument', { source });
-  await send('Runtime.enable');
   await send('Network.enable');
   return {
     async watchWorker(workerSend) {
-      await workerSend('Runtime.enable');
-      await workerSend('Runtime.addBinding', { name: '__testCookieWrite' });
-      const result = await workerSend('Runtime.evaluate', { expression: source });
+      const [, , result] = await Promise.all([
+        workerSend('Runtime.enable'),
+        workerSend('Runtime.addBinding', { name: '__testCookieWrite' }),
+        workerSend('Runtime.evaluate', { expression: source }),
+      ]);
       if (result.result?.value !== true) violation = true;
     },
     onEvent(method, params) {
@@ -61,6 +70,11 @@ export async function watchLocalCookies(base, send) {
       if (headers && Object.keys(headers).some((k) => k.toLowerCase() === 'set-cookie')) violation = true;
     },
     async clean() {
+      // A missed injection or navigation away must never count as a pass.
+      const state = await send('Runtime.evaluate', {
+        expression: `location.origin === ${JSON.stringify(origin)} && globalThis.__testCookieClean === true`,
+      });
+      if (state.result?.value !== true) return false;
       // Explicit nonempty URL list in the *page session*, including every
       // observed local request path. This also sees HttpOnly cookies.
       const { cookies } = await send('Network.getCookies', { urls: [...urls] });

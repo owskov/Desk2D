@@ -57,7 +57,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-privacy-'));
 const browser = spawn(browserPath, [
   '--disable-sync', '--disable-background-networking', '--disable-extensions', '--disable-features=msEdgeSignIn',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-  '--proxy-server=http://127.0.0.1:0', `--proxy-bypass-list=<-loopback>;${ORIGIN}`,
+  '--proxy-server=http://blocked.invalid:80', `--proxy-bypass-list=<-loopback>;${ORIGIN}`,
   '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
   '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -104,14 +104,27 @@ const listeners = [];
 ws.addEventListener('message', (ev) => {
   const msg = JSON.parse(ev.data);
   if (msg.id && pending.has(msg.id)) {
-    const { resolve, reject } = pending.get(msg.id);
+    const { resolve, reject, timer } = pending.get(msg.id);
+    clearTimeout(timer);
     pending.delete(msg.id);
     msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
   } else if (msg.method) listeners.forEach((fn) => fn(msg));
 });
+ws.addEventListener('close', () => {
+  for (const { reject, timer } of pending.values()) {
+    clearTimeout(timer);
+    reject(new Error('DevTools connection closed'));
+  }
+  pending.clear();
+});
 const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
   const id = nextId++;
-  pending.set(id, { resolve, reject });
+  const timer = setTimeout(() => {
+    pending.delete(id);
+    reject(new Error('DevTools timeout: ' + method));
+  }, 15000);
+  timer.unref();
+  pending.set(id, { resolve, reject, timer });
   ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 });
 
@@ -141,16 +154,19 @@ async function checkPrivacy() {
     if (m.method === 'Target.attachedToTarget') {
       const { sessionId: child, targetInfo } = m.params;
       const workerSend = (method, params) => send(method, params, child);
+      const setup = [];
+      if (ours.has(m.sessionId) || (targetInfo.browserContextId === browserContextId && isOurs(targetInfo.url))) {
+        ours.add(child);
+        setup.push(workerSend('Network.enable'));
+        if (targetInfo.type === 'service_worker') setup.push(cookieCheck.watchWorker(workerSend));
+      }
+      // A paused worker may defer protocol replies until resumed. Queue all
+      // observers before resuming, without waiting for those replies first.
+      setup.push(workerSend('Runtime.runIfWaitingForDebugger'));
       try {
-        if (ours.has(m.sessionId) || (targetInfo.browserContextId === browserContextId && isOurs(targetInfo.url))) {
-          ours.add(child);
-          await workerSend('Network.enable');
-          if (targetInfo.type === 'service_worker') await cookieCheck.watchWorker(workerSend);
-        }
+        await Promise.all(setup);
       } catch {
         report('Worker observation', false);
-      } finally {
-        await workerSend('Runtime.runIfWaitingForDebugger').catch(() => {});
       }
       return;
     }
@@ -168,16 +184,13 @@ async function checkPrivacy() {
   const attach = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
   await send('Target.setAutoAttach', { ...attach, filter: [{ type: 'service_worker' }] });
   await s('Target.setAutoAttach', { ...attach, filter: [{ type: 'service_worker', exclude: true }, {}] });
-  await s('Page.enable');
   await s('Network.setCacheDisabled', { cacheDisabled: true });
   await s('Page.addScriptToEvaluateOnNewDocument', {
     source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'inline')));",
   });
 
   const evaluate = async (expression) => {
-    const guarded = `location.origin === ${JSON.stringify(ORIGIN)} ? (
-  ${expression}
-  ) : (() => { throw Error('Wrong origin') })()`;
+    const guarded = `location.origin === ${JSON.stringify(ORIGIN)} ? (\n${expression}\n) : (() => { throw Error('Wrong origin') })()`;
     const r = await s('Runtime.evaluate', { expression: guarded, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error('Local page evaluation failed');
     return r.result.value;
@@ -436,7 +449,8 @@ async function checkPrivacy() {
 
 try {
   await checkPrivacy();
-} catch {
+} catch (error) {
+  if (/^DevTools timeout: [A-Za-z.]+$/.test(error.message)) console.error(error.message);
   report('Check ran to completion', false);
 } finally {
   try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }

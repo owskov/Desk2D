@@ -23,11 +23,12 @@ test('reject non-test bases before issuing a command', async () => {
 test('first and subsequent protocol reads contain only explicit local paths', async () => {
   const reads = [];
   const check = await watchLocalCookies(origin, async (method, params) => {
+    if (method === 'Runtime.evaluate') return { result: { value: true } };
     if (method === 'Network.getCookies') {
       reads.push(params.urls);
       return { cookies: reads.length === 1 ? [] : [{}] };
     }
-    assert.ok(['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.enable', 'Network.enable'].includes(method));
+    assert.ok(['Page.enable', 'Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.enable', 'Network.enable'].includes(method));
   });
   assert.equal(await check.clean(), true);
   for (const url of [origin + '/app/other/?query', other + '/skip', 'blob:' + other + '/skip', 'https://example.invalid/']) {
@@ -37,6 +38,14 @@ test('first and subsequent protocol reads contain only explicit local paths', as
   assert.deepEqual(reads, [[origin + '/'], [origin + '/', origin + '/app/other/']]);
 });
 
+test('a missing observer or wrong document fails before any cookie read', async () => {
+  const check = await watchLocalCookies(origin, async (method) => {
+    assert.notEqual(method, 'Network.getCookies');
+    return { result: { value: false } };
+  });
+  assert.equal(await check.clean(), false);
+});
+
 test('Set-Cookie blocks even without a stored cookie and without reading header values', async () => {
   const headers = { get 'sEt-CoOkIe'() { throw new Error('Value accessed'); } };
   for (const [event, data] of [
@@ -44,7 +53,7 @@ test('Set-Cookie blocks even without a stored cookie and without reading header 
     ['Network.responseReceived', { response: { headers } }],
     ['Network.requestWillBeSent', { request: { url: origin }, redirectResponse: { headers } }],
   ]) {
-    const check = await watchLocalCookies(origin, async () => ({ cookies: [] }));
+    const check = await watchLocalCookies(origin, async () => ({ result: { value: true }, cookies: [] }));
     assert.equal(await check.clean(), true);
     check.onEvent(event, data);
     assert.equal(await check.clean(), false);
@@ -56,7 +65,7 @@ test('document and worker writes on unvisited paths signal only a flag', async (
     let source;
     const check = await watchLocalCookies(origin, async (method, params) => {
       if (method === 'Page.addScriptToEvaluateOnNewDocument') source = params.source;
-      return { cookies: [] };
+      return { result: { value: true }, cookies: [] };
     });
     let calls = 0;
     class Document { set cookie(_) { calls++; } }
