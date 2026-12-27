@@ -584,6 +584,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     const spare = () => strip.clientWidth + reservedWidth() - strip.scrollWidth;
     const clearFit = () => {
       row.removeAttribute('data-home-fit');
+      row.removeAttribute('data-home-pairs');
       row.style.removeProperty('--home-width');
     };
     const fit = () => {
@@ -599,8 +600,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         const missing = -spare();
         if (missing <= 0) break;
         const total = groups.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
-        scale = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
-        if (scale < minFit) break;
+        const next = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
+        if (next < minFit) {
+          // Use two rows for the tall Draw and Annotate buttons before compressing
+          // labels beyond the fit limit. Keep the normal layout on narrow screens.
+          if (activeTab !== 'home' || window.innerWidth <= 1260 || row.hasAttribute('data-home-pairs')) break;
+          row.setAttribute('data-home-pairs', '');
+          continue;
+        }
+        scale = next;
         row.setAttribute('data-home-fit', '');
         row.style.setProperty('--home-width', String(scale));
       }
@@ -669,7 +677,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     const end = strip.scrollWidth - strip.clientWidth;
     const start = strip.getBoundingClientRect().left - strip.scrollLeft;
     // Jump only if the two end views together expose every complete group.
-    const covered = uiLang !== 'en' && groups.every(group => {
+    const covered = groups.every(group => {
       const box = group.getBoundingClientRect();
       return box.right - start <= strip.clientWidth + 0.5 || box.left - start >= end - 0.5;
     });

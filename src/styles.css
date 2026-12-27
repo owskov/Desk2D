@@ -14617,6 +14617,24 @@ div.ribbon-smart-wide {
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
    (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
+  /* Pair the tall Home tools in column order. The three-button columns and
+     their keyboard order stay intact, as does the height above the canvas. */
+  .ribbon-row[data-home-pairs] .ribbon-group-body:has(> [data-ribbon-cmd="LINE"], > [data-ribbon-cmd="DIMLINEAR"]) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, 33px);
+    gap: 0;
+    & > .ribbon-col { grid-row: span 2; }
+    & > .cad-tool-btn.large {
+      min-height: 0;
+      height: 33px;
+      padding: 0 1px;
+      gap: 0;
+      max-width: none;
+      white-space: nowrap;
+    }
+    & > .cad-tool-btn.large svg { height: 18px; }
+  }
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
       min-width: 0;
