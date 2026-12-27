@@ -124,6 +124,7 @@ interface AiAssistantPanelProps {
   onCaptureCanvasSnapshot?: () => string | null;
   onLog?: (lines: string[]) => void;
   onTestBridgeState?: (patch: Partial<TestBridgeState>) => void;
+  onOpenAgentConnect?: () => void;
   onClose: () => void;
 }
 
@@ -155,6 +156,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   onCaptureCanvasSnapshot,
   onLog,
   onTestBridgeState,
+  onOpenAgentConnect,
   onClose,
 }) => {
   const { tr, trFmt, lang } = useUiI18n();
@@ -196,6 +198,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   // Live Co-pilot Bridge state (OFF by default, strictly bound to the connecting tab!)
   const [bridgeUrl, setBridgeUrl] = useState('http://127.0.0.1:54321');
   const [bridgeToken, setBridgeToken] = useState('');
+  const bridgeCodeRef = useRef<HTMLInputElement>(null);
+  const [missingCode, setMissingCode] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<LiveBridgeStatus>('disconnected');
   const [bridgeDetail, setBridgeDetail] = useState('');
   const [bridgeBoundTabId, setBridgeBoundTabId] = useState<string | null>(null);
@@ -1385,6 +1389,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   // Live Co-pilot Bridge actions (strictly bound to connecting tab, serverEpoch/serverVersion optimistic locking, session "default")
   const handleConnectBridge = async () => {
     if (bridgeConnectingRef.current) return;
+    if (!bridgeToken.trim()) {
+      setMissingCode(true);
+      bridgeCodeRef.current?.focus();
+      return;
+    }
     bridgeConnectingRef.current = true;
     const prevClientId = bridgeClientSessionIdRef.current;
     const prevClientWasUsed = bridgeClientUsedRef.current;
@@ -2835,8 +2844,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               setShowBridge((v) => !v);
               setShowSettings(false);
             }}
-            title={tr('Connect external AI')}
-            aria-label={tr('Connect external AI')}
+            title={tr('AI connections', 'aiStart')}
+            aria-label={tr('AI connections', 'aiStart')}
+            aria-expanded={showBridge}
           >
             ⇄
           </button>
@@ -2967,9 +2977,20 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
       {/* Collapsible Live Co-pilot Bridge Drawer */}
       {showBridge && (
-        <div className="ai-drawer" role="region" aria-label={tr('Connect external AI')}>
+        <div className="ai-drawer" role="region" aria-label={tr('AI connections', 'aiStart')}>
+          {onOpenAgentConnect && (
+            <>
+              <div className="ai-drawer-note">
+                {tr('Connect AI Agent lets another AI app work in Desk2D via MCP.', 'aiStart')}{' '}
+                {tr('This needs the Desk2D desktop app', 'agentConnect')}
+              </div>
+              <button type="button" className="mini-btn accent" data-testid="ai-agent-guide" onClick={onOpenAgentConnect}>
+                {tr('Connect AI Agent…')}
+              </button>
+            </>
+          )}
           <div className="ai-drawer-note">
-            {tr('Connect AI Agent lets another AI app work in Desk2D via MCP.', 'aiStart')}
+            {tr('For a direct connection, use the address and code from your local Desk2D server.', 'aiStart')}
           </div>
           <div className="ai-field">
             <label htmlFor="bridge-url-input">{tr('Address')}</label>
@@ -2988,12 +3009,23 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               id="bridge-token-input"
               data-testid="bridge-token-input"
               type="password"
+              ref={bridgeCodeRef}
               value={bridgeToken}
-              onChange={(e) => setBridgeToken(e.target.value)}
+              aria-invalid={missingCode}
+              aria-describedby={missingCode ? 'bridge-code-error' : undefined}
+              onChange={(e) => {
+                setBridgeToken(e.target.value);
+                setMissingCode(false);
+              }}
               placeholder={tr('Connection code', 'aiStart')}
               autoComplete="off"
             />
           </div>
+          {missingCode && (
+            <div id="bridge-code-error" role="alert" className="ai-bridge-status status-error">
+              <strong>{tr('Enter the connection code.', 'aiStart')}</strong>
+            </div>
+          )}
           <div className="ai-bridge-actions">
             {hasBridgeHandle ? (
               <>
@@ -3061,9 +3093,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             </div>
           )}
           <div data-testid="bridge-status" className={`ai-bridge-status status-${bridgeHasConflict ? 'error' : bridgeStatus}`}>
-            {bridgeStatus === 'disconnected' && !bridgeDetail
-              ? tr('Not connected', 'agentConnect')
-              : <>{tr("Status:")} <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}</>}
+            {!hasBridgeHandle && bridgeStatus === 'error'
+              ? <strong role="alert">{tr('Could not connect. Check the local server, address and code.', 'aiStart')}</strong>
+              : bridgeStatus === 'disconnected' && !bridgeDetail
+                ? tr('Not connected', 'agentConnect')
+                : <>{tr("Status:")} <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}</>}
           </div>
         </div>
       )}

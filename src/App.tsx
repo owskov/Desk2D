@@ -14992,6 +14992,7 @@ export const App: React.FC = () => {
               }
             }}
             onLog={appendPassiveLogs}
+            onOpenAgentConnect={ENABLE_MCP ? () => setShowAgentConnect(true) : undefined}
             onTestBridgeState={TEST_HOOKS_ENABLED ? updateTestBridgeState : undefined}
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />

@@ -371,6 +371,18 @@ export default {
               });
             }), 'Settings or composer clipped');
             await id('ai-bridge-toggle').click();
+            assert(await page.getByRole('button', { name: 'Connect external AI', exact: true }).count() === 1,
+              'The drawer toggle and submit button have the same accessible name');
+            await id('bridge-connect-btn').click();
+            assert(await id('bridge-token-input').evaluate(el => el === document.activeElement && el.getAttribute('aria-invalid') === 'true'),
+              'An empty connection code should focus the invalid field');
+            assert(await page.locator('#bridge-code-error').isVisible(), 'Missing code feedback hidden');
+            await id('ai-agent-guide').click();
+            await id('agent-connect-dialog').waitFor();
+            assert((await id('agent-connect-dialog').innerText()).includes('desktop app'), 'Desktop requirement missing');
+            await page.keyboard.press('Escape');
+            await id('agent-connect-dialog').waitFor({ state: 'hidden' });
+            assert(await id('bridge-token-input').isVisible(), 'Closing the guide lost the connection form');
             assert(!/--bridge-port|MCP stderr/.test(await id('ai-panel').innerText() + await id('bridge-token-input').getAttribute('placeholder')),
               'Developer instructions in the connection guide');
             assert(!/Free2dCad|&amp;/i.test(await id('ai-panel').innerText()), 'Stale product label or HTML entity');
