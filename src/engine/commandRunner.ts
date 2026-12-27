@@ -1715,6 +1715,22 @@ function extendPickState(step = 0): ActiveCommandState {
   };
 }
 
+function limitedCurvePick(state: ActiveCommandState, entityIds: string[]): ActiveCommandState {
+  const trim = state.name === 'TRIM';
+  const prompt = entityIds.length === 1
+    ? trim ? 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):'
+      : 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'
+    : trim ? `TRIM Selected boundaries: ${entityIds.length}. Click the segment to trim (or type x,y):`
+      : `EXTEND Selected boundaries: ${entityIds.length}. Click near an open end (or type x,y):`;
+  return {
+    ...state, mode: 'LIMITED', entityIds, prompt,
+    options: [
+      { label: 'Add boundary', keyword: 'Boundary', labelDa: trim ? 'Tilføj skærekant' : 'Tilføj grænse' },
+      { label: 'All edges', keyword: 'All', labelDa: trim ? 'Alle skærekanter' : 'Alle grænser' },
+    ],
+  };
+}
+
 function lengthenOptions(active?: LengthenMode): CommandOptionChip[] {
   return [
     { label: 'Delta', labelDa: 'Delta', keyword: 'D', ...(active === 'delta' ? { pressed: true } : {}) },
@@ -3793,10 +3809,16 @@ function startCommandInner(
     }
 
     case 'TRIM':
-      return { nextState: trimPickState() };
-
-    case 'EXTEND':
-      return { nextState: extendPickState() };
+    case 'EXTEND': {
+      const initial = name === 'TRIM' ? trimPickState() : extendPickState();
+      if (opts?.fromScript || !selectedIds.size) return { nextState: initial };
+      // A boundary is a reference, so it may be on a locked layer just as for a manual pick.
+      const ids = doc.entities.filter(e => selectedIds.has(e.id) && e.type !== 'insert' &&
+        isEntityVisible(e, doc) && entityToPrimitives(e, doc).length).map(e => e.id);
+      if (!ids.length) return { nextState: initial };
+      // Let the command highlight the boundaries only while they are in use.
+      return { nextState: limitedCurvePick(initial, ids), selection: new Set() };
+    }
 
     case 'FILLET':
       return {
@@ -7067,17 +7089,13 @@ function handleCommandPointInner(
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'TRIM', 'TRIM: Pick a curve as the cutting boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['TRIM: Cutting boundary set — click the segment to trim.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'TRIM', 'TRIM: Click a different object to trim against the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
@@ -7144,17 +7162,13 @@ function handleCommandPointInner(
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Pick a curve as the boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['EXTEND: Boundary set — click near an open end to extend.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Click a different object to extend to the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
@@ -9135,13 +9149,16 @@ function handleCommandInputInner(
       ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
       : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.'] };
   }
-  if (state.name === 'TRIM' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...trimPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'TRIM Click the cutting boundary to use for the next cut (or type x,y):' } };
-  }
-  if (state.name === 'EXTEND' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...extendPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+  if (state.name === 'TRIM' || state.name === 'EXTEND') {
+    if (state.entityIds?.length && /^(?:ALL|A)$/i.test(rawInput.trim())) {
+      return { nextState: state.name === 'TRIM' ? trimPickState(state.step) : extendPickState(state.step) };
+    }
+    if (isBoundaryOptionInput(rawInput)) {
+      return { nextState: { ...state, mode: 'BOUNDARY', options: [],
+        prompt: state.name === 'TRIM'
+          ? 'TRIM Click the cutting boundary to use for the next cut (or type x,y):'
+          : 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+    }
   }
   if (state.name === 'OFFSET' && state.step === 0) {
     const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
@@ -10016,23 +10033,20 @@ function handleCommandInputInner(
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
     // K6 (trim-extend-01): CAD switchers often type TR + Enter (or EX + Enter) expecting "select all cutting edges".
-    // Enter also releases an explicit boundary. Outside boundary mode it finishes after the first edit.
-    if (state.name === 'TRIM' && (state.mode === 'BOUNDARY' || state.mode === 'LIMITED' || (!state.mode && state.step === 0))) {
-      const msg = state.mode === 'LIMITED'
-        ? 'TRIM: Boundary cleared. All objects are cutting edges. Click the segment to trim.'
-        : 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).';
+    // Enter confirms any edges already picked, including when waiting for one more.
+    if ((state.name === 'TRIM' || state.name === 'EXTEND') &&
+        (state.mode === 'BOUNDARY' || state.mode === 'LIMITED' || (!state.mode && state.step === 0))) {
+      const trim = state.name === 'TRIM';
+      const ids = state.entityIds;
+      const msg = ids?.length
+        ? trim ? 'TRIM: Selection confirmed. Click the segment to trim.'
+          : 'EXTEND: Selection confirmed. Click near an open end.'
+        : trim ? 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).'
+          : 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
       return {
-        nextState: state.mode ? trimPickState(state.step) : state,
+        nextState: ids?.length ? limitedCurvePick(state, ids) : trim ? trimPickState(state.step) : extendPickState(state.step),
         logs: [msg],
-        outcome: { cmd: 'TRIM', summary: msg, tone: 'info', zero: true },
-      };
-    }
-    if (state.name === 'EXTEND' && (state.mode === 'BOUNDARY' || state.mode === 'LIMITED' || (!state.mode && state.step === 0))) {
-      const msg = 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
-      return {
-        nextState: state.mode ? extendPickState(state.step) : state,
-        logs: [msg],
-        outcome: { cmd: 'EXTEND', summary: msg, tone: 'info', zero: true },
+        outcome: { cmd: state.name, summary: msg, tone: 'info', zero: true },
       };
     }
     if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {

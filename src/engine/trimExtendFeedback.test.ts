@@ -365,14 +365,49 @@ describe('Curve edits before and after the click', () => {
     expect(curveEditPreview(doc, st, 'txt1')).toBeNull();
   });
 
-  it('keeps TRIM active with feedback when Enter releases a chosen edge', () => {
+  it.each(['TRIM', 'EXTEND'])('%s uses preselected edges for both preview and edit', cmd => {
     const doc = makeFixture();
-    const st = startCommand('TRIM', doc, new Set()).nextState!;
+    for (const ids of [['cut80'], ['cut50', 'cut80']]) {
+      const result = startCommand(cmd, doc, new Set(ids));
+      const st = result.nextState!;
+      expect(st.mode).toBe('LIMITED');
+      expect(st.entityIds).toEqual(ids);
+      expect(result.selection?.size).toBe(0);
+      const trim = cmd === 'TRIM';
+      const at = trim ? { x: 65, y: 0 } : { x: 28, y: 20 };
+      const target = trim ? 'lineCross' : 'lineShort';
+      const expected = ids.length === 1 ? 80 : 50;
+      const preview = curveEditPreview(doc, st, target)?.(at);
+      if (trim) expect(preview?.piece).toMatchObject({ p1: { x: ids.length === 1 ? 0 : 50 }, p2: { x: 80 } });
+      else expect(preview?.stop).toEqual({ x: expected, y: 20 });
+      const edited = handleCommandPoint(st, at, doc, 1);
+      expect(edited.docPatch!(doc).entities.find(e => e.id === target)).toMatchObject(
+        trim && ids.length === 1 ? { p1: { x: 80 } } : { p2: { x: expected } });
+      expect(edited.nextState?.mode).toBeUndefined();
+      expect(edited.pushUndo).toBe(true);
+    }
+  });
+
+  it.each(['TRIM', 'EXTEND'])('%s confirms existing boundaries on Enter and supports adding another', cmd => {
+    const doc = makeFixture();
+    const st = startCommand(cmd, doc, new Set()).nextState!;
     const picking = handleCommandInput(st, 'B', doc, null, 1).nextState!;
-    for (const state of [picking, handleCommandPoint(picking, { x: 50, y: 35 }, doc, 1).nextState!]) {
-      const result = handleCommandInput(state, '', doc, null, 1);
-      expect(result.nextState).toEqual(st);
-      expect(result.outcome?.summary).toContain('cutting edges');
+    expect(handleCommandInput(picking, '', doc, null, 1).nextState).toEqual(st);
+    const first = handleCommandPoint(picking, { x: 80, y: 35 }, doc, 1).nextState!;
+    const confirmed = handleCommandInput(first, '', doc, null, 1);
+    expect(confirmed.nextState).toMatchObject({ mode: 'LIMITED', entityIds: ['cut80'] });
+    expect(confirmed.outcome?.summary).toContain('confirmed');
+    const add = first.options.find(o => o.label === 'Add boundary')!;
+    const more = handleCommandInput(first, add.keyword, doc, null, 1).nextState!;
+    expect(handleCommandInput(more, '', doc, null, 1).nextState?.entityIds).toEqual(['cut80']);
+    const second = handleCommandPoint(more, { x: 50, y: 35 }, doc, 1).nextState!;
+    expect(second.entityIds).toEqual(['cut80', 'cut50']);
+    expect(handleCommandPoint(second, { x: 50, y: 35 }, doc, 1).docPatch).toBeUndefined();
+    expect(handleCommandInput(second, 'All', doc, null, 1).nextState).toEqual(st);
+    for (const lang of NON_EN) {
+      expect(commandPrompt(second, lang)).not.toContain('Selected boundaries');
+      expect(commandChoiceLabel(add, cmd, lang)).not.toBe(add.label);
+      expect(commandHistoryLine(confirmed.logs![0], lang)).not.toBe(confirmed.logs![0]);
     }
   });
 
