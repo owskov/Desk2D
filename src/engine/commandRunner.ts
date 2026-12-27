@@ -6057,6 +6057,10 @@ function handleCommandPointInner(
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
     }
+    if (!hit && state.name === 'TCOUNT') {
+      return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
+        prompt: 'TCOUNT (Window) Specify opposite corner:' } };
+    }
     if (!hit && state.name === 'LIST') {
       return {
         nextState: { ...state, prompt: LIST_PICK_PROMPT },

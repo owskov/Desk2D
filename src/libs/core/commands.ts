@@ -340,7 +340,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SECTIONSTYLE', aliases: ['SSTYLE'], label: 'Section & Graphic Styles', category: 'settings', description: 'Manage named graphic/section styles and custom .PAT hatch patterns (FR-015)' },
   { name: 'DOFCHECK', aliases: ['DOF'], label: 'Parametric DOF Check', category: 'inquiry', description: 'Analyze 2D parametric degrees of freedom and constraint conflicts (FR-019)' },
   { name: 'DIMAUTOSPACE', aliases: ['DAS'], label: 'Auto-Space Dimensions', category: 'annotate', description: 'Automatically resolve overlapping dimension text and lines (FR-020)' },
-  { name: 'TCOUNT', aliases: ['RENUMBER'], label: 'Auto-Number Objects', category: 'annotate', description: 'Sequentially number or renumber text, leaders, and block tags (FR-021)' },
+  { name: 'TCOUNT', aliases: ['RENUMBER'], label: 'Auto-Number Objects', category: 'annotate', description: 'Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)' },
   { name: 'WORKSHEET', aliases: ['WS'], label: 'Live Worksheet', category: 'annotate', description: 'Insert or refresh bidirectional live CAD worksheet table (FR-022)' },
   { name: 'STROKEFONT', aliases: ['SHX', 'LFF'], label: 'Stroke Font Explode', category: 'annotate', description: 'Convert selected text to single-line CNC engraving strokes (FR-023)' },
   { name: 'UNITSWITCH', aliases: ['USW'], label: 'Switch Metric/Imperial', category: 'settings', description: 'Convert drawing units seamlessly between mm/cm/m/in/ft with optional rescaling (FR-024)' },
