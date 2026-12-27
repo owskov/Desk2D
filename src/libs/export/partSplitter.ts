@@ -254,6 +254,7 @@ export interface DetectedSplitPart {
   layers: string[];
   previewPolylines: Point2D[][];
   parsed: ParsedPartMetadata;
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -2147,6 +2148,7 @@ interface WorkingPartCluster {
   area: number;
   holeCount: number;
   outerPolygon?: Point2D[];
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -3326,7 +3328,6 @@ export function analyzeSplitParts(
     const contourShapes = new Map<BBox, string>();
     if (archivedByShape.size > 0) {
       for (const contour of [...loops, ...hiddenContours]) {
-        if (!isFrameOrTitleLayer(contour.loop.layer)) continue;
         const shape = splitArchiveShape(contour.loop.layer, contour.bbox, contour.loop.outerPolygon, doc.settings.units);
         contourShapes.set(contour.bbox, shape);
         currentShapeCounts.set(shape, (currentShapeCounts.get(shape) ?? 0) + 1);
@@ -3961,7 +3962,8 @@ export function analyzeSplitParts(
       const exactBb = computeExactEntitiesBBox(partEntities, workingDoc);
       if (!isBBoxValid(exactBb)) continue;
       const outer = loops[rIdx];
-      const isArchiveContour = isFrameOrTitleLayer(outer.loop.layer);
+      // Any cut layer can lose its labels during cleanup. The part index alone
+      // cannot identify the same plate after a selection or a new analysis.
       workingClusters.push({
         id: `part-${outer.loop.id}`,
         entityIds: partEntityIds,
@@ -3971,12 +3973,11 @@ export function analyzeSplitParts(
         area: outer.area,
         holeCount: Math.max(0, memberIdxs.length - 1),
         outerPolygon: outer.loop.outerPolygon,
-        contourKey: isArchiveContour
-          ? splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units) : undefined,
-        contourShape: isArchiveContour
-          ? contourShapes.get(outer.bbox) ??
-            splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units) : undefined,
-        restoredContourKey: isArchiveContour ? findContourArchive(outer)?.contour : undefined,
+        isFrameContour: isFrameOrTitleLayer(outer.loop.layer),
+        contourKey: splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units),
+        contourShape: contourShapes.get(outer.bbox) ??
+          splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units),
+        restoredContourKey: splitArchives.size ? findContourArchive(outer)?.contour : undefined,
         holePolygons,
       });
     }
@@ -4838,7 +4839,7 @@ export function analyzeSplitParts(
 
     const sz = bboxSize(cl.bbox);
     const standaloneCaption = associated.length === 0 && texts.length === 0 && workingClusters.length === 1 &&
-      cl.contourKey && freeFieldCaption;
+      cl.isFrameContour && freeFieldCaption;
     const parsed = parsePartMetadataFromTexts(standaloneCaption
       ? [{ rawText: standaloneCaption, cleanText: standaloneCaption }] : associated, profile, idx + 1, 'Part', precompiledRegex);
     const stored = hasUnselectedGeometry ? undefined : doc.customProperties;
@@ -4881,6 +4882,7 @@ export function analyzeSplitParts(
       layers: Array.from(layerSet),
       previewPolylines,
       parsed,
+      isFrameContour: cl.isFrameContour,
       contourKey: cl.contourKey,
       contourShape: cl.contourShape,
       restoredContourKey: cl.restoredContourKey,
@@ -5651,7 +5653,9 @@ function buildCleanupPlan(
   if (!useIndexedSplitKeys && movePropParts.length === 1) {
     Object.assign(extraProps, movePropParts[0].customProperties);
   }
-  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.contourKey);
+  // A standalone part already has drawing-level properties. Only a frame-layer
+  // cut also needs an archive to distinguish it from a frame after cleanup.
+  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.isFrameContour);
   if (archivedParts.length > 0) {
     const claimedKeys = new Set<string>([...Object.keys(baseProps), ...Object.keys(extraProps)]);
     for (const item of archivedParts) {

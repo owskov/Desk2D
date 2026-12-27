@@ -756,7 +756,16 @@ export default {
         assert(textsAfterUndo.length === 6 && textsAfterUndo.filter((e) => /^Pos/.test(e.text)).length === 2, 'One Undo must restore both original labels alongside the protected annotations');
         assert(!docAfterUndo.customProperties?.SplitPart_01 && !docAfterUndo.customProperties?.SplitPart_02, `Expected Ctrl+Z to revert SplitPart_NN custom properties, got ${JSON.stringify(docAfterUndo.customProperties)}`);
 
-        return 'Cleaned 2 matched texts into SplitPart_01/02 preserving all cutting geometry, then single Ctrl+Z restored both texts & cleared properties';
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        const docAfterRedo = await getActiveDoc(page);
+        assert(JSON.stringify(docAfterRedo.entities) === JSON.stringify(docAfterClean.entities),
+          'Redo must remove the same labels and preserve the cutting geometry');
+        for (const key of ['SplitPart_01', 'SplitPart_02']) {
+          assert(docAfterRedo.customProperties?.[key] === docAfterClean.customProperties[key],
+            `Redo must restore the complete ${key} property`);
+        }
+        return 'Cleaned 2 labels into SplitPart_01/02 and verified the geometry, labels and properties after Undo and Redo';
       });
 
       await recordStep('Split Parts Studio', 'Open layer-0 DXF → Split Parts → Detection & Rules', 'Layer-0 title block and unsaved profile', async () => {
