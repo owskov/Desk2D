@@ -635,6 +635,45 @@
         "Wanneer u geometrie verplaatst, rekt, roteert of schaalt in een geopende tekening waarvan de maatvoeringen niet gekoppeld zijn, toont de resultaatbalk hoeveel maatvoeringen niet meevolgden met Tonen en Maatvoeringen koppelen. Niets wordt zonder uw keuze gekoppeld en dubbelzinnige overeenkomsten worden met een melding overgeslagen. Vóór PDF-export waarschuwt de controle vóór export ook als zo’n maatvoering nog steeds geen geometrie raakt."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabellen & formulefouten (#VALUE!, #ERR!)",
+      "summary": "Bewerk tabelcellen en formules in Eigenschappen, gebruik decimaalkomma’s en eenheden en los #VALUE!, #ERR!, #CIRC! en #DIV/0! op.",
+      "keywords": [
+        "tabel",
+        "tabellen",
+        "stuklijst",
+        "bom",
+        "formule",
+        "formules",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fout",
+        "sum",
+        "average",
+        "count",
+        "eenheden",
+        "decimaal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dubbelklik op een cel van een tabel in de tekening (of selecteer de tabel en open Eigenschappen met Ctrl+1) om tekst of formules te bewerken. Enter of het veld verlaten slaat de wijziging op als één stap Ongedaan maken; Esc behoudt de vorige waarde.",
+        "Formules beginnen met = en ondersteunen SUM, AVERAGE, MIN, MAX, COUNT, celverwijzingen zoals C2 of C2:C5, rekenbewerkingen (+, -, *, /) en \";\" of \",\" tussen argumenten. Gebruik \";\" tussen argumenten wanneer een formule decimaalkomma’s bevat (bijv. =SUM(15,5; 4,5)).",
+        "Getallen met een decimaalkomma (zoals 15,5 of 15,5 mm) of decimaalpunt (15.5) werken in elke taal. Eenduidige duizendtalscheidingstekens (1.250,00, 1,250.00 of 1 250,50) worden automatisch gelezen. Dubbelzinnige waarden met één scheidingsteken en drie cijfers erachter (zoals 1,234 of 1.234) tonen #VALUE!, zodat een opgeslagen bestand nooit van betekenis verandert tussen talen.",
+        "Tabelformules rekenen eenheden niet automatisch om. Cellen in dezelfde formule moeten dezelfde eenheid gebruiken (bijvoorbeeld allemaal mm) of geen eenheid hebben. Het mengen van mm en cm, of tekst in een getalcel, toont #VALUE!.",
+        "Wanneer een cel #VALUE!, #ERR!, #CIRC! of #DIV/0! toont, beweeg de muisaanwijzer over de cel of selecteer de tabel om de exacte oorzaak, de verantwoordelijke cel en de oplossing direct bij de cel en in Eigenschappen te zien. Deze uitleg staat alleen op het scherm en komt nooit op de afdruk of in het bestand. Vóór PDF-export waarschuwt Afdrukken voor tabelfouten en springt met één klik naar de cel zonder het afdrukken te blokkeren.",
+        "Met voorbeeldfuncties ingeschakeld voegt u nieuwe tabellen in met TABLE of importeert u CSV-/Excel-bestanden met DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betekent verschillende eenheden, tekst in plaats van een getal of een dubbelzinnige waarde zoals 1,234. #ERR! betekent een ongeldige formule, een eenheid in de formule (zoals =12 cm), een onbekende functie of een verwijzing buiten de tabel. #CIRC! betekent dat formules naar elkaar verwijzen. #DIV/0! betekent deling door nul."
+      ]
+    },
     "dimension-value-place": {
       "title": "De waarde van een maat verplaatsen of buiten zetten",
       "summary": "Zet de waarde van een maat waar je wilt, bijvoorbeeld buiten de maatlijn, en zet hem met één klik terug.",

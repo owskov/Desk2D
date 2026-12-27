@@ -2002,6 +2002,7 @@ export const App: React.FC = () => {
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   // A double-click asks Properties to put the cursor in an object's field (see handleDoubleClickEdit).
   const [propsEditFocus, setPropsEditFocus] = useState<{ id: string; edit: DoubleClickEdit; nonce: number } | null>(null);
+  const [activeTableCell, setActiveTableCell] = useState<{ entityId: string; row: number; col: number } | null>(null);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
   // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
   // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
@@ -11789,6 +11790,7 @@ export const App: React.FC = () => {
         return true;
       }
       setShowPropsPanel(true);
+      if (edit.kind === 'cell') setActiveTableCell({ entityId: id, row: edit.row, col: edit.col });
       setPropsEditFocus({ id, edit, nonce: Date.now() });
       return true;
     },
@@ -11800,6 +11802,36 @@ export const App: React.FC = () => {
     appendLogs(['> PAGESETUP']);
     applyActionResult({ ...startCommand('PAGESETUP', doc, new Set()), dialogTab: 'page:title' });
   }, [doc, appendLogs, applyActionResult]);
+  useEffect(() => {
+    setActiveTableCell((prev) => (prev && selectedIds.has(prev.entityId) ? prev : null));
+  }, [selectedIds]);
+
+  // Jump straight to a table cell (from the on-canvas error callout or the PDF pre-export check):
+  // switches to its space if needed, zooms to the table, selects it, and focuses the cell in Properties (no new dialog).
+  const handleFocusTableCell = useCallback(
+    (entityId: string, row: number, col: number, space?: 'model' | string, zoomToTable = false) => {
+      if (space && doc.activeSpace !== space) {
+        commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+      }
+      const targetSpace = space ?? doc.activeSpace;
+      const list = targetSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === targetSpace)?.paperEntities ?? []);
+      const tbl = list.find((e) => e.id === entityId);
+      if (zoomToTable && tbl && targetSpace === 'model') {
+        const bb = entityBBoxForReveal(tbl, doc);
+        if (isBBoxValid(bb)) {
+          const w = Math.max(40, bb.maxX - bb.minX);
+          const h = Math.max(40, bb.maxY - bb.minY);
+          // Leave extra room on the left so the open Properties dock never covers column 1 of the table.
+          handleZoomWindow({ x: bb.minX - w * 0.6, y: bb.minY - h * 0.35 }, { x: bb.maxX + w * 0.25, y: bb.maxY + h * 0.3 });
+        }
+      }
+      setSelectedIds(new Set([entityId]));
+      setShowPropsPanel(true);
+      setActiveTableCell({ entityId, row, col });
+      setPropsEditFocus({ id: entityId, edit: { kind: 'cell', row, col }, nonce: Date.now() });
+    },
+    [doc, commitDocChange, handleZoomWindow, setSelectedIds],
+  );
 
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
@@ -15363,6 +15395,8 @@ export const App: React.FC = () => {
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
             editFocusRequest={propsEditFocus}
+            activeTableCell={activeTableCell}
+            onActiveTableCellChange={setActiveTableCell}
           />
         )}
 
@@ -15668,6 +15702,8 @@ export const App: React.FC = () => {
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           onDoubleClickEdit={handleDoubleClickEdit}
           onEditTitleBlock={handleEditTitleBlock}
+          activeTableCell={activeTableCell}
+          onFocusTableCell={(id, row, col) => handleFocusTableCell(id, row, col)}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
@@ -16988,6 +17024,9 @@ export const App: React.FC = () => {
         onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
           plotReturnSourceRef.current = fromPlot && returnSourceId ? { tabId: currentTab.tabId, sourceId: returnSourceId } : null;
           openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
+        }}
+        onJumpToTableError={(hit) => {
+          handleFocusTableCell(hit.entityId, hit.row, hit.col, hit.space, true);
         }}
         onOpenPlotStylesFromPlot={(sourceId) => {
           openModal('styles', `ctb:plot:${sourceId}`);

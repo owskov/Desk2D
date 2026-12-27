@@ -330,6 +330,16 @@ describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CS
     expect(buildBom(d, { groupBy: 'none' }).rows.map(r => r.values.qty)).toEqual([1, 1, 1, 1, 1]);
   });
 
+  it('keeps error-like part attributes literal during PDF preflight after reopening', () => {
+    const doc = valves(['#ERR!', '#VALUE!', '=Z99', '#ERR!']);
+    const parts = bomToTable(buildBom(doc, { groupBy: 'block' }), keys, doc, { x: 0, y: 0 });
+    doc.entities.push(parts);
+    const reopened = deserializeProject(serializeProject(doc));
+    expect(reopened.entities.at(-1)).toMatchObject({ cells: parts.cells });
+    expect(parts.cells.flat()).toEqual(expect.arrayContaining(['#ERR!', '#VALUE!', '=Z99']));
+    expect(getPreExportCheck(reopened).find(c => c.key === 'tableErrors')?.count).toBe(0);
+  });
+
   it('keeps long lists of marks intact, even beyond the drawing limit for static tables', () => {
     const d = valves(Array(600).fill('PN16'));
     const bom = buildBom(d, { groupBy: 'block' });

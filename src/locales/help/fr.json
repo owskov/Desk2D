@@ -642,6 +642,45 @@
         "Lorsque vous déplacez, étirez, faites pivoter ou mettez à l’échelle une géométrie dans un dessin ouvert dont les cotes ne sont pas liées, la barre de résultat indique combien de cotes n’ont pas suivi et propose Afficher et Lier les cotes. Rien n’est lié sans votre choix, et les correspondances ambiguës sont ignorées avec un message. Avant l’export PDF, la vérification avant export avertit aussi si une telle cote ne touche toujours aucune géométrie."
       ]
     },
+    "tables-formulas": {
+      "title": "Tableaux et erreurs de formule (#VALUE!, #ERR!)",
+      "summary": "Modifiez les cellules et formules de tableau dans Propriétés, utilisez virgules décimales et unités, et corrigez #VALUE!, #ERR!, #CIRC! et #DIV/0!.",
+      "keywords": [
+        "tableau",
+        "tableaux",
+        "nomenclature",
+        "bom",
+        "formule",
+        "formules",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "erreur",
+        "sum",
+        "average",
+        "count",
+        "unités",
+        "décimale",
+        "virgule",
+        "csv"
+      ],
+      "steps": [
+        "Double-cliquez sur une cellule d’un tableau dans le dessin (ou sélectionnez le tableau et ouvrez Propriétés avec Ctrl+1) pour modifier son texte ou ses formules. Enter ou quitter le champ enregistre la modification en une étape d’annulation ; Esc conserve l’ancienne valeur.",
+        "Les formules commencent par = et prennent en charge SUM, AVERAGE, MIN, MAX, COUNT, les références comme C2 ou C2:C5, l’arithmétique (+, -, *, /) ainsi que « ; » ou « , » entre arguments. Utilisez « ; » lorsque la formule contient des virgules décimales (par exemple =SUM(15,5; 4,5)).",
+        "Les nombres avec virgule décimale (comme 15,5 ou 15,5 mm) ou point décimal (15.5) fonctionnent dans toutes les langues. Les séparateurs de milliers sans ambiguïté (1.250,00, 1,250.00 ou 1 250,50) sont lus automatiquement. Les valeurs ambiguës comportant un seul séparateur suivi de trois chiffres (comme 1,234 ou 1.234) affichent #VALUE! afin qu’un fichier enregistré ne change jamais de sens d’une langue à l’autre.",
+        "Les formules de tableau ne convertissent pas automatiquement les unités. Les cellules d’une même formule doivent partager la même unité (par exemple toutes en mm) ou n’avoir aucune unité. Mélanger mm et cm, ou saisir du texte dans une cellule numérique, affiche #VALUE!.",
+        "Lorsqu’une cellule affiche #VALUE!, #ERR!, #CIRC! ou #DIV/0!, survolez-la ou sélectionnez le tableau pour voir la cause exacte, la cellule en cause et la solution à côté de la cellule et dans Propriétés. Ces explications restent uniquement à l’écran et ne sont jamais imprimées ni enregistrées dans le fichier. Avant l’export PDF, le dialogue d’impression avertit s’il reste des erreurs de tableau et propose un clic direct vers la cellule sans bloquer l’impression.",
+        "Avec les fonctions Aperçu activées, insérez de nouveaux tableaux avec TABLE ou importez des fichiers CSV/Excel avec DATALINK."
+      ],
+      "tips": [
+        "#VALUE! signale des unités mélangées, du texte au lieu d’un nombre ou une valeur ambiguë comme 1,234. #ERR! signale une formule invalide, une unité dans la formule (comme =12 cm), une fonction inconnue ou une référence hors du tableau. #CIRC! signale des formules qui se renvoient l’une à l’autre. #DIV/0! signale une division par zéro."
+      ]
+    },
     "dimension-value-place": {
       "title": "Déplacer la valeur d’une cote ou la mettre dehors",
       "summary": "Placez la valeur d’une cote où vous voulez, par exemple hors de la ligne de cote, et remettez-la en place d’un clic.",

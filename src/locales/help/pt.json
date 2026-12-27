@@ -605,6 +605,47 @@
         "Quando move, estica, roda ou escala geometria num desenho aberto cujas cotas não estão associadas, a barra de resultados indica quantas cotas não acompanharam a alteração e oferece Mostrar e Associar cotas. Nada é associado sem a sua escolha, e correspondências ambíguas são ignoradas com uma mensagem. Antes de exportar para PDF, a verificação pré-exportação também avisa se alguma dessas cotas continuar sem tocar geometria."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabelas e erros de fórmula (#VALUE!, #ERR!)",
+      "summary": "Edite células e fórmulas de tabela em Propriedades, use vírgulas decimais e unidades e corrija #VALUE!, #ERR!, #CIRC! e #DIV/0!.",
+      "keywords": [
+        "tabela",
+        "tabelas",
+        "lista de peças",
+        "bom",
+        "fórmula",
+        "formula",
+        "fórmulas",
+        "formulas",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "erro",
+        "sum",
+        "average",
+        "count",
+        "unidades",
+        "decimal",
+        "vírgula",
+        "csv"
+      ],
+      "steps": [
+        "Faça duplo clique em qualquer célula de uma tabela no desenho (ou selecione a tabela e abra Propriedades com Ctrl+1) para editar texto ou fórmulas. Enter ou sair do campo guarda a edição num só passo de Desfazer; Esc mantém o valor anterior.",
+        "As fórmulas começam com = e suportam SUM, AVERAGE, MIN, MAX, COUNT, referências de célula como C2 ou C2:C5, aritmética (+, -, *, /) e \";\" ou \",\" entre argumentos. Use \";\" entre argumentos quando a fórmula tiver vírgulas decimais (por exemplo =SUM(15,5; 4,5)).",
+        "Números com vírgula decimal (como 15,5 ou 15,5 mm) ou ponto decimal (15.5) funcionam em todos os idiomas. Separadores de milhares inequívocos (1.250,00, 1,250.00 ou 1 250,50) são lidos automaticamente. Valores ambíguos com um único separador e três dígitos finais (como 1,234 ou 1.234) mostram #VALUE! para que um ficheiro guardado nunca mude de significado entre idiomas.",
+        "As fórmulas de tabela não convertem unidades automaticamente. As células na mesma fórmula devem usar a mesma unidade (por exemplo todas em mm) ou não ter unidades. Misturar mm e cm, ou escrever texto numa célula numérica, mostra #VALUE!.",
+        "Quando uma célula mostra #VALUE!, #ERR!, #CIRC! ou #DIV/0!, passe o cursor ou selecione a tabela para ver a causa exata, qual célula causou o erro e como corrigir junto à célula e em Propriedades. Estas explicações aparecem apenas no ecrã e nunca são impressas nem guardadas no ficheiro. Antes de exportar PDF, o diálogo de impressão avisa sobre erros na tabela e oferece um clique direto para a célula sem bloquear a impressão.",
+        "Com os recursos de pré-visualização ativos, insira novas tabelas com TABLE ou importe folhas CSV/Excel com DATALINK."
+      ],
+      "tips": [
+        "#VALUE! indica unidades misturadas, texto em vez de número ou um valor ambíguo como 1,234. #ERR! indica uma fórmula inválida, uma unidade escrita dentro da fórmula (como =12 cm), uma função desconhecida ou uma referência fora da tabela. #CIRC! indica fórmulas que apontam umas para as outras. #DIV/0! indica divisão por zero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Mover o valor de uma cota ou colocá-lo fora",
       "summary": "Coloque o valor de uma cota onde você quiser, por exemplo fora da linha de cota, e volte-o ao lugar com um clique.",

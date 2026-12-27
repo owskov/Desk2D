@@ -587,6 +587,46 @@
         "Gdy przesuwasz, rozciągasz, obracasz lub skalujesz geometrię w otwartym rysunku z niepowiązanymi wymiarami, pasek wyników pokazuje, ile wymiarów nie podążyło za zmianą, i oferuje Pokaż oraz Powiąż wymiary. Nic nie jest wiązane bez Twojego wyboru, a niejednoznaczne dopasowania są pomijane z komunikatem. Przed eksportem do PDF kontrola przed eksportem ostrzega również, jeśli taki wymiar nadal nie dotyka geometrii."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabele i błędy formuł (#VALUE!, #ERR!)",
+      "summary": "Edytuj komórki i formuły tabel we Właściwościach, używaj przecinka dziesiętnego i jednostek oraz naprawiaj #VALUE!, #ERR!, #CIRC! i #DIV/0!.",
+      "keywords": [
+        "tabela",
+        "tabele",
+        "zestawienie",
+        "bom",
+        "formuła",
+        "formula",
+        "formuły",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "błąd",
+        "sum",
+        "average",
+        "count",
+        "jednostki",
+        "dziesiętny",
+        "przecinek",
+        "csv"
+      ],
+      "steps": [
+        "Kliknij dwukrotnie dowolną komórkę tabeli na rysunku (lub zaznacz tabelę i otwórz Właściwości skrótem Ctrl+1), aby edytować tekst lub formuły. Enter lub opuszczenie pola zapisuje zmianę jako jeden krok Cofnij; Esc zachowuje poprzednią wartość.",
+        "Formuły zaczynają się od = i obsługują SUM, AVERAGE, MIN, MAX, COUNT, odwołania takie jak C2 lub C2:C5, działania (+, -, *, /) oraz \";\" lub \",\" między argumentami. Używaj \";\" między argumentami, gdy formuła zawiera przecinki dziesiętne (np. =SUM(15,5; 4,5)).",
+        "Liczby z przecinkiem dziesiętnym (np. 15,5 lub 15,5 mm) albo kropką dziesiętną (15.5) działają w każdym języku. Jednoznaczne separatory tysięcy (1.250,00, 1,250.00 lub 1 250,50) są odczytywane automatycznie. Niejednoznaczne zapisy z jednym separatorem i trzema cyframi po nim (np. 1,234 lub 1.234) pokazują #VALUE!, dzięki czemu zapisany plik nigdy nie zmienia znaczenia między językami.",
+        "Formuły tabel nie przeliczają jednostek automatycznie. Komórki w jednej formule muszą mieć tę samą jednostkę (np. wszystkie w mm) albo nie mieć jednostek. Mieszanie mm i cm lub wpisanie tekstu w komórce liczbowej daje #VALUE!.",
+        "Gdy komórka pokazuje #VALUE!, #ERR!, #CIRC! lub #DIV/0!, najedź na nią albo zaznacz tabelę, aby zobaczyć dokładną przyczynę, komórkę źródłową i sposób naprawy obok komórki oraz we Właściwościach. Wyjaśnienia są widoczne tylko na ekranie i nigdy nie trafiają na wydruk ani do pliku. Przed eksportem PDF okno drukowania ostrzega o błędach w tabeli i pozwala jednym kliknięciem przejść do komórki bez blokowania wydruku.",
+        "Po włączeniu funkcji podglądu wstawiaj nowe tabele poleceniem TABLE lub importuj arkusze CSV/Excel poleceniem DATALINK."
+      ],
+      "tips": [
+        "#VALUE! oznacza różne jednostki, tekst zamiast liczby albo niejednoznaczną wartość jak 1,234. #ERR! oznacza błędną formułę, jednostkę wpisaną wewnątrz formuły (np. =12 cm), nieznaną funkcję lub odwołanie poza tabelę. #CIRC! oznacza wzajemne odwołania formuł. #DIV/0! oznacza dzielenie przez zero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Przesuń wartość wymiaru lub umieść ją na zewnątrz",
       "summary": "Umieść wartość wymiaru tam, gdzie chcesz, na przykład poza linią wymiarową, i przywróć ją jednym kliknięciem.",

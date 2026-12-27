@@ -623,6 +623,47 @@
         "Når du flytter, strækker, drejer eller skalerer geometri i en åbnet tegning, hvor målene ikke er koblet, viser resultatbjælken hvor mange mål der ikke fulgte med, med knapperne Vis og Kobl målene. Intet kobles uden dit valg, og tvetydige mål springes over med en besked. Før PDF-eksport advarer Kontrollen før eksport også, hvis et sådant mål stadig ikke rammer geometri."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabeller & formelfejl (#VALUE!, #ERR!)",
+      "summary": "Rediger tabelceller og formler i Egenskaber, brug decimalkomma og enheder, og ret #VALUE!, #ERR!, #CIRC! og #DIV/0!.",
+      "keywords": [
+        "tabel",
+        "tabeller",
+        "tabelfejl",
+        "formelfejl",
+        "stykliste",
+        "bom",
+        "formel",
+        "formler",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fejl",
+        "sum",
+        "average",
+        "count",
+        "enheder",
+        "decimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dobbeltklik på en celle i en tabel på tegningen (eller vælg tabellen og åbn Egenskaber med Ctrl+1) for at redigere tekst eller formler. Enter eller at forlade feltet gemmer ændringen som ét fortrydelsestrin; Esc beholder den gamle værdi.",
+        "Formler begynder med = og understøtter SUM, AVERAGE, MIN, MAX, COUNT, cellehenvisninger som C2 eller C2:C5, regnetegn (+, -, *, /) samt \";\" eller \",\" mellem argumenter. Brug \";\" mellem argumenter, når formlen indeholder decimalkomma (fx =SUM(15,5; 4,5)).",
+        "Tal med decimalkomma (fx 15,5 eller 15,5 mm) eller decimalpunktum (15.5) virker på alle sprog. Entydige tusindtalsseparatorer (1.250,00 eller 1,250.00 eller 1 250,50) læses automatisk. Tvetydige tal med ét skilletegn og tre cifre efter (fx 1,234 eller 1.234) viser #VALUE!, så en gemt fil aldrig skifter betydning mellem sprog.",
+        "Tabelformler omregner ikke enheder automatisk. Celler i samme formel skal bruge den samme enhed (fx alle i mm) eller ingen enheder. Blander du mm og cm, eller står der tekst i en talcelle, vises #VALUE!.",
+        "Når en celle viser #VALUE!, #ERR!, #CIRC! eller #DIV/0!, kan du pege på cellen eller vælge tabellen for at se den præcise årsag, hvilken celle der udløser fejlen, og hvordan du retter den — både ved cellen og i Egenskaber. Forklaringen vises kun på skærmen og kommer aldrig med på print eller i filen. Før PDF-eksport advarer Udskriv, hvis en tabelcelle stadig har fejl, og giver ét klik hen til cellen uden at spærre for udskrift.",
+        "Med forhåndsvisningsfunktioner slået til kan du indsætte nye tabeller med TABLE eller importere CSV-/Excel-ark med DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betyder forskellige enheder, tekst i stedet for et tal eller et tvetydigt tal som 1,234. #ERR! betyder en forkert formel, en enhed inde i formlen (fx =12 cm), en ukendt funktion eller en henvisning til en celle uden for tabellen. #CIRC! betyder, at formler peger på hinanden. #DIV/0! betyder division med nul."
+      ]
+    },
     "dimension-value-place": {
       "title": "Flyt et måltal eller sæt det udenfor",
       "summary": "Sæt tallet på et mål, hvor du vil have det, fx uden for mållinjen, og sæt det tilbage med ét klik.",

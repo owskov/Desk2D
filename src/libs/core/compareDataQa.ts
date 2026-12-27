@@ -21,6 +21,7 @@ import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
 import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
+import { findDocumentTableFormulaErrors } from './tableFormulaErrors';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -200,7 +201,7 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'tableErrors';
 export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
@@ -484,6 +485,25 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
         points: [],
         fix: badCount ? ('fitSheetViewports' as const) : undefined,
         fixLabel: trUi('Fit view to sheet', lang),
+      };
+    })(),
+    (() => {
+      const hits = findDocumentTableFormulaErrors(doc);
+      const codes = [...new Set(hits.map((h) => h.code))].join(', ');
+      const refs = hits.slice(0, 4).map((h) => h.ref).join(', ');
+      return {
+        key: 'tableErrors' as const,
+        title: trUi('Table formula errors', lang),
+        explanation: hits.length > 0
+          ? trFmt('{count} table formula cell(s) show an error ({codes}) at {refs}. Select the table to see why and fix it.', {
+              count: hits.length,
+              codes,
+              refs,
+            }, lang)
+          : trUi('No table cells show formula errors.', lang),
+        count: hits.length,
+        entityIds: [...new Set(hits.map((h) => h.entityId))],
+        points: hits.map((h) => h.center),
       };
     })(),
   ];
