@@ -1311,7 +1311,7 @@
         "PLOTSTYLE importa ed esporta file standard .ctb e file con nome .stb.",
         "SHEETSET combina più file .f2d/.dxf in un unico pacchetto con numerazione automatica, tabella indice dei contenuti ed esportazione PDF unita.",
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",
-        "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN.",
+        "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN. HEA · HEB · IPE · UPN · SHS · RHS · CHS. In STDPART scegli il profilo in acciaio e le dimensioni. Per i tubi, l’ultimo numero indica lo spessore della parete. EN 10210 ed EN 10219 usano raggi di raccordo diversi. Posiziona il centro sul disegno, ruota con R e fai di nuovo clic per aggiungere una copia. Termina con Esc o Invio.",
         "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali.",
         "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
       ]

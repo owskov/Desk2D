@@ -2009,7 +2009,7 @@
   {
    "cmd": "STDPART",
    "at": "ribbon",
-   "label": "ISO Parts",
+   "label": "Parts & Steel",
    "tab": "insert",
    "group": "Xref, PDF/AI, Trace & Parts",
    "icon": "INSERT",

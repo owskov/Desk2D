@@ -3,7 +3,8 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { NumberInput } from './NumberInput';
 import { PdfExportButton } from './PdfExportButton';
 import { notePdfExportOutcome } from '@core/resultFeedback';
-import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
+import { arcEndpoints, arcSweepCCW, bulgeToArc, pt } from '@geom/index';
+import { isSteelFamily, steelFamilies, steelSizes, type HollowStandard } from '@niche/steelSections';
 import {
   AppLanguage,
   BlockDefinition,
@@ -152,6 +153,17 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
           return <path key={i} d={d} fill="none" stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />;
         }
         if (e.type === 'polyline' && e.vertices.length >= 2) {
+          if (e.vertices.some(v => v.bulge)) {
+            const vs = e.vertices;
+            let d = `M ${vs[0].x} ${-vs[0].y}`;
+            for (let j = 0; j < vs.length - (e.closed ? 0 : 1); j++) {
+              const v = vs[j], end = vs[(j + 1) % vs.length];
+              const arc = v.bulge && bulgeToArc(v, end, v.bulge);
+              d += arc ? ` A ${arc.radius} ${arc.radius} 0 ${Math.abs(v.bulge!) > 1 ? 1 : 0} ${arc.clockwise ? 1 : 0}` : ' L';
+              d += ` ${end.x} ${-end.y}`;
+            }
+            return <path key={i} d={d + (e.closed ? ' Z' : '')} fill="none" stroke={stroke} strokeWidth={strokeW} />;
+          }
           const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
           return e.closed
             ? <polygon key={i} points={pts} fill="none" stroke={stroke} strokeWidth={strokeW} />
@@ -432,6 +444,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
+  const [steelChoice, setSteelChoice] = useState('');
+  const [hollowStandard, setHollowStandard] = useState<HollowStandard>('EN 10210');
+  const sizes = useMemo(() => isSteelFamily(partKind) ? steelSizes(partKind) : [], [partKind]);
+  const steelSize = sizes.includes(steelChoice) ? steelChoice : sizes[0];
+  const hollow = partKind === 'SHS' || partKind === 'RHS' || partKind === 'CHS';
   const [partSize, setPartSize] = useState<MetricSize>('M8');
   const [partView, setPartView] = useState<'top' | 'side'>('top');
   const [partLen, setPartLen] = useState(30);
@@ -450,6 +467,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     () =>
       buildStandardPartBlock({
         kind: partKind,
+        steelSize,
+        hollowStandard,
         size: partSize,
         view: partView,
         lengthMm: partLen,
@@ -458,7 +477,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         boreDiameter: gearBore,
         includeKeyway: gearKeyway,
       }),
-    [partKind, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
+    [partKind, steelSize, hollowStandard, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
   );
 
   const handleUploadPointsFile = (file: File) => {
@@ -519,7 +538,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     { id: 'trace', label: tr("Image Tracer") },
     { id: 'points', label: tr("ASCII Points") },
     { id: 'sheetset', label: tr("Sheet Set") },
-    { id: 'stdpart', label: tr("ISO/DIN Parts & Gears") },
+    { id: 'stdpart', label: tr("Parts & Steel") },
   ];
 
   return (
@@ -839,7 +858,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <div className="grid-2">
               <div style={{ gridColumn: '1 / -1' }}>
                 <PartSvgPreview block={previewPartBlock} />
-                <div style={{ fontSize: 11, marginTop: 4 }}>{previewPartBlock.description} {tr("(Block:")} <code>{previewPartBlock.name}</code>)</div>
+                <div aria-live="polite" style={{ fontSize: sizes.length ? 13 : 11, marginTop: 4 }}>
+                  {previewPartBlock.description}
+                  {!sizes.length && <> {tr("(Block:")} <code>{previewPartBlock.name}</code>)</>}
+                </div>
               </div>
               <label>
                 {tr("Part Type")}
@@ -850,9 +872,35 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   <option value="iso4762-shcs">{tr("ISO 4762 / DIN 912 Socket Head Cap Screw")}</option>
                   <option value="iso273-hole">{tr("ISO 273 Clearance & Counterbore Hole")}</option>
                   <option value="din867-gear">{tr("DIN 867 / ISO 53 Involute Spur Gear")}</option>
+                  <optgroup label={tr("Steel sections")}>
+                    {steelFamilies.map(family => (
+                      <option key={family} value={family}>
+                        {family} · {family === 'SHS' ? tr("Square tube") : family === 'RHS' ? tr("Rectangular tube")
+                          : family === 'CHS' ? tr("Round tube") : tr("Steel sections")}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </label>
-              {partKind !== 'din867-gear' ? (
+              {sizes.length ? (
+                <>
+                  <label>
+                    {tr("Section size (mm)")}
+                    <select value={steelSize} onChange={e => setSteelChoice(e.target.value)}>
+                      {sizes.map(size => <option key={size} value={size}>{partKind} {size.replaceAll('x', ' × ')}</option>)}
+                    </select>
+                  </label>
+                  {hollow && (
+                    <label>
+                      {tr("Section standard")}
+                      <select value={hollowStandard} onChange={e => setHollowStandard(e.target.value as HollowStandard)}>
+                        <option value="EN 10210">EN 10210 · {tr("Hot finished")}</option>
+                        <option value="EN 10219">EN 10219 · {tr("Cold formed")}</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              ) : partKind !== 'din867-gear' ? (
                 <>
                   <label>
                     {tr("Metric Thread Size")}
@@ -1103,6 +1151,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     doc,
                     {
                       kind: partKind,
+                      steelSize,
+                      hollowStandard,
                       size: partSize,
                       view: partView,
                       lengthMm: partLen,

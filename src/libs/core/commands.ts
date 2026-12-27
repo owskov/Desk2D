@@ -380,7 +380,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language', category: 'settings', description: 'Switch the application UI language to the next of the 13 languages while keeping CAD commands active (GAP-06)' },
   { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
   { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
-  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
+  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'Standard parts, gears and steel sections', category: 'blocks', description: 'Standard parts, gears and steel sections' },
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 

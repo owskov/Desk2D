@@ -922,7 +922,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Image Tracing, 1:1 Tiled Print, PowerTrim, Sheet Sets, ISO Parts & Extended CAM',
     summary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, PowerTrim by dragging, import CSV/XLSX tables & points, attach live PDF underlays, import .ctb/.stb plot styles, project 2D views, insert ISO/DIN standard parts, and simulate CNC G-code.',
-    keywords: ['imagetrace', 'tracebitmap', 'tiled', 'poster', 'powertrim', 'importpoints', 'csv', 'ocg', 'pdf/a', 'language', 'danish', 'pdfattach', 'pdfclip', 'ctb', 'stb', 'sheetset', 'isoproject', 'datalink', 'xlsx', 'excel', 'mtext', 'stdpart', 'gear', 'iso', 'din', 'cam', 'g41', 'g81', 'g83', 'simulator'],
+    keywords: ['imagetrace', 'tracebitmap', 'tiled', 'poster', 'powertrim', 'importpoints', 'csv', 'ocg', 'pdf/a', 'language', 'danish', 'pdfattach', 'pdfclip', 'ctb', 'stb', 'sheetset', 'isoproject', 'datalink', 'xlsx', 'excel', 'mtext', 'stdpart', 'steel', 'hea', 'heb', 'ipe', 'upn', 'rhs', 'shs', 'chs', 'gear', 'iso', 'din', 'cam', 'g41', 'g81', 'g83', 'simulator'],
     steps: [
       'IMAGETRACE (TRACEBITMAP) converts attached IMAGEATTACH raster blueprints into closed vector polylines with live threshold and arc-fitting controls.',
       'TILEDPLOT (or the 1:1 Tiled Print checkbox in PLOT) splits full-scale drawings across multiple A4/A3/Letter sheets with overlap margins and corner registration marks; enable PDF OCG Layers or Archival XMP + sRGB ICC Profile in the same dialog.',
@@ -933,7 +933,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
-      'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
+      'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Choose a steel section and size in STDPART. For tubes, the last number is the wall thickness. EN 10210 and EN 10219 use different corner radii. Place the centre on the drawing, press R to rotate and click again for another copy. Esc or Enter finishes.',
       'LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.',
       'An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties.',
     ],
