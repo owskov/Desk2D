@@ -38,10 +38,6 @@ import {
   LineEntity,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
-  parseCadInput,
-  parseNumberExpr,
-  parseAngleExpr,
-  withInputUnits,
   type CommaReading,
   type CommaRefuseReason,
   pickBestEntity,
@@ -112,6 +108,7 @@ import {
   isPickingRotationReference,
   isRectSizeStep,
   isRotateAngleStep,
+  inspectCommandDraft,
   rectSizeRotationRad,
   snapDocForCommandStep,
   cursorValueKind,
@@ -135,16 +132,16 @@ const SHEET_MOUSE_HINT_KEY = 'desk2d.sheetMouseHint.v1';
 import { paperSpaceView } from '@core/paperSpaceView';
 import type { LayoutConfig } from '@core/types';
 import {
-  cursorCommaText,
+  cursorFieldEntry,
+  cursorFieldDraft,
   formatRectReadout,
   inspectRectCursorComma,
-  normalizeCursorNumber,
   placeRectHud,
   rectLocalDelta,
-  resolveCursorEntry,
-  resolveTypedRectPreviewCorner,
 } from '../engine/cursorEntry';
-import { computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap } from '@core/paperSheet';
+import { SheetViewContext, ViewOverlay } from './SheetViewport';
+import { panView, updateView } from './sheetView';
+import { viewAt, computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap } from '@core/paperSheet';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 import { useUiI18n } from './UiLanguageContext';
 import { focusNewField } from './focusNewField';
@@ -223,9 +220,10 @@ interface CadCanvasProps {
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
   /** Freehand drag stroke for SKETCH (world points, world units per screen pixel). */
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
-  rotationDraft?: string;
-  submitRotationDraft?: () => void;
-  clearRotationDraft?: () => void;
+  draftSink?: React.MutableRefObject<((text: string) => void) | null>;
+  commandCursor?: React.RefObject<Point2D>;
+  submitCommandDraft?: () => void;
+  clearCommandDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   commaMode?: TypedCommaMode | null;
@@ -320,9 +318,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandPoint,
   onPowerTrim,
   onCommandStroke,
-  rotationDraft,
-  submitRotationDraft,
-  clearRotationDraft,
+  draftSink,
+  commandCursor,
+  submitCommandDraft,
+  clearCommandDraft,
   onLeaveReferenceAngle,
   onCommandInput,
   commaMode,
@@ -502,6 +501,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const spacePanRef = useRef<{ dragged: boolean } | null>(null);
   const replayingSpaceRef = useRef(false);
   const [sheetHint, setSheetHint] = useState(false);
+  const sheetBanner = useRef<HTMLDivElement>(null);
   // A taken sheet grip lets go when the selection, the sheet or the command changes.
   useEffect(() => {
     setPaperGrip(null);
@@ -1056,20 +1056,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!rotateDegrees) setAngleOrigin(null);
   }, [rotateDegrees]);
 
-  // A focused command line can receive degrees instead of the DYN editor.
-  // Use the same scalar as Enter for the preview, readout and placement click.
-  const cliAngle = useMemo(() => {
-    if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
-    // Degrees as Enter reads them: 45-1/2 is 44.5 in every unit (vinkel-broek-og-valg-01).
-    const input = withInputUnits(doc.settings.units, () => parseCadInput(rotationDraft), true).result;
-    return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput, doc.settings.units]);
-  const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
-    ? parseAngleExpr(dynAng) : null);
+  const [commandDraft, setCommandDraft] = useState('');
+  useLayoutEffect(() => {
+    if (!draftSink) return;
+    draftSink.current = setCommandDraft;
+    return () => { draftSink.current = null; };
+  }, [draftSink]);
+  const fieldDraft = activeCommand?.basePoint && doc.settings.dynInput && (dynDist || dynAng)
+    ? cursorFieldDraft(activeCommand, doc, liveInference?.point ?? snap?.point ?? cursorWorld ?? activeCommand.basePoint,
+        dynDist, dynAng, commaMode ?? null)
+    : '';
+  const draft = commandDraft || fieldDraft;
+  // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
+  const editor = draft && activeCommand && doc.activeSpace === 'model'
+    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
+  const typedRotation = editor?.rotation ?? null;
+  const cliAngle = commandDraft ? typedRotation : null;
   const typedReference = referenceDirection ? typedRotation : null;
-  // A positive factor typed at the cursor. The preview and a click use it, like Enter.
-  const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
-  const typedFactor = typedFactorRaw !== null && typedFactorRaw > 0 ? typedFactorRaw : null;
+  const typedFactor = editor?.scaleFactor ?? null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1372,7 +1376,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Model Space screen colours (black on the dark canvas, white on the light one) are set by the renderer itself
   // (`screenInkColor`), the same for the batched scene and the hover pass; the drawing keeps its colours.
-  const displayDoc = doc;
+  const sheetView = React.useContext(SheetViewContext);
+  const viewDrag = useRef<Point2D | null>(null);
+  const [panPreview, setPanPreview] = useState<CadDocument | null>(null);
+  useEffect(() => {
+    viewDrag.current = null;
+    setPanPreview(null);
+  }, [doc, sheetView?.inside]);
+  const displayDoc = sheetView?.inside && panPreview ? panPreview : doc;
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
@@ -1421,6 +1432,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Compute preview entities (active command OR active grip / dynamic block grip drag!)
     let previewEntities: typeof doc.entities = [];
+    let typedPoint: Point2D | undefined;
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
     const paperMeasureVp =
@@ -1463,29 +1475,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           viewZoom = (active.index === 0 ? (activeCam ?? doc.camera) : (paneCameras[active.index] ?? active.defaultCamera)).zoom;
         }
       }
-      // Keep the preview on the entered direction, including when the mouse hasn't moved.
-      let previewPoint = effectiveCursor;
-      if (typedRotation !== null && activeCommand.basePoint) {
-        const base = activeCommand.basePoint;
-        const radius = Math.max(1, effectiveCursor ? dist(base, effectiveCursor) : 0);
-        const angle = typedRotation * Math.PI / 180;
-        previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
-      } else if (rectSize && activeCommand.basePoint && (dynDist.trim() || dynAng.trim())) {
-        const typedCorner = resolveTypedRectPreviewCorner(
-          activeCommand,
-          activeCommand.basePoint,
-          effectiveCursor ?? activeCommand.basePoint,
-          dynDist,
-          dynAng,
-          doc.settings.units,
-          commaMode ?? null,
-          doc.ucs,
-        );
-        if (typedCorner) previewPoint = typedCorner;
-      }
-      // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
-      const prev = computeCommandPreviewInSpace(activeCommand, previewPoint ?? null, doc, viewZoom,
-        typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
+      const prev = computeCommandPreviewInSpace(activeCommand, effectiveCursor, doc, viewZoom,
+        editor ? { target: editor } : draft && sheetCommand ? { draft, commaMode, draftCursor: commandCursor?.current } : undefined);
+      typedPoint = prev.typedPoint;
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
@@ -1625,7 +1617,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       rubberBands,
       selectionBox: effectiveSelectionBox,
       // The typed target supersedes the cursor direction until the draft is cleared.
-      snap: typedReference === null ? snap : null,
+      typedPoint,
+      snap: typedPoint ? null : snap,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       gripLabel: (name) => __tr(name, 'dynamicParam'),
       uiLang,
@@ -1653,7 +1646,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           hot: !!paperGrip && paperGrip.grip.entityId === g.entityId && paperGrip.grip.gripId === g.gripId,
         }))
         : undefined,
-      inferredConstraints: liveInference?.inferred,
+      inferredConstraints: typedPoint ? undefined : liveInference?.inferred,
       hoveredConstraintId,
       selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
     });
@@ -1857,6 +1850,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     __tr,
     cursorScreen,
     cursorWorld,
+    draft,
     typedRotation,
     typedFactor,
     rectSize,
@@ -2156,6 +2150,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   processMouseMoveRef.current = (clientX, clientY, rect, resize = false) => {
     const sp: Point2D = { x: clientX - rect.left, y: clientY - rect.top };
     setCursorScreen(sp);
+    // Reveal truncated instructions without making their text intercept drawing clicks.
+    const banner = sheetBanner.current;
+    if (banner && (sp.y < 60 || banner.hasAttribute('data-peek'))) {
+      const box = banner.firstElementChild?.getBoundingClientRect();
+      const bounds = banner.getBoundingClientRect();
+      banner.toggleAttribute('data-peek', !!box && clientX >= box.left && clientX <= box.right &&
+        clientY >= bounds.top && clientY <= bounds.bottom);
+    }
     if (rotateDegrees && !referenceDirection && doc.settings.dynInput) {
       // The live angle follows drafting motion, but leave a clear path to its
       // editor. Hold only the HUD, never the snap point or the rotation preview.
@@ -2456,7 +2458,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     lineEnd && doc.camera.zoom, lineEnd && doc.camera.x, lineEnd && doc.camera.y]);
 
   // Coalesce high-frequency (e.g. 1000 Hz) mousemove bursts to at most 1 hit-test / snap per display frame
+  const dragView = (pt: Point2D) => {
+    if (!viewDrag.current || !sheetView?.inside) return;
+    const { pxPerMm } = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+    const dx = pt.x - viewDrag.current.x, dy = pt.y - viewDrag.current.y;
+    if (Math.hypot(dx, dy) < 3) return;
+    return panView(doc, sheetView.vp, { x: dx / pxPerMm, y: -dy / pxPerMm });
+  };
+
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (viewDrag.current && sheetView?.inside) {
+      const next = dragView(getLocalScreenPt(e));
+      setPanPreview(next ? updateView(doc, doc.activeSpace, next, true) : null);
+      return;
+    }
     const modHeld = e.ctrlKey || e.metaKey;
     if (ctrlHeldRef.current !== modHeld) {
       ctrlHeldRef.current = modHeld;
@@ -2525,6 +2540,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Paper Space interaction: route ZW (Zoom Window) clicks to the active ZOOM command; otherwise pan!
     if (doc.activeSpace !== 'model' && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+      if (sheetView?.inside && (e.button === 0 || e.button === 1)) {
+        const tr = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+        const point = screenToPaperMm(sp, tr);
+        if (viewAt([sheetView.vp], point)) {
+          if (!sheetView.vp.locked) viewDrag.current = sp;
+        } else if (e.detail >= 2 && e.button === 0) sheetView.leave();
+        e.preventDefault();
+        return;
+      }
       if (e.button === 0 && activeCommand?.name === 'ZOOM') {
         onCommandPoint(sp, 1);
         return;
@@ -2700,14 +2724,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand) {
       // A reference draft still needs Enter. A click must not finish the
       // measurement and turn that draft into a target angle instead.
-      if (needsReferenceAngle && rotationDraft && e.button === 0) return;
+      if (needsReferenceAngle && commandDraft && e.button === 0) return;
       if (typedRotation !== null && e.button === 0) {
-        if (cliAngle !== null) submitRotationDraft?.();
+        if (cliAngle !== null) submitCommandDraft?.();
         else commitDynInput();
         return;
       }
-      if (typedFactor !== null && e.button === 0) {
-        commitDynInput();
+      if (cursorKind === 'factor' && typedFactor !== null && e.button === 0) {
+        if (commandDraft) submitCommandDraft?.();
+        else commitDynInput();
         return;
       }
       // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
@@ -2951,6 +2976,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (viewDrag.current) {
+      const next = dragView(getLocalScreenPt(e));
+      viewDrag.current = null;
+      setPanPreview(null);
+      if (next) sheetView?.pan(next);
+      return;
+    }
     if (e.button === 0 && blockGripPress.current) {
       const { grip, screen, pane: startPane } = blockGripPress.current;
       blockGripPress.current = null;
@@ -3008,6 +3040,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       if (drag.moved) {
+        sheetView?.leave();
         setSelectionBox(null);
         onSelectChange(paperBoxSelection(doc, selectedIds, bboxFromRect(drag.startMm, mm), mm.x < drag.startMm.x, e.shiftKey || e.ctrlKey || e.metaKey));
         return;
@@ -3022,6 +3055,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onEditTitleBlock();
           return;
         }
+        if (!hit && !e.shiftKey && !e.ctrlKey && !e.metaKey && !onDesk2dTitleBlock(layout, mm)) {
+          const hitView = sheetView && viewAt(sheetView.views, mm);
+          if (hitView && e.detail >= 2) sheetView?.enter(hitView.id);
+          else sheetView?.pick(hitView?.id ?? null);
+        } else sheetView?.pick(null);
         // As in Model Space: a click adds the object, Shift+click (or Ctrl+click) adds or removes it, empty paper clears.
         onSelectChange(paperClickSelection(selectedIds, hit?.id ?? null, e.shiftKey || e.ctrlKey || e.metaKey));
       }
@@ -3103,6 +3141,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const sp = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
     if (doc.activeSpace !== 'model') {
+      if (sheetView?.inside) {
+        if (!viewDrag.current && !sheetView.vp.locked) {
+          const tr = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+          const k = (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.height : 1) / tr.pxPerMm;
+          const dx = e.shiftKey ? -e.deltaY : -e.deltaX, dy = e.shiftKey ? 0 : e.deltaY;
+          sheetView.pan(panView(doc, sheetView.vp, { x: dx * k * 0.3, y: dy * k * 0.3 }));
+        }
+        return;
+      }
       const factor = computeWheelZoomFactor(e.deltaY, e.deltaX, e.deltaMode, 1.15);
       if (factor === null) return;
       setPaperView((prev) => ({
@@ -3427,27 +3474,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
-    const commaText = cursorCommaText(activeCommand, distVal, angVal);
-    if (commaText !== null) {
-      onCommandInput(commaText, effectiveSuppress ? { suppressConstraints: true } : undefined);
-      clearDynFields();
-      return;
-    }
-    const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
-    const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
-    const rectDelta = rectSize ? rectLocalDelta(base, livePt, rectSizeRotationRad(activeCommand, doc.ucs)) : null;
-    // One rule for every step: what the command asks for decides what the typed number means (cursorEntry.ts).
-    const entry = resolveCursorEntry(activeCommand, distVal, angVal, {
-      liveDist: dist(base, livePt),
-      liveAngleUcs: ((curAWorld - ucsRotDeg) % 360 + 360) % 360,
-      inferConstraints: Boolean(doc.settings.inferConstraints),
-      liveDx: rectDelta?.dx,
-      liveDy: rectDelta?.dy,
-      units: doc.settings.units,
-      commaMode: commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null),
-      ucs: doc.ucs,
-    });
+    const entry = cursorFieldEntry(activeCommand, doc, livePt, distVal, angVal,
+      commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null));
     if (entry.kind === 'none') return;
     const lineLike = activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc');
     const directional = () => liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
@@ -3529,8 +3557,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
-    && Math.abs(cursorScreen.x - size.width / 2) < 300;
+  const nearPrompt = !!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300);
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
@@ -3546,7 +3574,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandInput && (() => {
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
-          const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
+          const hudPoint = editor?.point ?? liveInference?.point ?? snap?.point ?? cursorWorld;
           const measuredHudW = dynHudRef.current?.offsetWidth;
           const hudW = rotateDegrees
             ? angleHud.width
@@ -3721,7 +3749,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               onFocus={() => {
                 if (cliAngle !== null) {
                   setDynAng(String(cliAngle));
-                  clearRotationDraft?.();
+                  clearCommandDraft?.();
                 }
                 setDynFieldFocused('ang');
                 setDynAnchor((prev) => prev ?? hudPos);
@@ -3797,7 +3825,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         lastPointerTypeRef.current = e.pointerType || 'mouse';
       }}
       onMouseDownCapture={() => syncViewport.current?.()}
-      onMouseUpCapture={() => syncViewport.current?.()}
+      onMouseUpCapture={e => {
+        syncViewport.current?.();
+        // A release over the scale card never bubbles back to the canvas.
+        if (viewDrag.current) {
+          e.stopPropagation();
+          handleMouseUp(e);
+        }
+      }}
       onMouseMove={handleMouseMove}
       onMouseDown={(e) => {
         handleMouseDown(e);
@@ -3805,6 +3840,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        sheetBanner.current?.removeAttribute('data-peek');
+        if (viewDrag.current) {
+          viewDrag.current = null;
+          setPanPreview(null);
+        }
         lastPointer.current = null;
         if (blockGripPress.current) {
           blockGripPress.current = null;
@@ -3865,6 +3905,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </svg>
       )}
 
+      {sheetView?.vp && <ViewOverlay {...size} paper={paperView} />}
       {paperGhost && (
         <svg
           className="paper-mview-ghost"
@@ -4096,17 +4137,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && !isPaperViewportMeasureCmd(activeCommand) && (
-          <div className="canvas-command-banner paper-banner" data-testid="sheet-banner">
-            <span className="cmd-prompt">
-              {mviewLayout
-                ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
-                : vplayerPickLayout
-                  ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+          <div ref={sheetBanner} className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
+            <span className="cmd-prompt" tabIndex={0}>
+              {sheetView?.inside
+                ? sheetView.vp.locked ? __tr('Locked viewports keep their scale and position') + ' · Esc'
+                  : __tr('Inside viewport · Drag or scroll to pan · Esc to leave')
+                : mviewLayout
+                  ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
+                  : vplayerPickLayout
+                    ? __tr('Click a viewport to choose it · Scroll to zoom')
+                    : paperLayout?.viewports?.length
+                      ? __tr('Click a viewport for scale · Double-click to pan inside')
+                      : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
-            {sheetHint && !mviewLayout && !vplayerPickLayout && (
-              <span className="sheet-mouse-hint" data-testid="sheet-mouse-hint" role="status">
+            {sheetHint && !sheetView?.inside && !paperLayout?.viewports?.length && !mviewLayout && !vplayerPickLayout && (
+              <span className="sheet-mouse-hint" tabIndex={0} data-testid="sheet-mouse-hint" role="status">
                 {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
               </span>
             )}

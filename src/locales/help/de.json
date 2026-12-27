@@ -191,6 +191,7 @@
         "Zoll"
       ],
       "steps": [
+        "Ein goldener Ring zeigt den eingegebenen Punkt, bevor Sie die Eingabetaste drücken. Liegt er außerhalb der Ansicht, zeigt ein Pfeil am Rand in seine Richtung. Löschen Sie die Eingabe, um wieder der Maus zu folgen.",
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
@@ -288,8 +289,9 @@
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
         "RECTANG (REC) zeigt nach der ersten Ecke die Felder Breite und Höhe am Zeiger an (Tab wechselt das Feld, Eingabe zeichnet, Werte ohne Vorzeichen folgen dem Zeiger, ein Minus legt die Richtung fest); POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
-        "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben. Wenn Sie einen Teil einer mehrteiligen Begrenzung löschen oder nur einen Teil davon mit der Schraffur kopieren, behält die Schraffur ihre Form. Nur diese Begrenzung verliert die Verknüpfung. OOPS stellt die Verknüpfung zusammen mit den gelöschten Teilen wieder her.",
+        "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben. Wenn Sie einen Teil einer mehrteiligen Begrenzung löschen oder nur einen Teil davon mit der Schraffur kopieren, behält die Schraffur ihre Form. Nur diese Begrenzung verliert die Verknüpfung. OOPS stellt die Verknüpfung zusammen mit den gelöschten Teilen wieder her. Suchen Sie in den HATCH-Einstellungen unter Baustoffe nach Namen. Bei Standardskalierung und Winkel null passt sich Mineralwolle an rechteckige Schichten bis 600 mm Dicke mit mindestens doppelter Länge an.",
         "HATCHLEAKS (Einfügen › Füllungen & Regionen › Schraffurlücken) markiert offene Umgrenzungslücken direkt in der Zeichnung mit der jeweiligen Größe in der Zeichnungseinheit und lässt Sie per Zoom durch die Lücken springen; freie Enden wie Mittellinien werden ignoriert, und bei einer Auswahl wird nur diese geprüft. Drücken Sie Esc, bearbeiten Sie die Zeichnung oder starten Sie einen neuen Befehl, um die Markierungen auszublenden.",
+        "Importieren Sie .PAT-Dateien in SECTIONSTYLE.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken.",
         "Schraffurgröße: In den Schraffureinstellungen (HATCH › Einstellungen) steht unter dem Feld die echte Größe des Musters in der Zeichnungseinheit, zum Beispiel „Linienabstand 5 mm“ oder „Quadrate 200 × 200 mm“. Wählen Sie Größe in der Zeichnung, um diese Größe direkt einzugeben, oder Größe auf dem Papier und einen Blattmaßstab wie 1:200, um die gedruckte Größe einzugeben (in mm, in Zoll- und Fußzeichnungen in Zoll). Der Mustermaßstab folgt und wird in der Zeichnung gespeichert. Muster ohne feste Größe (AR-CONC, HEX, ZIGZAG, GRASS) zeigen keine Zahl und verwenden den Maßstab. Öffnen Sie die Einstellungen, nachdem Sie eine Fläche schraffiert haben, und ist der Maßstab noch der Standard der Zeichnung, wird ein runder, gut lesbarer Maßstab für diese Fläche vorgeschlagen; Vorschlag übernehmen setzt ihn für die nächsten Schraffuren."
@@ -546,6 +548,7 @@
         "grundriss"
       ],
       "steps": [
+        "Suchen Sie nach Heizung oder Schweißen. Geben Sie vor dem Platzieren a (Kehlnaht) oder s und die Länge ein. Wählen Sie bei Bedarf beidseitig oder umlaufend.",
         "Registerkarte „Einfügen“ → Symbolbibliothek (TOOLPALETTES) öffnet eine angedockte Palette, die offen bleibt: Wählen Sie eine Kategorie oder suchen Sie und klicken Sie ein Symbol an. Es folgt dem Cursor mit Live-Vorschau und OSNAP — klicken Sie zum Stempeln und klicken Sie weiter für zusätzliche Exemplare. Start → Grundriss → Tür / Fenster öffnet sie direkt bei Türen und Fenster; Wand (MLINE) in derselben Gruppe zeichnet Wände als Doppellinie (W für die Dicke eingeben).",
         "Drücken Sie beim Platzieren R zum Drehen um 90° (Shift+R in Gegenrichtung) und F zum Spiegeln. Klicken Sie ein anderes Symbol in der Palette an, um ohne Unterbrechung zu wechseln. Enter oder Esc beendet das Werkzeug; ein zweites Esc schließt die Palette.",
         "Symbole sind in Originalgröße gezeichnet und werden automatisch in Ihre Zeichnungseinheiten umgerechnet (eine 90-cm-Tür wird in einer mm-Zeichnung zu 900). Jede Kachel zeigt die Abmessung; nutzen Sie „Größe %“ für abweichende Maße. „Zuletzt“ und ★ Favoriten halten Ihre häufigsten Symbole einen Klick entfernt. Ändern Sie die Wandstärke mit Breite (W). Beginnen oder beenden Sie eine Trennwand auf einer Wand, um sie zu verbinden. Klicken Sie auf die Wand, um Tür oder Fenster zu zentrieren und die Öffnung auszuschneiden. Ctrl+Z macht beides rückgängig. Ändern Sie eine der Breiten in der Palette. Eine Tür von 900 mm braucht mit Zarge 980 mm. F spiegelt an Ort und Stelle. Ein neues Symbol startet mit eigenem Maßstab und Winkel.",
@@ -597,6 +600,7 @@
         "maßstab"
       ],
       "steps": [
+        "Wählen Sie im Modell Maße, Text, Führungslinien oder Tabellen. Aktivieren Sie in den Eigenschaften die gleiche Höhe auf dem Papier für alle Maßstäbe und geben Sie die Höhe einmal ein. Älterer Text mit Annotative behält bis dahin seine Größe.",
         "Beschriften → Intelligente Bemaßung (SMARTDIM) zeigt eine Maßvorschau für ein flaches Teil im Modellbereich, ohne Ihren Zoom zu verändern oder unerwünschte Mittellinien hinzuzufügen. Wählen Sie zuerst Umriss und Bohrungen oder starten Sie SMARTDIM und wählen Sie sie nach Aufforderung; Warnungen erscheinen erst für die Auswahl. Der Maßtext folgt dem aktiven Bemaßungsstil und dem Zeichnungsmaßstab. Ab Bezug (Basislinie) misst von der linken und unteren Kante, Kette vom vorherigen Mittelpunkt. Anwenden oder Enter fügt bearbeitbare Maße hinzu; Esc bricht ab und Ctrl+Z macht rückgängig. Wenn alle Maße bereits vorhanden sind oder Sie sich auf einem Layout befinden, bietet die Ergebnisleiste an, Intelligente Bemaßung rückgängig zu machen, ein anderes Teil zu wählen oder zum Modell zu wechseln. Richten Sie gedrehte Teile zuerst aus. Prüfen Sie Bezüge, Langlöcher, Radien, Ausschnitte und Toleranzen separat.",
         "Beschriften → Werkstattzeichnung passt ein vollständiges Bauteil auf ein Zeichenblatt ein. Starten Sie im Modellbereich und wählen Sie optional Außenkontur und alle Bohrungen aus. Prüfen Sie Vorschau und Warnungen, wählen Sie ein lokales Blattprofil oder geben Sie Werkstoff und Toleranz ein und klicken Sie auf „Blatt erstellen“. Nutzen Sie „Plotten“ für PDF oder „Speichern unter“ für DXF. „Rückgängig“ entfernt Blatt und neue Bemaßungen zusammen.",
         "„Auto“ verwendet bei engen Bohrbildern und abgerundeten Enden ohne gerade Bezugskanten automatisch eine Bohrungstabelle. Ein virtueller unterer linker Bezugspunkt ist die Ecke des umschließenden Rechtecks; bestätigen Sie den Bearbeitungsbezug gesondert. P-Zeilen folgen einer geschlossenen gestuften Kontur. Langlöcher zeigen Breite × Gesamtlänge und Winkel zur X-Achse. Eckausklinkungen zeigen horizontale × vertikale Schenkel an der ursprünglichen Ecke. Aktualisieren Sie Tabellen nach Änderungen.",
@@ -714,6 +718,7 @@
         "zip"
       ],
       "steps": [
+        "Mit + neben Modell legen Sie ein Blatt an. Klicken Sie in ein Ansichtsfenster, um den Maßstab zu wählen. Doppelklicken Sie darin oder verwenden Sie MSPACE. Ziehen oder scrollen Sie zum Verschieben bei festem Maßstab. Doppelklicken Sie außerhalb oder nutzen Sie Esc oder PSPACE zum Verlassen. Bearbeiten Sie die Geometrie im Modell. Bestätigen Sie den Beschnitt vor dem PDF-Download.",
         "Wechseln Sie in der unteren Statusleiste von „Modell“ auf eine Layout-Registerkarte (z. B. Layout1 / Layout2), um Ihr Blatt mit Rahmen und Schriftfeld anzuzeigen.",
         "Verwenden Sie LAYOUT und MVIEW, um Papierformat (A4–A0, ANSI/Arch), Ausrichtung, Maßstab (5:1, 1:1, 1:50, 1:100, Einpassen), Monochrom-Plotstil und mehrere maßstäbliche Ansichtsfenster einzurichten.",
         "Drücken Sie Ctrl+P oder führen Sie PLOT aus, um direkt eine scharfe, durchsuchbare Vektor-PDF zu exportieren. Wählen Sie Druckbereich (Ganze Zeichnung, Auswahl oder Fenster auf Zeichnung wählen — Esc bricht nur die Fensterauswahl ab und kehrt mit Ihren Einstellungen zurück) sowie Ränder (Standard 10 mm oder Ganze Seite 0 mm für echte 1:1-Blätter bis zum Rand ohne Desk2D-Außenrahmen). Die Seitenvorschau folgt Ihrer aktiven CTB/STB-Stifttabelle, Monochrom und Graustufen. Helle Farben abdunkeln betrifft nur helle Linien, Texte und Linienschraffuren (Vollflächen und Verläufe behalten ihre Helligkeit, außer Farbe 7), und Monochrom druckt Flächen in Graustufen; eigene CTB-/STB-Regeln haben immer Vorrang. Bei festem Maßstab warnt der Dialog vor Abschneiden und bietet Ein-Klick-Lösungen: Ganze Seite (0 mm Rand), Blatt drehen, größeres Format oder kleinerer Maßstab. Wählen Sie Einpassen oder einen Standardmaßstab (1:1, 1:10, 1:20, 1:50, 1:100) oder geben Sie einen eigenen Maßstab ein. Wenn Sie Plot aus dem Modellbereich öffnen, zeigt die Vorschau immer Ihre Zeichnung — auch bei einem zu kleinen, leeren oder außerhalb liegenden Ansichtsfenster — und bietet „Ansicht an Blatt anpassen“ (ein Ctrl+Z stellt es wieder her). Ist Maßtext bereits lesbar und sind nur die Pfeile klein, vergrößert die Korrektur nur die Pfeile mit Rückgängig direkt im Dialog. Wenn Sie Plotten aus dem Modell öffnen, startet das Fenster immer im Modell mit Druckbereich (Gesamte Zeichnung, Auswahl oder Fenster auf der Zeichenfläche) und Maßstab, auch wenn die Zeichnung Layout-Blätter mit Ansichtsfenstern enthält; die Druckquelle oben wechselt ohne Schließen zwischen Modell und Blättern. Die CTB/STB-Stifttabelle lässt sich direkt umschalten oder mit einem Klick öffnen und wieder schließen, und der 1:1-Kacheldruck warnt bei vielen Blättern mit einem Klick auf einen 1-Blatt-Maßstab. Beim PDF-Download bleiben Ihre Einstellungen erhalten, ohne die Zeichnung zu ändern. Mit „Layoutblatt aktualisieren“ speichern Sie sie in der Zeichnung.",
@@ -754,7 +759,7 @@
         "git"
       ],
       "steps": [
-        "Ausgabe › Pläne & Publizieren › Pläne (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout. Doppelklicken Sie auf eine Planregisterkarte, um den Plan umzubenennen. Ctrl+Z macht die Änderung rückgängig, Ctrl+Y stellt sie wieder her. Ein Titel, den Sie eingegeben haben, bleibt erhalten. Sonst zeigt das Schriftfeld Ihren Plannamen oder bei einem Standardnamen den Zeichnungsnamen. Wählen Sie in FIELD den Plannamen für den aktuellen Bereich.",
+        "Ausgabe › Pläne & Publizieren › Pläne (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout. Doppelklicken Sie auf eine Planregisterkarte, um den Plan umzubenennen. Ctrl+Z macht die Änderung rückgängig, Ctrl+Y stellt sie wieder her. Ein Titel, den Sie eingegeben haben, bleibt erhalten. Sonst zeigt das Schriftfeld Ihren Plannamen oder bei einem Standardnamen den Zeichnungsnamen. Wählen Sie in FIELD den Plannamen für den aktuellen Bereich. Klicken Sie mit der rechten Maustaste auf einen Planreiter, um den Plan zu kopieren oder um eine Stelle zu verschieben. Die Schaltflächen finden Sie auch unter Pläne. Ziehen Sie den Reiter zur Linie oder drücken Sie Ctrl+Shift+←/→. Das Schriftfeld zeigt die Plannummer in der Zeichnung.",
         "MVIEW platziert ein Ansichtsfenster mit der Maus: Klicken Sie zwei Ecken auf dem Blatt an. Die Ecken fangen an Blattrand, Seitenrand, Schriftfeld und anderen Ansichtsfenstern. Geben Sie 50 für 1:50, 5:1 für ein vergrößertes Detail oder FIT für automatischen Maßstab ein; ARRANGE füllt das Blatt mit gleichmäßigen Ansichtsfenstern. Enter oder Esc beendet.",
         "VPLAYER blendet einen Layer nur in einem einzelnen Ansichtsfenster aus oder ein: Geben Sie den Layernamen ein (z. B. MOEBEL). Eine erneute Eingabe blendet ihn wieder ein. Funktioniert auch aus dem Modellbereich — Desk2D wechselt dann automatisch aufs Blatt.",
         "PAGESETUP legt Papierformat, Ausrichtung, Maßstab, Ränder (Standard 10 mm oder Ganze Seite 0 mm), Schriftfeld, Titel, Zeichnungsnummer, Revision und Werkstoff fest. Doppelklicken Sie auf das Schriftfeld von Desk2D auf dem Blatt, um diese Felder mit dem Titel bereit zur Eingabe zu öffnen. PLOTSTYLE definiert die Stifttabelle: Bildschirmfarbe → Papierfarbe und Strichstärke.",
@@ -1129,7 +1134,7 @@
     },
     "academy-mode": {
       "title": "Academy-Modus — das kurze Video zum Befehl, den Sie starten (ACADEMY)",
-      "summary": "Eine Lernhilfe in der Vorschau: Solange sie eingeschaltet ist, zeigt jeder Befehl, den Sie über die Multifunktionsleiste oder die Befehlszeile starten, sein kurzes Anleitungsvideo in einer schmalen Spalte neben der Zeichnung, z. B. das LINE-Video, wenn Sie LINE starten.",
+      "summary": "Academy zeigt neben der Zeichnung kurze Videos zu Befehlen wie LINE. Sie können auch offline ohne Video üben.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1144,7 +1149,7 @@
         "youtube"
       ],
       "steps": [
-        "Schalten Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen ein, setzen Sie darunter das Häkchen bei Academy-Modus und klicken Sie auf Speichern. Sie können ihn auch mit Ansicht → Academy oder durch Eingabe von ACADEMY ein- und ausschalten.",
+        "Schalten Sie Academy unter Ansicht → Academy oder in den Einstellungen ein oder aus. Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie Enter.",
         "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
         "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
         "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",
@@ -1154,7 +1159,33 @@
       ],
       "tips": [
         "Das Panel übernimmt nie die Tastatur: Esc in der Zeichnung bricht zuerst den laufenden Befehl ab, und zuvor ausgewählte Objekte bleiben ausgewählt.",
-        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
+        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo. LASERCLEAN und NESTREMNANT finden Sie unter Ausgabe. Wählen Sie beim Speichern einer Laser-DXF, ob Sie Maße einschließen möchten."
+      ]
+    },
+    "quick-band": {
+      "title": "Schnellleiste — Ihre zuletzt und häufig verwendeten Befehle einen Klick entfernt (QUICKBAR)",
+      "summary": "Eine Reihe von Symbolschaltflächen (Vorschau) direkt unter der Multifunktionsleiste in drei Gruppen: Zuletzt verwendet, Häufig verwendet und Vorschläge als Nächstes. Jede Schaltfläche hat dasselbe Symbol wie in der Multifunktionsleiste; zeigen Sie darauf, um ihren Namen zu sehen.",
+      "keywords": [
+        "schnellleiste",
+        "quickbar",
+        "zuletzt verwendet",
+        "häufig verwendet",
+        "favoriten",
+        "vorschläge",
+        "nächster",
+        "quick bar"
+      ],
+      "steps": [
+        "Aktivieren Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen und klicken Sie auf Speichern: Die Schnellleiste erscheint direkt unter der Multifunktionsleiste. Klicken Sie auf Ansicht → Schnellleiste oder geben Sie QUICKBAR ein, um sie aus- und wieder einzublenden. Ihre Wahl wird gespeichert.",
+        "Zuletzt verwendet zeigt die zuletzt gestarteten Befehle, den neuesten zuerst. Auf einem schmalen Bildschirm zeigt sie weniger Schaltflächen statt kleinerer. Ein Befehl, der schon unter Häufig verwendet oder Vorschläge als Nächstes steht, erscheint hier nicht ein zweites Mal.",
+        "Häufig verwendet beginnt mit den Befehlen, die die meisten verwenden, und wechselt zu Ihren eigenen, sobald Sie einen Befehl fünfmal verwendet haben. Sie wird berechnet, wenn die Leiste erscheint, damit die Schaltflächen beim Arbeiten nie den Platz wechseln.",
+        "Vorschläge als Nächstes, in einem eigenen Rahmen, zeigt vier Befehle, die oft folgen: nach einer Linie zum Beispiel Versetzen, Stutzen, Bemaßen und Abrunden. Wenn Sie nach einem Befehl dreimal dasselbe getan haben, kommt Ihre eigene Gewohnheit zuerst. Bei ausgewählten Objekten zeigt sie dieselben Befehle wie das Kontextmenü. Ein Befehl, der schon unter Häufig verwendet steht, wird dort mit einem gestrichelten Rahmen markiert, statt doppelt zu erscheinen.",
+        "Zeigen Sie auf eine Schaltfläche oder gehen Sie mit Tab und den Pfeiltasten dorthin, um ihren Namen, die Eingabe und den Grund des Vorschlags zu sehen. Klicken Sie darauf, um den Befehl zu starten, wie in der Multifunktionsleiste.",
+        "Die Schaltfläche ⋯ am rechten Ende schaltet Vorschläge als Nächstes aus oder ein und löscht den Verlauf; der Pfeil daneben blendet die Leiste aus. Ausgeblendet belegt sie keinen Platz."
+      ],
+      "tips": [
+        "Die Schaltflächen bleiben stehen, solange der Zeiger über der Leiste ist oder eine Schaltfläche den Fokus hat; sie ändern sich kurz nachdem Sie wegfahren.",
+        "Der Verlauf enthält nur Befehlsnamen und Anzahlen und bleibt auf diesem Computer. Er wird nie gesendet und ist nicht Teil der Nutzungsstatistik. Einstellungen → Verlauf löschen leert ihn sofort."
       ]
     },
     "laser-heal": {
@@ -1258,7 +1289,7 @@
         "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
         "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
         "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
-        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer. Verwenden Sie NEST für die Platten oder speichern Sie eine Laser-DXF. Wählen Sie, ob Maße enthalten sein sollen. Die Zuschnittliste erfordert Preview."
       ]
     },
     "cnc-cam-workflow": {

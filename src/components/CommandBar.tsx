@@ -20,7 +20,7 @@ import {
   type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep, TEXT_HEIGHT_STEP, TEXT_ROTATION_STEP } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, TEXT_HEIGHT_STEP, TEXT_ROTATION_STEP } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -53,7 +53,7 @@ export interface CommandBarSubmitOrigin {
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
-  onRotationDraft?: (text: string) => void;
+  onDraft?: (text: string) => void;
   logs: string[];
   logIds: number[];
   logReset: number;
@@ -204,7 +204,7 @@ function rowWraps(row: HTMLElement): boolean {
 
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
-  onRotationDraft,
+  onDraft,
   logs: rawLogs,
   logIds,
   logReset,
@@ -260,10 +260,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     };
   }, [!!peekLines]);
   const [text, setText] = useState('');
-  const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
-    !activeCommand.pointModifier && (isPickingRotationReference(activeCommand) || isRotateAngleStep(activeCommand))
-    ? text.trim() : '';
-  React.useLayoutEffect(() => onRotationDraft?.(rotationDraft), [onRotationDraft, rotationDraft]);
+  const draft = activeCommand ? text.trim() : '';
+  React.useLayoutEffect(() => onDraft?.(draft), [onDraft, draft]);
   const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);

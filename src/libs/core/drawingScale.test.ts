@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import canvasSource from '../../components/CadCanvas.tsx?raw';
 import dialogsSource from '../../components/Dialogs.tsx?raw';
+import viewportSource from '../../components/SheetViewport.tsx?raw';
 import sheetsSource from '../../components/SheetsDialog.tsx?raw';
 import statusBarSource from '../../components/StatusBar.tsx?raw';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
@@ -48,7 +49,7 @@ describe('one shared scale list with the ISO 5455 enlargements', () => {
     expect(VIEWPORT_SCALE_PRESETS).toEqual([0, ...DRAWING_SCALES]);
     expect(denominators).toEqual(DRAWING_SCALES);
     // The dialogs build their options from the shared list and label them with the shared formatter.
-    for (const [name, src] of [['CadCanvas', canvasSource], ['SheetsDialog', sheetsSource], ['Dialogs', dialogsSource]] as const) {
+    for (const [name, src] of [['CadCanvas', canvasSource], ['SheetViewport', viewportSource], ['SheetsDialog', sheetsSource], ['Dialogs', dialogsSource]] as const) {
       expect(src, name).toMatch(/formatDrawingScale/);
       expect(src, `${name} writes no "1:" label of its own`).not.toMatch(/`1:\$\{|>1:\{/);
     }
@@ -99,8 +100,12 @@ describe('5:1 is shown as 5:1', () => {
   it('as the viewport name and in the title block on the canvas', () => {
     const doc = partDrawing();
     const layout = sheetWith(0.2);
-    const shown = recordCanvas(1200, 900, layout, (ctx) => renderPaperSpaceLayout(ctx, 1200, 900, doc, layout));
-    expect(shown.texts).toContain('VP 5:1');
+    const view = { panX: 0, panY: 0, zoom: 1 };
+    const shown = recordCanvas(1200, 900, layout, (ctx) => renderPaperSpaceLayout(ctx, 1200, 900, doc, layout, view));
+    expect(shown.texts).toContain('Viewport 1 · 5:1');
+    const printed = recordCanvas(1200, 900, layout, (ctx) => renderPaperSpaceLayout(ctx, 1200, 900, doc, layout));
+    expect(printed.texts).not.toContain('Viewport 1 · 5:1');
+    expect(printed.texts).toContain('5:1');
     expect(shown.texts).toContain('5:1');
     expect(shown.texts.join(' ')).not.toMatch(/1:0\.2/);
   });

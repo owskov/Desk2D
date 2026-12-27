@@ -64,6 +64,15 @@ function resolveFieldValue(
         return String(doc.layers.length);
       case 'UNITS':
         return doc.settings.units;
+      case 'SHEETNUMBER':
+      case 'SHEETCOUNT': {
+        if (context?.preserveSpaceFields) return null;
+        if (key === 'SHEETCOUNT') return String(doc.layouts.length);
+        const space = context?.space ?? (entity && findEntitySpace(doc, entity)) ?? doc.activeSpace;
+        const id = typeof space === 'object' ? space.id : space;
+        const index = doc.layouts.findIndex(l => l.id === id);
+        return index < 0 ? '' : String(index + 1);
+      }
       case 'LAYOUT':
         if (context?.preserveSpaceFields) return null;
         return resolveLayoutName(doc, entity, context);
@@ -107,22 +116,24 @@ function extractAcPropName(rawBody: string): string {
   return dotIdx >= 0 ? withoutFmt.slice(dotIdx + 1).trim() : withoutFmt;
 }
 
+const isSpaceField = (name: string) => ['LAYOUT', 'SHEETNUMBER', 'SHEETCOUNT'].includes(name.toUpperCase());
+
 /**
- * True when `template` contains a field whose value depends on the space/layout where it stands (currently `Layout`).
+ * True when `template` contains a field whose value depends on the space/layout where it stands.
  */
 export function hasSpaceDependentField(template: string | undefined): boolean {
   if (!template || (!template.includes('%<') && !template.includes('{{'))) return false;
   AC_FIELD_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = AC_FIELD_RE.exec(template)) !== null) {
-    if (m[1].toLowerCase() === 'acvar' && extractAcPropName(m[2]).toUpperCase() === 'LAYOUT') {
+    if (m[1].toLowerCase() === 'acvar' && isSpaceField(extractAcPropName(m[2]))) {
       AC_FIELD_RE.lastIndex = 0;
       return true;
     }
   }
   MUSTACHE_FIELD_RE.lastIndex = 0;
   while ((m = MUSTACHE_FIELD_RE.exec(template)) !== null) {
-    if (m[1].toUpperCase() === 'LAYOUT') {
+    if (isSpaceField(m[1])) {
       MUSTACHE_FIELD_RE.lastIndex = 0;
       return true;
     }

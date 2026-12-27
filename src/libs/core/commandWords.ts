@@ -42,7 +42,7 @@ export const UNAVAILABLE_TEXT = {
   dimEdit: 'To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.',
   dimOblique: 'Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.',
   dimTextEdit: 'To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.',
-  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).',
+  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (viewport) or PSPACE (layout).',
   dwgProps: 'With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.',
   noReplacement: 'There is no command that does the same.',
   isocircleWord: 'Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.',

@@ -1,12 +1,16 @@
+import { SheetViewContext, ViewScale } from './SheetViewport';
+import { editedView } from '@core/paperHeight';
 import { usePanelState } from './panelUndo';
+import { SheetActions } from './SheetActions';
+import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
   trBi,
   trFmt,
   tUi,
-  type CadDocument,
   createId,
+  type CadDocument,
   type LayoutConfig,
   PAPER_SIZES_MM,
   type PaperSizeName,
@@ -23,14 +27,14 @@ import {
 } from '@core/index';
 import {
   arrangeViewports,
-  autoLayoutNameForPaper,
+  resizedSheetName,
   computeViewportModelTransform,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
-  nextSheetName,
+  newPaperSheet,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
@@ -224,14 +228,24 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [newName, setNewName] = useState('');
   const [newSize, setNewSize] = usePanelState<PaperSizeName>(defaultSize);
   const [newOrientation, setNewOrientation] = usePanelState<'landscape' | 'portrait'>('landscape');
-  const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
+  // Undoing a copy removes the selected id. Show the restored source, and keep the id for Redo.
+  const activeLayout = doc.layouts.find(l => l.id === selId)
+    ?? doc.layouts.find(l => l.id === doc.activeSpace)
+    ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // A sheet name is used once: a rename or new sheet with a name another sheet (or the Model tab) has is refused.
   const [nameTakenFor, setNameTakenFor] = useState<'rename' | 'add' | null>(null);
   const reservedNames = [tUi('status.model', uiLang)];
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const sheetView = React.useContext(SheetViewContext);
   const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
+
+  const [chosen, setChosen] = useState(layerPanelId ?? sheetView?.vp?.id);
+  const selectedView = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (section === 'sheets') selectedView.current?.scrollIntoView({ block: 'nearest' });
+  }, [section, selId]);
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
@@ -275,7 +289,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const updateViewport = (vpId: string, updater: (vp: PaperViewport) => PaperViewport) => {
     if (!activeLayout) return;
-    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)) }));
+    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: editedView((l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)), vpId) }));
   };
 
   const commitLayoutRename = () => {
@@ -295,7 +309,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     setNameTakenFor(null);
     const layoutId = activeLayout.id;
     onCommitDoc(
-      (d) => refreshDocumentFields({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, name: trimmed } : l)) }),
+      (d) => refreshDocumentFields({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, name: trimmed, autoName: false } : l)) }),
       true,
     );
     onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
@@ -311,11 +325,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onCommitDoc(
       (d) => {
         const nextLayouts = d.layouts.filter((l) => l.id !== activeLayout.id);
-        return {
+        return refreshDocumentFields({
           ...d,
           layouts: nextLayouts,
           activeSpace: d.activeSpace === activeLayout.id ? (nextLayouts[0]?.id ?? 'model') : d.activeSpace,
-        };
+        });
       },
       true,
     );
@@ -331,21 +345,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       return;
     }
     setNameTakenFor(null);
-    const name = typed || nextSheetName(doc.layouts, t('Sheet', 'Ark'), newSize, reservedNames);
-    const nl: LayoutConfig = {
-      id: createId('layout'),
-      name,
-      paperSize: newSize,
-      orientation: newOrientation,
-      scale: 0,
-      monochrome: false,
-      showTitleBlock: true,
-      title: '',
-      author: '',
-      drawingNumber: '',
-      revision: '',
-    };
-    onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
+    const nl = newPaperSheet(doc, uiLang, { name: typed, paperSize: newSize, orientation: newOrientation });
+    onCommitDoc(d => addPaperSheet(d, nl), true);
     setSelId(nl.id);
     setNewName('');
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
@@ -354,11 +355,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   // An auto-named sheet ("Layout 1 (A3)") follows its paper, as in Plot, so the tab never names the wrong paper.
-  // A typed name stays, and so does the name when the new one is already used by another sheet.
   const changePaperSize = (paperSize: PaperSizeName) => {
     if (!activeLayout) return;
-    const name = autoLayoutNameForPaper(activeLayout.name, paperSize);
-    const keep = name === activeLayout.name || sheetNameTaken(doc.layouts, name, activeLayout.id, reservedNames);
+    const name = resizedSheetName(activeLayout, paperSize, doc.layouts);
+    const keep = name === activeLayout.name;
     const layoutId = activeLayout.id;
     onCommitDoc(
       (d) => {
@@ -530,13 +530,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         </h3>
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
+      <div className="mini-row" role="tablist" style={{ flex: 'none', margin: '10px 14px 0', flexWrap: 'wrap' }}>
+        {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
+        {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
+        {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
+      </div>
       <div className="modal-body">
-        <div className="mini-row" role="tablist" style={{ marginBottom: 10 }}>
-          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
-          {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
-          {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
-        </div>
-
         {section !== 'publish' && (
           <div className="sheets-overview-grid" data-testid="sheets-overview-grid" aria-label={t('Sheets', 'Ark')}>
             {doc.layouts.map((l) => {
@@ -679,7 +678,21 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     </span>
                     {nameTakenFor === 'rename' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint">{tr('Name already used.')}</span>}
                   </div>
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    <SheetActions
+                      lang={uiLang}
+                      index={doc.layouts.indexOf(activeLayout)}
+                      count={doc.layouts.length}
+                      onCopy={() => {
+                        const id = createId('layout');
+                        onCommitDoc(d => copySheet(d, activeLayout.id, id), true);
+                        setSelId(id);
+                      }}
+                      onMove={to => {
+                        setConfirmDeleteId(null);
+                        onCommitDoc(d => moveSheet(d, activeLayout.id, to), true);
+                      }}
+                    />
                     {doc.layouts.length > 1 && (
                       <button
                         type="button"
@@ -718,25 +731,20 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   </p>
                 ) : (
                   (activeLayout.viewports ?? []).map((vp, idx) => {
-                    const scaleOptions = drawingScaleOptions(vp.scale);
                     const detailsOpen = Boolean(openDetails[vp.id]);
+                    const choose = () => {
+                      setChosen(vp.id);
+                      if (sheetView?.layout.id === activeLayout.id) sheetView.pick(vp.id);
+                    };
                     return (
-                      <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
+                      <div key={vp.id} ref={chosen === vp.id ? selectedView : null}
+                        data-view-selected={chosen === vp.id || undefined} onFocus={choose} onClick={choose}
+                        style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong>{t('Viewport', 'Visningsvindue')} {idx + 1}</strong>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
-                            <select
-                              aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
-                              value={vp.scale}
-                              disabled={vp.locked}
-                              onChange={(e) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, scale: Number(e.target.value) }))}
-                              title={vp.locked
-                                ? t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')
-                                : t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
-                            >
-                              {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
-                            </select>
+                            <ViewScale doc={doc} vp={vp} index={idx} change={next => updateViewport(vp.id, () => next)} />
                           </label>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')}>
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />

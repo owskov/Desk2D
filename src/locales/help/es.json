@@ -189,6 +189,7 @@
         "pulgada"
       ],
       "steps": [
+        "Antes de pulsar Intro, un anillo dorado marca el punto introducido. Si queda fuera de la vista, una flecha en el borde indica la dirección. Borre la entrada para volver a seguir el ratón.",
         "Coordenadas absolutas: escribe X,Y (por ejemplo, 100,50) para situar un punto respecto al origen (0,0).",
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
@@ -277,8 +278,9 @@
         "CIRCLE (C) admite Centro-Radio, Diámetro, 2P, 3P y TTR; ARC (A) dibuja arcos circulares de 3 puntos o basados en centro.",
         "RECTANG (REC) muestra los campos Ancho y Altura junto al cursor tras la primera esquina (Tab cambia de campo, Enter dibuja, los valores sin signo siguen al cursor y el signo menos fija la dirección); POLYGON (POL), ELLIPSE (EL) y SPLINE crean perfiles cerrados y curvas NURBS suaves.",
         "SPLINECV dibuja splines colocando vértices de control.",
-        "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos. Si borra parte de un contorno compuesto o copia solo una parte junto con el sombreado, el sombreado conserva su forma. Solo se desvincula ese contorno. OOPS restaura el vínculo junto con las partes borradas.",
+        "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos. Si borra parte de un contorno compuesto o copia solo una parte junto con el sombreado, el sombreado conserva su forma. Solo se desvincula ese contorno. OOPS restaura el vínculo junto con las partes borradas. Busque por nombre en Materiales de construcción en los ajustes de HATCH. Con escala predeterminada y ángulo cero, la lana mineral se adapta a capas rectangulares de hasta 600 mm de espesor y de longitud al menos doble.",
         "HATCHLEAKS (Insertar › Rellenos y regiones › Huecos sombr.) marca los huecos abiertos del contorno directamente en el dibujo con el tamaño de cada hueco en la unidad del dibujo y le permite recorrerlos con zoom; los extremos libres como líneas de centro se omiten, y si hay objetos seleccionados solo se revisa la selección. Pulse Esc, edite el dibujo o inicie otro comando para borrar las marcas.",
+        "Importe archivos .PAT en SECTIONSTYLE.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
         "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión.",
         "Tamaño del sombreado: en la configuración del sombreado (HATCH › Ajustes) aparece bajo el campo el tamaño real del patrón en la unidad del dibujo, por ejemplo «Separación entre líneas 5 mm» o «Cuadrados de 200 × 200 mm». Elija Tamaño en el dibujo para escribir ese tamaño directamente, o Tamaño en el papel y una escala de hoja como 1:200 para escribir el tamaño impreso (en mm, o en pulgadas en dibujos en pulgadas y pies). La escala del patrón se ajusta sola y es la que guarda el dibujo. Los patrones sin un tamaño único (AR-CONC, HEX, ZIGZAG, GRASS) no muestran ningún número y usan la escala. Si abre Ajustes después de sombrear un área y la escala sigue siendo la predeterminada del dibujo, se sugiere una escala redonda que se lee bien en esa área; Usar la sugerencia la aplica a los próximos sombreados."
@@ -509,6 +511,7 @@
         "planta"
       ],
       "steps": [
+        "Busque calefacción o soldadura. Antes de colocar la soldadura, indique a (ángulo) o s y la longitud. Puede elegir ambos lados o todo el contorno.",
         "Pestaña Insertar -> Biblioteca de símbolos (TOOLPALETTES) abre una paleta acoplada que permanece abierta: elige una categoría o busca, y haz clic en un símbolo. Seguirá al cursor con vista previa en vivo y OSNAP; haz clic para estampar y sigue haciendo clic para colocar más. Inicio -> Planta -> Puerta / ventana la abre directamente en Puertas y ventanas; Muro (MLINE) en el mismo grupo dibuja muros como línea doble (escribe W para el grosor).",
         "Durante la colocación, pulsa R para girar 90° (Shift+R en sentido contrario) y F para voltear. Haz clic en otro símbolo de la paleta para cambiar sin detenerte. Enter o Esc finaliza; un segundo Esc cierra la paleta.",
         "Los símbolos están dibujados a tamaño real y se convierten automáticamente a las unidades de tu dibujo (una puerta de 90 cm pasa a 900 en un dibujo en mm). Cada ficha muestra el tamaño; usa Tamaño % para otros tamaños. Recientes y ★ Favoritos mantienen tus símbolos habituales a un clic. Cambie el grosor con Ancho (W). Inicie o termine un tabique en un muro para unirlos. Haga clic en el muro para centrar la puerta o ventana y abrir el hueco. Ctrl+Z deshace ambas acciones. Edite uno de los anchos en la paleta. Una puerta de 900 mm necesita un hueco de 980 mm con el marco. F invierte el símbolo sin desplazarlo. Cada nuevo símbolo usa su propia escala y ángulo.",
@@ -558,6 +561,7 @@
         "escala"
       ],
       "steps": [
+        "Seleccione cotas, texto, directrices o tablas en Modelo. Active Misma altura en el papel a todas las escalas en Propiedades e introduzca la altura una vez. El texto anterior con Annotative conserva su tamaño hasta que usted active esta opción.",
         "Anotar → Cota inteligente (SMARTDIM) previsualiza las cotas de una pieza plana en Modelo sin cambiar su zoom ni añadir líneas de centro no deseadas. Seleccione primero el contorno y los agujeros, o inicie SMARTDIM y elíjalos cuando se le indique; las advertencias solo aparecen para lo seleccionado. El texto de cota sigue el estilo de cota activo y la escala del dibujo. Desde origen (Línea base) mide desde los bordes izquierdo e inferior, Cadena desde el centro anterior. Aplicar o Enter añade cotas editables; Esc cancela y Ctrl+Z deshace. Si todas las cotas ya existen o está en una presentación, la barra de resultados permite deshacer Cota inteligente, elegir otra pieza o cambiar a Modelo. Alinee primero las piezas giradas. Revise aparte referencias, ranuras, radios, recortes y tolerancias.",
         "Anotar → Dibujo de trabajo encaja una pieza completa en una hoja. Empieza en Espacio modelo, seleccionando opcionalmente el contorno y todos los taladros. Revisa la vista previa y las advertencias, elige un perfil de hoja local o introduce el material y la tolerancia, y pulsa Crear plano. Usa Trazar para PDF o Guardar como para DXF. Deshacer elimina juntos el plano y las nuevas cotas.",
         "Automático emplea una tabla de taladros cuando hay posiciones muy juntas o extremos curvos sin aristas rectas de referencia. Una esquina inferior izquierda virtual corresponde al cuadro delimitador; confirma por separado el origen de mecanizado. Las filas P siguen un contorno cerrado escalonado. Las ranuras indican ancho × longitud total y ángulo respecto a X. Los recortes de esquina muestran catetos horizontal × vertical en la esquina original. Actualiza las tablas tras editar.",
@@ -675,6 +679,7 @@
         "zip"
       ],
       "steps": [
+        "Use + junto a Modelo para añadir una hoja. Haga clic en una ventana para elegir la escala. Haga doble clic dentro o use MSPACE y arrastre o desplace la rueda para encuadrar sin cambiar la escala. Para salir, haga doble clic fuera, pulse Esc o use PSPACE. Edite la geometría en Modelo. Confirme el recorte antes de descargar el PDF.",
         "Cambia de Modelo a una pestaña de Presentación (por ejemplo, Layout1 / Layout2) en la Barra de estado inferior para previsualizar tu hoja con márgenes y cajetín.",
         "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (5:1, 1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
         "Pulse Ctrl+P o ejecute PLOT para exportar un PDF vectorial nítido y buscable. Elija Área de trazado (Todo el dibujo, Selección o Elegir ventana en el dibujo; Esc cancela solo la ventana y vuelve conservando sus opciones) y Márgenes (Estándar 10 mm o Página completa 0 mm para planos 1:1 hasta el borde sin el marco exterior de Desk2D). La vista previa sigue su tabla de plumillas CTB/STB activa, Monocromo y Escala de grises. Oscurecer colores claros solo afecta a líneas, textos y sombreados de líneas (los rellenos sólidos y degradados conservan su claridad, salvo el Color 7), y Monocromo imprime los rellenos en escala de grises; sus reglas CTB y STB siempre prevalecen. Con escala fija, el diálogo avisa si el dibujo se corta y ofrece soluciones en un clic: Página completa (margen 0 mm), girar la hoja, formato mayor o escala menor. Elija Ajustar o una escala estándar (1:1, 1:10, 1:20, 1:50, 1:100), o escriba una escala personalizada. Al abrir Plot desde el espacio Modelo, la vista previa muestra siempre su dibujo aunque una hoja importada tenga una ventana diminuta, vacía o fuera del papel, y ofrece Ajustar vista a la hoja (un Ctrl+Z la restaura). Si el texto de cota ya es legible y solo las flechas son pequeñas, la corrección agranda solo las flechas con Deshacer en el propio cuadro. Al abrir Trazar desde Modelo, la ventana siempre comienza en Modelo con Área de impresión (Todo el dibujo, Selección o Elegir ventana en el lienzo) y escala, incluso cuando el dibujo tiene hojas con ventanas gráficas; el selector superior cambia entre Modelo y hojas sin cerrar la ventana. Puede cambiar o abrir la tabla de plumillas CTB/STB en un clic y volver sin perder sus opciones, y la impresión en mosaico 1:1 avisa cuando se necesitan muchas hojas con un botón de un clic para ajustar a una sola hoja. Al descargar un PDF se recuerdan sus opciones sin modificar el dibujo. Use «Actualizar hoja de presentación» para guardarlas en el dibujo.",
@@ -714,7 +719,7 @@
         "git"
       ],
       "steps": [
-        "Salida › Planos y publicación › Planos (LAYOUT) enumera tus planos. Desk2D inicia cada dibujo con dos planos automáticos; cambia el nombre de uno o añade una ventana gráfica para hacerlo tuyo. Haga doble clic en la pestaña del plano para cambiarle el nombre. Ctrl+Z deshace el cambio y Ctrl+Y lo rehace. Se conserva el título que usted haya escrito. En caso contrario, el cajetín muestra el nombre que usted dio al plano o, si este conserva el nombre predeterminado, el nombre del dibujo. En FIELD, elija Nombre del plano para el espacio actual.",
+        "Salida › Planos y publicación › Planos (LAYOUT) enumera tus planos. Desk2D inicia cada dibujo con dos planos automáticos; cambia el nombre de uno o añade una ventana gráfica para hacerlo tuyo. Haga doble clic en la pestaña del plano para cambiarle el nombre. Ctrl+Z deshace el cambio y Ctrl+Y lo rehace. Se conserva el título que usted haya escrito. En caso contrario, el cajetín muestra el nombre que usted dio al plano o, si este conserva el nombre predeterminado, el nombre del dibujo. En FIELD, elija Nombre del plano para el espacio actual. Haga clic con el botón derecho en la pestaña para copiar el plano o desplazarlo una posición. También puede usar los botones de Planos. Arrastre la pestaña hasta la línea o pulse Ctrl+Shift+←/→. El cajetín muestra el número de plano en el dibujo.",
         "MVIEW coloca una ventana gráfica con el ratón: haz clic en dos esquinas sobre la hoja. Las esquinas se ajustan al borde de la hoja, margen, cajetín y otras ventanas gráficas. Escriba 50 para 1:50, 5:1 para un detalle ampliado o FIT para escala automática; ARRANGE rellena la hoja con ventanas gráficas uniformes. Enter o Esc finaliza.",
         "VPLAYER oculta o muestra una capa solo en una ventana gráfica: escribe el nombre de la capa (p. ej. FURNITURE) y vuelve a escribirlo para mostrarla. También funciona desde Espacio modelo: Desk2D cambia a la hoja automáticamente.",
         "PAGESETUP define el tamaño de papel, la orientación, la escala, los márgenes (Estándar 10 mm o Página completa 0 mm), el cajetín, el título, el número de plano, la revisión y el material. Haga doble clic en el cajetín de Desk2D en la hoja para abrir estos campos con el título listo para escribir. PLOTSTYLE define la tabla de plumillas: color en pantalla → color y grosor en papel.",
@@ -1080,7 +1085,7 @@
     },
     "academy-mode": {
       "title": "Modo Academy: el vídeo corto del comando que inicia (ACADEMY)",
-      "summary": "Una ayuda de aprendizaje preliminar: mientras está activada, cada comando que inicia desde la cinta o la línea de comandos muestra su vídeo corto en una columna estrecha junto al dibujo, por ejemplo el vídeo de LINE al iniciar LINE.",
+      "summary": "Academy muestra vídeos breves de comandos como LINE junto al dibujo. Puede practicar sin conexión y sin reproducir un vídeo.",
       "keywords": [
         "academy",
         "modo academy",
@@ -1095,7 +1100,7 @@
         "youtube"
       ],
       "steps": [
-        "Active Ajustes → Mostrar funciones preliminares / experimentales, marque Modo Academy debajo y pulse Guardar. También puede pulsar Vista → Academy, o escribir ACADEMY, para activarlo y desactivarlo.",
+        "Active o desactive Academy en Vista → Academy o en Ajustes. Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Enter para terminar.",
         "Inicie un comando como siempre, con un botón de la cinta o escribiéndolo (por ejemplo L para LINE). El comando funciona con normalidad; una columna estrecha junto al dibujo (nunca encima) muestra la portada y el título de su vídeo corto.",
         "Pulse la portada para ver el vídeo. Se abre en YouTube en una ventana del navegador aparte; si su navegador no lo permite, se abre en una pestaña nueva como antes. No se carga nada de YouTube antes de que pulse.",
         "Elija en la parte inferior de la columna cómo se muestra. Abrir por sí solo (predeterminado): espera como una franja estrecha en el borde, se abre sola cuando inicia un comando con vídeo y se vuelve a plegar con un comando sin vídeo. Nunca se abre bajo el puntero del ratón ni mientras mantiene pulsado un botón del ratón; espera a que lo aparte. Siempre: permanece abierta. Manual: sigue siendo una franja hasta que la pulse.",
@@ -1105,7 +1110,33 @@
       ],
       "tips": [
         "El panel nunca toma el teclado: Esc en el dibujo cancela primero el comando en curso, y los objetos que seleccionó antes siguen seleccionados.",
-        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando."
+        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando. LASERCLEAN y NESTREMNANT están en Salida. Al guardar el DXF para láser, elija si desea incluir las cotas."
+      ]
+    },
+    "quick-band": {
+      "title": "Barra rápida: sus comandos recientes y más usados a un clic (QUICKBAR)",
+      "summary": "Una fila de botones de icono en vista previa justo debajo de la cinta, en tres grupos: Usados recientemente, Más usados y Sugeridos a continuación. Cada botón tiene el mismo icono que en la cinta; señálelo para ver su nombre.",
+      "keywords": [
+        "barra rápida",
+        "quickbar",
+        "recientes",
+        "más usados",
+        "favoritos",
+        "sugerencias",
+        "siguiente",
+        "quick bar"
+      ],
+      "steps": [
+        "Active Ajustes → Mostrar funciones preliminares / experimentales y haga clic en Guardar: la barra rápida aparece justo debajo de la cinta. Haga clic en Vista → Barra rápida, o escriba QUICKBAR, para ocultarla y volver a mostrarla. Su elección se recuerda.",
+        "Usados recientemente muestra los comandos que inició por última vez, el más nuevo primero. En una pantalla estrecha muestra menos botones en lugar de botones más pequeños. Un comando que ya está en Más usados o Sugeridos a continuación no se muestra aquí una segunda vez.",
+        "Más usados empieza con los comandos que más gente usa y cambia a los suyos cuando ha usado un comando cinco veces. Se calcula cuando aparece la barra, así los botones nunca cambian de sitio mientras trabaja.",
+        "Sugeridos a continuación, en su propio marco, muestra cuatro comandos que suelen venir después: tras una línea, por ejemplo Desfase, Recortar, Cota y Empalme. Cuando ha hecho lo mismo tres veces después de un comando, su propio hábito va primero. Con objetos seleccionados muestra los mismos comandos que el menú contextual. Un comando que ya está en Más usados se marca allí con un marco discontinuo en lugar de mostrarse dos veces.",
+        "Señale un botón, o llegue a él con Tab y las flechas, para ver su nombre, cómo escribirlo y por qué se sugiere. Haga clic para iniciar el comando, como en la cinta.",
+        "El botón ⋯ del extremo derecho desactiva o activa Sugeridos a continuación y borra el historial; la flecha de al lado oculta la barra. Oculta no ocupa espacio."
+      ],
+      "tips": [
+        "Los botones se quedan quietos mientras el puntero está sobre la barra o un botón tiene el foco; cambian poco después de que se aleje.",
+        "El historial solo contiene nombres de comandos y recuentos y se queda en este equipo. Nunca se envía y no forma parte de las estadísticas de uso. Ajustes → Borrar historial lo vacía al instante."
       ]
     },
     "laser-heal": {
@@ -1207,7 +1238,7 @@
         "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
         "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
         "Para una fresadora CNC, añada alivios de esquina con Alivios Dogbone (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
-        "Las placas son polilíneas cerradas en la capa actual."
+        "Las placas son polilíneas cerradas en la capa actual. Use NEST para las placas o guarde un DXF para láser. Elija si desea incluir las cotas. La lista de corte requiere Preview."
       ]
     },
     "cnc-cam-workflow": {

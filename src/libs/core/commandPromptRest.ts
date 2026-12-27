@@ -418,6 +418,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.superhatch.clickInsideArea2", "({t0}): Click inside an area to fill — the preview shows the result. Enter when done:"],
   ["prompt.superhatch.clickObjectsThat", "Click the objects that make up ONE item (e.g. a plant or a tile), Enter to use them:"],
   // CANNOSCALE
+  ["prompt.cannoscale.paperHeight", "Fixed paper height: {v0}. Text following {t0}: {v1}. Choose a scale or set paper height for text and dimensions."],
   ["prompt.cannoscale.currentAnnotativeObject", "Current {t0}. {v0} annotative object follows this scale. Pick a scale or make text annotative:"],
   ["prompt.cannoscale.currentAnnotativeObjects", "Current {t0}. {v0} annotative objects follow this scale. Pick a scale or make text annotative:"],
   // AUDIT

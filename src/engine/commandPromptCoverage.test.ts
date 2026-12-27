@@ -219,6 +219,17 @@ describe('every command prompt in the source has a translation in every UI langu
     expect(sites.some((s) => s.text === 'ID Specify point to inspect:')).toBe(true);
   });
 
+  it.each(['5:1', '1:50', '2.5:1'])('keeps the complete scale %s in the fixed paper height prompt', (scale) => {
+    const prompt = `CANNOSCALE: Fixed paper height: 7. Text following ${scale}: 3. Choose a scale or set paper height for text and dimensions.`;
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const shown = commandPrompt({ name: 'CANNOSCALE', prompt, options: [] }, lang);
+      if (lang !== 'en') expect(shown, lang).not.toContain('Fixed paper height');
+      expect(shown, lang).toContain(scale);
+      expect(shown, lang).toContain('7');
+      expect(shown, lang).toContain('3');
+    }
+  });
+
   it('shows no prompt in English in another language', async () => {
     const report = sites.map((s) => ({ ...s, english: englishIn(s) }));
     // PROMPT_COVERAGE_REPORT=<file> writes every site with its languages, as evidence for a review.

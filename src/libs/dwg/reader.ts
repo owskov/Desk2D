@@ -1,3 +1,4 @@
+import { PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
@@ -39,7 +40,7 @@ import {
   type ExactLoopArea,
   DEG2RAD,
   dist,
-  HatchPatternName,
+  HatchPatternName, HATCH_PATTERNS,
   midpoint,
   normalizeAngle,
   Point2D,
@@ -374,21 +375,7 @@ function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
   }
 }
 
-const KNOWN_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const KNOWN_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 
 /**
  * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
@@ -2915,7 +2902,14 @@ function convertDwgDatabase(
     const tracked = convertTracked(ce);
     const h = String((ce as { handle?: unknown })?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
     if (h) for (const e of tracked) sourceHandle.set(e, h);
-    if (tracked.length === 1) noteDwgModelXdata(tracked[0], (ce as { xdata?: unknown })?.xdata);
+    if (tracked.length === 1) {
+      const data = (ce as { xdata?: unknown })?.xdata;
+      noteDwgModelXdata(tracked[0], data);
+      if (Array.isArray(data)) {
+        const height = data.find(app => normalizeXdataAppName(app?.appName) === PAPER_HEIGHT_APP);
+        if (height?.value?.[0]?.code === 1000) readPaperHeight(tracked[0], height.value[0].value);
+      }
+    }
     return tracked;
   };
   const convertTracked = (ce: DwgEntity): CadEntity[] => {

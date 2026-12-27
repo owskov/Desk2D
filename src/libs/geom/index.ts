@@ -4,6 +4,7 @@ export * from './bbox';
 export * from './curves';
 export * from './intersections';
 export * from './operations';
+export * from './materialHatch';
 export * from './advanced';
 export * from './boolean2d';
 export * from './curves2d';

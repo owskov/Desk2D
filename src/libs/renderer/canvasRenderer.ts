@@ -1,3 +1,4 @@
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   bboxCenter,
@@ -21,7 +22,6 @@ import {
 import {
   buildSheetPlotColorContext,
   CadDocument,
-  trUi,
   CadEntity,
   CameraState,
   hideBlockPartsOnLayers,
@@ -161,7 +161,7 @@ import {
   viewportModelCullBounds,
 } from '@core/paperSheet';
 import { formatDrawingScale } from '@core/drawingScale';
-import type { AppLanguage } from '@core/i18n';
+import { trUi, type AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
@@ -256,6 +256,7 @@ export interface RenderOverlayState {
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
   referenceDirection?: boolean;
+  typedPoint?: Point2D;
   referenceAngleRad?: number;
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
@@ -1713,6 +1714,7 @@ function renderCadPass(
         drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout, overlay.uxSafeInsets);
       }
       if (drawing) drawPaperCommandGuides(ctx, overlay, paperToScreen, width, height);
+      if (overlay.typedPoint) drawTypedPoint(ctx, paperToScreen(overlay.typedPoint), width, height);
       if (overlay.selectionBox) drawPaperSelectionBox(ctx, overlay.selectionBox, paperToScreen);
       if (overlay.paperGrips?.length) drawPaperGrips(ctx, overlay.paperGrips, paperToScreen);
     }
@@ -2362,6 +2364,48 @@ function renderModelPaneOverlay(
       drawDynamicInputHud(ctx, cs, overlay.basePoint, targetPt, doc.settings.precision, isDark, width, height);
     }
   }
+  if (isActivePane && overlay.typedPoint) drawTypedPoint(ctx, toScreen(overlay.typedPoint), width, height);
+}
+
+/** Intersect the ray from the pane centre with an inset rectangle. Keep the camera untouched. */
+export function typedPointMarker(p: Point2D, width: number, height: number) {
+  if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) return { ...p, angle: null };
+  const x = width / 2, y = height / 2;
+  const dx = p.x - x, dy = p.y - y;
+  const t = 1 / Math.max(Math.abs(dx) / Math.max(1, x - 14), Math.abs(dy) / Math.max(1, y - 14));
+  return { x: x + t * dx, y: y + t * dy, angle: Math.atan2(dy, dx) };
+}
+
+function drawTypedPoint(ctx: CanvasRenderingContext2D, p: Point2D, width: number, height: number) {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+  const marker = typedPointMarker(p, width, height);
+  ctx.save();
+  ctx.translate(marker.x, marker.y);
+  ctx.setLineDash([]);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (marker.angle === null) {
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+  } else {
+    ctx.rotate(marker.angle);
+    ctx.moveTo(9, 0);
+    ctx.lineTo(-7, -7);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-7, 7);
+    ctx.closePath();
+  }
+  ctx.strokeStyle = '#172033';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = ctx.fillStyle = '#ffcb47';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  if (marker.angle === null) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawGrid(
@@ -3037,7 +3081,7 @@ function drawEntity(
       const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals.
       const capPx = effH * zoom;
-      if (capPx < 1.4) {
+      if (capPx < 1.4 && !(dc.isPaperSpace && entity.paperHeightMm)) {
         if (dc.selected || dc.hovered) {
           const bb = entityBBox(entity, doc);
           const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
@@ -3115,7 +3159,7 @@ function drawEntity(
       const effW = effectiveMTextWidth(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
       const capPx = effH * zoom;
-      if (capPx < 1.4) {
+      if (capPx < 1.4 && !(dc.isPaperSpace && entity.paperHeightMm)) {
         if (dc.selected || dc.hovered) {
           const bb = entityBBox(entity, doc);
           const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
@@ -3410,7 +3454,7 @@ function drawEntity(
 
       // The dimension text height is the height of the capitals.
       const dimFontPx = cadFontPx(ctx, th * zoom, CAD_SANS, '600');
-      const fontSize = dc.isPaperSpace ? Math.max(2.5, dimFontPx) : Math.max(6, dimFontPx);
+      const fontSize = dc.isPaperSpace ? (entity.paperHeightMm ? dimFontPx : Math.max(2.5, dimFontPx)) : Math.max(6, dimFontPx);
       const tp = toScreen(computeDimensionTextPos(g, th));
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
@@ -3569,7 +3613,7 @@ function drawEntity(
         const weight = rs.bold ? '700' : '500';
         const italic = rs.italic ? 'italic ' : '';
         const capPx = effH * zoom;
-        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, fam, weight).cap;
+        const minCap = (dc.isPaperSpace ? (entity.paperHeightMm ? 0 : 2.5) : 7) * cadFontMetrics(ctx, fam, weight).cap;
         const obl = (rs.obliqueDeg * Math.PI) / 180;
         const hasTx = Math.abs(rs.widthFactor - 1) > 1e-3 || Math.abs(obl) > 1e-3;
         ctx.save();
@@ -3604,7 +3648,7 @@ function drawEntity(
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
         if (dc.plotCtx ? !isEntityPlotted(ch, doc) : !isEntityVisible(ch, doc)) continue;
-        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
+        drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
       if (hasClip) ctx.restore();
       break;
@@ -3761,7 +3805,7 @@ function drawEntity(
         ctx.stroke();
         const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
         const titleCapPx = titleCap * zoom;
-        if (titleCapPx >= 1.4) {
+        if (titleCapPx >= 1.4 || (dc.isPaperSpace && entity.paperHeightMm)) {
           setCadFont(ctx, titleCapPx, CAD_SANS, '700');
           ctx.textAlign = 'center';
           ctx.textBaseline = 'alphabetic';
@@ -3781,7 +3825,7 @@ function drawEntity(
         ctx.lineTo(br.x, yBot);
         ctx.stroke();
 
-        if (cellCapPx >= 1.4) {
+        if (cellCapPx >= 1.4 || (dc.isPaperSpace && entity.paperHeightMm)) {
           let cx = entity.position.x;
           const cellWeight = r === 0 ? '600' : '400';
           setCadFont(ctx, cellCapPx, CAD_SANS, cellWeight);
@@ -4541,7 +4585,8 @@ export function renderPaperSpaceLayout(
 
   // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
   if (layout.viewports && layout.viewports.length > 0) {
-    for (const source of layout.viewports) {
+    for (let index = 0; index < layout.viewports.length; index++) {
+      const source = layout.viewports[index];
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
       // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
@@ -4582,7 +4627,7 @@ export function renderPaperSpaceLayout(
       const cull = viewportModelCullBounds(vp, vpt);
       drawDocumentEntitiesFast(
         ctx,
-        vpDoc,
+        forPaper(vpDoc, vpt.paperMmPerModelUnit),
         {
           toScreen: vpToScreen,
           zoom: vpZoom,
@@ -4617,7 +4662,11 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      ctx.fillText(vp.scale > 0 ? `VP ${formatDrawingScale(vp.scale)}` : 'VP FIT', vx + 4, vy + 11);
+      // A label helps pick the frame on the sheet. It is not printed.
+      if (paperView) {
+        const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
+        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      }
       ctx.restore();
     }
   } else {
@@ -4644,7 +4693,7 @@ export function renderPaperSpaceLayout(
     };
     drawDocumentEntitiesFast(
       ctx,
-      areaDoc,
+      forPaper(areaDoc, zoom / pxPerMm),
       {
         toScreen,
         zoom,

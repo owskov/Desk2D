@@ -9,6 +9,7 @@ import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import { useFieldHistory } from './useFieldHistory';
+import { clearQuickBandHistory, getQuickBandPrefs, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
@@ -16,7 +17,7 @@ import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { paperSpaceView } from '@core/paperSpaceView';
-import { HatchPatternName, Point2D } from '@geom/index';
+import { isMaterial, HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
   type TypedCommaMode,
@@ -120,7 +121,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
@@ -157,11 +158,13 @@ import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
+import { clippedView } from './sheetView';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
-import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import { HatchGallery, HatchPatternSvg, usePatternLabel } from './HatchGallery';
 import { getActiveAnnotationScale } from '@core/annotationOps';
 import {
+  materialUnitScale,
   formatHatchNumber,
   formatHatchPatternSize,
   hatchDrawingToPaper,
@@ -436,10 +439,6 @@ interface DialogsProps {
   onCaptureCanvasPng?: () => string | null;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
-
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS',
-];
 
 const ENTITY_TYPES: EntityType[] = [
   'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
@@ -1129,7 +1128,7 @@ const PlotModal: React.FC<{
       const own = findOwnTitleBlock(doc, isPureModelLayout(base) ? null : base);
       const c: LayoutConfig = {
         ...clearDemoTitleFields(base),
-        name: isPureModelLayout(base) ? base.name : autoLayoutNameForPaper(base.name, base.paperSize),
+        name: isPureModelLayout(base) ? base.name : resizedSheetName(base, base.paperSize, doc.layouts),
         title: resolveSheetTitle(base, doc.name),
         autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
         includeLayers: base.includeLayers ?? false,
@@ -1154,7 +1153,7 @@ const PlotModal: React.FC<{
           c.paperSize = metric.paperSize;
           c.orientation = metric.orientation;
           c.scale = metric.scale;
-          if (!isPureModelLayout(base)) c.name = autoLayoutNameForPaper(c.name, metric.paperSize);
+          if (!isPureModelLayout(base)) c.name = resizedSheetName(base, metric.paperSize, doc.layouts);
         }
       }
       return c;
@@ -1389,6 +1388,12 @@ const PlotModal: React.FC<{
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
     [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
   );
+  // A fixed viewport may be an intentional detail. Ask once for this exact
+  // plot, also when the fit advice has scrolled out of view.
+  const cropped = useMemo(() => Boolean(sheetFit || (hasViewports && cfgVps?.some(v => clippedView(plotDoc, v)))),
+    [sheetFit, hasViewports, cfgVps, plotDoc]);
+  const [acceptedCrop, setAcceptedCrop] = useState(false);
+  useEffect(() => setAcceptedCrop(false), [effectiveCfg, effectivePlotArea, plotDoc, sourceId]);
   const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
     () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
@@ -1708,7 +1713,7 @@ const PlotModal: React.FC<{
                     data-testid="plot-fit-larger"
                     onClick={() => {
                       const { paperSize, orientation } = sheetFit.larger!;
-                      setCfg({ ...cfg, paperSize, orientation, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
+                      setCfg({ ...cfg, paperSize, orientation, name: isPureModelLayout(baseSheet) ? cfg.name : resizedSheetName(baseSheet, paperSize, doc.layouts) });
                     }}
                   >
                     {trFmt('Larger sheet: {paper}', {
@@ -1909,7 +1914,7 @@ const PlotModal: React.FC<{
               value={cfg.paperSize}
               onChange={(e) => {
                 const paperSize = e.target.value as PaperSizeName;
-                setCfg({ ...cfg, paperSize, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
+                setCfg({ ...cfg, paperSize, name: isPureModelLayout(baseSheet) ? cfg.name : resizedSheetName(baseSheet, paperSize, doc.layouts) });
               }}
             >
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
@@ -2246,7 +2251,14 @@ const PlotModal: React.FC<{
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
+        {cropped && !printsNothing && (
+          <label className="plot-crop-consent">
+            <input type="checkbox" data-testid="plot-crop-consent" checked={acceptedCrop}
+              onChange={e => setAcceptedCrop(e.target.checked)} />
+            {tr('Include only the visible part in the PDF. The rest will be cut off.')}
+          </label>
+        )}
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || (cropped && !acceptedCrop) || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
           // Downloading remembers choices without silently rewriting the sheet; for a real sheet with changed settings,
           // pass `update` so App offers the one-click "Update sheet" receipt. Pure Model never prompts to overwrite a sheet.
           const update =
@@ -2833,43 +2845,6 @@ const BlockInsertModal: React.FC<{
   );
 };
 
-const HatchPatternSvg: React.FC<{
-  pattern: HatchPatternName;
-  width?: number;
-  height?: number;
-  angleDeg?: number;
-  scale?: number;
-}> = React.memo(({ pattern, width = 64, height = 36, angleDeg = 0, scale = 1 }) => {
-  const preview = useMemo(
-    () => buildHatchThumbnailSegments(pattern, { width, height, angleDeg, scale }),
-    [pattern, width, height, angleDeg, scale],
-  );
-  return (
-    <svg
-      viewBox={`0 0 ${preview.width} ${preview.height}`}
-      className="hatch-thumb-svg"
-      aria-hidden="true"
-    >
-      {preview.isSolid ? (
-        <rect x={2} y={2} width={preview.width - 4} height={preview.height - 4} rx={2} fill="currentColor" fillOpacity={0.45} />
-      ) : (
-        preview.segments.map((seg, i) => (
-          <line
-            key={i}
-            x1={seg.p1.x.toFixed(1)}
-            y1={(preview.height - seg.p1.y).toFixed(1)}
-            x2={seg.p2.x.toFixed(1)}
-            y2={(preview.height - seg.p2.y).toFixed(1)}
-            stroke="currentColor"
-            strokeWidth={1.1}
-            strokeLinecap="round"
-          />
-        ))
-      )}
-    </svg>
-  );
-});
-
 /**
  * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
  * a number without a unit. Patterns without one size say so instead of showing a wrong number.
@@ -2886,7 +2861,8 @@ function hatchSizeText(
   if (!ps) return tr('This pattern has no single size. Use the scale.');
   if (size === null) return '';
   let text: string;
-  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  if (ps.kind === 'module') text = trFmt('Pattern repeat {size}', { size });
+  else if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
   else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
   else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
   else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
@@ -2938,9 +2914,21 @@ export const HatchModal: React.FC<{
   const i18n = useUiI18n();
   const { tr, trFmt } = i18n;
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
+  const patternLabel = usePatternLabel();
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
+    ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
+  const choosePattern = (next: HatchPatternName) => {
+    if (next === pattern) return;
+    const fromBuilding = isMaterial(pattern) || pattern === 'AR-BRICK';
+    if (!fromBuilding) rememberScale(scale);
+    if (isMaterial(next)) setScale(materialUnitScale(settings.units));
+    else if (next === 'AR-BRICK') setScale(22 * materialUnitScale(settings.units));
+    else if (fromBuilding) setScale(previousScale);
+    setPattern(next);
+  };
   const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
   const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
@@ -3004,27 +2992,14 @@ export const HatchModal: React.FC<{
       )}
       {tab === 'pattern' ? (
         <div className="modal-body">
-          <div className="hatch-grid" data-testid="hatch-pattern-grid">
-            {HATCH_PATTERNS.map((pat) => (
-              <button
-                key={pat}
-                type="button"
-                aria-pressed={pattern === pat}
-                data-hatch-pattern={pat}
-                className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
-                onClick={() => setPattern(pat)}
-              >
-                <HatchPatternSvg pattern={pat} />
-                <span className="hatch-tile-label">{pat}</span>
-              </button>
-            ))}
-          </div>
+          <HatchGallery value={pattern} onChange={choosePattern} />
+          <small>{tr('Import .PAT files in SECTIONSTYLE.')}</small>
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
-              <strong>{pattern}</strong>
+              <strong>{patternLabel(pattern)}</strong>
               <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
-            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
+            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={isMaterial(pattern) ? scale / materialUnitScale(settings.units) : scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>
@@ -3767,6 +3742,11 @@ const UnitsModal: React.FC<{
   const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
   const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
+  // Quick Bar (Preview): kept in its own local store, so Settings, the band and View → Quick Bar always agree.
+  const quickBandPrefs = useSyncExternalStore(subscribeQuickBand, getQuickBandPrefs, getQuickBandPrefs);
+  const [quickBandVisibleDraft, setQuickBandVisibleDraft] = useState<boolean>(quickBandPrefs.visible);
+  const [quickBandSuggestionsDraft, setQuickBandSuggestionsDraft] = useState<boolean>(quickBandPrefs.suggestions);
+  const [quickBandCleared, setQuickBandCleared] = useState(false);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
@@ -3887,10 +3867,11 @@ const UnitsModal: React.FC<{
     if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
       onSaveCommandComma?.(commaDraft);
     }
-    // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
-    if (previewEnabled && academyEnabled !== academyMode) {
+    if (academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
     }
+    if (previewEnabled && quickBandVisibleDraft !== quickBandPrefs.visible) setQuickBandVisible(quickBandVisibleDraft);
+    if (previewEnabled && quickBandSuggestionsDraft !== quickBandPrefs.suggestions) setQuickBandSuggestions(quickBandSuggestionsDraft);
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
@@ -4008,8 +3989,8 @@ const UnitsModal: React.FC<{
               {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
             </p>
           )}
-          {previewEnabled && onSaveAcademyMode && (
-            <div className="settings-preview-sub" data-testid="settings-academy-mode">
+          {onSaveAcademyMode && (
+            <div data-testid="settings-academy-mode">
               <label className="check-inline">
                 <input
                   type="checkbox"
@@ -4017,10 +3998,7 @@ const UnitsModal: React.FC<{
                   checked={academyEnabled}
                   onChange={(e) => setAcademyEnabled(e.target.checked)}
                 />
-                <span>
-                  <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>{' '}
-                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
-                </span>
+                <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(
@@ -4029,6 +4007,57 @@ const UnitsModal: React.FC<{
                   uiLang,
                 )}
               </p>
+            </div>
+          )}
+          {previewEnabled && isFeatureEnabled('quick_band', true) && (
+            <div className="settings-preview-sub" data-testid="settings-quick-band">
+              <label className="check-inline">
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-toggle"
+                  checked={quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandVisibleDraft(e.target.checked)}
+                />
+                <span>
+                  <strong>{trBi('Show the Quick Bar', 'Vis hurtigbåndet', uiLang)}</strong>{' '}
+                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
+                </span>
+              </label>
+              <label className="check-inline" style={{ marginLeft: 22 }}>
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-suggestions"
+                  checked={quickBandSuggestionsDraft}
+                  disabled={!quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandSuggestionsDraft(e.target.checked)}
+                />
+                <span>{trBi('Show Suggested next', 'Vis Forslag til næste', uiLang)}</span>
+              </label>
+              <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+                {trBi(
+                  'A row of icon buttons right below the Ribbon: Recently used, Most used and Suggested next. Point at a button to see its name. The history of your commands stays on this computer only; it is never sent and is not part of the usage statistics.',
+                  'En række ikonknapper lige under båndet: Senest brugte, Mest brugte og Forslag til næste. Peg på en knap for at se dens navn. Historikken over dine kommandoer bliver kun på denne computer; den sendes aldrig og er ikke en del af brugsstatistikken.',
+                  uiLang,
+                )}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="settings-quick-band-clear"
+                  onClick={() => {
+                    clearQuickBandHistory();
+                    setQuickBandCleared(true);
+                  }}
+                >
+                  {trBi('Clear history', 'Ryd historik', uiLang)}
+                </button>
+                {quickBandCleared && (
+                  <span className="prop-hint" role="status" data-testid="settings-quick-band-cleared">
+                    {trBi('The Quick Bar history is cleared on this computer.', 'Hurtigbåndets historik er ryddet på denne computer.', uiLang)}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           {__DESK2D_ENABLE_MCP__ && (

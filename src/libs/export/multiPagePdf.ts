@@ -1,3 +1,4 @@
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   BBox,
@@ -2244,10 +2245,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           }
         }
       } else {
-        ops.push(`${n(Math.max(0.25, lwPt * 0.7))} w`);
-        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale)) {
+        // At small plot scales neighbouring ink spots otherwise join. Only the printed
+        // repeat changes, never the editable hatch, its angle or its model-space size.
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, 0.8 * MM_TO_PT / (4 * ptPerUnit)) : entity.scale;
+        const width = Math.max(0.25, lwPt * 0.7);
+        if (dots) ops.push('q', '1 J');
+        ops.push(`${n(dots ? Math.min(width, 0.18 * MM_TO_PT) : width)} w`);
+        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale)) {
           stroke([s.p1, s.p2]);
         }
+        if (dots) ops.push('Q');
       }
       break;
     }
@@ -2457,7 +2465,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const c of resolveDynamicInsertEntities(entity, doc)) {
         if (c.visible === false) continue;
-        child(c);
+        child(paperBlockChild(doc, c));
       }
       if (clip && clip.length >= 3) ops.push('Q');
       break;
@@ -2759,7 +2767,7 @@ function renderModelWindow(
   windowBox?: BBox,
   viewTwistAngle = 0,
 ): void {
-  const { doc } = ctx;
+  let { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
@@ -2838,8 +2846,9 @@ function renderModelWindow(
     ops.push(`${n(wx)} ${n(wy)} ${n(ww)} ${n(wh)} re W n`);
   }
 
+  doc = forPaper(doc, ptPerUnit / MM_TO_PT);
   const target: RenderTarget = {
-    ctx,
+    ctx: doc === ctx.doc ? ctx : { ...ctx, doc },
     ops,
     ptPerUnit,
     linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
@@ -2949,7 +2958,7 @@ function renderNestSheetSummaryLine(
 
 // Model-only exports can supply paper settings without a named layout.
 function printedSheetName(layout: LayoutConfig): string {
-  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize, layout.autoName) : '';
 }
 
 function renderTitleBlock(

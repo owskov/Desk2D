@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zoom around the pointer with the wheel in the Nesting sheet preview.
 - Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
 - Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.
+- In Properties, give dimensions, text, leaders and tables one height on paper across different viewport scales. Older drawings keep their sizes until you turn this on.
+- View → Academy and its setting are available by default. Turn it on to see short guides. Reopening the panel keeps the current command. The LINE exercise also works offline.
+- Box Maker is available under Output by default. It warns about very thin material and suggests a smaller finger width when a finger exceeds the shortest edge.
+- Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
+- **See a typed point before pressing Enter.** A gold ring marks the point on the drawing. An arrow points to it when it is outside the view. Clear the entry to follow the mouse again.
+- Add a sheet with + beside Model. Click a viewport to set its scale on the sheet or in Properties. Double-click or use MSPACE to pan without changing that scale. Esc or PSPACE returns to the sheet. The sheet and dialog use the same viewport numbers, and Plot asks before downloading a cropped PDF.
 
 ### Added
 
@@ -110,11 +116,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Save the cut list as CSV for Excel.** Type CSV (or click Save CSV) while placing the cut list, or use Properties › Export Table CSV on a placed cut list. The file opens right in Excel (UTF-8): with semicolons and decimal commas when the app language or the language of your PC uses a decimal comma, so a Danish PC with the app in English still gets a file Danish Excel reads, otherwise with commas and decimal points. The message after saving says which format the file has, with one click to save it in the other format. Opening the table again with Import CSV reads both formats. Scripts and MCP get the same format as before.
 - Typing BOX on the command line opens the Box Maker.
 - **Scripts answer the dash commands.** In a .scr script, -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line. -PLOT writes a PDF of Model and -WBLOCK a drawing file: in the browser they go to Downloads, on the desktop the save dialog asks where. -HATCH P also takes the scale and the angle of the pattern. If an answer is missing, the script stops with the line, the command and the question it waits for. The same commands without a dash still open their windows.
+- Search the Symbol Library for heating and welding symbols. Enter weld dimensions and choose both sides or all around before placing a copy.
+- Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
+- Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
+- **Quick Bar (Preview).** With Preview features on, a row of icon buttons right below the Ribbon shows Recently used, Most used and Suggested next. Every button has exactly the icon of its Ribbon button; its name, how to type it and why it is suggested show on hover and keyboard focus. Suggested next follows a fixed rule first, your own habit after three times, and with objects selected the right-click menu's commands; it can be turned off on its own. The buttons hold still while you point at them. Hide or show the bar with one click in View › Quick Bar or with `QUICKBAR`; hidden it takes no space. The history stays on this computer only, is not part of the usage statistics, and Settings › Clear history empties it.
 
 ### Fixed
 
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.
+- When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
+
+- The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
+
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.
 - 2D Nesting: with Box Maker plates the parts list is a little wider, so at 1366 × 768 the finished size and the cut size are each on one line.
 - 2D Nesting: a plate that an earlier nesting in the drawing used as its remnant sheet is no longer offered as a part, also From open tabs. It comes in unticked and marked "remnant sheet", and Check before cutting says why.
@@ -276,6 +290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
+- Closing a large drawing now frees its memory so there is room to open the next one.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

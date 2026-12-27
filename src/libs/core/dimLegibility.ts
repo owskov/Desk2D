@@ -1,3 +1,4 @@
+import { validPaperHeight } from '@core/paperHeight';
 /**
  * Printed size of dimension text and arrowheads for a plot scale (PDF / plot pre-check).
  *
@@ -280,7 +281,8 @@ function sizeDims(doc: CadDocument, scale: number, frozenLayers?: ReadonlySet<st
   const u = docMmPerUnit(doc);
   return printableDims(doc, frozenLayers).map((dim) => {
     const style = resolveDimStyle(dim, doc);
-    const factor = dim.dimScale ?? style.scale ?? 1;
+    const factor = validPaperHeight(dim.paperHeightMm) && style.textHeight > 0
+      ? dim.paperHeightMm * scale / (u * style.textHeight) : dim.dimScale ?? style.scale ?? 1;
     const textMm = style.textHeight > 0 ? printedMm(style.textHeight * factor, u, scale) : Infinity;
     const arrowMm = style.arrowSize > 0 ? printedMm(style.arrowSize * factor, u, scale) : Infinity;
     const textSmall = textMm < MIN_PRINTED_DIM_TEXT_MM - EPS;
@@ -345,8 +347,8 @@ function summarizeDimLegibility(
       status: 'tooSmall',
       textMm: finite(Math.min(...smallEntries.map((e) => e.s.textMm))),
       arrowMm: finite(Math.min(...smallEntries.map((e) => e.s.arrowMm))),
-      fixFactor,
-      fixKind,
+      fixFactor: smallEntries.some(e => e.s.dim.paperHeightMm) ? null : fixFactor,
+      fixKind: smallEntries.some(e => e.s.dim.paperHeightMm) ? null : fixKind,
     };
   }
 
@@ -374,8 +376,8 @@ function summarizeDimLegibility(
       status: 'tooLarge',
       textMm: maxFinite(largeEntries.map((e) => e.s.textMm)),
       arrowMm: maxFinite(largeEntries.map((e) => e.s.arrowMm)),
-      fixFactor,
-      fixKind: fixFactor !== null ? 'scale' : null,
+      fixFactor: largeEntries.some(e => e.s.dim.paperHeightMm) ? null : fixFactor,
+      fixKind: fixFactor !== null && !largeEntries.some(e => e.s.dim.paperHeightMm) ? 'scale' : null,
     };
   }
 
@@ -431,7 +433,7 @@ function sameDefinition(a: DimStyle, b: DimStyle): boolean {
 export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
   if (!(scaleDenominator > 0)) return doc;
   const u = docMmPerUnit(doc);
-  const sized = sizeDims(doc, scaleDenominator);
+  const sized = sizeDims(doc, scaleDenominator).filter(s => !validPaperHeight(s.dim.paperHeightMm));
   const small = sized.filter((s) => s.small);
   const large = sized.filter((s) => s.large);
   if (!small.length && !large.length) return doc;

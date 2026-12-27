@@ -14,6 +14,8 @@
  *
  * Pure functions only (no DOM, no React).
  */
+import { isMaterial } from '@geom/index';
+import { materialUnitScale } from './hatchSize';
 import { isPristineDefaultLayout } from './paperSheet';
 import { switchDocumentUnits } from './v4BlockAndDataOps';
 import {
@@ -151,6 +153,7 @@ export function adaptDrawingSizesToUnit(
   const nextSettings: DrawingSettings = {
     ...baseSettings,
     ...unitSizedSettingsPatch(units, includeGrid),
+    ...(isMaterial(baseSettings.hatchPattern) ? { hatchScale: materialUnitScale(units) } : {}),
   };
 
   let nextLayouts = doc.layouts;

@@ -191,6 +191,7 @@
         "cal"
       ],
       "steps": [
+        "Złoty pierścień wskazuje wpisany punkt przed naciśnięciem Enter. Jeśli punkt jest poza widokiem, strzałka na krawędzi wskazuje jego kierunek. Usuń tekst, aby podgląd znów podążał za myszą.",
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
@@ -277,8 +278,9 @@
         "CIRCLE (C) obsługuje metody Środek-Promień, Średnica, 2P, 3P i TTR; ARC (A) rysuje łuki kołowe 3-punktowe lub oparte na środku.",
         "RECTANG (REC) wyświetla pola Szerokość i Wysokość przy kursorze po wskazaniu pierwszego narożnika (Tab przełącza pole, Enter rysuje, wartości bez znaku podążają za kursorem, a minus określa kierunek); POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
-        "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni. Po usunięciu części obwiedni złożonej lub skopiowaniu tylko jej części razem z kreskowaniem kreskowanie zachowuje kształt. Tylko ta obwiednia traci powiązanie. OOPS przywraca powiązanie wraz z usuniętymi częściami.",
+        "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni. Po usunięciu części obwiedni złożonej lub skopiowaniu tylko jej części razem z kreskowaniem kreskowanie zachowuje kształt. Tylko ta obwiednia traci powiązanie. OOPS przywraca powiązanie wraz z usuniętymi częściami. W ustawieniach HATCH wyszukaj nazwę w grupie Materiały budowlane. Przy domyślnej skali i kącie zerowym wełna mineralna dopasowuje się do prostokątnych warstw o grubości do 600 mm i długości co najmniej dwukrotnie większej.",
         "HATCHLEAKS (Wstaw › Wypełnienia i regiony › Przerwy kresk.) oznacza otwarte przerwy obwiedni bezpośrednio na rysunku wraz z ich rozmiarem w jednostce rysunku i pozwala przechodzić do kolejnych ze zbliżeniem; wolne końce, takie jak linie osiowe, są pomijane, a przy aktywnym zaznaczeniu sprawdzane jest tylko ono. Naciśnij Esc, edytuj rysunek lub uruchom inne polecenie, aby ukryć znaczniki.",
+        "Importuj pliki .PAT w SECTIONSTYLE.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
         "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji.",
         "Rozmiar kreskowania: w ustawieniach kreskowania (HATCH › Ustawienia) pod polem widać rzeczywisty rozmiar wzoru w jednostce rysunku, na przykład „Odstęp linii 5 mm” albo „Kwadraty 200 × 200 mm”. Wybierz Rozmiar na rysunku, aby wpisać ten rozmiar bezpośrednio, albo Rozmiar na papierze i skalę arkusza, np. 1:200, aby wpisać rozmiar na wydruku (w mm, a w rysunkach w calach i stopach w calach). Skala wzoru dopasowuje się sama i to ją zapisuje rysunek. Wzory bez jednego rozmiaru (AR-CONC, HEX, ZIGZAG, GRASS) nie pokazują liczby i używają skali. Gdy otworzysz Ustawienia po zakreskowaniu obszaru, a skala jest nadal domyślna dla rysunku, pojawi się propozycja okrągłej, czytelnej skali dla tego obszaru; Użyj propozycji ustawia ją dla kolejnych kreskowań."
@@ -506,6 +508,7 @@
         "rzut"
       ],
       "steps": [
+        "Wyszukaj ogrzewanie lub spawanie. Przed wstawieniem podaj a (spoina pachwinowa) lub s oraz długość. Możesz wybrać obie strony lub spoinę dookoła.",
         "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie. Start -> Rzut -> Drzwi / okno otwiera ją od razu na Drzwi i okna; Ściana (MLINE) w tej samej grupie rysuje ściany podwójną linią (wpisz W, aby podać grubość).",
         "Podczas wstawiania naciśnij R, aby obrócić o 90° (Shift+R w drugą stronę) oraz F, aby odbić. Kliknij inny symbol w palecie, aby przełączyć bez przerywania. Enter lub Esc kończy; drugie Esc zamyka paletę.",
         "Symbole są rysowane w rzeczywistym rozmiarze i automatycznie przeliczane na jednostki rysunku (drzwi 90 cm stają się 900 na rysunku w mm). Każdy kafelek podaje rozmiar; użyj Rozmiar % dla innych wielkości. Ostatnie i ★ Ulubione zapewniają szybki dostęp jednym kliknięciem. Zmień grubość opcją Szerokość (W). Zacznij lub zakończ ściankę działową na innej ścianie, aby je połączyć. Kliknij ścianę, aby wyśrodkować drzwi lub okno i wyciąć otwór. Ctrl+Z cofa obie czynności. Zmień jedną z szerokości w palecie. Drzwi 900 mm wymagają otworu 980 mm z ościeżnicą. F odbija bez przesuwania. Nowy symbol ma własną skalę i kąt.",
@@ -554,6 +557,7 @@
         "skala"
       ],
       "steps": [
+        "W modelu zaznacz wymiary, tekst, linie odniesienia lub tabele. We właściwościach włącz tę samą wysokość na papierze w każdej skali i podaj wysokość jeden raz. Do tego czasu starszy tekst z opcją Annotative zachowa swój rozmiar.",
         "Opis → Wymiar inteligentny (SMARTDIM) pokazuje podgląd wymiarów jednej płaskiej części w przestrzeni Modelu bez zmiany powiększenia i bez niechcianych osi symetrii. Najpierw wybierz kontur i otwory lub uruchom SMARTDIM i wskaż je po wyświetleniu podpowiedzi; ostrzeżenia pojawiają się dopiero dla wybranego zakresu. Tekst wymiaru jest zgodny z aktywnym stylem wymiarowania i skalą rysunku. Od bazy (Linia bazowa) mierzy od lewej i dolnej krawędzi, Łańcuch od poprzedniego środka. Zastosuj lub Enter dodaje edytowalne wymiary; Esc anuluje, a Ctrl+Z cofa. Gdy wszystkie wymiary już istnieją lub jesteś na arkuszu, pasek wyniku pozwala cofnąć Wymiar inteligentny, wybrać inną część lub przejść do Modelu. Najpierw wyrównaj obrócone części. Osobno sprawdź bazy, fasolki, promienie, wycięcia i tolerancje.",
         "Opis → Rysunek roboczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
         "Tryb Auto używa tabeli otworów dla gęsto rozmieszczonych pozycji i zaokrąglonych końców bez prostych krawędzi odniesienia. Wirtualny lewy dolny róg to narożnik prostokąta otaczającego. Bazę obróbczą potwierdź osobno. Wiersze P podążają za zamkniętym schodkowym konturem. Otwory podłużne podają szerokość × długość całkowitą i kąt od osi X. Ścięcia pokazują boki poziomy × pionowy względem pierwotnego narożnika. Po edycji zaktualizuj tabele.",
@@ -669,6 +673,7 @@
         "zip"
       ],
       "steps": [
+        "Dodaj arkusz przyciskiem + obok karty Model. Kliknij rzutnię, aby wybrać skalę. Kliknij dwukrotnie wewnątrz lub użyj MSPACE i przeciągaj lub przewijaj, aby przesunąć widok bez zmiany skali. Aby wyjść, kliknij dwukrotnie poza rzutnią, naciśnij Esc lub użyj PSPACE. Edytuj geometrię na karcie Model. Potwierdź przycięcie przed pobraniem PDF.",
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
         "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (5:1, 1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
         "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny plik PDF. Wybierz Obszar wydruku (Cały rysunek, Zaznaczenie lub Wskaż okno na rysunku — Esc anuluje tylko wybór okna i wraca z zachowanymi ustawieniami) oraz Marginesy (Standardowe 10 mm lub Pełna strona 0 mm dla arkuszy 1:1 do samej krawędzi bez zewnętrznej ramki Desk2D). Podgląd odwzorowuje aktywną tabelę pisaków CTB/STB, tryb Monochromatyczny i Skalę szarości. Przyciemnianie jasnych kolorów dotyczy tylko linii, tekstu i kreskowania liniowego (wypełnienia pełne i gradienty zachowują jasność poza Kolorem 7), a tryb Monochromatyczny drukuje wypełnienia w skali szarości; własne reguły CTB/STB zawsze mają pierwszeństwo. Przy stałej skali okno ostrzega przed przycięciem i naprawia jednym kliknięciem: Pełna strona (margines 0 mm), obrót arkusza, większy format lub mniejsza skala. Wybierz Dopasuj albo standardową skalę (1:1, 1:10, 1:20, 1:50, 1:100) lub wpisz własną. Otwarcie Plot z przestrzeni modelu zawsze pokazuje rysunek w podglądzie — nawet gdy arkusz ma bardzo małą, pustą lub wysuniętą rzutnię — i oferuje Dopasuj widok do arkusza (jedno Ctrl+Z przywraca stan). Gdy tekst wymiaru jest już czytelny, a małe są tylko groty, poprawka powiększa wyłącznie groty i pokazuje Cofnij w oknie. Otwarcie Drukuj z Modelu zawsze zaczyna od Modelu z Obszarem wydruku (Cały rysunek, Zaznaczenie lub Okno na płótnie) i skalą, nawet gdy rysunek ma arkusze z rzutniami; przełącznik u góry zmienia źródło między Modelem a arkuszami bez zamykania okna. Tabelę pisaków CTB/STB można przełączyć lub otworzyć jednym kliknięciem z powrotem, a wydruk kafelkowy 1:1 ostrzega przy dużej liczbie arkuszy i oferuje jedno kliknięcie na skalę dla 1 arkusza. Pobranie PDF zapamiętuje ustawienia bez zmiany rysunku. Aby zapisać je w rysunku, wybierz Aktualizuj arkusz układu.",
@@ -707,7 +712,7 @@
         "git"
       ],
       "steps": [
-        "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny. Kliknij dwukrotnie kartę arkusza, aby zmienić jego nazwę. Ctrl+Z cofa zmianę, a Ctrl+Y ją ponawia. Wpisany tytuł pozostaje bez zmian. W przeciwnym razie w tabelce rysunkowej pojawia się nazwa nadana arkuszowi lub nazwa rysunku, jeśli arkusz ma nazwę domyślną. W FIELD wybierz opcję Nazwa arkusza dla bieżącej przestrzeni.",
+        "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny. Kliknij dwukrotnie kartę arkusza, aby zmienić jego nazwę. Ctrl+Z cofa zmianę, a Ctrl+Y ją ponawia. Wpisany tytuł pozostaje bez zmian. W przeciwnym razie w tabelce rysunkowej pojawia się nazwa nadana arkuszowi lub nazwa rysunku, jeśli arkusz ma nazwę domyślną. W FIELD wybierz opcję Nazwa arkusza dla bieżącej przestrzeni. Kliknij kartę prawym przyciskiem myszy, aby skopiować arkusz lub przesunąć go o jedno miejsce. Przyciski są też w oknie Arkusze. Przeciągnij kartę do kreski lub naciśnij Ctrl+Shift+←/→. Tabliczka pokazuje numer arkusza na rysunku.",
         "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50, 5:1 dla powiększonego szczegółu lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
         "VPLAYER ukrywa lub pokazuje warstwę tylko w jednej rzutni: wpisz nazwę warstwy (np. MEBLE). Wpisz ją ponownie, aby ją pokazać. Działa również z obszaru modelu — Desk2D przełączy się na arkusz.",
         "PAGESETUP ustawia format papieru, orientację, skalę, marginesy (Standardowe 10 mm lub Pełna strona 0 mm), tabelkę rysunkową, tytuł, numer rysunku, rewizję i materiał. Kliknij dwukrotnie tabelkę Desk2D na arkuszu, aby otworzyć te pola z tytułem gotowym do wpisania. PLOTSTYLE definiuje tabelę pisaków: kolor na ekranie → kolor i grubość na papierze.",
@@ -1071,7 +1076,7 @@
     },
     "academy-mode": {
       "title": "Tryb Academy — krótki film do uruchamianego polecenia (ACADEMY)",
-      "summary": "Pomoc w nauce w wersji podglądowej: gdy jest włączona, każde polecenie uruchomione ze wstążki lub z wiersza poleceń pokazuje swój krótki film w wąskiej kolumnie obok rysunku, na przykład film o LINE po uruchomieniu LINE.",
+      "summary": "Academy pokazuje obok rysunku krótkie filmy o poleceniach takich jak LINE. Możesz ćwiczyć bez internetu i bez filmu.",
       "keywords": [
         "academy",
         "tryb academy",
@@ -1086,7 +1091,7 @@
         "youtube"
       ],
       "steps": [
-        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne, zaznacz poniżej Tryb Academy i kliknij Zapisz. Możesz go też włączać i wyłączać przez Widok → Academy lub wpisując ACADEMY.",
+        "Włącz lub wyłącz Academy w menu Widok → Academy lub w ustawieniach. Wypróbuj LINE na pustym arkuszu. Kliknij dwa punkty i naciśnij Enter, aby zakończyć.",
         "Uruchom polecenie jak zwykle, przyciskiem na wstążce lub wpisując je (na przykład L dla LINE). Polecenie działa normalnie; wąska kolumna obok rysunku (nigdy na nim) pokazuje miniaturę i tytuł jego krótkiego filmu.",
         "Kliknij miniaturę, aby obejrzeć film. Otwiera się w serwisie YouTube w osobnym oknie przeglądarki; jeśli przeglądarka na to nie pozwala, otwiera się jak dotąd w nowej karcie. Nic nie jest pobierane z YouTube przed kliknięciem.",
         "Na dole kolumny wybierz, jak ma się pokazywać. Wysuwaj samoczynnie (domyślnie): czeka jako wąski pasek przy krawędzi, wysuwa się sama po uruchomieniu polecenia z filmem i zwija się z powrotem przy poleceniu bez filmu. Nigdy nie otwiera się pod wskaźnikiem myszy ani gdy przytrzymujesz przycisk myszy; czeka, aż odsuniesz mysz. Zawsze: pozostaje otwarta. Ręcznie: pozostaje paskiem, dopóki go nie klikniesz.",
@@ -1096,7 +1101,33 @@
       ],
       "tips": [
         "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
-        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
+        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
+      ]
+    },
+    "quick-band": {
+      "title": "Szybki pasek — ostatnie i najczęściej używane polecenia o jedno kliknięcie (QUICKBAR)",
+      "summary": "Rząd przycisków z ikonami (podgląd) tuż pod wstążką, w trzech grupach: Ostatnio używane, Najczęściej używane i Sugerowane następne. Każdy przycisk ma tę samą ikonę co na wstążce; wskaż go, aby zobaczyć nazwę.",
+      "keywords": [
+        "szybki pasek",
+        "quickbar",
+        "ostatnio używane",
+        "najczęściej używane",
+        "ulubione",
+        "sugestie",
+        "następne",
+        "quick bar"
+      ],
+      "steps": [
+        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne i kliknij Zapisz: szybki pasek pojawi się tuż pod wstążką. Kliknij Widok → Szybki pasek albo wpisz QUICKBAR, aby go ukryć i pokazać ponownie. Wybór zostaje zapamiętany.",
+        "Ostatnio używane pokazuje ostatnio uruchomione polecenia, najnowsze najpierw. Na wąskim ekranie pokazuje mniej przycisków zamiast mniejszych. Polecenie, które już jest w Najczęściej używanych lub Sugerowanych następnych, nie pojawia się tu drugi raz.",
+        "Najczęściej używane zaczyna od poleceń, których używa najwięcej osób, i przechodzi na Twoje, gdy użyjesz polecenia pięć razy. Jest wyliczane, gdy pasek się pojawia, więc przyciski nigdy nie zmieniają miejsc podczas pracy.",
+        "Sugerowane następne, we własnej ramce, pokazuje cztery polecenia, które często następują potem: po linii na przykład Odsuń, Utnij, Wymiar i Zaokrąglenie. Gdy trzy razy zrobisz to samo po danym poleceniu, najpierw pojawi się Twój własny nawyk. Przy zaznaczonych obiektach pokazuje te same polecenia co menu kontekstowe. Polecenie, które już jest w Najczęściej używanych, jest tam oznaczone przerywaną ramką zamiast pokazywać się dwa razy.",
+        "Wskaż przycisk albo przejdź do niego klawiszem Tab i strzałkami, aby zobaczyć jego nazwę, sposób wpisania i powód sugestii. Kliknij, aby uruchomić polecenie, jak na wstążce.",
+        "Przycisk ⋯ na prawym końcu wyłącza lub włącza Sugerowane następne i czyści historię; strzałka obok ukrywa pasek. Ukryty nie zajmuje miejsca."
+      ],
+      "tips": [
+        "Przyciski stoją w miejscu, gdy wskaźnik jest nad paskiem lub przycisk ma fokus; zmieniają się chwilę po odsunięciu wskaźnika.",
+        "Historia zawiera tylko nazwy poleceń i liczby i zostaje na tym komputerze. Nigdy nie jest wysyłana i nie należy do statystyk użytkowania. Ustawienia → Wyczyść historię od razu ją opróżnia."
       ]
     },
     "laser-heal": {
@@ -1198,7 +1229,7 @@
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
         "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
         "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
-        "Płyty to zamknięte polilinie na bieżącej warstwie."
+        "Płyty to zamknięte polilinie na bieżącej warstwie. Użyj NEST dla płyt lub zapisz DXF do lasera. Wybierz, czy uwzględnić wymiary. Lista cięcia wymaga Preview."
       ]
     },
     "cnc-cam-workflow": {

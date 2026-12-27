@@ -1,6 +1,14 @@
+import { SheetViewContext, ViewControls } from './SheetViewport';
+import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
+import { HatchGallery, usePatternLabel } from './HatchGallery';
+import { getActiveAnnotationScale } from '@core/annotationOps';
+import {
+  hatchDrawingToPaper, hatchFieldNumber, hatchPaperScales, hatchPaperToDrawing, hatchPaperUnit,
+  hatchPatternSize, hatchScaleForSize, hatchSizeForScale, materialLimited, materialUnitScale, placedHatch,
+} from '@core/hatchSize';
+import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
@@ -220,22 +228,6 @@ interface PropertiesPanelProps {
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
 }
 
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-];
-
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
@@ -297,6 +289,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     () => (selectedIds.size === 0 ? [] : spaceObjects.filter((e) => selectedIds.has(e.id))),
     [spaceObjects, selectedIds],
   );
+  const view = React.useContext(SheetViewContext);
   const single = selected.length === 1 ? selected[0] : null;
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
@@ -304,6 +297,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
+  const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
+  const inInches = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const unitMm = inInches ? 25.4 : 1;
+  const paperLabel = tr('Height on paper') + (inInches ? ' (in)' : ' (mm)');
+  const paperOn = notes.length > 0 && notes.every(e => validPaperHeight(e.paperHeightMm));
+  const paperMixed = !paperOn && notes.some(e => validPaperHeight(e.paperHeightMm));
+  const commonHeight = paperOn && notes.every(e => e.paperHeightMm === notes[0].paperHeightMm)
+    ? notes[0].paperHeightMm! / unitMm : null;
   const anyLocked = selected.some((e) => isEntityLocked(e, doc));
 
   const commonVal = <T,>(getter: (e: CadEntity) => T): T | '*VARIES*' => {
@@ -437,8 +438,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     rule: NumberRule = 'any',
     step = 1,
     sizeEdit = false,
+    unit = '',
   ) => {
-    const shown = tr(label, 'prop');
+    const shown = unit ? `${tr(label)} (${unit})` : tr(label, 'prop');
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     return (
@@ -515,7 +517,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
   const textHeightRotation = () => (
     <>
-      {sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
+      {!paperOn && !paperMixed && sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
       {sharedNum('Rotation °', (e) => (e.type === 'text' || e.type === 'mtext' ? e.rotation * RAD2DEG : 0),
         (e, v) => (e.type === 'text' || e.type === 'mtext') && !unchangedNumber(e.rotation * RAD2DEG, v) ? { ...e, rotation: v * DEG2RAD } : e)}
     </>
@@ -583,10 +585,53 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const polylineWidthField = () =>
     sharedNum('Global Width', (e) => (e.type === 'polyline' ? e.width ?? 0 : 0),
       (e, v) => e.type === 'polyline' && !unchangedNumber(e.width ?? 0, v) ? { ...e, width: v > 0 ? v : undefined } : e, 'nonNegative', 0.5);
+  const patternLabel = usePatternLabel();
+  const changePattern = (e: CadEntity, v: string): CadEntity =>
+    e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
+      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined,
+          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle)
+            : v === 'AR-BRICK' ? { scale: 22 * materialUnitScale(doc.settings.units) } : {}) } : e;
+  const [paperDenominator, setPaperDenominator] = useState<number>();
+  const hatchSizes = () => {
+    const first = sharedFrom[0];
+    if (first?.type !== 'hatch' || !hatchPatternSize(first.pattern) || doc.settings.unsupportedSourceUnits ||
+        !sharedFrom.every(e => e.type === 'hatch' && !e.customPatternName && e.pattern === first.pattern)) return null;
+    const units = doc.settings.units;
+    const sheet = getActiveAnnotationScale(doc);
+    const choices = hatchPaperScales(units, sheet);
+    const denom = paperDenominator && choices.includes(paperDenominator) ? paperDenominator : sheet;
+    const size = (e: CadEntity) => e.type === 'hatch' ? hatchSizeForScale(e.pattern, e.scale) ?? 0 : 0;
+    const setSize = (e: CadEntity, v: number) => {
+      if (e.type !== 'hatch') return e;
+      const scale = hatchScaleForSize(e.pattern, v);
+      return scale ? numSet(['hatch'], 'scale', scale)(e) : e;
+    };
+    return (
+      <>
+        {sharedNum('Size in the drawing', e => hatchFieldNumber(size(e)), setSize, 'positive', 0.1, false, units)}
+        <div className="prop-row">
+          <label>{tr('Sheet scale')}</label>
+          <select aria-label={tr('Sheet scale')} data-testid="props-hatch-paper-scale" value={denom}
+            disabled={targetsLocked} onChange={e => setPaperDenominator(Number(e.target.value))}>
+            {choices.map(n => <option key={n} value={n}>1:{n}</option>)}
+          </select>
+        </div>
+        {sharedNum('Size on paper', e => hatchFieldNumber(hatchDrawingToPaper(size(e), denom, units)),
+          (e, v) => setSize(e, hatchPaperToDrawing(v, denom, units)), 'positive', 0.1, false, hatchPaperUnit(units))}
+      </>
+    );
+  };
   const hatchFields = () => (
     <>
-      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
-        (e, v) => e.type === 'hatch' && (e.pattern !== v || e.customPatternName) ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e)}
+      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
+      {hatchSizes()}
+      {!targetsLocked && <details open>
+        <summary>{tr('Search patterns')}</summary>
+        <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
+          onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
+      </details>}
+      {sharedFrom.some(e => e.type === 'hatch' && materialLimited(e)) &&
+        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.', 'cmd.history')}</p>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>
@@ -624,7 +669,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
@@ -680,7 +725,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       </div>
 
       <div className="dock-body">
-        {selected.length === 0 ? (
+        {view?.vp ? <ViewControls /> : selected.length === 0 ? (
           <div className="prop-empty">
             <div className="prop-section-title">{tr("Drawing Overview")}</div>
             <div className="prop-kv"><span>{tr("Drawing")}</span><strong>{doc.name}</strong></div>
@@ -988,20 +1033,42 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 </select>
               </div>
 
+              {notes.length > 0 && (
+                <fieldset disabled={notes.every(e => isEntityLocked(e, doc))}
+                  style={{ border: 0, padding: '6px 0', margin: 0, minWidth: 0 }}>
+                  <label style={{ display: 'flex', alignItems: 'start', gap: 6, lineHeight: 1.4 }}>
+                    <input type="checkbox" checked={paperOn}
+                      ref={box => { if (box) box.indeterminate = paperMixed; }}
+                      onChange={event => {
+                        const on = event.target.checked;
+                        const ratio = on ? mainViewRatio(doc) : undefined;
+                        updateUnlockedSelected(e => setPaperHeight(doc, e,
+                          on ? e.paperHeightMm ?? (inInches ? 2.54 : 2.5) : undefined, ratio));
+                      }} />
+                    {tr('Same height on paper at every scale')}
+                  </label>
+                  {(paperOn || paperMixed) && (
+                    <div className="prop-row col" style={{ marginTop: 6, gap: 3 }}>
+                      <label>{paperLabel}</label>
+                      <DraftNumberInput label={paperLabel} value={commonHeight} placeholder={tr('Varies')}
+                        step={inInches ? 0.01 : 0.1} onFocus={() => setNotice(null)}
+                        onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: paperLabel }, uiLang), error: true })}
+                        onCommit={value => {
+                          const mm = value * unitMm;
+                          if (!validPaperHeight(mm)) {
+                            setNotice({ text: trFmt(numberRuleError('positive', value) ?? '{field} must be a number.', { field: paperLabel }, uiLang), error: true });
+                            return;
+                          }
+                          const ratio = mainViewRatio(doc);
+                          updateUnlockedSelected(e => setPaperHeight(doc, e, mm, ratio));
+                        }} />
+                    </div>
+                  )}
+                </fieldset>
+              )}
               {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1)}
               {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
-              {single && (
-                <div className="prop-row">
-                  <label htmlFor={`${checkUid}-1`}>{tr("Annotative")}</label>
-                  <input
-                    id={`${checkUid}-1`}
-                    type="checkbox"
-                    disabled={singleLocked}
-                    checked={!!single.annotative}
-                    onChange={(e) => updateSingle((c) => { c.annotative = e.target.checked; })}
-                  />
-                </div>
-              )}
+
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">{tr("Dynamic Block")}</div>
@@ -1383,7 +1450,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                    {!single.paperHeightMm && numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
                       if (c.type !== 'dimension' || !(v >= 0.001)) return;
                       const updated = setDimScaleOverride(c, doc, v);
                       if (updated.dimScale === undefined) delete c.dimScale;
@@ -1428,7 +1495,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
                     {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
@@ -1515,7 +1582,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
                       if (c.type === 'table' && v > 0) {
                         const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
                         c.textHeight = resized.textHeight;

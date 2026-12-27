@@ -88,6 +88,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       case 'kerf-too-wide': return trFmt('Kerf is too wide for {finger} {unit} fingers — the slots would close. Use a kerf below {max} {unit} or wider fingers.', { finger: v('finger'), max: v('max'), unit: units });
       case 'too-many-fingers': return trFmt('Finger width is very small: that gives {count} fingers on one edge. Use at least {min} {unit}.', { count: i.values.count ?? 0, min: v('min'), unit: units });
       case 'fingers-narrow': return trFmt('Fingers are {finger} {unit} wide — narrower than the {thickness} {unit} material, so they may break. A finger width of about 2–3 × the material is common.', { finger: v('finger'), thickness: v('thickness'), unit: units });
+      case 'finger-too-wide': return trFmt('Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.', { max: v('max'), unit: units });
+      case 'thin-material': return tr('The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.');
       case 'kerf-large': return trFmt('A kerf of {kerf} {unit} is unusually large for a laser (typical is {typicalMin}–{typicalMax} {unit}). Check it with a test cut.', { kerf: v('kerf'), typicalMin: v('typicalMin'), typicalMax: v('typicalMax'), unit: units });
     }
   };

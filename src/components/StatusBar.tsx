@@ -15,6 +15,7 @@ import {
   worldToUcs,
 } from '@core/index';
 import { getCachedParametricDof, paramMsg } from '@parametric/index';
+import { SheetActions } from './SheetActions';
 import { VisibilityStatus } from './VisibilityStatus';
 import { spaceEntities } from '@core/spaceEntities';
 import { formatDrawingScale } from '@core/drawingScale';
@@ -32,6 +33,8 @@ interface StatusBarProps {
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
   onRunCommand?: (cmd: string) => void;
   onSwitchSpace: (space: 'model' | string) => void;
+  onAddSheet: () => void;
+  onSheetAction: (id: string, to?: number) => void;
   onOpenUnits: () => void;
   onResetUcs: () => void;
   onZoomExtents: () => void;
@@ -54,6 +57,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onUpdateOsnap,
   onRunCommand,
   onSwitchSpace,
+  onAddSheet,
+  onSheetAction,
   onOpenUnits,
   onResetUcs,
   onZoomExtents,
@@ -66,6 +71,48 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const langWrapRef = useRef<HTMLDivElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [menu, setMenu] = useState<{ id: string; tab: HTMLElement } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuIndex = menu ? doc.layouts.findIndex(l => l.id === menu.id) : -1;
+  const dragId = useRef<string | null>(null);
+  const [gap, setGap] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.querySelector('button')?.focus();
+    const dismiss = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
+    };
+    const close = () => setMenu(null);
+    window.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [menu]);
+
+  const finishMenu = (to?: number) => {
+    if (!menu) return;
+    setMenu(null);
+    onSheetAction(menu.id, to);
+    requestAnimationFrame(() => {
+      const tab = to === undefined ? tabsRef.current?.querySelector<HTMLElement>('.space-tab.active') : menu.tab;
+      tab?.focus();
+    });
+  };
+
+  const insertionGap = (strip: HTMLElement, x: number) => {
+    const tabs = strip.children;
+    for (let i = 1; i < tabs.length; i++) {
+      const box = tabs[i].getBoundingClientRect();
+      if (x < box.left + box.width / 2) return i - 1;
+    }
+    return doc.layouts.length;
+  };
+
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
   const activeScale = getActiveAnnotationScale(doc);
@@ -84,7 +131,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     const ring = 4;
     const box = strip.getBoundingClientRect();
     const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
-    const right = box.right - ring;
+    const right = box.right - ring - (strip.lastElementChild?.getBoundingClientRect().width ?? 0) - 3;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -102,7 +149,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     window.addEventListener('resize', keepTabInView);
     return () => window.removeEventListener('resize', keepTabInView);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.activeSpace, doc.layouts.length, uiLang]);
+  }, [doc.activeSpace, doc.layouts, uiLang]);
 
   useEffect(() => {
     if (!showLangMenu) return;
@@ -238,6 +285,32 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       <div
         className="space-tabs"
         ref={tabsRef}
+        onDragOver={e => {
+          if (!dragId.current) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const strip = e.currentTarget;
+          const right = strip.getBoundingClientRect().right;
+          const left = strip.firstElementChild!.getBoundingClientRect().right;
+          if (e.clientX > right - 14) strip.scrollLeft += 12;
+          else if (e.clientX < left + 14) strip.scrollLeft -= 12;
+          setGap(insertionGap(strip, e.clientX));
+        }}
+        onDragLeave={e => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGap(null);
+        }}
+        onDrop={e => {
+          const id = dragId.current;
+          if (!id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragId.current = null;
+          setGap(null);
+          const from = doc.layouts.findIndex(l => l.id === id);
+          const slot = insertionGap(e.currentTarget, e.clientX);
+          const to = slot > from ? slot - 1 : slot;
+          if (from >= 0 && from !== to) onSheetAction(id, to);
+        }}
         onWheel={(e) => {
           // When more layouts exist than fit (compact widths), the strip scrolls sideways with the mouse wheel.
           const el = e.currentTarget;
@@ -269,19 +342,74 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         >
           {tUi('status.model', uiLang)}
         </button>
-        {doc.layouts.map((l) => (
+        {doc.layouts.map((l, i) => (
           <button
             key={l.id}
             type="button"
             data-testid={`space-tab-${l.name}`}
             className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
+            draggable={doc.layouts.length > 1}
+            data-insert={gap === i ? 'before' : gap === doc.layouts.length && i === gap - 1 ? 'after' : undefined}
+            aria-haspopup="menu"
+            aria-expanded={menu?.id === l.id}
+            title={tr('Drag to reorder or right-click for sheet options')}
+            onDragStart={e => {
+              dragId.current = l.id;
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('application/x-desk2d-sheet', l.id);
+            }}
+            onDragEnd={() => { dragId.current = null; setGap(null); }}
+            onContextMenu={e => {
+              e.preventDefault();
+              setMenu({ id: l.id, tab: e.currentTarget });
+            }}
+            onKeyDown={e => {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenu({ id: l.id, tab: e.currentTarget });
+              } else if (e.ctrlKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                e.preventDefault();
+                e.stopPropagation();
+                const to = i + (e.key === 'ArrowLeft' ? -1 : 1);
+                if (to >= 0 && to < doc.layouts.length) onSheetAction(l.id, to);
+              }
+            }}
             onClick={() => onSwitchSpace(l.id)}
             onDoubleClick={() => { if (doc.activeSpace === l.id) onRunCommand?.('LAYOUT'); }}
           >
             {l.name}
           </button>
         ))}
+        <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {
+          e.currentTarget.blur();
+          onAddSheet();
+        }} aria-label={tr('+ Add sheet')} title={tr('+ Add sheet')}>+</button>
       </div>
+
+      {menu && menuIndex >= 0 && (
+        <div ref={menuRef} role="menu" aria-label={doc.layouts[menuIndex].name}
+          className="cad-context-menu sheet-tab-menu"
+          style={{ left: Math.max(4, Math.min(menu.tab.getBoundingClientRect().left, window.innerWidth - 224)),
+            bottom: window.innerHeight - menu.tab.getBoundingClientRect().top + 4 }}
+          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setMenu(null);
+              menu.tab.focus();
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              const items = Array.from(e.currentTarget.querySelectorAll('button:enabled')) as HTMLButtonElement[];
+              const i = items.indexOf(e.target as HTMLButtonElement);
+              items[(i + items.length + (e.key === 'ArrowDown' ? 1 : -1)) % items.length]?.focus();
+            }
+          }}>
+          <SheetActions menu lang={uiLang} index={menuIndex} count={doc.layouts.length}
+            onCopy={() => finishMenu()} onMove={finishMenu} />
+        </div>
+      )}
 
       {/* AutoCAD Drafting Aid Toggles */}
       <div className="status-toggles">

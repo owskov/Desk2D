@@ -1,3 +1,4 @@
+import { placedHatch } from './hatchSize';
 import {
   booleanLoops2D,
   type BoundaryGap,
@@ -1254,9 +1255,9 @@ export function buildOneShotGapFill(
     type: 'hatch',
     loops,
     pattern: customPatName && doc.settings.hatchPattern === 'SOLID' ? 'ANSI31' : builtInPat ?? doc.settings.hatchPattern,
-    scale: doc.settings.hatchScale,
     // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
-    angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
+    ...placedHatch(customPatName ? 'ANSI31' : builtInPat ?? doc.settings.hatchPattern, loops, doc.settings.units,
+      doc.settings.hatchScale, doc.settings.hatchAngle + ucsRotationDeg(doc.ucs)),
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
     ...(customPatName ? { customPatternName: customPatName } : {}),
     ...(hasAnyAssoc ? { associativeIds } : {}),

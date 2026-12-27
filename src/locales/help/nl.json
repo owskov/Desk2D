@@ -198,6 +198,7 @@
         "inch"
       ],
       "steps": [
+        "Een gouden ring markeert het ingevoerde punt voordat u op Enter drukt. Ligt het punt buiten beeld, dan geeft een pijl aan de rand de richting aan. Wis de invoer om de muis weer te volgen.",
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
@@ -297,8 +298,9 @@
         "CIRCLE (C) ondersteunt Middelpunt-Straal, Diameter, 2P, 3P en TTR; ARC (A) tekent 3-punts of op middelpunt gebaseerde cirkelbogen.",
         "RECTANG (REC) toont de velden Breedte en Hoogte bij de cursor na de eerste hoek (Tab wisselt van veld, Enter tekent, waarden zonder teken volgen de cursor en een minteken bepaalt de richting); POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
         "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
-        "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven. Als u een deel van een samengestelde grens wist of slechts een deel ervan met de arcering kopieert, behoudt de arcering haar vorm. Alleen die grens verliest de koppeling. OOPS herstelt de koppeling samen met de gewiste delen.",
+        "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven. Als u een deel van een samengestelde grens wist of slechts een deel ervan met de arcering kopieert, behoudt de arcering haar vorm. Alleen die grens verliest de koppeling. OOPS herstelt de koppeling samen met de gewiste delen. Zoek in de HATCH-instellingen op naam onder Bouwmaterialen. Bij de standaardschaal en een hoek van nul past minerale wol zich aan rechthoekige lagen aan die maximaal 600 mm dik en minstens twee keer zo lang zijn.",
         "HATCHLEAKS (Invoegen › Vullingen & gebieden › Arcering-gaten) markeert open openingen in de begrenzing direct op de tekening met de grootte in de tekeningeenheid en laat je er met zoom doorheen stappen; vrije uiteinden zoals hartlijnen worden overgeslagen en bij een selectie wordt alleen de selectie gecontroleerd. Druk op Esc, bewerk de tekening of start een ander commando om de markeringen te wissen.",
+        "Importeer .PAT-bestanden in SECTIONSTYLE.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
         "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken.",
         "Arceringsmaat: in de arceringsinstellingen (HATCH › Instellingen) staat onder het veld de echte maat van het patroon in de tekeningeenheid, bijvoorbeeld \"Lijnafstand 5 mm\" of \"Vierkanten van 200 × 200 mm\". Kies Maat in de tekening om die maat direct te typen, of Maat op papier en een bladschaal zoals 1:200 om de afgedrukte maat te typen (in mm, of in inch in tekeningen in inch en voet). De patroonschaal volgt en is wat de tekening opslaat. Patronen zonder vaste maat (AR-CONC, HEX, ZIGZAG, GRASS) tonen geen getal en gebruiken de schaal. Open je Instellingen nadat je een gebied hebt gearceerd en is de schaal nog de standaard van de tekening, dan wordt een ronde, goed leesbare schaal voor dat gebied voorgesteld; Voorstel gebruiken zet die voor de volgende arceringen."
@@ -550,6 +552,7 @@
         "plattegrond"
       ],
       "steps": [
+        "Zoek op verwarming of lassen. Vul voor plaatsing a (hoeklas) of s en de lengte in. Kies zo nodig beide zijden of rondom.",
         "Tabblad Invoegen → Symboolbibliotheek (TOOLPALETTES) opent een gedockt palet dat open blijft staan: kies een categorie of zoek, en klik op een symbool. Het volgt de cursor met een live voorbeeld en OSNAP — klik om te plaatsen en klik door voor meer exemplaren. Start → Plattegrond → Deur / raam opent hem direct op Deuren en ramen; Wand (MLINE) in dezelfde groep tekent wanden als dubbele lijn (typ W voor de dikte).",
         "Druk tijdens het plaatsen op R om 90° te roteren (Shift+R de andere kant op) en op F om te spiegelen. Klik op een ander symbool in het palet om direct te wisselen. Enter of Esc rondt af; een tweede keer Esc sluit het palet.",
         "Symbolen zijn op ware grootte getekend en worden automatisch naar je tekeningeenheden omgerekend (een deur van 90 cm wordt 900 in een mm-tekening). Elke tegel toont de maat; gebruik Grootte % voor andere maten. Met Recent en ★ Favorieten heb je veelgebruikte symbolen met één klik bij de hand. Wijzig de wanddikte met Breedte (W). Begin of eindig een scheidingswand op een andere wand om ze te verbinden. Klik op de wand om de deur of het raam te centreren en de opening te maken. Ctrl+Z maakt beide ongedaan. Pas een van de breedtes in het palet aan. Een deur van 900 mm heeft met kozijn 980 mm nodig. F spiegelt op dezelfde plek. Elk nieuw symbool heeft een eigen schaal en hoek.",
@@ -602,6 +605,7 @@
         "schaal"
       ],
       "steps": [
+        "Selecteer in het model maten, tekst, verwijslijnen of tabellen. Kies in Eigenschappen dezelfde hoogte op papier bij elke schaal en geef de hoogte één keer op. Oudere tekst met Annotative behoudt tot dan zijn grootte.",
         "Annoteren → Slimme maatvoering (SMARTDIM) toont een voorbeeld van maten voor één vlak onderdeel in Model zonder je zoom te wijzigen of ongewenste hartlijnen toe te voegen. Selecteer eerst de omtrek en gaten, of start SMARTDIM en kies ze wanneer daarom wordt gevraagd; waarschuwingen verschijnen pas voor wat je hebt geselecteerd. Maattekst volgt de actieve maatstijl en tekeningschaal. Vanaf referentie (Basislijn) meet vanaf de linker- en onderrand, Ketting vanaf het vorige middelpunt. Toepassen of Enter voegt bewerkbare maten toe; Esc annuleert en Ctrl+Z maakt ongedaan. Als alle maten al aanwezig zijn of je op een lay-out staat, biedt de resultaatbalk aan om Slimme maatvoering ongedaan te maken, een ander onderdeel te kiezen of naar Model te gaan. Lijn gedraaide onderdelen eerst uit. Controleer referenties, sleuven, stralen, uitsparingen en toleranties apart.",
         "Annoteren → Werktekening plaatst een compleet onderdeel passend op een blad. Start in Modelruimte en selecteer eventueel de contour en alle gaten. Controleer het voorbeeld en de waarschuwingen, kies een lokaal bladprofiel of vul materiaal en tolerantie in, en klik op Blad maken. Gebruik Plotten voor PDF of Opslaan als voor DXF. Ongedaan maken verwijdert het blad en de nieuwe maatvoeringen samen.",
         "Auto gebruikt een gatentabel voor dicht op elkaar liggende posities en gebogen uiteinden zonder rechte referentieranden. Een virtueel punt linksonder is de hoek van het begrenzingskader. Bevestig het bewerkingsnulpunt afzonderlijk. P-rijen volgen een gesloten getrapte contour. Sleuven tonen breedte × totale lengte en hoek vanaf X. Afschuiningen tonen horizontale × verticale benen bij de oorspronkelijke hoek. Werk tabellen na wijzigingen bij.",
@@ -724,6 +728,7 @@
         "zip"
       ],
       "steps": [
+        "Voeg met + naast Model een blad toe. Klik in een venster om de schaal te kiezen. Dubbelklik erin of gebruik MSPACE en sleep of scrol om de weergave te verschuiven bij een vaste schaal. Dubbelklik erbuiten, druk op Esc of gebruik PSPACE om af te sluiten. Bewerk geometrie in Model. Bevestig het bijsnijden vóór de PDF-download.",
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (5:1, 1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
         "Druk op Ctrl+P of start PLOT om direct een scherpe, doorzoekbare vector-PDF te exporteren. Kies Plotgebied (Hele tekening, Selectie of Kies venster op tekening — Esc annuleert alleen het venster en keert terug met je keuzes behouden) en Marges (Standaard 10 mm of Volledige pagina 0 mm voor echte 1:1-bladen tot aan de rand zonder buitenkader van Desk2D). Het voorbeeld volgt je actieve CTB/STB-pentabel, Monochroom en Grijstinten. Lichte kleuren donkerder maken geldt alleen voor lijnen, tekst en lijnarceringen (vlakvullingen en verlopen behouden hun lichtheid, behalve Kleur 7), en Monochroom drukt vlakken in grijstinten af; eigen CTB-/STB-regels winnen altijd. Bij vaste schaal waarschuwt het venster bij afsnijding met één-klik-oplossingen: Volledige pagina (0 mm marge), blad draaien, groter formaat of kleinere schaal. Kies Passend of een standaardschaal (1:1, 1:10, 1:20, 1:50, 1:100), of typ een vrije schaal. Open je Plot vanuit de modelruimte, dan toont het voorbeeld altijd je tekening — ook bij een te klein, leeg of verschoven venster — en biedt Weergave op blad passen (één Ctrl+Z herstelt het). Is de maattekst al leesbaar en zijn alleen de pijlen klein, dan vergroot de knop alleen de pijlen met direct Ongedaan maken in het venster. Wanneer je Afdrukken opent vanuit Model, start het venster altijd op Model met Afdrukgebied (Gehele tekening, Selectie of Venster op canvas) en schaal, ook als de tekening bladen met vensters heeft; bovenaan wissel je zonder sluiten tussen Model en bladen. De CTB/STB-pentabel schakel of open je met één klik heen en terug, en 1:1-tegelafdruk waarschuwt bij veel vellen met één klik naar een schaal op 1 vel. Bij het downloaden van de PDF worden uw keuzes onthouden zonder de tekening te wijzigen. Met Lay-outblad bijwerken slaat u ze in de tekening op.",
@@ -765,7 +770,7 @@
         "git"
       ],
       "steps": [
-        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad. Dubbelklik op het tabblad van een blad om de naam te wijzigen. Ctrl+Z maakt de wijziging ongedaan en Ctrl+Y herstelt deze. Een zelf ingevoerde titel blijft staan. Anders toont het titelblok de naam die u het blad hebt gegeven of, bij de standaardnaam, de naam van de tekening. Kies in FIELD de optie Bladnaam voor de huidige ruimte.",
+        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad. Dubbelklik op het tabblad van een blad om de naam te wijzigen. Ctrl+Z maakt de wijziging ongedaan en Ctrl+Y herstelt deze. Een zelf ingevoerde titel blijft staan. Anders toont het titelblok de naam die u het blad hebt gegeven of, bij de standaardnaam, de naam van de tekening. Kies in FIELD de optie Bladnaam voor de huidige ruimte. Klik met rechts op een tab om het blad te kopiëren of één plaats te verplaatsen. De knoppen staan ook in Bladen. Sleep de tab naar de lijn of druk op Ctrl+Shift+←/→. Het titelblok toont het bladnummer in de tekening.",
         "MVIEW plaatst een viewport met de muis: klik twee hoekpunten op het blad. Hoeken snappen op de bladrand, marge, onderhoek en andere viewports. Typ 50 voor 1:50, 5:1 voor een vergroot detail of FIT voor automatische schaal; ARRANGE vult het blad met gelijkmatige viewports. Enter of Esc rondt af.",
         "VPLAYER verbergt of toont een laag in slechts één viewport: typ de laagnaam (bijv. MEUBELS). Typ de naam opnieuw om de laag weer te tonen. Werkt ook vanuit Modelruimte — Desk2D schakelt automatisch naar het blad.",
         "PAGESETUP stelt papierformaat, richting, schaal, marges (Standaard 10 mm of Volledige pagina 0 mm), titelblok, titel, tekeningnummer, revisie en materiaal in. Dubbelklik op het titelblok van Desk2D op het blad om deze velden te openen met de titel klaar om te typen. PLOTSTYLE stelt de pentabel in: schermkleur → papierkleur en lijndikte.",
@@ -1139,7 +1144,7 @@
     },
     "academy-mode": {
       "title": "Academy-modus — de korte video bij de opdracht die je start (ACADEMY)",
-      "summary": "Een leerhulp in voorvertoning: zolang die aan staat, toont elke opdracht die je start vanuit het lint of de opdrachtregel zijn korte video in een smalle kolom naast de tekening, bijvoorbeeld de LINE-video wanneer je LINE start.",
+      "summary": "Academy toont naast de tekening korte video’s over opdrachten zoals LINE. Je kunt offline oefenen zonder video.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1154,7 +1159,7 @@
         "youtube"
       ],
       "steps": [
-        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan, vink daaronder Academy-modus aan en klik op Opslaan. Je kunt hem ook aan- en uitzetten met Beeld → Academy of door ACADEMY te typen.",
+        "Zet Academy aan of uit via Beeld → Academy of in de instellingen. Probeer LINE op een leeg blad. Klik op twee punten en druk op Enter om af te sluiten.",
         "Start een opdracht zoals altijd, met een knop op het lint of door hem te typen (bijvoorbeeld L voor LINE). De opdracht werkt gewoon; een smalle kolom naast de tekening (nooit erover) toont de poster en de titel van de korte video.",
         "Klik op de poster om de video te bekijken. Die opent op YouTube in een apart browservenster; staat je browser dat niet toe, dan opent hij zoals vroeger in een nieuw tabblad. Er wordt niets van YouTube geladen voordat je klikt.",
         "Kies onderaan de kolom hoe die wordt getoond. Vanzelf uitklappen (standaard): hij wacht als smalle strook aan de rand, opent vanzelf wanneer je een opdracht met een video start en klapt weer in bij een opdracht zonder video. Hij opent nooit onder de muisaanwijzer of terwijl je een muisknop ingedrukt houdt; hij wacht tot je de muis wegbeweegt. Altijd: hij blijft open. Handmatig: hij blijft een strook tot je erop klikt.",
@@ -1164,7 +1169,33 @@
       ],
       "tips": [
         "Het paneel neemt nooit het toetsenbord over: Esc in de tekening annuleert eerst de lopende opdracht, en objecten die je eerst hebt geselecteerd, blijven geselecteerd.",
-        "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo."
+        "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo. LASERCLEAN en NESTREMNANT staan onder Uitvoer. Kies bij het opslaan van een laser-DXF of de maten meegaan."
+      ]
+    },
+    "quick-band": {
+      "title": "Snelbalk — je recente en meest gebruikte opdrachten één klik weg (QUICKBAR)",
+      "summary": "Een rij pictogramknoppen (voorvertoning) direct onder het lint, in drie groepen: Recent gebruikt, Meest gebruikt en Voorgesteld als volgende. Elke knop heeft hetzelfde pictogram als in het lint; wijs hem aan om de naam te zien.",
+      "keywords": [
+        "snelbalk",
+        "quickbar",
+        "recent",
+        "meest gebruikt",
+        "favorieten",
+        "voorstellen",
+        "volgende",
+        "quick bar"
+      ],
+      "steps": [
+        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan en klik op Opslaan: de snelbalk verschijnt direct onder het lint. Klik op Beeld → Snelbalk, of typ QUICKBAR, om hem te verbergen en weer te tonen. Je keuze wordt onthouden.",
+        "Recent gebruikt toont de opdrachten die je het laatst startte, de nieuwste eerst. Op een smal scherm toont hij minder knoppen in plaats van kleinere. Een opdracht die al bij Meest gebruikt of Voorgesteld als volgende staat, wordt hier niet nog een keer getoond.",
+        "Meest gebruikt begint met de opdrachten die de meeste mensen gebruiken en wisselt naar die van jou zodra je een opdracht vijf keer hebt gebruikt. Hij wordt bepaald wanneer de balk verschijnt, zodat de knoppen nooit van plaats wisselen terwijl je werkt.",
+        "Voorgesteld als volgende, in een eigen kader, toont vier opdrachten die vaak volgen: na een lijn bijvoorbeeld Offset, Trimmen, Maat en Afronden. Als je na een opdracht drie keer hetzelfde hebt gedaan, komt je eigen gewoonte eerst. Met geselecteerde objecten toont hij dezelfde opdrachten als het contextmenu. Een opdracht die al bij Meest gebruikt staat, wordt daar met een gestippeld kader gemarkeerd in plaats van twee keer getoond.",
+        "Wijs een knop aan, of ga erheen met Tab en de pijltoetsen, om de naam te zien, hoe je hem typt en waarom hij wordt voorgesteld. Klik om de opdracht te starten, zoals in het lint.",
+        "De knop ⋯ aan het rechteruiteinde zet Voorgesteld als volgende uit of aan en wist de geschiedenis; de pijl ernaast verbergt de balk. Verborgen neemt hij geen ruimte in."
+      ],
+      "tips": [
+        "De knoppen blijven staan zolang de aanwijzer boven de balk is of een knop de focus heeft; ze veranderen kort nadat je weggaat.",
+        "De geschiedenis bevat alleen opdrachtnamen en aantallen en blijft op deze computer. Ze wordt nooit verstuurd en hoort niet bij de gebruiksstatistieken. Instellingen → Geschiedenis wissen maakt haar meteen leeg."
       ]
     },
     "laser-heal": {
@@ -1264,7 +1295,7 @@
         "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",
         "Meet de snedebreedte met een proefsnede: snijd een vierkant van 20 mm, meet het en gebruik 20 min de gemeten maat. Een te losse verbinding vraagt een grotere snedebreedte, een te strakke een kleinere.",
         "Voeg voor een CNC-frees hoekvrijdraaiingen toe met Dogbones (DOGBONE), zodat de vierkante sleufhoeken passen.",
-        "De platen zijn gesloten polylijnen op de huidige laag."
+        "De platen zijn gesloten polylijnen op de huidige laag. Gebruik NEST voor de platen of sla een laser-DXF op. Kies of de maten meegaan. De zaaglijst vereist Preview."
       ]
     },
     "cnc-cam-workflow": {

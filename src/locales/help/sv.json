@@ -193,6 +193,7 @@
         "tum"
       ],
       "steps": [
+        "En gul ring visar den inmatade punkten innan du trycker på Enter. Om punkten ligger utanför vyn visar en pil i kanten riktningen. Radera texten för att följa musen igen.",
         "Absoluta koordinater: skriv X,Y (till exempel 100,50) för att placera en punkt relativt origo (0,0).",
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
@@ -287,8 +288,9 @@
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
         "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
-        "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna.",
+        "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna. Sök på namn under Byggmaterial i HATCH-inställningarna. Vid standardskala och noll vinkel anpassas mineralull till rektangulära lager som är högst 600 mm tjocka och minst dubbelt så långa som tjocka.",
         "HATCHLEAKS (Infoga › Fyllningar och regioner › Skraff.-glapp) markerar öppna konturglapp direkt på ritningen med storleken i ritningens enhet och låter dig stega vidare med zoom; fria ändar som centrumlinjer utesluts, och om objekt är markerade kontrolleras bara markeringen. Tryck på Esc, ändra ritningen eller starta ett nytt kommando för att ta bort markeringarna.",
+        "Importera .PAT-filer i SECTIONSTYLE.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
         "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln.",
         "Skrafferingens storlek: i skrafferingsinställningarna (HATCH › Inställningar) står mönstrets verkliga storlek under fältet i ritningens enhet, till exempel ”Linjeavstånd 5 mm” eller ”Rutor på 200 × 200 mm”. Välj Storlek i ritningen för att skriva storleken direkt, eller Storlek på papperet och en skala som 1:200 för att skriva hur stor den blir på utskriften (i mm, eller tum i ritningar i tum och fot). Mönsterskalan följer med, och det är den ritningen sparar. Mönster utan en storlek (AR-CONC, HEX, ZIGZAG, GRASS) visar inget tal och använder skalan. Öppnar du Inställningar efter att ha skrafferat ett område medan skalan fortfarande är ritningens standard, föreslås en rund skala som går att läsa i området; Använd förslaget ställer in den för nästa skrafferingar."
@@ -532,6 +534,7 @@
         "planritning"
       ],
       "steps": [
+        "Sök efter värme eller svets. Ange a-mått för kälsvets eller s-mått och längd före placering. Välj vid behov båda sidor eller runt om.",
         "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler. Start → Planritning → Dörr / fönster öppnar det direkt på Dörrar och fönster; Vägg (MLINE) i samma grupp ritar väggar som dubbellinje (skriv W för tjockleken).",
         "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
         "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort. Ändra väggtjockleken med Bredd (W). Börja eller avsluta en mellanvägg på en annan vägg för att foga ihop dem. Klicka på väggen för att centrera dörren eller fönstret och skapa öppningen. Ctrl+Z ångrar båda stegen. Ändra en av bredderna i paletten. En dörr på 900 mm behöver 980 mm med karm. F speglar på plats. En ny symbol har egen skala och vinkel.",
@@ -584,6 +587,7 @@
         "skala"
       ],
       "steps": [
+        "Markera mått, text, hänvisningslinjer eller tabeller i modellen. Aktivera samma höjd på papperet i alla skalor under Egenskaper och ange höjden en gång. Äldre text med Annotative behåller sin storlek tills dess.",
         "Anteckna → Smart måttsättning (SMARTDIM) förhandsgranskar mått för en plan del i Modell utan att ändra din zoom eller lägga till oönskade centrumlinjer. Välj ytterkontur och hål först, eller starta SMARTDIM och välj dem vid uppmaning; varningar visas först för det du valt. Måtttexten följer aktiv måttstil och ritningens skala. Från referens (Baslinje) mäter från vänster och nedre kant, Kedja från föregående centrum. Verkställ eller Enter lägger till redigerbara mått; Esc avbryter och Ctrl+Z ångrar. Om alla mått redan finns eller du står på en layout erbjuder resultatraden att ångra Smart måttsättning, välja en annan del eller växla till Modell. Räta upp roterade delar först. Kontrollera referenser, spår, radier, urtag och toleranser separat.",
         "Anteckna → Arbetsritning anpassar en komplett detalj till ett ritningsblad. Börja i Modell och markera eventuellt konturen och alla hål. Granska förhandsvisningen och varningar, välj en lokal bladsprofil eller ange material och tolerans, och klicka sedan på Skapa blad. Använd Plotta för PDF eller Spara som för DXF. Ångra tar bort bladet och de nya måttsättningarna tillsammans.",
         "Auto använder håltabell vid trånga lägen och rundade ändar utan raka referenskanter. En virtuell nedre vänsterpunkt är hörnet på omskrivande rektangel. Bekräfta bearbetningsreferensen separat. P-rader följer en sluten trappstegskontur. Spårhål visar bredd × totallängd och vinkel från X. Avfasade hörn visar horisontell × vertikal katet vid ursprungshörnet. Uppdatera tabeller efter ändringar.",
@@ -701,6 +705,7 @@
         "zip"
       ],
       "steps": [
+        "Använd + vid Modell för att lägga till ett ark. Klicka i ett visningsfönster för att välja skala. Dubbelklicka inuti eller använd MSPACE och dra eller rulla för att panorera med fast skala. Dubbelklicka utanför, tryck Esc eller använd PSPACE för att gå ut. Redigera geometrin i Modell. Bekräfta beskärningen före PDF-hämtning.",
         "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
         "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (5:1, 1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
         "Tryck Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF. Välj Utskriftsområde (Hela ritningen, Markering eller Välj fönster på ritningen — Esc avbryter bara fönstervalet och återgår med dina val bevarade) och Marginaler (Standard 10 mm eller Hel sida 0 mm för äkta 1:1-ark ända ut till kanten utan Desk2D:s ytterram). Förhandsgranskningen följer din aktiva CTB/STB-penntabell, Monokrom och Gråskala. Mörka ned ljusa färger gäller bara linjer, text och linjeskraffering (fyllningar och övertoningar behåller sin ljushet utom Färg 7), och Monokrom skriver ut fyllningar i gråskala; egna CTB- och STB-regler gäller alltid först. Vid fast skala varnar dialogen om ritningen klipps och åtgärdar med ett klick: Hel sida (0 mm marginal), vänd arket, större papper eller mindre skala. Välj Anpassa eller en standardskala (1:1, 1:10, 1:20, 1:50, 1:100), eller skriv en egen skala. Öppnar du Plot från modellrymden visar förhandsgranskningen alltid ritningen även vid en pytteliten, tom eller felplacerad visningsram, och erbjuder Anpassa vy till arket (ett Ctrl+Z återställer). När måtttexten redan är läsbar och bara pilarna är små förstoras enbart pilarna med Ångra direkt i dialogen. Öppnas PDF från Modell startar fönstret alltid på Modell med Utskriftsområde (Hela ritningen, Markering eller Välj utsnitt på ritytan) och skala, även när ritningen har ark med vyfönster; väljaren överst växlar mellan Modell och arken utan att stänga fönstret. Penntabell (CTB/STB) kan växlas direkt eller öppnas med ett klick fram och tillbaka, och 1:1 kakelutskrift varnar vid många ark med ett klick till en skala för 1 ark. När du hämtar en PDF sparas dina val utan att ritningen ändras. Välj Uppdatera layoutblad för att spara dem i ritningen.",
@@ -740,7 +745,7 @@
         "git"
       ],
       "steps": [
-        "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget. Dubbelklicka på bladfliken för att byta namn på bladet. Ctrl+Z ångrar ändringen och Ctrl+Y gör om den. En titel som du har skrivit själv behålls. Annars visar ritningshuvudet namnet du gav bladet eller ritningens namn om bladet har ett standardnamn. Välj Bladnamn i FIELD för det aktuella utrymmet.",
+        "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget. Dubbelklicka på bladfliken för att byta namn på bladet. Ctrl+Z ångrar ändringen och Ctrl+Y gör om den. En titel som du har skrivit själv behålls. Annars visar ritningshuvudet namnet du gav bladet eller ritningens namn om bladet har ett standardnamn. Välj Bladnamn i FIELD för det aktuella utrymmet. Högerklicka på en bladflik för att kopiera bladet eller flytta det ett steg. Knapparna finns också i Blad. Dra fliken till strecket eller tryck Ctrl+Shift+←/→. Namnrutan visar bladets nummer i ritningen.",
         "MVIEW placerar ett vyfönster med musen: klicka två hörn på bladet. Hörnen snäpper mot bladkant, marginal, ritningshuvud och andra vyfönster. Skriv 50 för 1:50, 5:1 för en förstorad detalj eller FIT för automatisk skala; ARRANGE fyller bladet med jämna vyfönster. Enter eller Esc avslutar.",
         "VPLAYER döljer eller visar ett lager i endast ett vyfönster: skriv lagernamnet (t.ex. FURNITURE). Skriv det igen för att visa det. Fungerar även från Modellrymd — Desk2D växlar automatiskt till bladet.",
         "PAGESETUP anger pappersformat, riktning, skala, marginaler (Standard 10 mm eller Hel sida 0 mm), ritningshuvud, titel, ritningsnummer, revision och material. Dubbelklicka på Desk2Ds ritningshuvud på bladet för att öppna fälten med titeln redo att skriva i. PLOTSTYLE anger penntabellen: skärmfärg → pappersfärg och linjetjocklek.",
@@ -1115,7 +1120,7 @@
     },
     "academy-mode": {
       "title": "Academy-läge — den korta videon till kommandot du startar (ACADEMY)",
-      "summary": "Ett inlärningsstöd i förhandsversion: medan det är på visar varje kommando du startar från menyfliksområdet eller kommandoraden sin korta video i en smal kolumn bredvid ritningen, till exempel LINE-videon när du startar LINE.",
+      "summary": "Academy visar korta filmer om bland annat LINE bredvid ritningen. Du kan öva offline utan att spela upp en film.",
       "keywords": [
         "academy",
         "academy-läge",
@@ -1130,7 +1135,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå på Inställningar → Visa förhands- / experimentella funktioner, kryssa för Academy-läge under den och klicka på Spara. Du kan också klicka på Visa → Academy, eller skriva ACADEMY, för att slå på och av det.",
+        "Slå på eller av Academy under Visa → Academy eller i inställningarna. Prova LINE på ett tomt ark. Klicka på två punkter och tryck på Enter för att avsluta.",
         "Starta ett kommando som vanligt, med en knapp i menyfliksområdet eller genom att skriva det (till exempel L för LINE). Kommandot körs som vanligt; en smal kolumn bredvid ritningen (aldrig ovanpå den) visar affischbilden och titeln på dess korta video.",
         "Klicka på affischbilden för att se videon. Den öppnas på YouTube i ett separat webbläsarfönster; om webbläsaren inte tillåter det öppnas den i en ny flik som förut. Inget hämtas från YouTube innan du klickar.",
         "Välj längst ned i kolumnen hur den visas. Fäll ut av sig själv (standard): den väntar som en smal remsa vid kanten, öppnas av sig själv när du startar ett kommando med video och fälls ihop igen vid ett kommando utan video. Den öppnas aldrig under muspekaren eller medan du håller ned en musknapp; den väntar tills du flyttar musen. Alltid: den förblir öppen. Manuellt: den förblir en remsa tills du klickar på den.",
@@ -1140,7 +1145,33 @@
       ],
       "tips": [
         "Panelen tar aldrig tangentbordet: Esc i ritningen avbryter först kommandot som körs, och objekt du markerade först förblir markerade.",
-        "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo."
+        "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo. LASERCLEAN och NESTREMNANT ingår som standard. Välj om mått ska tas med när du sparar DXF för laser."
+      ]
+    },
+    "quick-band": {
+      "title": "Snabbfält — dina senast och mest använda kommandon ett klick bort (QUICKBAR)",
+      "summary": "En rad ikonknappar (förhandsfunktion) direkt under menyfliksområdet i tre grupper: Senast använda, Mest använda och Förslag på nästa. Varje knapp har samma ikon som i menyfliksområdet; peka på den för att se dess namn.",
+      "keywords": [
+        "snabbfält",
+        "quickbar",
+        "senast använda",
+        "mest använda",
+        "favoriter",
+        "förslag",
+        "nästa",
+        "quick bar"
+      ],
+      "steps": [
+        "Slå på Inställningar → Visa förhands- / experimentella funktioner och klicka på Spara: snabbfältet visas direkt under menyfliksområdet. Klicka på Vy → Snabbfält, eller skriv QUICKBAR, för att dölja det och visa det igen. Ditt val sparas.",
+        "Senast använda visar kommandona du startade sist, det nyaste först. På en smal skärm visar det färre knappar i stället för mindre. Ett kommando som redan står under Mest använda eller Förslag på nästa visas inte här en gång till.",
+        "Mest använda börjar med de kommandon som flest använder och byter till dina egna när du har använt ett kommando fem gånger. Det räknas ut när fältet visas, så knapparna aldrig byter plats medan du arbetar.",
+        "Förslag på nästa, i en egen ram, visar fyra kommandon som ofta kommer efter: efter en linje till exempel Förskjutning, Trimma, Mått och Avrundning. När du har gjort samma sak tre gånger efter ett kommando kommer din egen vana först. Med markerade objekt visar det samma kommandon som snabbmenyn. Ett kommando som redan står under Mest använda markeras där med en streckad ram i stället för att visas två gånger.",
+        "Peka på en knapp, eller gå till den med Tabb och piltangenterna, för att se dess namn, hur du skriver den och varför den föreslås. Klicka för att starta kommandot, som i menyfliksområdet.",
+        "Knappen ⋯ längst till höger stänger av eller slår på Förslag på nästa och rensar historiken; pilen bredvid döljer fältet. Dolt tar det ingen plats."
+      ],
+      "tips": [
+        "Knapparna står still medan pekaren är över fältet eller en knapp har fokus; de byts strax efter att du flyttar bort.",
+        "Historiken innehåller bara kommandonamn och antal och stannar på den här datorn. Den skickas aldrig och ingår inte i användningsstatistiken. Inställningar → Rensa historik tömmer den direkt."
       ]
     },
     "laser-heal": {
@@ -1241,7 +1272,7 @@
         "Konturerna innehåller redan snittbredden: fingrar ritas en snittbredd bredare och spår en snittbredd smalare, så båda blir exakt fingerbredden efter skärning. Ställ kerf-förskjutningen i ditt laserprogram på 0.",
         "Mät snittbredden med ett provsnitt: skär en kvadrat på 20 mm, mät den och använd 20 minus det uppmätta. En för lös skarv behöver större snittbredd, en för stram mindre.",
         "För en CNC-fräs lägger du till hörnavlastningar med Hörnfrigång (DOGBONE) så att de fyrkantiga spårhörnen passar.",
-        "Skivorna är slutna polylinjer på det aktuella lagret."
+        "Skivorna är slutna polylinjer på det aktuella lagret. Använd NEST för skivorna eller spara en laserfil i DXF. Välj om mått ska ingå. Kaplistan kräver Preview."
       ]
     },
     "cnc-cam-workflow": {

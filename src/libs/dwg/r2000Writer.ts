@@ -1,3 +1,4 @@
+import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
@@ -15,10 +16,10 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  * types; CRC-16 with section seeds). No GNU LibreDWG (or other copyleft DWG library) source code
  * was read, copied or ported; LibreDWG binaries were only used as an external black-box validator.
  *
- * Native entities: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
+ * Native entities: material HATCH, LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
  * (+ ATTRIB / SEQEND), DIMENSION (linear, aligned, 3-point angular, radius, diameter, ordinate; each with
  * its anonymous `*D` geometry block, as AutoCAD writes them) and user BLOCK definitions with ATTDEFs.
- * Every other Desk2D entity (arc-length and jogged dimensions, hatches, splines, leaders, tables, xrefs,
+ * Every other Desk2D entity (arc-length and jogged dimensions, other hatches, splines, leaders, tables, xrefs,
  * images, …) is lowered to those primitives.
  *
  * Desk2D-only block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins,
@@ -34,7 +35,7 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
 import {
   arcSweepCCW,
   BBox,
-  generateHatchSegments,
+  generateHatchSegments, isMaterial, materialDefinition, type MaterialName,
   isBBoxValid,
   matBlockTransform,
   Point2D,
@@ -453,6 +454,7 @@ const T = {
   VX_CONTROL: 70,
   MLINESTYLE: 73,
   LWPOLYLINE: 77,
+  HATCH: 78,
 } as const;
 
 const CLASS_DICTIONARYWDFLT = 500;
@@ -640,6 +642,7 @@ interface AttribSpec {
 }
 
 type PrimBody =
+  | { k: 'material'; pattern: MaterialName; loops: Point2D[][]; angle: number; scale: number }
   | { k: 'line'; p1: Point2D; p2: Point2D }
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
@@ -932,7 +935,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
+  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc));
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -1029,6 +1032,7 @@ class R2000Builder {
   private H_APPID_COLOR = 0;
   /** Registered only, no data: MTEXT spacing in this file is the AutoCAD factor (see DESK2D_TEXT_CAP_APPID). */
   private H_APPID_TEXTCAP = 0;
+  private H_APPID_HEIGHT = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -1254,6 +1258,7 @@ class R2000Builder {
     this.H_APPID_DESK2D = this.alloc();
     this.H_APPID_COLOR = this.alloc();
     this.H_APPID_TEXTCAP = this.alloc();
+    if (hasPaperHeight(this.doc)) this.H_APPID_HEIGHT = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1479,7 +1484,7 @@ class R2000Builder {
         const chunks = wireNetXdataStrings(net, prim.v);
         if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
       } else if (label && prim?.k === 'text') {
-        prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
+        prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
       }
     }
     // Associative arrays (dwg-moenster-advarsel-01) are kept as XDATA on their own objects: one object of the file each,
@@ -1554,13 +1559,16 @@ class R2000Builder {
    * the file, hidden, and can be shown again.
    */
   private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
-    if (e?.visible !== false) {
-      this.lowerSafe(out, e, 0, inBlock);
-      return;
-    }
     const mark = out.length;
-    this.lowerSafe(out, { ...e, visible: true }, 0, inBlock);
-    for (let i = mark; i < out.length; i++) out[i] = { ...out[i], sty: { ...out[i].sty, invisible: true } };
+    this.lowerSafe(out, e?.visible === false ? { ...e, visible: true } : e, 0, inBlock);
+    for (let i = mark; i < out.length; i++) {
+      const prim = out[i];
+      if (e.visible === false) prim.sty = { ...prim.sty, invisible: true };
+      if (!this.H_APPID_HEIGHT || !validPaperHeight(e.paperHeightMm)) continue;
+      if (prim.k !== 'text' && prim.k !== 'mtext' && prim.k !== 'dimension') continue;
+      const scale = e.type === 'table' && prim.k === 'text' && e.textHeight > 0 ? prim.t.h / e.textHeight : 1;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_HEIGHT, [String(e.paperHeightMm * scale)])];
+    }
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -1950,6 +1958,10 @@ class R2000Builder {
         return;
       }
       case 'hatch':
+        if (isMaterial(e.pattern) && !e.customPatternName) {
+          out.push({ k: 'material', sty, pattern: e.pattern, loops: e.loops, angle: e.angle, scale: e.scale });
+          return;
+        }
         this.noteSimplified(e.type, depth);
         if (e.pattern === 'SOLID') {
           this.pushFill(out, sty, e.loops);
@@ -2503,7 +2515,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP, this.H_APPID_HEIGHT].filter(Boolean));
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2593,7 +2605,9 @@ class R2000Builder {
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
       [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
       [this.H_APPID_TEXTCAP, DESK2D_TEXT_CAP_APPID],
+      [this.H_APPID_HEIGHT, PAPER_HEIGHT_APP],
     ] as const) {
+      if (!handle) continue;
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
       w.RC(0);
@@ -3226,6 +3240,47 @@ class R2000Builder {
     const owner = b.header;
     const sty = prim.sty;
     switch (prim.k) {
+      case 'material': {
+        const ctx = this.beginEntity(T.HATCH, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.BD(0);
+        w.P3BD(0, 0, 1);
+        w.TV(prim.pattern);
+        w.B(0); // patterned
+        w.B(0); // independent loops
+        w.BL(prim.loops.length);
+        for (const loop of prim.loops) {
+          w.BL(2); // polyline
+          w.B(0); // straight edges
+          w.B(1); // closed
+          w.BL(loop.length);
+          for (const p of loop) {
+            w.RD(p.x);
+            w.RD(p.y);
+          }
+          w.BL(0); // no linked objects
+        }
+        w.BS(0); // even-odd
+        w.BS(2); // custom
+        w.BD(prim.angle * Math.PI / 180);
+        w.BD(prim.scale);
+        w.B(0);
+        const lines = materialDefinition(prim.pattern, prim.loops, prim.angle, prim.scale);
+        w.BS(lines.length);
+        for (const line of lines) {
+          w.BD(line.radians);
+          w.BD(line.x);
+          w.BD(line.y);
+          w.BD(line.dx);
+          w.BD(line.dy);
+          w.BS(line.dash.length);
+          for (const d of line.dash) w.BD(d);
+        }
+        w.BL(0); // seed points
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        this.finish(handle, w);
+        return;
+      }
       case 'line': {
         const ctx = this.beginEntity(T.LINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;

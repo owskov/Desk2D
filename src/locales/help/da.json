@@ -190,6 +190,7 @@
         "tommer"
       ],
       "steps": [
+        "En gul ring viser det tastede punkt, før du trykker Enter. Ligger punktet uden for udsnittet, viser en pil i kanten retningen. Slet teksten for at følge musen igen.",
         "Absolutte koordinater: skriv X,Y (for eksempel 100,50) for at placere et punkt i forhold til origo (0,0).",
         "Relative koordinater: sæt @ foran (for eksempel @50,25) for at måle fra det forrige punkt.",
         "Polære koordinater: skriv @afstand<vinkel i grader mod uret (for eksempel @120<45).",
@@ -288,8 +289,9 @@
         "CIRCLE (C) understøtter Center-Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner 3-punkts- eller centerbaserede cirkelbuer.",
         "RECTANG (REC) viser felterne Bredde og Højde ved markøren efter første hjørne (Tab skifter felt, Enter tegner, tal uden fortegn følger markøren og minus bestemmer retningen); POLYGON (POL), ELLIPSE (EL) og SPLINE opretter lukkede profiler og bløde NURBS-kurver.",
         "SPLINECV tegner splines ved at placere kontrolpunkter.",
-        "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes. Sletter du en del af en sammensat kant eller kopierer du kun en del af kanten sammen med skraveringen, bevarer skraveringen sin form. Kun den pågældende kant mister koblingen. OOPS gendanner koblingen sammen med de slettede dele.",
+        "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes. Sletter du en del af en sammensat kant eller kopierer du kun en del af kanten sammen med skraveringen, bevarer skraveringen sin form. Kun den pågældende kant mister koblingen. OOPS gendanner koblingen sammen med de slettede dele. Søg på navnet under Byggematerialer i HATCH-indstillingerne. Ved standardskala og vinkel nul tilpasses mineraluld til et rektangulært lag på højst 600 mm i tykkelsen og mindst dobbelt så langt som tykt.",
         "HATCHLEAKS (Indsæt › Fyld og regioner › Skraveringsgab) markerer åbne konturgab direkte på tegningen med hvert gabs størrelse i tegningens enhed og lader dig hoppe til næste med zoom; frie ender som midterlinjer udelades, og er noget valgt, undersøges kun markeringen. Tryk Esc, ret tegningen eller start en ny kommando for at fjerne mærkerne.",
+        "Importér .PAT-filer i SECTIONSTYLE.",
         "GRADIENT fylder det område, du klikker indeni, med en glat tofarvet farveovergang (samme områdedetektion som HATCH).",
         "Brug MLINE til parallelle dobbeltvægge, WIPEOUT til dækflader over bagvedliggende geometri og REVCLOUD til revisionsskyer.",
         "Skraveringens størrelse: i skraveringsindstillingerne (HATCH › Indstillinger) står mønstrets virkelige størrelse under feltet i tegningens enhed, fx »Linjeafstand 5 mm« eller »Felter på 200 × 200 mm«. Vælg Størrelse i tegningen for at skrive størrelsen direkte, eller Størrelse på papiret og en målestok som 1:200 for at skrive, hvor stor den bliver på udskriften (i mm, eller tommer i tegninger i tommer og fod). Mønsterskalaen følger med, og det er den, tegningen gemmer. Mønstre uden én størrelse (AR-CONC, HEX, ZIGZAG, GRASS) viser intet tal og bruger skalaen. Åbner du Indstillinger efter at have skraveret et område, mens skalaen stadig er tegningens standard, foreslår den en rund skala, der kan læses i området; Brug forslaget sætter den til de næste skraveringer."
@@ -540,6 +542,7 @@
         "plantegning"
       ],
       "steps": [
+        "Søg efter varme eller svejs. Indtast a-mål for kantsømme eller s-mål for stumpsømme og angiv længden før placering. Vælg eventuelt begge sider og ring.",
         "Fanen Indsæt -> Symbolbibliotek (TOOLPALETTES) åbner en fastgjort palette, der forbliver åben: vælg en kategori eller søg, og klik derefter på et symbol. Det følger markøren med live-forhåndsvisning og OSNAP — klik for at indsætte, og fortsæt med at klikke for flere. Start -> Plantegning -> Dør / vindue åbner den direkte på Døre og vinduer; Væg (MLINE) i samme gruppe tegner vægge som dobbeltlinje (skriv W for tykkelsen).",
         "Under placering roterer R 90° (Shift+R den anden vej), og F vender symbolet. Klik på et andet symbol i paletten for at skifte uden at stoppe. Enter eller Esc afslutter; endnu et tryk på Esc lukker paletten.",
         "Symboler tegnes i fuld størrelse og konverteres automatisk til tegningens enheder (en 90 cm dør bliver 900 i en mm-tegning). Hver flise viser størrelsen; brug Størrelse % til andre mål. Seneste og ★ Favoritter holder dine mest brugte symboler ét klik væk. Vælg Bredde (W) for at ændre vægtykkelsen. Start eller slut en skillevæg på en anden væg for at samle dem. Klik på væggen for at centrere døren eller vinduet og skære hullet. Ctrl+Z fortryder begge dele. Ret enten dørmål eller hulmål i paletten. En dør på 900 mm kræver et hul på 980 mm med karm. F spejler på stedet. Et nyt symbol starter med sin egen skala og vinkel.",
@@ -590,6 +593,7 @@
         "skala"
       ],
       "steps": [
+        "Markér mål, tekst, henvisninger eller tabeller i modellen. Slå Samme højde på papiret i alle målestokke til i Egenskaber, og skriv højden én gang. Ældre tekst med Annotative beholder sin størrelse, indtil du slår det nye valg til.",
         "Noter → Smart mål (SMARTDIM) viser forhåndsvisning af mål for ét plant emne i Model uden at ændre din zoom eller tilføje uønskede midterlinjer. Vælg omrids og huller først, eller start SMARTDIM og vælg dem, når værktøjet beder om det; advarsler vises først for det valgte. Målteksten følger den aktive målstil og tegningens målestok. Fra nulpunkt (Baseline) måler fra venstre og nederste kant, Kæde fra forrige centrum. Anvend eller Enter tilføjer redigerbare mål; Esc annullerer og Ctrl+Z fortryder. Hvis alle mål allerede er sat, eller du står på et layout, tilbyder resultatlinjen at fortryde Smart mål, vælge et andet emne eller skifte til Model. Ret roterede emner op først. Kontrollér referencer, noter, radier, udskæringer og tolerancer særskilt.",
         "Noter → Arbejdstegning tilpasser et komplet emne til et ark. Start i Model, valgfrit med yderkontur og alle huller markeret. Tjek forhåndsvisning og advarsler, vælg en lokal pladeprofil eller indtast materiale og tolerance, og klik derefter Opret ark. Brug Plot til PDF eller Gem som til DXF. Fortryd fjerner arket og nye målsætninger samlet.",
         "Auto bruger en hultabel ved tætte hulplaceringer og buede ender uden lige referencekanter. Et virtuelt nederste venstre punkt er hjørnet af omskrivende boks. Bekræft bearbejdningsnulpunktet separat. P-rækker følger en lukket trindelt kontur. Langhuller viser bredde × totallængde og vinkel fra X. Afskæringer viser vandret × lodret katete ved det oprindelige hjørne. Opdatér tabeller efter redigeringer.",
@@ -714,6 +718,7 @@
         "zip"
       ],
       "steps": [
+        "Brug + ved Model til at oprette et ark. Klik i et visningsvindue for at vælge målestok. Dobbeltklik i vinduet eller brug MSPACE, og træk eller rul for at panorere i fast målestok. Dobbeltklik udenfor, tryk Esc eller brug PSPACE for at gå ud. Redigér geometrien på fanen Model. Bekræft eventuel afskæring før hentning af PDF.",
         "Skift fra Model til en Layout-fane (fx Layout1 / Layout2) på statuslinjen nederst for at forhåndsvise dit ark med rammer og tegnehoved.",
         "Brug LAYOUT og MVIEW til at indstille papirstørrelse (A4–A0, ANSI/Arch), retning, målestok (5:1, 1:1, 1:50, 1:100, Tilpas), monokrom plotstil og flere skalerede visningsvinduer.",
         "Tryk Ctrl+P eller kør PLOT for at eksportere en skarp, søgbar vektor-PDF direkte fra browseren eller skrivebordsappen. Vælg Udsnit (Hele tegningen, Markering eller Tegn vindue på tegningen — Esc fortryder kun udsnittet og vender tilbage med dine valg i behold) og Margener (Standard 10 mm eller Fuld side 0 mm til ægte 1:1-ark helt til kant uden Desk2D’s yderramme). Forhåndsvisningen følger din aktive CTB/STB-pennetabel, Sort/hvid og Gråtoner. Automatisk mørkning af lyse farver mørkner kun lyse streger, tekst og linjeskravering (udfyldninger og farveforløb bevarer deres lyshed, bortset fra farve 7 som forbliver mørk på papir), og Sort/hvid udskriver udfyldninger i gråtoner så rumnavne kan læses; egne CTB- og STB-regler vinder altid. Ved fast målestok advarer vinduet, hvis tegningen ikke kan være på arket, og retter det med ét klik: Fuld side (0 mm margen), drej arket, større ark eller mindre målestok. Hvert punkt i kontrollen før eksport åbner det direkte, og ‹ Tilbage til PDF-vinduet bevarer dine valg. Vælg Vis alt eller en fast målestok (1:1, 1:10, 1:20, 1:50, 1:100), eller skriv et frit tal. Åbner du Plot fra Modelrum, viser forhåndsvisningen altid tegningen, selv hvis et importeret ark har en lille, tom eller fejlplaceret visningsramme, og tilbyder Tilpas visning til arket (ét Ctrl+Z gendanner den). Når målteksten allerede kan læses og kun pilene er små, gør rettelsen kun pilene større med Fortryd lige i dialogen. Åbnes PDF fra Model, starter vinduet altid på Model med Udskriftsområde (Hele tegningen, Markering eller Vælg udsnit på lærredet) og målestok, også når tegningen har ark med visningsfelter; vælgeren øverst skifter mellem Model og arkene uden at lukke vinduet. Pennetabel (CTB/STB) kan vælges direkte i vinduet eller redigeres med ét klik frem og tilbage, og 1:1 fliseudskrift advarer ved mange ark med ét klik til en målestok på ét ark. Når du henter en PDF, husker programmet dine valg uden at ændre tegningen. Vælg Opdatér layoutark for at gemme dem i tegningen.",
@@ -754,7 +759,7 @@
         "git"
       ],
       "steps": [
-        "Eksport › Ark og publicering › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget. Dobbeltklik på en arkfane for at omdøbe arket. Ctrl+Z fortryder navnet, og Ctrl+Y gendanner det. En titel, du selv har skrevet, bevares. Ellers viser skriftfeltet dit arknavn eller, hvis arket har et standardnavn, tegningens navn. Vælg Arknavn i FIELD for at vise navnet på det aktuelle rum.",
+        "Eksport › Ark og publicering › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget. Dobbeltklik på en arkfane for at omdøbe arket. Ctrl+Z fortryder navnet, og Ctrl+Y gendanner det. En titel, du selv har skrevet, bevares. Ellers viser skriftfeltet dit arknavn eller, hvis arket har et standardnavn, tegningens navn. Vælg Arknavn i FIELD for at vise navnet på det aktuelle rum. Højreklik på en arkfane for at kopiere arket eller flytte det én plads. Du kan også bruge knapperne i Ark. Træk fanen hen til stregen, eller tryk Ctrl+Shift+←/→ for at flytte den. Skriftfeltet viser arkets nummer i tegningen.",
         "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50, 5:1 for en forstørret detalje eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
         "VPLAYER skjuler eller viser et lag i kun ét visningsvindue: skriv lagnavnet (fx MØBLER). Skriv det igen for at vise det. Virker også fra Modelrum — Desk2D skifter automatisk til arket.",
         "PAGESETUP sætter papirformat, retning, målestok, margener (Standard 10 mm eller Fuld side 0 mm), tegningshoved, titel, tegningsnummer, revision og materiale. Dobbeltklik på Desk2D's tegningshoved på arket for at åbne felterne med titlen klar til at skrive i. PLOTSTYLE sætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
@@ -1123,7 +1128,7 @@
     },
     "academy-mode": {
       "title": "Academy Mode — den korte film til den kommando, du starter (ACADEMY)",
-      "summary": "En læringshjælp i Preview: mens den er slået til, viser hver kommando, du starter fra båndet eller kommandolinjen, sin korte film i en smal kolonne ved siden af tegningen, fx LINE-filmen, når du starter LINE.",
+      "summary": "Academy viser korte film om bl.a. LINE ved siden af tegningen. Du kan øve dig offline uden at afspille en film.",
       "keywords": [
         "academy",
         "academy mode",
@@ -1139,7 +1144,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, sæt hak i Academy Mode under den, og klik Gem. Du kan også klikke Visning → Academy eller skrive ACADEMY for at slå den til og fra.",
+        "Slå Academy til eller fra under Visning → Academy eller i Indstillinger. Prøv LINE på et tomt ark. Klik på to punkter, og tryk Enter for at afslutte.",
         "Start en kommando som du plejer, fra en knap på båndet eller ved at skrive den (fx L for LINE). Kommandoen kører som normalt; en smal kolonne ved siden af tegningen (aldrig oven på den) viser plakaten og titlen på kommandoens korte film.",
         "Klik på plakaten for at se filmen. Den åbner på YouTube i et separat browservindue; tillader din browser ikke det, åbner den i en ny fane som før. Intet hentes fra YouTube, før du klikker.",
         "Vælg nederst i kolonnen, hvordan den vises. Pop ud af sig selv (standard): den venter som en smal strimmel i kanten, åbner af sig selv, når du starter en kommando med en film, og folder sammen igen ved en kommando uden film. Den åbner aldrig under musemarkøren eller mens du holder en museknap nede; den venter, til du flytter musen væk. Altid: den forbliver åben. Manuelt: den forbliver en strimmel, til du klikker på den.",
@@ -1149,7 +1154,34 @@
       ],
       "tips": [
         "Panelet tager aldrig tastaturet: Esc i tegningen annullerer først den kørende kommando, og objekter, du har markeret først, forbliver markeret.",
-        "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm."
+        "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm. Laserrens og Nest på pladerest ligger under Eksport. Vælg, om mål skal med, når du gemmer en laserfil i DXF."
+      ]
+    },
+    "quick-band": {
+      "title": "Hurtigbånd — dine senest og mest brugte kommandoer ét klik væk (QUICKBAR)",
+      "summary": "En række ikonknapper i Preview lige under båndet i tre grupper: Senest brugte, Mest brugte og Forslag til næste. Hver knap har samme ikon som i båndet; peg på den for at se dens navn.",
+      "keywords": [
+        "hurtigbånd",
+        "quickbar",
+        "senest brugte",
+        "mest brugte",
+        "favoritter",
+        "forslag",
+        "næste",
+        "quick bar",
+        "recent"
+      ],
+      "steps": [
+        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, og klik Gem: hurtigbåndet vises lige under båndet. Klik Visning → Hurtigbånd, eller skriv QUICKBAR, for at skjule det og vise det igen. Dit valg huskes.",
+        "Senest brugte viser de kommandoer, du startede sidst, nyeste først. På en smal skærm viser den færre knapper i stedet for mindre. En kommando, der allerede står i Mest brugte eller Forslag til næste, vises ikke her en gang til.",
+        "Mest brugte begynder med de kommandoer, flest bruger, og skifter til dine egne, når du har brugt en kommando fem gange. Den regnes ud, når båndet vises, så knapperne aldrig bytter plads, mens du arbejder.",
+        "Forslag til næste, i sin egen ramme, viser fire kommandoer, der ofte kommer bagefter: efter en linje fx Forskyd, Trim, Mål og Afrund. Når du har gjort det samme tre gange efter en kommando, kommer din egen vane først. Med valgte objekter viser den de samme kommandoer som højreklikmenuen. En kommando, der allerede står i Mest brugte, markeres dér med en stiplet ramme i stedet for at blive vist to gange.",
+        "Peg på en knap, eller gå til den med Tab og piletasterne, for at se dens navn, hvordan du skriver den, og hvorfor den foreslås. Klik for at starte kommandoen, som i båndet.",
+        "Knappen ⋯ i højre ende slår Forslag til næste fra eller til og rydder historikken; pilen ved siden af skjuler båndet. Når det er skjult, fylder det intet."
+      ],
+      "tips": [
+        "Knapperne står stille, mens markøren er over båndet, eller en knap har fokus; de skifter kort efter, at du flytter væk.",
+        "Historikken indeholder kun kommandonavne og antal og bliver på denne computer. Den sendes aldrig og er ikke en del af brugsstatistikken. Indstillinger → Ryd historik tømmer den med det samme."
       ]
     },
     "laser-heal": {
@@ -1252,7 +1284,7 @@
         "Konturerne er allerede kompenseret for kerf: tappe tegnes én snitbredde bredere og notter én snitbredde smallere, så begge er præcis fingerbredden efter skæring. Sæt kerf-forskydningen i dit laserprogram til 0.",
         "Mål snitbredden med et prøvesnit: skær et kvadrat på 20 mm, mål det, og brug 20 minus det målte. En samling, der er for løs, kræver større snitbredde; en, der er for stram, mindre.",
         "Til en CNC-fræser tilføjer du hjørneaflastninger med Fræsehjørner (DOGBONE), så de firkantede nothjørner passer.",
-        "Pladerne er lukkede polylinjer på det aktuelle lag."
+        "Pladerne er lukkede polylinjer på det aktuelle lag. Brug NEST til pladerne, eller gem en laserfil i DXF. Vælg, om mål skal med. Skærelisten kræver Preview."
       ]
     },
     "cnc-cam-workflow": {

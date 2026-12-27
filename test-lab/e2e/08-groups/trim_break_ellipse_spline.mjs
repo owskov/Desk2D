@@ -1,6 +1,6 @@
 // trim-ellipse-spline-01 + lengthen-polylinje: real-mouse L3 tests for TRIM on ellipse (click & drag),
 // BREAK on ellipse & spline (open & closed), JOIN of collinear lines & cocircular arcs, and LENGTHEN on open
-// polylines (straight + arc end) while leaving splines unchanged, with one Undo/Redo each.
+// polylines (straight + arc end) and an open fit spline, with one Undo/Redo each.
 export default {
   id: 'trim_break_ellipse_spline',
   title: 'TRIM/BREAK on ellipses & splines, JOIN lines/arcs, LENGTHEN open polylines (mouse)',
@@ -400,11 +400,11 @@ export default {
         },
       );
 
-      // 5. LENGTHEN on open polyline (with arc end) by mouse; open spline refused unchanged
+      // 5. LENGTHEN on open polylines and a fit spline by mouse
       await recordStep(
-        'LENGTHEN open polyline (with arc end) by mouse; open spline refused unchanged',
+        'LENGTHEN open polyline (with arc end) and open spline by mouse',
         'LENGTHEN DE 20, click near end of open polyline and near end of open spline',
-        'Polyline end moves to (50,60), arc-end polyline keeps center/radius, spline stays unchanged with refusal message, Undo/Redo exact',
+        'Polyline end moves to (50,60), arc-end polyline keeps center/radius, spline extends 20 along its tangent, Undo/Redo exact',
         async () => {
           await open(
             'lengthen-curves.f2d',
@@ -442,17 +442,27 @@ export default {
           assert(dist(pla.vertices[2], expEnd) < 0.05, `Arc-end polyline must extend along R=10 circle around (100,0) to ${JSON.stringify(expEnd)}, got ${JSON.stringify(pla.vertices[2])}`);
           await undoRedoCheck(beforePla, afterPla, d1a);
 
-          const beforeSp = (await getActiveDoc(page)).entities.find((e) => e.id === 'sp');
+          const beforeSp = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
           await submitCli(page, 'LENGTHEN');
           await submitCli(page, 'DE');
           await submitCli(page, '20');
           await click(95, 83);
           await key('Escape');
-          const afterSp = (await getActiveDoc(page)).entities.find((e) => e.id === 'sp');
-          assert(JSON.stringify(afterSp) === JSON.stringify(beforeSp), `LENGTHEN must leave spline unchanged, got ${JSON.stringify(afterSp)}`);
-          const logs = (await summary()).lastLogs.join(' | ');
-          assert(/open line, arc, or polyline/i.test(logs), `Expected refusal message for spline, got: ${logs}`);
-          return 'Polyline end=(50,60), arc-end preserved, spline refused unchanged + Undo/Redo';
+          const afterSp = (await getActiveDoc(page)).entities;
+          const sp = afterSp.find(e => e.id === 'sp');
+          assert(sp?.type === 'spline' && sp.mode === 'fit' && !sp.closed, 'Expected one open fit spline');
+          const original = beforeSp.find(e => e.id === 'sp').points;
+          for (const point of original) {
+            assert(sp.points.some(p => dist(p, point) < 1e-3), `Lost original fit point ${JSON.stringify(point)}`);
+          }
+          const end = original.at(-1);
+          const previous = original.at(-2);
+          const scale = 20 / dist(end, previous);
+          const expected = { x: end.x + scale * (end.x - previous.x), y: end.y + scale * (end.y - previous.y) };
+          assert(dist(sp.points.at(-1), expected) < 1e-3, `Wrong tangent extension: ${JSON.stringify(sp.points.at(-1))}`);
+          await undoRedoCheck(beforeSp, afterSp, depth);
+          return 'Polyline end=(50,60), arc-end preserved, spline extended by 20 along its tangent + Undo/Redo';
         },
       );
 

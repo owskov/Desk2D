@@ -1,3 +1,4 @@
+import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
@@ -31,7 +32,7 @@ import {
   DEG2RAD,
   dist,
   generateHatchSegments,
-  HATCH_DEFINITIONS,
+  HATCH_DEFINITIONS, isMaterial, materialDefinition,
   isArcFullyInsidePolygons,
   isBBoxValid,
   isDiskFullyInsidePolygons,
@@ -1293,6 +1294,13 @@ function emitClippedPath(
   }
 }
 
+function emitPaperHeight(b: DxfBuilder, e: CadEntity, height?: number) {
+  if (!validPaperHeight(e.paperHeightMm)) return;
+  const scale = e.type === 'table' && height && e.textHeight > 0 ? height / e.textHeight : 1;
+  b.pair(1001, PAPER_HEIGHT_APP);
+  b.pair(1000, String(e.paperHeightMm * scale));
+}
+
 function emitDxfText(
   b: DxfBuilder,
   e: CadEntity,
@@ -1359,6 +1367,7 @@ function emitDxfText(
     b.pair(31, 0);
   }
   b.pair(100, 'AcDbText');
+  emitPaperHeight(b, e, height);
 }
 
 /** A free field (ATTDEF outside a block, insert-feltvaerdier-01), written as AutoCAD writes one in ENTITIES. */
@@ -1958,6 +1967,7 @@ function* writeEntity(
         b.pair(3, mtextChunks[ci]);
       }
       b.pair(1, mtextChunks[mtextChunks.length - 1] ?? '');
+      emitPaperHeight(b, e);
       break;
     }
 
@@ -2162,8 +2172,23 @@ function* writeEntity(
         b.pair(97, 0);
       }
       b.pair(75, 0);
-      b.pair(76, 1);
-      if (e.pattern !== 'SOLID') {
+      b.pair(76, isMaterial(e.pattern) ? 2 : 1);
+      if (isMaterial(e.pattern)) {
+        const lines = materialDefinition(e.pattern, loopsToWrite, e.angle, e.scale);
+        b.pair(52, e.angle);
+        b.pair(41, e.scale);
+        b.pair(77, 0);
+        b.pair(78, lines.length);
+        for (const line of lines) {
+          b.pair(53, line.degrees);
+          b.pair(43, line.x);
+          b.pair(44, line.y);
+          b.pair(45, line.dx);
+          b.pair(46, line.dy);
+          b.pair(79, line.dash.length);
+          for (const dash of line.dash) b.pair(49, dash);
+        }
+      } else if (e.pattern !== 'SOLID') {
         const patScale = Math.max(0.05, Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1);
         const userAng = Number.isFinite(e.angle) ? e.angle : 0;
         const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, e.pattern)
@@ -2328,6 +2353,7 @@ function* writeEntity(
         }
       }
       writeDimensionDstyleXdata(b, e);
+      emitPaperHeight(b, e);
       break;
     }
 
@@ -2816,7 +2842,7 @@ function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>, ke
 export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, version: DxfExportVersion,
   owner: string, handle: string): string | undefined {
   if (!['line', 'circle', 'arc', 'polyline'].includes(entity.type) || entity.groupId || entity.arrayMeta ||
-      entity.url || entity.importedZ || entity.annotative || entity.nestCopy || entity.camKerf || entity.sectionStyleId ||
+      entity.url || entity.importedZ || entity.paperHeightMm || entity.annotative || entity.nestCopy || entity.camKerf || entity.sectionStyleId ||
       entity.plotStyleName || entity.cutListMeta || (entity.type === 'polyline' && (entity.engravingStroke || entity.slotMeta)) ||
       // A wire carries DESK2D XDATA, which the source file may not have registered.
       (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
@@ -2919,7 +2945,7 @@ function* buildDxfSteps(
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped by other programs: write the second under a free name.
-  doc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
+  doc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc));
   // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
   // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
@@ -3642,8 +3668,10 @@ function* buildDxfSteps(
   b.pair(2, 'APPID');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, 3);
-  for (const app of ['ACAD', DESK2D_APPID, DESK2D_TEXT_CAP_APPID]) {
+  const apps = ['ACAD', DESK2D_APPID, DESK2D_TEXT_CAP_APPID];
+  if (hasPaperHeight(doc)) apps.push(PAPER_HEIGHT_APP);
+  b.pair(70, apps.length);
+  for (const app of apps) {
     b.pair(0, 'APPID');
     b.pair(5, b.nextHandle());
     b.pair(100, 'AcDbSymbolTableRecord');

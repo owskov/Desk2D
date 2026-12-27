@@ -195,6 +195,7 @@
         "pouce"
       ],
       "steps": [
+        "Avant de valider avec Entrée, un cercle doré indique le point saisi. Si le point est hors de la vue, une flèche au bord indique sa direction. Effacez la saisie pour suivre à nouveau la souris.",
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
@@ -293,8 +294,9 @@
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
         "RECTANG (REC) affiche les champs Largeur et Hauteur près du curseur après le premier coin (Tab change de champ, Entrée trace, les valeurs sans signe suivent le curseur et le signe moins fixe le sens) ; POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
-        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si vous effacez une partie d’un contour composé ou en copiez seulement une partie avec les hachures, celles-ci conservent leur forme. Seul ce contour perd son lien. OOPS rétablit le lien en restaurant les parties effacées.",
+        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si vous effacez une partie d’un contour composé ou en copiez seulement une partie avec les hachures, celles-ci conservent leur forme. Seul ce contour perd son lien. OOPS rétablit le lien en restaurant les parties effacées. Dans les paramètres de HATCH, recherchez un nom sous Matériaux de construction. À l’échelle par défaut et à angle nul, la laine minérale s’adapte aux couches rectangulaires de 600 mm d’épaisseur maximum et de longueur au moins double.",
         "HATCHLEAKS (Insertion › Remplissages et régions › Écarts hach.) marque les écarts ouverts du contour directement sur le dessin avec leur taille dans l’unité du dessin et vous permet de les parcourir avec zoom ; les extrémités libres comme les traits d’axe sont ignorées, et si des objets sont sélectionnés, seule la sélection est vérifiée. Appuyez sur Échap, modifiez le dessin ou lancez une autre commande pour effacer les repères.",
+        "Importez les fichiers .PAT dans SECTIONSTYLE.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
         "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision.",
         "Taille de la hachure : dans les réglages de hachure (HATCH › Paramètres), la taille réelle du motif s'affiche sous le champ, dans l'unité du dessin, par exemple « Espacement des lignes 5 mm » ou « Carrés de 200 × 200 mm ». Choisissez Taille dans le dessin pour saisir cette taille directement, ou Taille sur le papier et une échelle de feuille comme 1:200 pour saisir la taille imprimée (en mm, ou en pouces dans les dessins en pouces et en pieds). L'échelle du motif suit et c'est elle que le dessin enregistre. Les motifs sans taille unique (AR-CONC, HEX, ZIGZAG, GRASS) n'affichent aucun nombre et utilisent l'échelle. Si vous ouvrez Paramètres après avoir hachuré une zone alors que l'échelle est encore celle par défaut du dessin, une échelle ronde et lisible pour cette zone est proposée ; Utiliser la suggestion l'applique aux prochaines hachures."
@@ -555,6 +557,7 @@
         "plan"
       ],
       "steps": [
+        "Recherchez chauffage ou soudure. Avant de placer la soudure, indiquez a (angle) ou s et la longueur. Choisissez si besoin les deux côtés ou tout le pourtour.",
         "Onglet Insertion → Bibliothèque de symboles (TOOLPALETTES) ouvre une palette ancrée qui reste ouverte : choisissez une catégorie ou faites une recherche, puis cliquez sur un symbole. Il suit le curseur avec aperçu en direct et OSNAP — cliquez pour poser, continuez de cliquer pour en placer d'autres. Début → Plan d'étage → Porte / fenêtre l'ouvre directement sur Portes et fenêtres ; Mur (MLINE) dans le même groupe dessine les murs en double ligne (tapez W pour l'épaisseur).",
         "Pendant le placement, appuyez sur R pour pivoter de 90° (Shift+R dans l'autre sens) et sur F pour retourner. Cliquez sur un autre symbole dans la palette pour changer sans interrompre. Enter ou Esc termine ; un second Esc ferme la palette.",
         "Les symboles sont dessinés à taille réelle et convertis automatiquement dans les unités de votre dessin (une porte de 90 cm devient 900 dans un dessin en mm). Chaque vignette indique la taille ; utilisez Taille % pour d'autres dimensions. Récents et ★ Favoris gardent vos symboles courants à portée d'un clic. Réglez l’épaisseur avec Largeur (W). Commencez ou terminez une cloison sur un mur pour les raccorder. Cliquez sur le mur pour centrer la porte ou la fenêtre et créer l’ouverture. Ctrl+Z annule les deux opérations. Modifiez une largeur dans la palette. Une porte de 900 mm avec cadre exige une baie de 980 mm. F retourne le symbole sur place. Chaque nouveau symbole a sa propre échelle et son propre angle.",
@@ -609,6 +612,7 @@
         "échelle"
       ],
       "steps": [
+        "Dans le modèle, sélectionnez des cotes, du texte, des lignes de repère ou des tableaux. Dans les propriétés, activez la même hauteur sur le papier à toutes les échelles et saisissez la hauteur une fois. Les anciens textes Annotative gardent leur taille jusque-là.",
         "Annoter → Cote intelligente (SMARTDIM) prévisualise les cotes d’une pièce plane dans l’espace Objet sans modifier votre zoom ni ajouter de traits d’axe indésirables. Sélectionnez d’abord le contour et les trous, ou lancez SMARTDIM puis sélectionnez-les à l’invite ; les avertissements n’apparaissent que pour votre sélection. Le texte de cote suit le style de cote actif et l’échelle du dessin. Depuis origine (Ligne de base) mesure depuis les bords gauche et inférieur, Chaîne depuis le centre précédent. Appliquer ou Entrée ajoute des cotes modifiables ; Échap annule et Ctrl+Z annule l’opération. Si toutes les cotes sont déjà présentes ou si vous êtes sur une présentation, la barre de résultat propose d’annuler Cote intelligente, de choisir une autre pièce ou de passer en espace Objet. Alignez d’abord les pièces pivotées. Vérifiez séparément références, lumières, rayons, découpes et tolérances.",
         "Annoter → Dessin d'exécution ajuste une pièce complète sur une feuille. Démarrez dans l'Espace objet, en sélectionnant éventuellement le contour et tous les perçages. Vérifiez l'aperçu et les avertissements, choisissez un profil de feuille local ou saisissez le matériau et la tolérance, puis choisissez Créer la feuille. Utilisez Tracer (PLOT) pour le PDF ou Enregistrer sous pour le DXF. Annuler supprime conjointement la feuille et les nouvelles cotes.",
         "Le mode Auto utilise un tableau de perçages pour les positions denses et les extrémités courbes dépourvues de bords de référence droits. Un coin inférieur gauche virtuel correspond au coin de la boîte englobante ; confirmez la référence d'usinage séparément. Les lignes P suivent un contour fermé en gradins. Les oblongs indiquent largeur × longueur totale et angle par rapport à X. Les découpes d'angle indiquent les branches horizontale × verticale au coin d'origine. Mettez à jour les tableaux après modification.",
@@ -732,6 +736,7 @@
         "zip"
       ],
       "steps": [
+        "Ajoutez une feuille avec + à côté de Modèle. Cliquez dans une fenêtre pour choisir son échelle. Double-cliquez dedans ou utilisez MSPACE, puis faites glisser ou défiler pour déplacer la vue à échelle fixe. Pour sortir, double-cliquez en dehors ou utilisez Échap ou PSPACE. Modifiez la géométrie dans Modèle. Confirmez le rognage avant de télécharger le PDF.",
         "Passez de l'Espace objet à un onglet de Présentation (par ex. Layout1 / Layout2) dans la Barre d'état en bas pour prévisualiser votre feuille avec ses bordures et son cartouche.",
         "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (5:1, 1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
         "Appuyez sur Ctrl+P ou lancez PLOT pour exporter un PDF vectoriel net et indexé. Choisissez la Zone de tracé (Dessin entier, Sélection ou Choisir une fenêtre sur le dessin — Esc annule uniquement la fenêtre et revient avec vos choix conservés) ainsi que les Marges (Standard 10 mm ou Pleine page 0 mm pour des feuilles 1:1 jusqu'au bord sans le cadre Desk2D). L'aperçu suit votre table de plumes CTB/STB active, Monochrome et Niveaux de gris. L'assombrissement automatique ne s'applique qu'aux traits, textes et hachures de lignes (les aplats et dégradés gardent leur clarté, sauf la Couleur 7), et Monochrome imprime les aplats en niveaux de gris ; vos règles CTB/STB priment toujours. À échelle fixe, la boîte signale tout débordement et le corrige en un clic : Pleine page (marge 0 mm), tourner la feuille, format supérieur ou échelle inférieure. Choisissez Ajuster ou une échelle courante (1:1, 1:10, 1:20, 1:50, 1:100), ou saisissez une échelle libre. Depuis l’espace Objet, l’aperçu affiche toujours votre dessin même si une feuille importée a une fenêtre minuscule, vide ou hors du papier, et propose Ajuster la vue à la feuille (un Ctrl+Z la rétablit). Si le texte des cotes est déjà lisible et que seules les flèches sont petites, la correction n’agrandit que les flèches avec Annuler dans la boîte de dialogue. Ouvrir Tracer depuis Modèle démarre toujours sur Modèle avec Zone d’impression (Dessin entier, Sélection ou Fenêtre sur le canevas) et échelle, même si le dessin comporte des feuilles avec fenêtres ; le sélecteur en haut bascule entre Modèle et feuilles sans fermer la fenêtre. La table de plumes CTB/STB se choisit directement ou s’ouvre en un clic avec retour, et l’impression en mosaïque 1:1 avertit en cas de nombreuses feuilles avec un bouton en un clic vers 1 feuille. Le téléchargement du PDF mémorise vos choix sans modifier le dessin. Utilisez « Actualiser la feuille » pour les enregistrer dans le dessin.",
@@ -775,7 +780,7 @@
         "git"
       ],
       "steps": [
-        "Sortie › Feuilles et publication › Feuilles (LAYOUT) liste vos présentations. Desk2D démarre chaque dessin avec deux feuilles automatiques ; renommez-en une ou ajoutez une fenêtre de présentation pour la personnaliser. Double-cliquez sur l’onglet d’une feuille pour la renommer. Ctrl+Z annule le changement et Ctrl+Y le rétablit. Le titre que vous avez saisi est conservé. Sinon, le cartouche affiche le nom que vous avez donné à la feuille ou, si elle porte son nom par défaut, le nom du dessin. Dans FIELD, choisissez Nom de la feuille pour l’espace actif.",
+        "Sortie › Feuilles et publication › Feuilles (LAYOUT) liste vos présentations. Desk2D démarre chaque dessin avec deux feuilles automatiques ; renommez-en une ou ajoutez une fenêtre de présentation pour la personnaliser. Double-cliquez sur l’onglet d’une feuille pour la renommer. Ctrl+Z annule le changement et Ctrl+Y le rétablit. Le titre que vous avez saisi est conservé. Sinon, le cartouche affiche le nom que vous avez donné à la feuille ou, si elle porte son nom par défaut, le nom du dessin. Dans FIELD, choisissez Nom de la feuille pour l’espace actif. Faites un clic droit sur un onglet pour copier la feuille ou la déplacer d’une position. Les boutons sont aussi dans Feuilles. Faites glisser l’onglet jusqu’au trait ou appuyez sur Ctrl+Shift+←/→. Le cartouche indique le numéro de la feuille dans le dessin.",
         "MVIEW place une fenêtre de présentation à la souris : cliquez deux coins sur la feuille. Les coins s'accrochent au bord de la feuille, à la marge, au cartouche et aux autres fenêtres. Saisissez 50 pour 1:50, 5:1 pour un détail agrandi ou FIT pour une échelle automatique ; ARRANGE remplit la feuille de fenêtres régulières. Enter ou Esc termine.",
         "VPLAYER masque ou affiche un calque dans une seule fenêtre de présentation : saisissez le nom du calque (par ex. FURNITURE), puis saisissez-le à nouveau pour le réafficher. Fonctionne aussi depuis l'Espace objet — Desk2D bascule automatiquement sur la feuille.",
         "PAGESETUP définit le format de papier, l'orientation, l'échelle, les marges (Standard 10 mm ou Pleine page 0 mm), le cartouche, le titre, le numéro de plan, l'indice et la matière. Double-cliquez sur le cartouche de Desk2D sur la feuille pour ouvrir ces champs avec le titre prêt à saisir. PLOTSTYLE règle la table de plumes : couleur écran → couleur et épaisseur papier.",
@@ -1163,7 +1168,7 @@
     },
     "academy-mode": {
       "title": "Mode Academy — la courte vidéo de la commande que vous lancez (ACADEMY)",
-      "summary": "Une aide à l’apprentissage en aperçu : tant qu’elle est activée, chaque commande lancée depuis le ruban ou la ligne de commande affiche sa courte vidéo dans une colonne étroite à côté du dessin, par exemple la vidéo LINE quand vous lancez LINE.",
+      "summary": "Academy affiche de courtes vidéos sur des commandes comme LINE à côté du dessin. Vous pouvez vous exercer hors ligne sans vidéo.",
       "keywords": [
         "academy",
         "mode academy",
@@ -1178,7 +1183,7 @@
         "youtube"
       ],
       "steps": [
-        "Activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales, cochez Mode Academy en dessous et cliquez sur Enregistrer. Vous pouvez aussi cliquer sur Vue → Academy, ou taper ACADEMY, pour l’activer et le désactiver.",
+        "Activez ou désactivez Academy dans Vue → Academy ou dans les paramètres. Essayez LINE sur une feuille vierge. Cliquez sur deux points et appuyez sur Enter pour terminer.",
         "Lancez une commande comme d’habitude, depuis un bouton du ruban ou en la tapant (par exemple L pour LINE). La commande fonctionne normalement ; une colonne étroite à côté du dessin (jamais par-dessus) affiche l’affiche et le titre de sa courte vidéo.",
         "Cliquez sur l’affiche pour regarder la vidéo. Elle s’ouvre sur YouTube dans une fenêtre de navigateur séparée ; si votre navigateur ne le permet pas, elle s’ouvre dans un nouvel onglet comme avant. Rien n’est chargé depuis YouTube avant votre clic.",
         "Choisissez en bas de la colonne comment elle s’affiche. S’ouvrir tout seul (standard) : elle attend sous forme de bande étroite au bord, s’ouvre d’elle-même quand vous lancez une commande qui a une vidéo et se replie pour une commande sans vidéo. Elle ne s’ouvre jamais sous le pointeur de la souris ni pendant que vous maintenez un bouton de la souris ; elle attend que vous vous éloigniez. Toujours : elle reste ouverte. Manuel : elle reste une bande jusqu’à ce que vous cliquiez dessus.",
@@ -1188,7 +1193,33 @@
       ],
       "tips": [
         "Le panneau ne prend jamais le clavier : Esc dans le dessin annule d’abord la commande en cours, et les objets sélectionnés auparavant restent sélectionnés.",
-        "Les vidéos sont les mêmes que dans l’aide F1 sous Vidéos, donc une recherche là-bas trouve aussi chaque vidéo de commande."
+        "Les vidéos sont les mêmes que dans l’aide F1 sous Vidéos, donc une recherche là-bas trouve aussi chaque vidéo de commande. LASERCLEAN et NESTREMNANT sont dans Sortie. Pour le DXF laser, choisissez si les cotes doivent figurer dans le fichier."
+      ]
+    },
+    "quick-band": {
+      "title": "Barre rapide — vos commandes récentes et les plus utilisées à un clic (QUICKBAR)",
+      "summary": "Une rangée de boutons à icône en aperçu, juste sous le ruban, en trois groupes : Utilisées récemment, Les plus utilisées et Suggestions pour la suite. Chaque bouton a la même icône que dans le ruban ; pointez-le pour voir son nom.",
+      "keywords": [
+        "barre rapide",
+        "quickbar",
+        "récentes",
+        "les plus utilisées",
+        "favoris",
+        "suggestions",
+        "suivante",
+        "quick bar"
+      ],
+      "steps": [
+        "Activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales et cliquez sur Enregistrer : la barre rapide apparaît juste sous le ruban. Cliquez sur Vue → Barre rapide, ou tapez QUICKBAR, pour la masquer et la réafficher. Votre choix est mémorisé.",
+        "Utilisées récemment montre les commandes lancées en dernier, la plus récente d’abord. Sur un écran étroit, elle montre moins de boutons plutôt que des boutons plus petits. Une commande déjà présente dans Les plus utilisées ou Suggestions pour la suite n’apparaît pas une seconde fois ici.",
+        "Les plus utilisées commence par les commandes que la plupart des gens utilisent et passe aux vôtres dès que vous avez utilisé une commande cinq fois. Elle est calculée à l’affichage de la barre, pour que les boutons ne changent jamais de place pendant votre travail.",
+        "Suggestions pour la suite, dans son propre cadre, montre quatre commandes qui suivent souvent : après une ligne, par exemple Décaler, Ajuster, Cote et Raccord. Quand vous avez fait la même chose trois fois après une commande, votre propre habitude passe en premier. Avec des objets sélectionnés, elle montre les mêmes commandes que le menu contextuel. Une commande déjà dans Les plus utilisées y est marquée d’un cadre en pointillés au lieu d’apparaître deux fois.",
+        "Pointez un bouton, ou atteignez-le avec Tab et les flèches, pour voir son nom, comment le taper et pourquoi il est suggéré. Cliquez pour lancer la commande, comme dans le ruban.",
+        "Le bouton ⋯ à l’extrémité droite active ou désactive Suggestions pour la suite et efface l’historique ; la flèche à côté masque la barre. Masquée, elle ne prend aucune place."
+      ],
+      "tips": [
+        "Les boutons restent immobiles tant que le pointeur est sur la barre ou qu’un bouton a le focus ; ils changent peu après que vous vous éloignez.",
+        "L’historique ne contient que des noms de commandes et des nombres et reste sur cet ordinateur. Il n’est jamais envoyé et ne fait pas partie des statistiques d’utilisation. Paramètres → Effacer l’historique le vide aussitôt."
       ]
     },
     "laser-heal": {
@@ -1292,7 +1323,7 @@
         "Les contours incluent déjà le trait de coupe : les doigts sont dessinés un trait de coupe plus larges et les encoches un trait plus étroites, si bien qu’après la découpe les deux font exactement la largeur des doigts. Réglez le décalage de kerf de votre logiciel laser sur 0.",
         "Mesurez le trait de coupe par une coupe d’essai : découpez un carré de 20 mm, mesurez-le et utilisez 20 moins la mesure. Un assemblage trop lâche demande un trait de coupe plus grand, un assemblage trop serré un plus petit.",
         "Pour une fraiseuse CNC, ajoutez des dégagements d’angle avec Dégagements (DOGBONE) pour que les angles carrés des encoches s’emboîtent.",
-        "Les plaques sont des polylignes fermées sur le calque courant."
+        "Les plaques sont des polylignes fermées sur le calque courant. Utilisez NEST pour les plaques ou enregistrez un DXF laser. Choisissez si les cotes doivent figurer dans le fichier. La liste de découpe nécessite Preview."
       ]
     },
     "cnc-cam-workflow": {
