@@ -8386,7 +8386,7 @@
   "BREAK: Object is on a locked layer.": "BREAK：对象位于锁定的图层上。",
   "BREAK: Select a line, polyline, circle, or arc.": "BREAK：请选择直线、多段线、圆或圆弧。",
   "BREAK: Parametric FIX constraint prevents breaking anchored object.": "BREAK：参数化 FIX 约束阻止打断已固定的对象。",
-  "BREAK: Could not break entity.": "BREAK：无法打断对象。",
+  "BREAK: Object unchanged. Pick two different points or split between the endpoints.": "BREAK：对象未更改。请选择两个不同的点，或在两个端点之间拆分对象。",
   "BREAK: Resulting pieces: {count}.": "BREAK：生成的段数：{count}。",
   "DIST: Distance = {distance} {unit} | Angle = {angle}° | dX = {dx} | dY = {dy}": "DIST：距离 = {distance} {unit} | 角度 = {angle}° | dX = {dx} | dY = {dy}",
   "AREA: Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "AREA：面积 = {area} {unit}² | 周长 = {perimeter} {unit}",
