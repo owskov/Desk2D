@@ -31,6 +31,7 @@ interface StatusBarProps {
   onSelectLanguage?: (lang: AppLanguage) => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
+  onShowAllLayers?: () => void;
   onRunCommand?: (cmd: string) => void;
   onSwitchSpace: (space: 'model' | string) => void;
   onAddSheet: () => void;
@@ -56,6 +57,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onUpdateSettings,
   onUpdateOsnap,
   onRunCommand,
+  onShowAllLayers,
   onSwitchSpace,
   onAddSheet,
   onSheetAction,
@@ -775,6 +777,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         activeTraceId={doc.activeTraceId}
         lang={uiLang}
         onRunCommand={onRunCommand}
+        onShowAllLayers={onShowAllLayers}
       />
       {footer}
     </>

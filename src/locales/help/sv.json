@@ -428,7 +428,7 @@
       ],
       "steps": [
         "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet. + Lägg till behåller det aktuella lagret, som visas överst i panelen. Vill du rita på ett annat lager klickar du på ○ bredvid det, dubbelklickar på namnet eller klickar på Gör aktuellt i meddelandet.",
-        "Använd lagerknapparna för att slå på/av lager (☀), frysa/tina (❄), låsa/låsa upp (🔒) eller isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO (eller knappen Återställ lager i statusfältet) — lager som redan var avstängda förblir avstängda och ditt tidigare aktiva lager återställs, om du inte själv har bytt lager under tiden.",
+        "Använd lagerknapparna för att slå på/av lager (☀), frysa/tina (❄), låsa/låsa upp (🔒) eller isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO (eller knappen Återställ lager i statusfältet) — lager som redan var avstängda förblir avstängda och ditt tidigare aktiva lager återställs, om du inte själv har bytt lager under tiden. Om det tidigare lagret har tagits bort visar kommandoraden vilket lager som nu är aktivt. Utanför isoleringsläget tänder och tinar ”Visa alla” bredvid antalet lager alla lager. Du kan ångra båda åtgärderna i ett steg. Objekt som dolts separat förblir dolda.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",

@@ -11468,6 +11468,7 @@
   "cmd.history::{count} frozen remaining": "{count} congeladas restantes",
   "cmd.history::1 off remaining": "1 desligada restante",
   "cmd.history::{count} off remaining": "{count} desligadas restantes",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: A camada anterior “{previous}” foi excluída. Camada atual: “{current}”.",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: 1 camada ligada ({remaining} — use LAYTHW para descongelar).",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: {count} camadas ligadas ({remaining} — use LAYTHW para descongelar).",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: 1 camada ligada ({remaining}).",

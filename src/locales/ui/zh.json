@@ -11536,6 +11536,7 @@
   "cmd.history::{count} frozen remaining": "剩余 {count} 个已冻结",
   "cmd.history::1 off remaining": "剩余 1 个已关闭",
   "cmd.history::{count} off remaining": "剩余 {count} 个已关闭",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: 原图层“{previous}”已删除。当前图层为“{current}”。",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: 已打开 1 个图层（{remaining} — 使用 LAYTHW 解冻）。",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: 已打开 {count} 个图层（{remaining} — 使用 LAYTHW 解冻）。",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: 已打开 1 个图层（{remaining}）。",

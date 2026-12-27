@@ -194,7 +194,6 @@ import {
   isEntityLocked,
   isEntityVisible,
   isolateLayerDoc,
-  unisolateLayersDoc,
   isHeavyAutosaveDoc,
   getEffectiveRibbonTabs,
   getRibbonTabLabel,
@@ -9748,15 +9747,6 @@ export const App: React.FC = () => {
         setActiveCommand((prev) =>
           prev?.name === 'MEASUREGEOM' ? null : startCommand('MEASUREGEOM', doc, selectedIds).nextState,
         );
-      } else if (res.exportAction === 'layUniso') {
-        const isTrace = Boolean(doc.activeTraceId);
-        const { restoredFromSnapshot } = unisolateLayersDoc(doc);
-        commitDocChange((d) => unisolateLayersDoc(d).doc, !isTrace);
-        appendLogs([
-          restoredFromSnapshot
-            ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
-            : 'LAYUNISO: All layers turned On.',
-        ]);
       }
 
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
@@ -9965,6 +9955,19 @@ export const App: React.FC = () => {
     },
     [appendLogs, publishOutcome, handleUpdateShowPreviewFeatures, uiLang],
   );
+
+  const showAllLayers = useCallback(() => {
+    commitDocChange(
+      (d) => setAllXrefLayers({
+        ...d,
+        preIsolateLayers: undefined,
+        layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+        layerIsolation: undefined,
+      }, { visible: true, frozen: false }),
+      !doc.activeTraceId,
+    );
+    appendLogs(['All layers turned On and Thawed.']);
+  }, [appendLogs, commitDocChange, doc.activeTraceId]);
 
   const runCommandByName = useCallback(
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
@@ -15448,18 +15451,7 @@ export const App: React.FC = () => {
               commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId);
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
-            onShowAllLayers={() => {
-              commitDocChange(
-                (d) => setAllXrefLayers({
-                  ...d,
-                  preIsolateLayers: undefined,
-                  layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
-                  layerIsolation: undefined,
-                }, { visible: true, frozen: false }),
-                !doc.activeTraceId,
-              );
-              appendLogs(['All layers turned On and Thawed.']);
-            }}
+            onShowAllLayers={showAllLayers}
             onUpdateXrefLayer={(xrefName, source, patch) => {
               // The host's settings of `x|A` on every insertion of the Xref; its file is not changed (one undo step).
               commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId);
@@ -16040,6 +16032,7 @@ export const App: React.FC = () => {
 
       {/* Status Bar */}
       <StatusBar
+        onShowAllLayers={showAllLayers}
         doc={doc}
         showPreviewFeatures={showPreviewFeatures}
         subscribeCursorWorld={subscribeCursorWorld}

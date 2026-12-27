@@ -11468,6 +11468,7 @@
   "cmd.history::{count} frozen remaining": "{count} frysta kvar",
   "cmd.history::1 off remaining": "1 avstängt kvar",
   "cmd.history::{count} off remaining": "{count} avstängda kvar",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: Det tidigare lagret ”{previous}” har tagits bort. Aktivt lager: ”{current}”.",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: Slog på 1 lager ({remaining} — använd LAYTHW för att tina).",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: Slog på {count} lager ({remaining} — använd LAYTHW för att tina).",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: Slog på 1 lager ({remaining}).",

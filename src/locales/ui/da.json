@@ -11527,6 +11527,7 @@
   "cmd.history::{count} frozen remaining": "{count} frosne tilbage",
   "cmd.history::1 off remaining": "1 slukket tilbage",
   "cmd.history::{count} off remaining": "{count} slukkede tilbage",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: Det tidligere lag »{previous}« er slettet. »{current}« er nu aktivt.",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: Tændte 1 lag ({remaining} — brug LAYTHW for at optø).",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: Tændte {count} lag ({remaining} — brug LAYTHW for at optø).",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: Tændte 1 lag ({remaining}).",

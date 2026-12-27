@@ -11468,6 +11468,7 @@
   "cmd.history::{count} frozen remaining": "{count} gefrorene übrig",
   "cmd.history::1 off remaining": "1 ausgeschalteter übrig",
   "cmd.history::{count} off remaining": "{count} ausgeschaltete übrig",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: Der vorherige Layer „{previous}“ wurde gelöscht. Aktueller Layer: „{current}“.",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: 1 Layer eingeschaltet ({remaining} — zum Tauen LAYTHW verwenden).",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: {count} Layer eingeschaltet ({remaining} — zum Tauen LAYTHW verwenden).",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: 1 Layer eingeschaltet ({remaining}).",

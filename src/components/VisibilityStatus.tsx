@@ -4,6 +4,7 @@ import { type AppLanguage, type CadDocument, canRestoreIsolatedLayers, trUi, tUi
 type Props = Pick<CadDocument, 'entities' | 'layers' | 'activeSpace'> &
   Partial<Pick<CadDocument, 'currentLayer' | 'layerIsolation' | 'activeTraceId'>> & {
     lang: AppLanguage;
+    onShowAllLayers?: () => void;
     onRunCommand?: (cmd: string) => void;
   };
 
@@ -32,7 +33,7 @@ const labels: Record<AppLanguage, Labels> = {
   zh: ['隐藏对象', '已关闭的图层', '已冻结的图层', '显示所有对象，不更改图层', '恢复图层', '恢复到 LAYISO 之前的图层状态（保留原本已关闭的图层）'],
 };
 
-export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, currentLayer, layerIsolation, activeTraceId, lang, onRunCommand }: Props) => {
+export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, currentLayer, layerIsolation, activeTraceId, lang, onRunCommand, onShowAllLayers }: Props) => {
   // Match UNISOLATEOBJECTS exactly. Layer visibility and nested block contents are independent.
   const hidden = useMemo(() => {
     let count = 0;
@@ -50,7 +51,6 @@ export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, cur
   }, [layers]);
   const canRestoreLayers = useMemo(
     () =>
-      off > 0 &&
       canRestoreIsolatedLayers({
         entities,
         layers,
@@ -58,12 +58,16 @@ export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, cur
         layerIsolation,
         activeTraceId,
       }),
-    [off, entities, layers, currentLayer, layerIsolation, activeTraceId],
+    [entities, layers, currentLayer, layerIsolation, activeTraceId],
   );
 
-  if (!hidden && !off && !frozen) return null;
+  if (!hidden && !off && !frozen && !canRestoreLayers) return null;
   const [objectsLabel, offLabel, frozenLabel, restoreLabel, restoreLayersBtn, restoreLayersTitle] = labels[lang];
   const showAll = trUi('Show All', lang);
+  const layerTitle = canRestoreLayers ? restoreLayersTitle : trUi('Turn On & Thaw All Layers', lang);
+  // When objects are hidden too, avoid two adjacent buttons with the same caption.
+  const layerLabel = canRestoreLayers ? restoreLayersBtn : hidden ? layerTitle : showAll;
+  const layerAction = canRestoreLayers ? onRunCommand && (() => onRunCommand('LAYUNISO')) : onShowAllLayers;
   return (
     <div
       role="status"
@@ -92,29 +96,22 @@ export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, cur
           ))}
         </>
       )}
-      {off > 0 && (
-        canRestoreLayers ? (
-          <>
-            <strong>{offLabel} {off}</strong>
-            {onRunCommand && (activeSpace === 'model' ? (
-              <button
-                type="button"
-                className="st-btn on"
-                style={{ height: 24, font: 'inherit', fontWeight: 600 }}
-                title={restoreLayersTitle}
-                onClick={() => onRunCommand('LAYUNISO')}
-              >
-                {restoreLayersBtn}
-              </button>
-            ) : (
-              <span>{tUi('status.model', lang)} → {restoreLayersBtn}</span>
-            ))}
-          </>
-        ) : (
-          <span>{offLabel} {off}</span>
-        )
-      )}
-      {frozen > 0 && <span>{frozenLabel} {frozen}</span>}
+      {off > 0 && <strong>{offLabel} {off}</strong>}
+      {frozen > 0 && <strong>{frozenLabel} {frozen}</strong>}
+      {(off > 0 || frozen > 0 || canRestoreLayers) && layerAction && (activeSpace === 'model' ? (
+        <button
+          type="button"
+          className="st-btn on"
+          style={{ height: 24, font: 'inherit', fontWeight: 600 }}
+          title={layerTitle}
+          aria-label={layerLabel === showAll ? `${showAll} — ${layerTitle}` : layerLabel}
+          onClick={layerAction}
+        >
+          {layerLabel}
+        </button>
+      ) : (
+        <span>{tUi('status.model', lang)} → {layerLabel}</span>
+      ))}
     </div>
   );
 });

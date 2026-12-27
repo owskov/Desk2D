@@ -1478,6 +1478,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         ? ({
             layers: src.layerIsolation.layers as CadDocument['layers'],
             previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
+            ...(src.layerIsolation.previousLayerDeleted === true ? { previousLayerDeleted: true } : {}),
             isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
           })
         : undefined,

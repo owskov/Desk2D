@@ -1486,6 +1486,8 @@ export interface LayerIsolationSnapshot {
   layers: Layer[];
   /** Active layer before the first LAYISO in this isolation session. */
   previousCurrentLayer: string;
+  /** A newly created layer with the same name must not take the deleted layer's place. */
+  previousLayerDeleted?: boolean;
   /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
   isolatedCurrentLayer: string;
 }
