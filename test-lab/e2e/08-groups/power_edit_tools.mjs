@@ -945,7 +945,9 @@ export default {
 
         await unlock();
         await fitPreview();
-        await source.getByTitle('Delete Layer (moves entities to layer 0)', { exact: true }).click();
+        await source.locator('.ltog.danger').click();
+        await page.getByTestId('layer-delete-target').selectOption('0');
+        await page.getByTestId('layer-delete-move').click();
         await waitRaf(page);
         assert(!(await source.count()), 'the layer has disappeared from the panel');
         const deleteRev = (await summary()).docRevision;

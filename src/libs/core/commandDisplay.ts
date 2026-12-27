@@ -328,8 +328,8 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG and verb-first layer pick commands write their prompts with historyLine (cmd.history catalog).
-  if (/^(?:DOGBONE|LAYMRG|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt)) {
+  // LAYMRG, LAYDEL and verb-first layer pick commands write their prompts with historyLine (cmd.history catalog).
+  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt)) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }

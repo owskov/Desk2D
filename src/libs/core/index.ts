@@ -38,6 +38,7 @@ export * from './layerIsolation';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';
+export * from './layerContent';
 export * from './annotationOps';
 export * from './ucsPlacement';
 export * from './spellDictionary';

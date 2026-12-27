@@ -116,15 +116,19 @@ export default {
         return '"gravur" is refused as the existing GRAVUR; layers and current layer unchanged';
       });
 
-      await recordStep('Delete current layer', 'Layer Manager > × on the current layer SCHNITT > Ctrl+Z', 'Falls back to 0; one Undo', async () => {
+      await recordStep('Delete current layer', 'Layer Manager > × on the current layer SCHNITT > Move to 0 > Ctrl+Z', 'Falls back to 0; one Undo', async () => {
         const depth = (await state()).undoDepth;
         await card('SCHNITT').locator('.ltog.danger').click();
+        await waitRaf(page);
+        assert(await current() === 'SCHNITT', 'The current layer must remain until confirmation');
+        await page.getByTestId('layer-delete-target').selectOption('0');
+        await page.getByTestId('layer-delete-move').click();
         await waitRaf(page);
         let doc = await getActiveDoc(page);
         assert(!doc.layers.some((l) => l.name === 'SCHNITT') && doc.currentLayer === '0', `Deleting the current layer must make 0 current, got ${doc.currentLayer}`);
         assert(doc.entities.every((e) => e.layer === '0'), 'The line must move to layer 0');
         assert(await shownCurrent() === '0', 'The panel must name 0 as current');
-        assert(/Current layer is now 0/.test(await historyText()), 'The history must say that 0 is current now');
+        assert(/Current layer set to "0"/.test(await historyText()), 'The history must say that 0 is current now');
         assert((await state()).undoDepth === depth + 1, 'Delete must be one undo step');
         await key('Control+z');
         doc = await getActiveDoc(page);

@@ -101,9 +101,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
-  layerDeleteForce,
-  XREF_LAYER_UNCHANGED_NOTE,
-  xrefHasLayer,
+
   makeBaseProps,
   mmPerUnit,
   ParametricConstraint,
@@ -166,6 +164,7 @@ import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
+import { startLayerDelete } from './layerDeleteCommand';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -2672,16 +2671,8 @@ export function tryStartV3Command(
       if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
-      return {
-        nextState: null,
-        docPatch: (d) => layerDeleteForce(d, layer),
-        pushUndo: true,
-        selection: new Set(),
-        logs: [
-          historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer }),
-          ...(xrefHasLayer(doc, layer) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYDEL', layer })] : []),
-        ],
-      };
+      // slet-lag-spoerg-01: say what the layer holds and ask Delete/Move/Cancel before anything changes.
+      return startLayerDelete(doc, layer);
     }
     case 'SELECTSIMILAR': {
       if (selectedIds.size === 0) {

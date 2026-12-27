@@ -313,6 +313,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.frozen ? 'frozen' : ''}`}
+                      aria-pressed={layer.frozen}
                       onClick={() => onUpdateLayer(layer.name, { frozen: !layer.frozen })}
                       title={layer.frozen ? tr('Thaw Layer') : tr('Freeze Layer')}
                     >
@@ -321,6 +322,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
+                      aria-pressed={layer.locked}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
@@ -339,7 +341,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                         type="button"
                         className="ltog danger"
                         onClick={() => onDeleteLayer(layer.name)}
-                        title={tr("Delete Layer (moves entities to layer 0)")}
+                        title={tr("Delete layer (asks first when it has objects)")}
                       >
                         ×
                       </button>
