@@ -1,4 +1,8 @@
 {
+  "prompt.cannoscale.paperHeight": "Fast papirhøjde: {v0}. Tekster ved {v1}:{v2}: {v3}. Vælg skala eller papirhøjde for tekst og mål.",
+  "option::Height on paper": "Højde på papiret",
+  "Same height on paper at every scale": "Samme højde på papiret i alle målestokke",
+  "Height on paper": "Højde på papiret",
   "Cut order": "Skærerækkefølge",
   "Lower left": "Nederst til venstre",
   "Lower right": "Nederst til højre",

@@ -585,6 +585,7 @@
         "skala"
       ],
       "steps": [
+        "Markér mål, tekst, henvisninger eller tabeller i modellen. Slå Samme højde på papiret i alle målestokke til i Egenskaber, og skriv højden én gang. Ældre tekst med Annotative beholder sin størrelse, indtil du slår det nye valg til.",
         "Noter → Smart mål (SMARTDIM) forhåndsviser ét plant emne i Model. Markér yderkonturen og alle huller først, eller brug Vælg emne. Fra nulpunkt (Basislinje) måler fra venstre og nederste kant, Kæde fra forrige centrum. Anvend eller Enter indsætter redigerbare målsætninger, hulcentermærker og verificerede vandrette eller lodrette symmetriakser på CENTER. Esc annullerer og Ctrl+Z fortryder. Juster roterede emner først. Kontrollér referencer, langhuller, radier, udskæringer og tolerancer separat.",
         "Noter → Arbejdstegning tilpasser et komplet emne til et ark. Start i Model, valgfrit med yderkontur og alle huller markeret. Tjek forhåndsvisning og advarsler, vælg en lokal pladeprofil eller indtast materiale og tolerance, og klik derefter Opret ark. Brug Plot til PDF eller Gem som til DXF. Fortryd fjerner arket og nye målsætninger samlet.",
         "Auto bruger en hultabel ved tætte hulplaceringer og buede ender uden lige referencekanter. Et virtuelt nederste venstre punkt er hjørnet af omskrivende boks. Bekræft bearbejdningsnulpunktet separat. P-rækker følger en lukket trindelt kontur. Langhuller viser bredde × totallængde og vinkel fra X. Afskæringer viser vandret × lodret katete ved det oprindelige hjørne. Opdatér tabeller efter redigeringer.",

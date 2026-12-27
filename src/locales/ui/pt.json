@@ -1,4 +1,8 @@
 {
+  "prompt.cannoscale.paperHeight": "Altura fixa no papel: {v0}. Textos em {v1}:{v2}: {v3}. Escolha a escala ou a altura no papel para textos e cotas.",
+  "option::Height on paper": "Altura no papel",
+  "Same height on paper at every scale": "Mesma altura no papel em todas as escalas",
+  "Height on paper": "Altura no papel",
   "Cut order": "Ordem de corte",
   "Lower left": "Inferior esquerdo",
   "Lower right": "Inferior direito",

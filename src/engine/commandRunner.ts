@@ -1,3 +1,4 @@
+import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
@@ -7523,6 +7524,11 @@ function handleCommandPointInner(
       updated.linetype = src.linetype;
       updated.lineweight = src.lineweight;
       updated.ltscale = src.ltscale;
+      if (acceptsPaperHeight(src) && acceptsPaperHeight(updated)) {
+        const matched = setPaperHeight(doc, updated, src.paperHeightMm);
+        if (matched.paperHeightMm === undefined) delete updated.paperHeightMm;
+        Object.assign(updated, matched);
+      }
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === hit.id ? updated : e)) }),

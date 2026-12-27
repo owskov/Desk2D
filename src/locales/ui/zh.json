@@ -1,4 +1,8 @@
 {
+  "prompt.cannoscale.paperHeight": "固定纸面高度：{v0}。跟随 {v1}:{v2} 比例的文字：{v3}。选择比例或设置文字和标注的纸面高度。",
+  "option::Height on paper": "纸面高度",
+  "Same height on paper at every scale": "所有比例下的纸面高度相同",
+  "Height on paper": "纸面高度",
   "Cut order": "切割顺序",
   "Lower left": "左下角",
   "Lower right": "右下角",

@@ -1,3 +1,4 @@
+import { acceptsPaperHeight, validPaperHeight } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -1594,7 +1595,7 @@ const ANNOTATIVE_TYPES = new Set(['text', 'mtext']);
 export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
   const selected = new Set(state.entityIds);
   const ids = new Set(doc.entities
-    .filter((e) => selected.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !isEntityLocked(e, doc))
+    .filter((e) => selected.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !e.paperHeightMm && !isEntityLocked(e, doc))
     .map((e) => e.id));
   if (ids.size === 0) {
     const pick = createVerbFirstPickState('CANNOSCALE', 'the text to make annotative', 'Pick unlocked text or multiline text.');
@@ -2542,15 +2543,21 @@ export function tryStartV3Command(
     case 'CANNOSCALE': {
       // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
       const cur = getActiveAnnotationScale(doc);
-      const annoCount = doc.entities.filter((e) => e.annotative && ANNOTATIVE_TYPES.has(e.type)).length;
-      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !isEntityLocked(e, doc)).length;
+      const fixed = doc.entities.filter(e => validPaperHeight(e.paperHeightMm)).length;
+      const canSetHeight = doc.activeSpace === 'model' && doc.entities.some(e => acceptsPaperHeight(e) && !isEntityLocked(e, doc));
+      const annoCount = doc.entities.filter((e) => e.annotative && !e.paperHeightMm && ANNOTATIVE_TYPES.has(e.type)).length;
+      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !e.paperHeightMm && !isEntityLocked(e, doc)).length;
       return {
         nextState: {
           name: 'CANNOSCALE',
           step: 0,
-          prompt: `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
+          prompt: fixed || canSetHeight
+            ? `CANNOSCALE: Fixed paper height: ${fixed}. Text following 1:${cur}: ${annoCount}. Choose a scale or set paper height for text and dimensions.`
+            : `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
           options: [
             ...[1, 2, 5, 10, 20, 50, 100].map((n) => ({ label: `${n === cur ? '● ' : ''}1:${n}`, keyword: `1:${n}` })),
+            ...(canSetHeight
+              ? [{ label: 'Height on paper', keyword: 'PAPERHEIGHT' }] : []),
             { label: selCount > 0 ? `Make ${selCount} selected annotative` : 'Select Text to Make Annotative', keyword: 'MAKEANNO' },
           ],
           points: [],
@@ -4360,6 +4367,12 @@ export function tryHandleV3CommandInput(
     case 'CANNOSCALE': {
       const raw = rawInput.trim().toUpperCase();
       if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: getActiveAnnotationScale(doc) })] };
+      if (raw === 'PAPERHEIGHT') {
+        const selected = new Set(state.entityIds);
+        const notes = doc.entities.filter(e => acceptsPaperHeight(e) && !isEntityLocked(e, doc));
+        const picked = notes.filter(e => selected.has(e.id));
+        return { nextState: null, togglePanel: 'properties', selection: new Set((picked.length ? picked : notes).map(e => e.id)) };
+      }
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
       const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;

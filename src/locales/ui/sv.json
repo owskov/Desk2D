@@ -1,4 +1,8 @@
 {
+  "prompt.cannoscale.paperHeight": "Fast pappershöjd: {v0}. Texter i {v1}:{v2}: {v3}. Välj skala eller pappershöjd för text och mått.",
+  "option::Height on paper": "Höjd på papperet",
+  "Same height on paper at every scale": "Samma höjd på papperet i alla skalor",
+  "Height on paper": "Höjd på papperet",
   "Cut order": "Skärordning",
   "Lower left": "Nedre vänstra hörnet",
   "Lower right": "Nedre högra hörnet",
