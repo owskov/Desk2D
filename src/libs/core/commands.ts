@@ -319,7 +319,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'MIDLINE', aliases: ['MLN'], label: 'Mid-Line', category: 'draw', description: 'Draw a line symmetrically outward from its midpoint (FR-002)' },
   { name: 'SLOT', aliases: ['SLT'], label: 'Slot', category: 'draw', description: 'Draw parametric straight or curved slot profile (FR-004)' },
   { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equal Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
-  { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten the drawing to Z=0 and keep future imports flat (setting "Enforce pure 2D")' },
+  { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten this drawing once (Enter) or also flatten future SVG imports?' },
   { name: 'RESTORECORNER', aliases: ['UNFILLET'], label: 'Restore Corner', category: 'modify', description: 'Remove smart fillet/chamfer and extend lines back to original corner (FR-006)' },
   { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
   { name: 'MSTRETCH', aliases: ['MST'], label: 'Multi-Stretch', category: 'modify', description: 'Stretch vertices across multiple disjoint crossing windows at once (FR-007)' },

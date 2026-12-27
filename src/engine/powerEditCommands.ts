@@ -29,7 +29,6 @@ import {
   describeSimilarCriteria,
   documentBBox,
   entityBBox,
-  enforcePure2DDocument,
   flattenDocument2D,
   flattenDocument2DWithStats,
   isEntityLocked,
@@ -631,7 +630,18 @@ export function tryStartPowerEditCommand(
           },
         };
       }
-      return applyPure2D(doc);
+      return {
+        nextState: {
+          name: 'PURE2D',
+          step: 0,
+          prompt: 'PURE2D: Flatten this drawing once (Enter) or also flatten future SVG imports?',
+          options: [
+            { label: 'This drawing only', keyword: 'ONCE' },
+            { label: 'Also enable pure 2D', keyword: 'ON' },
+          ],
+          points: [],
+        },
+      };
     }
 
     case 'SIMPLIFYCURVES': {
@@ -689,22 +699,24 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
   };
 }
 
-function applyPure2D(doc: CadDocument): CommandActionResult {
-  const res = enforcePure2DDocument(doc);
-  const z = countDocumentZ(doc); // same scope as FLATTEN (model + block definitions, NaN repairs)
+function applyPure2D(doc: CadDocument, enable: boolean): CommandActionResult {
+  const z = countDocumentZ(doc);
+  const flat = flattenDocument2D(doc);
+  const next = enable && !flat.settings.enforcePure2D
+    ? { ...flat, settings: { ...flat.settings, enforcePure2D: true } }
+    : flat;
   return {
     nextState: null,
-    docPatch: (d) => enforcePure2DDocument(d).doc,
-    pushUndo: true,
+    ...(next !== doc ? { docPatch: () => next, pushUndo: true } : {}),
     logs: [
-      res.zValuesFound > 0
-        ? historyLineCount(res.zValuesFound, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
+      z.zValues > 0
+        ? historyLineCount(z.zValues, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
           blocks: z.inBlocks ? historyCount(z.inBlocks, ' (1 object inside block definitions)', ' ({count} objects inside block definitions)') : '',
         })
         : 'PURE2D: No Z heights found — the drawing is already flat.',
       ...(z.nonFinite ? [historyLineCount(z.nonFinite,
         'PURE2D: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'PURE2D: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
-      'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
+      ...(enable ? ['PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.'] : []),
     ],
   };
 }
@@ -1209,8 +1221,7 @@ export function tryHandlePowerEditInput(
       }
       if (state.mode === 'PLACE') {
         const ids = state.entityIds ?? [];
-        const ghost = state.ghostEntities ?? [];
-        if (up === 'REPLACE') {
+        if (up === 'REPLACE' && state.options.some((o) => o.keyword === 'REPLACE')) {
           const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
           const res = projectEntities2D(doc, ids, { mode, keepOriginal: false, cylinderRadius: state.numbers?.[0] });
           if (res.projectedCount === 0) {
@@ -1225,17 +1236,7 @@ export function tryHandlePowerEditInput(
               'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: isoLabel(state) })],
           };
         }
-        if (!up || up === 'BESIDE' || up === 'B') {
-          const src = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
-          const gb = bboxOf(ghost, doc);
-          if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: ['ISOPROJECT: Nothing to place.'] };
-          const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
-          const dx = src.maxX + gap - gb.minX;
-          const dy = bboxCenter(src).y - bboxCenter(gb).y;
-          return commitCopies(ghost, dx, dy, historyLineCount(ghost.length,
-            'ISOPROJECT ({mode}): Placed 1 projected object beside the original.', 'ISOPROJECT ({mode}): Placed {count} projected objects beside the original.', { mode: isoLabel(state) }));
-        }
-        return typedPoint() ?? { nextState: state, logs: ['ISOPROJECT: Click to place, Enter = beside the original, or Replace original.'] };
+        return typedPoint() ?? { nextState: state, logs: [state.prompt] };
       }
       return null;
     }
@@ -1284,6 +1285,11 @@ export function tryHandlePowerEditInput(
     }
 
     case 'PURE2D': {
+      if (!doc.settings.enforcePure2D) {
+        if (!up || up === 'ONCE') return applyPure2D(doc, false);
+        if (up === 'ON') return applyPure2D(doc, true);
+        return { nextState: state, logs: [state.prompt] };
+      }
       if (up === 'OFF') {
         return {
           nextState: null,
@@ -1292,7 +1298,7 @@ export function tryHandlePowerEditInput(
           logs: ['PURE2D: "Enforce pure 2D" is now OFF — future SVG imports keep their Z values.'],
         };
       }
-      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc);
+      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc, true);
       return { nextState: state, logs: ['PURE2D: Choose Apply again or Turn Off.'] };
     }
 
@@ -1321,7 +1327,11 @@ function isoPlaceState(
   const ghost = res.doc.entities.filter((e) => created.has(e.id));
   const gb = bboxOf(ghost, doc);
   const base = isBBoxValid(gb) ? bboxCenter(gb) : { x: 0, y: 0 };
-  const label = `${PROJ_LABEL[mode]}`;
+  const label = PROJ_LABEL[mode];
+  const sources = new Set(ids);
+  // Never replace a subset of the preview, or destroy a block's hidden contents.
+  const canReplace = res.projectedCount === ids.length && !res.skippedCount && doc.entities.every((e) =>
+    !sources.has(e.id) || (e.type !== 'insert' && !isEntityLocked(e, doc)));
   return {
     nextState: {
       ...state,
@@ -1331,14 +1341,8 @@ function isoPlaceState(
       basePoint: base,
       numbers: cylinderRadius ? [cylinderRadius] : [],
       pendingText: mode,
-      prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
-      options: [
-        { label: 'Beside original', keyword: 'BESIDE' },
-        // Replacing changes the originals: only offered when at least one of them is editable AND projectable.
-        ...(projectEntities2D(doc, ids, { mode, keepOriginal: false, ...(cylinderRadius ? { cylinderRadius } : {}) }).projectedCount > 0
-          ? [{ label: 'Replace original', keyword: 'REPLACE' }]
-          : []),
-      ],
+      prompt: `ISOPROJECT (${label}): Click to place the projection or press Esc to cancel:`,
+      options: canReplace ? [{ label: 'Replace original', keyword: 'REPLACE' }] : [],
     },
     logs: [
       historyLineCount(ghost.length,

@@ -136,6 +136,27 @@ export default {
         return 'notify → Automatic saved; statistics on/off leaves the mode at auto';
       });
 
+      await recordStep('Browser file types and failed update check', 'DEFAULTAPPS / CHECKUPDATE', 'Actionable and honest', async () => {
+        await ctx.submitCli(page, 'DEFAULTAPPS');
+        const dialog = page.locator('.modal-card');
+        await dialog.getByRole('button', { name: 'Open file…' }).waitFor();
+        const text = await dialog.innerText();
+        assert(/desktop version/i.test(text) && !/Not now|\.ps1/i.test(text), text);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        // An invalid manifest simulates a failed check without producing a transport error in the console.
+        await page.route('**/version.json', (route) => route.fulfill({ json: {} }), { times: 1 });
+        await ctx.submitCli(page, 'CHECKUPDATE');
+        await page.getByTestId('update-error-card').waitFor();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().lastLogs
+          .some((line) => line === 'CHECKUPDATE: Could not check for updates'), null, { timeout: 5000 });
+        const logs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
+        assert(!logs.some((line) => line.includes('and checked for updates')), logs.join(' '));
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        return 'Web offers Open file and the failed update check is shown in both dialog and history';
+      });
+
       await recordStep('Preference migration', 'App start with a v1 preference', 'notify w/o consent → auto; with consent kept', async () => {
         const seed = async (legacy, consent) => {
           await page.evaluate(

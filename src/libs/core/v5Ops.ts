@@ -23,7 +23,7 @@ import {
   PolylineEntity,
 } from './types';
 import { isEntityLocked, isEntityVisible } from './colors';
-import { createId, entityBBox, makeBaseProps, sampleSplineEntity } from './entityOps';
+import { clipEntitiesToPolygon, createId, entityBBox, makeBaseProps, resolveInsertEntities, sampleSplineEntity } from './entityOps';
 
 /**
  * GAP-10: Project selected 2D CAD entities into Isometric (Top/Left/Right), Dimetric,
@@ -312,7 +312,26 @@ export function projectEntities2D(
   };
 
   for (const e of targets) {
-    const res = projectOne(e);
+    // Use the same world-space leaves and clipping as the canvas. A projection only
+    // captures visible geometry, so it must never replace a block reference.
+    const res: CadEntity[] = [];
+    if (e.type === 'insert' && keep) {
+      let children = resolveInsertEntities(e, doc);
+      if (e.clipPolygon && e.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
+      }
+      for (const child of children) {
+        if (!isEntityVisible(child, doc)) continue;
+        const projected = projectOne(child);
+        if (!projected.length) {
+          skippedCount++;
+          skippedTypesSet.add(child.type);
+        }
+        res.push(...projected);
+      }
+    } else {
+      res.push(...projectOne(e));
+    }
     if (res.length > 0) {
       replacedIds.add(e.id);
       for (const item of res) {

@@ -332,6 +332,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.isoproject.objectChooseProjection", "({v0} object): Choose projection (Enter = Iso Top):"],
   ["prompt.isoproject.objectsChooseProjection", "({v0} objects): Choose projection (Enter = Iso Top):"],
   // PURE2D
+  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future SVG imports?"],
   ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:"],
   // ARRAYEDIT
   ["prompt.arrayedit.clickAnyObject", "Click any object of an array made with Array:"],
@@ -354,7 +355,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT
-  ["prompt.isoproject.clickWherePlace", "({w0}): Click where to place the projection (Enter = beside the original):"],
+  ["prompt.isoproject.clickWherePlace", "({w0}): Click to place the projection or press Esc to cancel:"],
   // MVIEW
   ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.placedClickOpposite", "({w0}, {v0} placed): Click the opposite corner (Esc to finish):"],

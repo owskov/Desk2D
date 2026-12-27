@@ -13,7 +13,6 @@ import {
   formatGapDistance,
   formatGapNumber,
   editLiveWorksheetCell,
-  enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
   FILLETRAD_STALE_MEMORY_MSG,
@@ -173,17 +172,6 @@ export function tryStartV4Command(
           points: [],
           entityIds: slotIds,
         },
-      };
-    }
-
-    // --- FR-005: Enforce Pure 2D ---
-    case 'PURE2D': {
-      const preview = enforcePure2DDocument(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => enforcePure2DDocument(d).doc,
-        pushUndo: preview.zValuesFound > 0,
-        logs: [preview.report],
       };
     }
 
