@@ -777,7 +777,8 @@
       ],
       "tips": [
         "Jeder Export zeigt genau an, was geschrieben wurde (Dateien, Größen, DWG-Version) — nichts wird stillschweigend heruntergeladen.",
-        "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten."
+        "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten.",
+        "Rahmen drucken neben jedem Ansichtsfenster unter Pläne legt fest, ob der Rahmen um die Ansicht im PDF und im Druck erscheint. Neue Ansichtsfenster beginnen ohne Rahmen. Früher gespeicherte Blätter und erhaltene DXF- oder DWG-Dateien behalten ihren Rahmen, außer er liegt auf einem Layer, der nicht gedruckt wird, etwa DEFPOINTS. Der Inhalt des Ansichtsfensters wird immer gedruckt, und am Bildschirm bleibt der Rahmen sichtbar, damit Sie ihn weiter auswählen können."
       ]
     },
     "scripting-automation": {
@@ -951,7 +952,8 @@
       "tips": [
         "Geometrie mit Abhängigkeiten wird nach Freiheitsgraden farblich markiert: Hellblau = noch beweglich, Grün = vollständig bestimmt, Rot = überbestimmt/Konflikt (umschaltbar über „Symbole“).",
         "Neue Bemaßungen halten das zuerst angeklickte Objekt an seinem Platz, sodass das Ändern einer Breite weder die gegenüberliegende Seite noch die Höhe verschiebt.",
-        "Ziehen Sie an den Griffen abhängiger Formen, um zu beobachten, wie verbundene Linien und Bögen in Echtzeit mitgehen."
+        "Ziehen Sie an den Griffen abhängiger Formen, um zu beobachten, wie verbundene Linien und Bögen in Echtzeit mitgehen.",
+        "Bemaßungen aus Bemaßungsabhängigkeit, DCHORIZ, DCVERT, DCDISTANCE oder Auto-Bemaßung erscheinen nur am Bildschirm. Um sie zu drucken und zu exportieren, klicken Sie in Parameter & Abhängigkeiten oder in Zeichnung vor Export prüfen auf Skizzenbemaßungen als Bemaßungen zeigen: Jede wird eine Zeichnungsbemaßung, die weiterhin die Form steuert, und ein Ctrl+Z macht es rückgängig."
       ]
     },
     "sketch-dimensions": {

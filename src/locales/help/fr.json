@@ -798,7 +798,8 @@
       ],
       "tips": [
         "Chaque export affiche ce qu'il a généré (fichiers, tailles, version DWG) — rien n'est téléchargé silencieusement.",
-        "Ouvrez un fichier .dwt ou .f2dt avec Ouvrir pour démarrer un nouveau dessin à partir du gabarit."
+        "Ouvrez un fichier .dwt ou .f2dt avec Ouvrir pour démarrer un nouveau dessin à partir du gabarit.",
+        "Imprimer le cadre, à côté de chaque fenêtre de présentation dans Feuilles, décide si le cadre de la vue figure dans le PDF et à l'impression. Les nouvelles fenêtres de présentation démarrent sans cadre. Les feuilles enregistrées avant et les fichiers DXF ou DWG reçus gardent leur cadre, sauf s'il est sur un calque qui ne s'imprime pas, comme DEFPOINTS. Le contenu de la fenêtre s'imprime toujours, et à l'écran le cadre reste visible pour que vous puissiez encore le sélectionner."
       ]
     },
     "scripting-automation": {
@@ -982,7 +983,8 @@
       "tips": [
         "La géométrie contrainte est codée par couleur selon ses degrés de liberté : bleu clair = encore mobile, vert = entièrement défini, rouge = sur-contraint/conflit (affichable via Badges).",
         "Les nouvelles cotes maintiennent le premier objet sélectionné en place : modifier une largeur ne déplace ni le côté opposé ni la hauteur.",
-        "Faites glisser les poignées sur des formes contraintes pour voir les lignes et arcs reliés s'ajuster en temps réel."
+        "Faites glisser les poignées sur des formes contraintes pour voir les lignes et arcs reliés s'ajuster en temps réel.",
+        "Les cotes créées avec Contrainte de cote, DCHORIZ, DCVERT, DCDISTANCE ou Cotation auto n'apparaissent qu'à l'écran. Pour les imprimer et les exporter, cliquez sur Afficher les cotes d'esquisse comme cotes dans Paramètres et contraintes ou dans Vérifier le dessin avant export : chacune devient une cote du dessin qui pilote toujours la forme, et un seul Ctrl+Z l'annule."
       ]
     },
     "sketch-dimensions": {

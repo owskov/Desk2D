@@ -788,7 +788,8 @@
       ],
       "tips": [
         "Elke export toont exact wat er is weggeschreven (bestanden, groottes, DWG-versie) — niets wordt stilzwijgend gedownload.",
-        "Open een .dwt of .f2dt via Openen om een nieuwe tekening vanaf dat sjabloon te starten."
+        "Open een .dwt of .f2dt via Openen om een nieuwe tekening vanaf dat sjabloon te starten.",
+        "Kader afdrukken naast elke viewport in Bladen bepaalt of het kader om de weergave in de PDF en de afdruk staat. Nieuwe viewports beginnen zonder kader. Eerder opgeslagen bladen en ontvangen DXF- of DWG-bestanden houden hun kader, tenzij het op een laag ligt die niet wordt afgedrukt, zoals DEFPOINTS. Wat de viewport toont, wordt altijd afgedrukt, en op het scherm blijft het kader zichtbaar zodat u het nog kunt kiezen."
       ]
     },
     "scripting-automation": {
@@ -964,7 +965,8 @@
       "tips": [
         "Geometrie met beperkingen krijgt een kleur volgens de vrijheidsgraden: lichtblauw = kan nog bewegen, groen = volledig bepaald, rood = overbepaald/conflict (aan/uit via Badges).",
         "Nieuwe maatvoeringen houden het eerst gekozen object op zijn plaats, zodat het aanpassen van een breedte de tegenoverliggende zijde of hoogte niet verschuift.",
-        "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen."
+        "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen.",
+        "Maten gemaakt met Maatbeperking, DCHORIZ, DCVERT, DCDISTANCE of Auto-maat staan alleen op het scherm. Klik op Schetsmaten als maten tonen in Parameters & beperkingen of in Tekening controleren vóór export om ze af te drukken en te exporteren: elke maat wordt een tekeningmaat die de vorm nog steeds stuurt, en één Ctrl+Z maakt het ongedaan."
       ]
     },
     "sketch-dimensions": {

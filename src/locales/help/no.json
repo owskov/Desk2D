@@ -755,7 +755,8 @@
       ],
       "tips": [
         "Hver eksport viser nøyaktig hva som ble skrevet (filer, størrelser, DWG-versjon) – ingenting lastes ned i det skjulte.",
-        "Åpne en .dwt- eller .f2dt-fil med Åpne for å starte en ny tegning fra malen."
+        "Åpne en .dwt- eller .f2dt-fil med Åpne for å starte en ny tegning fra malen.",
+        "Skriv ut ramme ved hvert visningsvindu i Ark bestemmer om rammen rundt visningen kommer med i PDF-en og utskriften. Nye visningsvinduer starter med den slått av. Ark lagret tidligere og mottatte DXF- eller DWG-filer beholder rammen, med mindre den ligger på et lag som ikke skrives ut, for eksempel DEFPOINTS. Det visningsvinduet viser, skrives alltid ut, og på skjermen er rammen fortsatt synlig, så du kan velge den."
       ]
     },
     "scripting-automation": {
@@ -929,7 +930,8 @@
       "tips": [
         "Geometri med betingelser er fargekodet etter frihetsgrader: lyseblå = kan fortsatt beveges, grønn = fullt bestemt, rød = overbestemt/konflikt (slås av/på med Merker).",
         "Nye målsettinger holder det først valgte objektet på plass, slik at endring av bredden ikke flytter motsatt side eller høyden.",
-        "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid."
+        "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid.",
+        "Mål laget med Målbetingelse, DCHORIZ, DCVERT, DCDISTANCE eller Auto-mål vises bare på skjermen. Klikk på Vis skissemål som mål i Parametere og betingelser eller i Kontroller tegning før eksport for å få dem med i utskrift og eksport: hvert blir et ekte mål som fortsatt styrer formen, og ett Ctrl+Z angrer det."
       ]
     },
     "sketch-dimensions": {

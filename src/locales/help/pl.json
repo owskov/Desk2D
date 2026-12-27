@@ -730,7 +730,8 @@
       ],
       "tips": [
         "Każdy eksport pokazuje, co zapisał (pliki, rozmiary, wersję DWG) — nic nie pobiera się po cichu.",
-        "Otwórz plik .dwt lub .f2dt poleceniem Otwórz, aby rozpocząć nowy rysunek na podstawie szablonu."
+        "Otwórz plik .dwt lub .f2dt poleceniem Otwórz, aby rozpocząć nowy rysunek na podstawie szablonu.",
+        "Drukuj ramkę przy każdej rzutni w Arkuszach decyduje, czy ramka wokół widoku trafia do PDF i na wydruk. Nowe rzutnie zaczynają z wyłączoną ramką. Arkusze zapisane wcześniej i otrzymane pliki DXF lub DWG zachowują ramkę, chyba że leży na warstwie, która się nie drukuje, np. DEFPOINTS. Zawartość rzutni drukuje się zawsze, a na ekranie ramka nadal jest widoczna, więc można ją zaznaczyć."
       ]
     },
     "scripting-automation": {
@@ -902,7 +903,8 @@
       "tips": [
         "Geometria z wiązaniami jest kolorowana według stopni swobody: jasnoniebieski = niedookreślony (może się poruszać), zielony = w pełni określony, czerwony = przewymiarowany/konflikt (przełącznik Plakietki).",
         "Nowe wymiary utrzymują pierwszy wskazany obiekt w miejscu, dzięki czemu zmiana szerokości nie przesuwa przeciwległego boku ani wysokości.",
-        "Przeciągaj uchwyty na powiązanych kształtach, aby obserwować, jak połączone linie i łuki pracują w czasie rzeczywistym."
+        "Przeciągaj uchwyty na powiązanych kształtach, aby obserwować, jak połączone linie i łuki pracują w czasie rzeczywistym.",
+        "Wymiary utworzone przez Wiązanie wymiarowe, DCHORIZ, DCVERT, DCDISTANCE lub Auto-Wymiar są widoczne tylko na ekranie. Aby je wydrukować i wyeksportować, kliknij Pokaż wymiary szkicu jako wymiary w Parametry i wiązania lub w Kontrola rysunku przed eksportem: każdy staje się wymiarem rysunku, który nadal steruje kształtem, a jedno Ctrl+Z to cofa."
       ]
     },
     "sketch-dimensions": {

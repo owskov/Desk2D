@@ -727,7 +727,8 @@
       ],
       "tips": [
         "Her dışa aktarma neyi yazdığını gösterir (dosyalar, boyutlar, DWG sürümü) — hiçbir şey sessizce indirilmez.",
-        "Şablondan yeni bir çizim başlatmak için Aç ile bir .dwt veya .f2dt dosyası açın."
+        "Şablondan yeni bir çizim başlatmak için Aç ile bir .dwt veya .f2dt dosyası açın.",
+        "Paftalar'da her görünüm penceresinin yanındaki Çerçeveyi yazdır, görünümün çerçevesinin PDF'de ve baskıda yer alıp almayacağını belirler. Yeni görünüm pencereleri bu seçenek kapalı başlar. Daha önce kaydedilmiş paftalar ve alınan DXF ya da DWG dosyaları çerçevelerini korur; çerçeve DEFPOINTS gibi yazdırılmayan bir katmandaysa korunmaz. Görünüm penceresinin gösterdiği her zaman yazdırılır ve ekranda çerçeve görünür kalır, böylece onu yine seçebilirsiniz."
       ]
     },
     "scripting-automation": {
@@ -898,7 +899,8 @@
       "tips": [
         "Kısıtlanmış geometri serbestlik derecesine göre renk kodludur: açık mavi = hâlâ hareket edebilir, yeşil = tamamen tanımlı, kırmızı = aşırı tanımlı/çakışma (Rozetler ile açıp kapatın).",
         "Yeni ölçüler ilk seçilen nesneyi yerinde tutar; böylece bir genişliği değiştirmek karşı kenarı veya yüksekliği taşımaz.",
-        "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin."
+        "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin.",
+        "Ölçü kısıtlaması, DCHORIZ, DCVERT, DCDISTANCE veya Otomatik ölçü ile yapılan ölçüler yalnızca ekranda görünür. Yazdırmak ve dışa aktarmak için Parametreler ve kısıtlamalar ya da Dışa aktarmadan önce çizimi denetle içinde Taslak ölçülerini ölçü olarak göster'e tıklayın: her biri şekli yönlendirmeye devam eden bir çizim ölçüsü olur ve tek bir Ctrl+Z bunu geri alır."
       ]
     },
     "sketch-dimensions": {

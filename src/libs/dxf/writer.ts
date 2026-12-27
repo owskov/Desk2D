@@ -7,6 +7,7 @@ import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
+import { withViewportBorderLayer } from '@core/paperSheet';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
 import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
@@ -2960,6 +2961,8 @@ function* buildDxfSteps(
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped by other programs: write the second under a free name.
   doc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc));
+  // A viewport frame that does not print sits on DEFPOINTS: make sure that layer is in the table.
+  doc = withViewportBorderLayer(doc);
   // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
   // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;

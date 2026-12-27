@@ -737,7 +737,8 @@
       ],
       "tips": [
         "Cada exportación muestra exactamente qué escribió (archivos, tamaños, versión DWG); nada se descarga en silencio.",
-        "Abre un archivo .dwt o .f2dt con Abrir para empezar un dibujo nuevo a partir de la plantilla."
+        "Abre un archivo .dwt o .f2dt con Abrir para empezar un dibujo nuevo a partir de la plantilla.",
+        "Imprimir marco, junto a cada ventana gráfica en Planos, decide si el marco de la vista sale en el PDF y en la impresión. Las ventanas gráficas nuevas empiezan con él desactivado. Las hojas guardadas antes y los archivos DXF o DWG recibidos conservan su marco, salvo que esté en una capa que no se imprime, como DEFPOINTS. Lo que muestra la ventana gráfica siempre se imprime, y en pantalla el marco sigue visible para que usted pueda seleccionarlo."
       ]
     },
     "scripting-automation": {
@@ -909,7 +910,8 @@
       "tips": [
         "La geometría restringida se colorea según sus grados de libertad: azul claro = aún puede moverse, verde = totalmente definida, rojo = sobrerrestringida/conflicto (alterna con Insignias).",
         "Las cotas nuevas mantienen fijo el primer objeto designado, de modo que cambiar un ancho no mueve el lado opuesto ni la altura.",
-        "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real."
+        "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real.",
+        "Las cotas creadas con Restricción de cota, DCHORIZ, DCVERT, DCDISTANCE o Autocota solo se ven en pantalla. Para imprimirlas y exportarlas, haga clic en Mostrar cotas de croquis como cotas en Parámetros y restricciones o en Comprobar dibujo antes de exportar: cada una pasa a ser una cota del dibujo que sigue controlando la forma, y un solo Ctrl+Z lo deshace."
       ]
     },
     "sketch-dimensions": {

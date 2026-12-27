@@ -144,6 +144,7 @@ import {
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
 import { formatDrawingScale } from '@core/drawingScale';
@@ -3053,12 +3054,15 @@ function renderLayoutPage(
       const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
-      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
-      ops.push(
-        clip && clip.length >= 3
-          ? `${pathOps(clip)} h S`
-          : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
-      );
+      // The frame only with Print border on and on a printing layer (never DEFPOINTS); the view itself always prints.
+      if (viewportPrintsBorder(doc, vp)) {
+        ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
+        ops.push(
+          clip && clip.length >= 3
+            ? `${pathOps(clip)} h S`
+            : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
+        );
+      }
     }
   } else {
     const rect = layoutModelWindowPt(layout);

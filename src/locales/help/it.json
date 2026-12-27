@@ -727,7 +727,8 @@
       ],
       "tips": [
         "Ogni esportazione mostra cosa ha scritto (file, dimensioni, versione DWG): nulla viene scaricato silenziosamente.",
-        "Apri un file .dwt o .f2dt con Apri per iniziare un nuovo disegno dal modello."
+        "Apri un file .dwt o .f2dt con Apri per iniziare un nuovo disegno dal modello.",
+        "Stampa cornice, accanto a ogni finestra di layout in Fogli, decide se la cornice della vista compare nel PDF e in stampa. Le nuove finestre di layout partono senza cornice. I fogli salvati prima e i file DXF o DWG ricevuti mantengono la cornice, a meno che non sia su un layer che non viene stampato, come DEFPOINTS. Il contenuto della finestra viene sempre stampato, e sullo schermo la cornice resta visibile per poterla ancora selezionare."
       ]
     },
     "scripting-automation": {
@@ -900,7 +901,8 @@
       "tips": [
         "La geometria vincolata è colorata in base ai gradi di libertà: azzurro = ancora libera di muoversi, verde = completamente definita, rosso = sovravincolata/conflitto (attivabile con Badge).",
         "Le nuove quote mantengono fisso il primo oggetto selezionato, così modificare una larghezza non sposta il lato opposto né l'altezza.",
-        "Trascina i grip sulle forme vincolate per osservare linee e archi collegati adattarsi in tempo reale."
+        "Trascina i grip sulle forme vincolate per osservare linee e archi collegati adattarsi in tempo reale.",
+        "Le quote create con Vincolo di quota, DCHORIZ, DCVERT, DCDISTANCE o Auto-Quota appaiono solo a schermo. Per stamparle ed esportarle, fai clic su Mostra quote di schizzo come quote in Parametri e vincoli o in Controlla disegno prima dell'esportazione: ognuna diventa una quota del disegno che continua a guidare la forma, e un solo Ctrl+Z annulla."
       ]
     },
     "sketch-dimensions": {
