@@ -60,6 +60,7 @@ import {
 } from '@geom/index';
 import {
   getDesignatorPrefix,
+  resolveBlockAttributeTexts,
   isAuxiliaryContact,
   relayReferences,
   schematicRotation,
@@ -5163,6 +5164,20 @@ function handleCommandPointInner(
       rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
       ...(attributes ? { attributes } : {}),
     };
+    // Turn the library TAG about its own centre, leaving the device and its pins in the chosen orientation.
+    // Use a normal world-space ATTRIB so that reopening an exchange file gives the same readable text.
+    if (state.fromSymbolLibrary && designator && blockName.startsWith('ELEC-') && blockDef.attDefs?.[0]?.tag === 'TAG') {
+      const [tag] = resolveBlockAttributeTexts(ins, blockDef);
+      if (tag && tag.rotation > Math.PI / 2 + 1e-8 && tag.rotation <= 3 * Math.PI / 2 + 1e-8) {
+        ins.attributeOverrides = {
+          TAG: {
+            position: polarPoint(tag.position, tag.height, tag.rotation + Math.PI / 2),
+            rotation: normalizeAngle(tag.rotation + Math.PI),
+            align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
+          },
+        };
+      }
+    }
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.

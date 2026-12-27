@@ -681,13 +681,16 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           {shown.map((t) => {
             const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
             const starred = favorites.includes(t.id);
+            const favoriteAction = starred ? tr('Remove from favorites') : tr('Add to favorites');
             return (
               <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
                 <button
                   type="button"
                   className="symlib-tile-main"
                   data-testid={`symbol-place-${t.id}`}
-                  aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
+                  aria-label={formatUi(tr('Place {name}, {size}'), { name: t.title, size: t.sizeInDrawing
+                    ? `${t.sizeReal} (${formatUi(tr('{size} in this drawing'), { size: t.sizeInDrawing })})`
+                    : t.sizeReal })}
                   aria-pressed={isActive}
                   onClick={(e) => {
                     // A key press (Enter/Space, detail 0) on the pressed tile ends placing; a mouse click keeps placing it.
@@ -705,9 +708,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                 <button
                   type="button"
                   className={`symlib-star${starred ? ' on' : ''}`}
-                  aria-label={starred ? `Remove ${t.title} from favorites` : `Add ${t.title} to favorites`}
+                  aria-label={`${favoriteAction} · ${t.title}`}
                   aria-pressed={starred}
-                  title={starred ? 'Remove from favorites' : 'Add to favorites'}
+                  title={favoriteAction}
                   onClick={() => toggleStar(t.id)}
                 >
                   {starred ? '★' : '☆'}

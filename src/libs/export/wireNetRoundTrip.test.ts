@@ -5,6 +5,7 @@ import {
   getAllBuiltInSymbols,
   loadAppLanguage,
   makeBaseProps,
+  resolveBlockAttributeTexts,
   type CadDocument,
   type InsertEntity,
   type PolylineEntity,
@@ -16,7 +17,7 @@ import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
 import { dwgLossQuestion, saveDetail } from './saveNotice';
-import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 
 import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToPdf } from './pdfExporter';
@@ -361,6 +362,12 @@ const panelTags = ['S1', 'K1', 'Q1', 'Q2', 'Q3', 'K2', 'F1', 'Q4', 'B1', 'K1'];
 function controlPanel() {
   let doc = createBlankDocument('Panel', 'mm');
   const components = panelSymbols.map((id, i) => {
+    if (i === 0) {
+      const block = getAllBuiltInSymbols().find(s => s.id === 'ELEC-' + id)!.block;
+      const state = createPlaceBlockCommandState(block.name, 1, 1, 180, block);
+      doc = handleCommandPoint({ ...state, fromSymbolLibrary: true }, { x: 0, y: 0 }, doc, 2).docPatch!(doc);
+      return doc.entities[0] as InsertEntity;
+    }
     const insert = addInsert(doc, 'ELEC-' + id, (i % 5) * 70, -Math.floor(i / 5) * 90, i === 3 ? Math.PI / 2 : 0);
     insert.attributes = { TAG: panelTags[i] };
     return insert;
@@ -384,7 +391,12 @@ describe('electrical panel exchange', () => {
       const name = 'ELEC-' + id;
       const ins = back.entities.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === name)!;
       expect(ins.attributes?.TAG).toBe(panelTags[i]);
-      expect(ins.rotation ?? 0).toBeCloseTo(i === 3 ? Math.PI / 2 : 0);
+      expect(ins.rotation ?? 0).toBeCloseTo(i === 0 ? Math.PI : i === 3 ? Math.PI / 2 : 0);
+      if (i === 0) {
+        const [tag] = resolveBlockAttributeTexts(ins, back.blocks[name]);
+        expect(tag.rotation).toBeCloseTo(0);
+        expect(tag.position.y).toBeCloseTo(-original.blocks[name].attDefs![0].position.y - tag.height);
+      }
       expect(back.blocks[name].connectionPins).toEqual(original.blocks[name].connectionPins);
       expect(back.blocks[name].entities).toHaveLength(original.blocks[name].entities.length);
       for (const pin of original.blocks[name].connectionPins!) {
