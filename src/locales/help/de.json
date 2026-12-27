@@ -680,7 +680,7 @@
       ],
       "steps": [
         "Verwenden Sie die Registerkarte „Parametrisch“, um Live-2D-Abhängigkeiten anzuwenden (Koinzident, Parallel, Lotrecht, Horizontal, Vertikal, Gleich, Konzentrisch, Tangente, Fixiert) und Variablen in PARAMETERS zu verwalten.",
-        "Aktivieren Sie „Schnellmessung“ (MEASUREGEOM) auf der Registerkarte „Ansicht“, um lichte Abstände und Winkel live abzulesen, indem Sie einfach den Mauszeiger über Räume oder Spalten bewegen.",
+        "Starten Sie Messen (MEASUREGEOM) auf der Registerkarte Ansicht, um zwischen Abstand (D), Radius (R), Winkel (A), Fläche (AR) und schnellen Live-Abständen (Q) zu wechseln — auch in gedrehtem UCS, an Objekten in Blöcken und durch Layout-Ansichtsfenster im wahren Modellmaßstab — bis Sie Esc drücken oder Beenden (X) wählen.",
         "Führen Sie DIST (DI) für Punkt-zu-Punkt-Abstand und Winkel aus, AREA (AA) für Umfang und Fläche, ID für Punktkoordinaten und CAL für den integrierten QuickCalc-Ausdrucksrechner.",
         "Verwenden Sie COUNT, um Blöcke und Geometrie in der gesamten Zeichnung zu zählen, oder DATAEXTRACTION (DX), um eine strukturierte CSV-/Stücklistentabelle (BOM) zu exportieren."
       ]

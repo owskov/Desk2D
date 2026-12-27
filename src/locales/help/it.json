@@ -634,7 +634,7 @@
       ],
       "steps": [
         "Usa la scheda Parametrico per applicare vincoli 2D attivi (Coincidente, Parallelo, Perpendicolare, Orizzontale, Verticale, Uguale, Concentrico, Tangente, Fisso) e gestire le variabili in PARAMETERS.",
-        "Attiva Misura rapida (MEASUREGEOM) nella scheda Vista per ispezionare in tempo reale distanze libere e angoli semplicemente passando con il cursore dentro vani o intercapedini.",
+        "Avvia Misura (MEASUREGEOM) nella scheda Vista per passare tra Distanza (D), Raggio (R), Angolo (A), Area (AR) e luci rapide dal vivo (Q) — anche in UCS ruotato, su oggetti nei blocchi e attraverso le finestre di layout in scala reale del modello — finché non premi Esc o scegli Esci (X).",
         "Esegui DIST (DI) per distanza e angolo tra due punti, AREA (AA) per perimetro e area, ID per le coordinate di un punto e CAL per la calcolatrice di espressioni QuickCalc integrata.",
         "Usa COUNT per contare blocchi e geometrie nell'intero disegno, oppure DATAEXTRACTION (DX) per esportare una tabella strutturata CSV / BOM."
       ]

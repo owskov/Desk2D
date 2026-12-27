@@ -641,7 +641,7 @@
       ],
       "steps": [
         "Usa la pestaña Paramétrico para aplicar restricciones 2D en vivo (Coincidente, Paralelo, Perpendicular, Horizontal, Vertical, Igual, Concéntrico, Tangente, Fijo) y gestionar variables en PARAMETERS.",
-        "Activa Medición rápida (MEASUREGEOM) en la pestaña Vista para inspeccionar holguras y ángulos en vivo simplemente pasando el cursor dentro de estancias o huecos.",
+        "Inicie Medir (MEASUREGEOM) en la pestaña Vista para alternar entre Distancia (D), Radio (R), Ángulo (A), Área (AR) y holguras rápidas en vivo (Q) — también en UCS girado, objetos dentro de bloques y ventanas gráficas de presentación a escala real del modelo — hasta que pulse Esc o elija Salir (X).",
         "Ejecuta DIST (DI) para distancia y ángulo entre puntos, AREA (AA) para perímetro y área, ID para coordenadas de un punto y CAL para CalcRáp, la calculadora de expresiones integrada.",
         "Usa COUNT para contar bloques y geometría en todo el dibujo, o DATAEXTRACTION (DX) para exportar una tabla CSV / BOM estructurada."
       ]

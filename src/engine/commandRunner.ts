@@ -7,6 +7,17 @@ import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
 import {
+  computeMeasureGeomPreview,
+  createMeasureGeomState,
+  formatAreaLog,
+  formatDistanceLog,
+  handleMeasureGeomInput,
+  handleMeasureGeomPoint,
+  isMeasureGeomObjectPick,
+  measureClosedObjectAt,
+  measurePolygonPoints,
+} from './measureGeom';
+import {
   angleBetweenPoints,
   angleOf,
   Arc2D,
@@ -1347,6 +1358,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return state.mode === 'TTR' && state.step < 2;
     case 'AREA':
       return state.mode === 'O';
+    case 'MEASUREGEOM':
+      return isMeasureGeomObjectPick(state);
     case 'STRETCH':
       return state.points.length < 2;
     case 'MSTRETCH':
@@ -3910,6 +3923,9 @@ function startCommandInner(
       };
 
     // ---- INQUIRY COMMANDS ----
+    case 'MEASUREGEOM':
+      return { nextState: createMeasureGeomState('QUICK') };
+
     case 'DIST':
       return {
         nextState: {
@@ -8033,47 +8049,27 @@ function handleCommandPointInner(
     }
 
     // ---- INQUIRY ----
+    case 'MEASUREGEOM':
+      return handleMeasureGeomPoint(state, worldPt, doc, pickTol);
+
     case 'DIST': {
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIST Specify second point:' } };
       }
-      const p1 = state.points[0];
-      const dx = worldPt.x - p1.x;
-      const dy = worldPt.y - p1.y;
-      const d = Math.hypot(dx, dy);
-      const ang = normalizeAngle(Math.atan2(dy, dx)) * RAD2DEG;
       return {
         nextState: null,
-        logs: [
-          `DIST: Distance = ${d.toFixed(prec)} ${doc.settings.units} | Angle = ${ang.toFixed(2)}° | dX = ${dx.toFixed(prec)} | dY = ${dy.toFixed(prec)}`,
-        ],
+        logs: [formatDistanceLog('DIST', state.points[0], worldPt, doc)],
       };
     }
 
     case 'AREA': {
       if (state.mode === 'O') {
-        const hit = pickEntityAt(doc, worldPt, pickTol);
-        if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
-        if ((hit.type === 'region' || hit.type === 'hatch' || hit.type === 'gradient') && hit.loops.length > 0) {
-          // Net area as drawn, the same number Properties and LIST show; perimeter of every boundary, holes included,
-          // along the arcs where the loop samples them (area-polylinjebuer-01).
-          const area = getEntityMetrics(hit, doc).area ?? 0;
-          const perim = fillLoopsPerimeter(hit);
-          return {
-            nextState: null,
-            logs: [hit.type === 'region'
-              ? `AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`
-              : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
-          };
-        }
-        // The exact curve (bulge arcs, circle, ellipse, spline), the same numbers as Properties and LIST.
-        const exact = closedEntityMeasure(hit);
-        if (!exact) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-        const area = Math.abs(exact.signedArea);
-        const perim = exact.length;
+        const picked = measureClosedObjectAt(doc, worldPt, pickTol);
+        if (picked.kind === 'none') return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
+        if (picked.kind === 'notClosed') return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
         return {
           nextState: null,
-          logs: [`AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
+          logs: [formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined)],
         };
       }
       const pts = [...state.points, worldPt];
@@ -8773,6 +8769,20 @@ function handleCommandInputInner(
   }
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
+  if (state.name === 'MEASUREGEOM') {
+    const t = rawInput.trim();
+    const parsedPt = t ? parseCadInput(t, state.basePoint, cursorWorld, doc.ucs) : null;
+    let resolvedPt: Point2D | null = parsedPt?.kind === 'point' ? parsedPt.point : null;
+    if (!resolvedPt && parsedPt?.kind === 'number' && state.basePoint && cursorWorld) {
+      const dx = cursorWorld.x - state.basePoint.x;
+      const dy = cursorWorld.y - state.basePoint.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-9) {
+        resolvedPt = { x: state.basePoint.x + (dx / len) * parsedPt.value, y: state.basePoint.y + (dy / len) * parsedPt.value };
+      }
+    }
+    return handleMeasureGeomInput(state, rawInput, doc, resolvedPt, pickTol);
+  }
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
   if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
     return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircle] };
@@ -9798,12 +9808,10 @@ function handleCommandInputInner(
       return { nextState: state, logs: ['AREA: Pick at least three corners before pressing Enter, or Esc to cancel.'] };
     }
     if (state.name === 'AREA' && state.points.length >= 3) {
-      const a = polygonArea(state.points);
-      let per = 0;
-      for (let i = 0; i < state.points.length; i++) per += dist(state.points[i], state.points[(i + 1) % state.points.length]);
+      const { area, perimeter } = measurePolygonPoints(state.points);
       return {
         nextState: null,
-        logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
+        logs: [formatAreaLog('AREA', area, perimeter, doc)],
       };
     }
     if (state.name === 'STRETCH' && state.points.length === 2) {
@@ -11202,12 +11210,10 @@ function handleCommandInputInner(
       return { nextState: { ...state, mode: 'O', prompt: 'AREA Select closed object (circle, polyline, ellipse, region, hatch):', options: [] } };
     }
     if (upper === 'CALC' && state.points.length >= 3) {
-      const a = polygonArea(state.points);
-      let per = 0;
-      for (let i = 0; i < state.points.length; i++) per += dist(state.points[i], state.points[(i + 1) % state.points.length]);
+      const { area, perimeter } = measurePolygonPoints(state.points);
       return {
         nextState: null,
-        logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
+        logs: [formatAreaLog('AREA', area, perimeter, doc)],
       };
     }
   }
@@ -11715,6 +11721,13 @@ export function computeCommandPreview(
         });
       }
       break;
+
+    case 'MEASUREGEOM': {
+      const prev = computeMeasureGeomPreview(state, cursor, base);
+      entities.push(...prev.entities);
+      rubberBands.push(...prev.rubberBands);
+      break;
+    }
 
     case 'DIST':
       if (state.points.length === 1) {

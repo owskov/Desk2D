@@ -2459,8 +2459,6 @@ export function tryStartV3Command(
       return { nextState: null, exportAction: 'saveTemplate', logs: ['TEMPLATE: Saving layers, styles & blocks as .dwt drawing template...'] };
     case 'OOPS':
       return { nextState: null, exportAction: 'oops' };
-    case 'MEASUREGEOM':
-      return { nextState: null, exportAction: 'toggleQuickMeasure' };
     case 'ACADEMY':
       return { nextState: null, exportAction: 'toggleAcademy' };
 

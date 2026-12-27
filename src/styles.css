@@ -1905,6 +1905,14 @@ body {
   gap: 8px;
   padding: 5px 10px;
   background: var(--bg-panel);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.cli-measure-geom .cli-prompt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cli-prompt {
   font-family: var(--font-mono);
@@ -1956,6 +1964,20 @@ body {
 .cli-opt-chip[aria-pressed='true'] {
   border-color: var(--text-main);
   font-weight: 700;
+}
+.cli-measure-geom .cli-opt-chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  border-color: var(--accent);
+}
+.cli-measure-geom .cli-opt-quick[aria-pressed='true'] {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #fb923c;
+}
+.cmd-badge.cmd-badge-quick {
+  background: #ea580c;
+  color: #ffffff;
 }
 .cli-color-swatch {
   display: inline-block;

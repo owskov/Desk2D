@@ -668,7 +668,7 @@
       ],
       "steps": [
         "Använd fliken Parametrisk för att lägga till levande 2D-villkor (Sammanfallande, Parallell, Vinkelrät, Horisontell, Vertikal, Lika, Koncentrisk, Tangent, Fixera) och hantera variabler i PARAMETERS.",
-        "Slå på Snabbmätning (MEASUREGEOM) på fliken Visa för att se fria avstånd och vinklar direkt när du hovrar i rum eller mellanrum.",
+        "Starta Mät (MEASUREGEOM) på fliken Visa för att växla mellan Avstånd (D), Radie (R), Vinkel (A), Area (AR) och snabba live-frigångar (Q) — även i roterat UCS, på objekt i block och genom layout-vyportar i verklig modellskala — tills du trycker på Esc eller väljer Avsluta (X).",
         "Kör DIST (DI) för punkt-till-punkt-avstånd och vinkel, AREA (AA) för omkrets och area, ID för punktkoordinater och CAL för den inbyggda QuickCalc-kalkylatorn.",
         "Använd COUNT för att räkna block och geometri i hela ritningen, eller DATAEXTRACTION (DX) för att exportera en strukturerad CSV-/stycklistetabell."
       ]

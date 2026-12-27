@@ -642,7 +642,7 @@
       ],
       "steps": [
         "Use the Parametric tab to apply live 2D constraints (Coincident, Parallel, Perpendicular, Horizontal, Vertical, Equal, Concentric, Tangent, Fix) and manage variables in PARAMETERS.",
-        "Toggle Quick Measure (MEASUREGEOM) on the View tab to inspect live clearances and angles simply by hovering inside rooms or gaps.",
+        "Start Measure (MEASUREGEOM) on the View tab to switch between Distance (D), Radius (R), Angle (A), Area (AR), and live Quick hover clearances (Q) — including rotated UCS, objects inside blocks, and layout viewports at true model scale — until you press Esc or choose Exit (X).",
         "Run DIST (DI) for point-to-point distance/angle, AREA (AA) for perimeter and area, ID for point coordinates, and CAL for the built-in QuickCalc expression calculator.",
         "Use COUNT to tally blocks and geometry across the drawing, or DATAEXTRACTION (DX) to export a structured CSV / BOM table."
       ]

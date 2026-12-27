@@ -2276,7 +2276,6 @@ export const App: React.FC = () => {
     };
   }, []);
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
-  const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
   const [gripCancelToken, setGripCancelToken] = useState(0);
   const [zoomSignal, setZoomSignal] = useState<{
@@ -9531,9 +9530,9 @@ export const App: React.FC = () => {
       }
       else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
-        const nextVal = !quickMeasureActive;
-        setQuickMeasureActive(nextVal);
-        appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
+        setActiveCommand((prev) =>
+          prev?.name === 'MEASUREGEOM' ? null : startCommand('MEASUREGEOM', doc, selectedIds).nextState,
+        );
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
         const { restoredFromSnapshot } = unisolateLayersDoc(doc);
@@ -9616,7 +9615,7 @@ export const App: React.FC = () => {
       handlePasteOrig,
       pasteClipboardPayload,
       currentTab.tabId,
-      quickMeasureActive,
+
       openModal,
       openPropsPanel,
       openLayersPanel,
@@ -10007,7 +10006,7 @@ export const App: React.FC = () => {
         'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
-        'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
+        'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'MEASUREGEOM', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', 'PREEXPORTAUDIT', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
@@ -14401,7 +14400,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
-        quickMeasureActive={quickMeasureActive}
+        quickMeasureActive={activeCommand?.name === 'MEASUREGEOM'}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}
         onRunCommand={stableRibbonRunCommand}
@@ -14471,9 +14470,12 @@ export const App: React.FC = () => {
         onExportETransmit={handleExportETransmit}
         onSaveTemplate={handleSaveTemplate}
         onToggleQuickMeasure={() => {
-          const next = !quickMeasureActive;
-          setQuickMeasureActive(next);
-          appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
+          if (activeCommand?.name === 'MEASUREGEOM') {
+            setActiveCommand(null);
+            appendLogs(['MEASUREGEOM: Done.']);
+          } else {
+            runCommandByName('MEASUREGEOM', false, undefined, 'ribbon');
+          }
         }}
         onOpenDialog={(dlg, tab) => openDialog(dlg, tab)}
         onUpdateSettings={updateSettings}
@@ -14718,7 +14720,7 @@ export const App: React.FC = () => {
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
           keepDrawingWhole={fileCardShown}
-          quickMeasureActive={quickMeasureActive}
+          quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
           overlayPanels={

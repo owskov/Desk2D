@@ -689,7 +689,7 @@
       ],
       "steps": [
         "Gebruik het tabblad Parametrisch om live 2D-beperkingen toe te passen (Samenvallend, Evenwijdig, Loodrecht, Horizontaal, Verticaal, Gelijk, Concentrisch, Raaklijn, Vastzetten) en variabelen te beheren in PARAMETERS.",
-        "Schakel Snel meten (MEASUREGEOM) in op het tabblad Beeld om live tussenruimten en hoeken te zien door simpelweg binnen ruimtes of openingen te zweven.",
+        "Start Meten (MEASUREGEOM) op het tabblad Beeld om te wisselen tussen Afstand (D), Straal (R), Hoek (A), Oppervlakte (AR) en snelle live-tussenruimtes (Q) — ook in een gedraaid UCS, bij objecten in blokken en door layout-viewports op ware modelschaal — totdat je op Esc drukt of Afsluiten (X) kiest.",
         "Gebruik DIST (DI) voor afstand en hoek tussen twee punten, AREA (AA) voor omtrek en oppervlakte, ID voor puntcoördinaten en CAL voor de ingebouwde QuickCalc-rekenmachine.",
         "Gebruik COUNT om blokken en geometrie in de hele tekening te tellen, of DATAEXTRACTION (DX) om een gestructureerde CSV- of stuklijsttabel (BOM) te exporteren."
       ]
