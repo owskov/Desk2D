@@ -5,13 +5,28 @@
  *
  * Scripts, LISP, AI tools and pasted command lists never come through here: they always read x,y.
  */
-import type { CommaReading, TypedCommaMode } from './coords';
+import { parseNumberExpr, withInputUnits, type CommaReading, type TypedCommaMode } from './coords';
+import type { CadUnit } from './types';
 import type { PreferenceStorageLike } from './appPreferences';
 
 export const COMMAND_COMMA_STORAGE_KEY = 'desk2d_command_comma_v1';
 
 /** Point notation shown in the dialog, Settings and the prompt for the decimal comma choice. */
 export const DECIMAL_POINT_EXAMPLE = '10,5;20';
+
+/** Show the two valid interpretations in drawing units, including marked lengths. */
+export function commaChoiceExamples(text: string, units: CadUnit) {
+  const raw = text.trim();
+  const [xs, ys] = raw.split(',');
+  return withInputUnits(units, () => {
+    const display = (part: string) => {
+      if (Number.isFinite(Number(part))) return String(Number(part));
+      const n = parseNumberExpr(part);
+      return n === null ? part : String(Number(n.toPrecision(12)));
+    };
+    return { raw, x: display(xs), y: display(ys), dot: display(raw.replace(',', '.')), example: DECIMAL_POINT_EXAMPLE };
+  }).result;
+}
 
 function defaultStorage(): PreferenceStorageLike | null {
   try {

@@ -1,3 +1,4 @@
+import { commaChoiceExamples } from '@core/commandComma';
 import { resolveCommandComma, isLengthSpaceStep } from '../../engine/commandStepComma';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
@@ -424,4 +425,10 @@ it('reopens dual units and independent factors after switching through feet', as
     (await parseDwg(writeDwgR2000(back))).doc]) {
     expect.soft(label(restored)).toBe("32'-0\" [9753.6 mm]");
   }
+});
+
+it('shows actual imperial values for both choices in the comma dialog', () => {
+  expect(commaChoiceExamples("1'-4,5\"", 'in')).toMatchObject({ x: '16', y: '5', dot: '16.5' });
+  expect(commaChoiceExamples("1′ 4,5″", 'ft')).toMatchObject({ x: '1.33333333333', y: '0.416666666667', dot: '1.375' });
+  expect(commaChoiceExamples('12,50', 'mm')).toMatchObject({ x: '12', y: '50', dot: '12.5' });
 });

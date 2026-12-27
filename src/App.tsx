@@ -17502,7 +17502,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
-      <CommaChoiceDialog request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
+      <CommaChoiceDialog units={doc.settings.units} request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
       {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
       <ContextFeedbackHost
         doc={exportableDoc}
