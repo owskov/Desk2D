@@ -1,4 +1,4 @@
-import { availableSiteBlock, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
+import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
@@ -733,7 +733,7 @@ export function rescalePlaceBlockState(state: ActiveCommandState, change: { scal
 }
 
 function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
-  return `PLACEBLOCK "${siteBlockLabel(blockName)}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
+  return `PLACEBLOCK "${siteBlockLabel(blockName)}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${displayNorthAngle(blockName, rot)}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
 // A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
@@ -5128,8 +5128,7 @@ function handleCommandPointInner(
       const base = state.basePoint;
       if (base.x === worldPt.x && base.y === worldPt.y) return { nextState: state };
       const angle = northDirection(base, worldPt) - ucsRotation(doc.ucs);
-      // Suppress floating-point noise from the pointer, keeping sub-microdegree precision.
-      const numbers = [state.numbers![0], state.numbers![1], Number((angle / DEG2RAD).toFixed(8))];
+      const numbers = [state.numbers![0], state.numbers![1], angle / DEG2RAD];
       return handleCommandPoint({ ...state, mode: 'PLACE', points: [], numbers }, base, doc, pickTol);
     }
     const blockDef = state.pendingBlockDefs?.[blockName] ?? doc.blocks[blockName] ?? state.pendingBlockDef;
@@ -5220,7 +5219,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -9207,12 +9206,12 @@ function handleCommandInputInner(
       const nextRot = (((rotDeg + (upper === 'R-90' || upper === 'R270' ? 270 : 90)) % 360) + 360) % 360;
       return {
         nextState: { ...state, numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
-        logs: [`PLACEBLOCK: Rotated to ${nextRot}°.`],
+        logs: [`PLACEBLOCK: Rotated to ${displayNorthAngle(blockName, nextRot)}°.`],
       };
     }
     if (upper === 'A' || upper === 'ANGLE' || upper === 'ROTATE') {
       return {
-        nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${rotDeg}>:` },
+        nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${displayNorthAngle(blockName, rotDeg)}>:` },
         expectText: true,
       };
     }

@@ -1,4 +1,4 @@
-import { updateSheetBars } from '@core/siteSymbols';
+import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
@@ -14550,7 +14550,7 @@ export const App: React.FC = () => {
                     sourceName:
                       placingSymbol && placingSymbol.key === activeCommand.pendingText ? placingSymbol.sourceName : (activeCommand.pendingText ?? ''),
                     count: activeCommand.step ?? 0,
-                    rotDeg: activeCommand.numbers?.[2] ?? 0,
+                    rotDeg: displayNorthAngle(activeCommand.pendingText, activeCommand.numbers?.[2] ?? 0),
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,
                     scale: Math.abs(activeCommand.numbers?.[0] ?? 1),
                   }

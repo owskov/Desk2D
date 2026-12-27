@@ -203,6 +203,11 @@ export function availableSiteBlock(blocks: CadDocument['blocks'], block: BlockDe
   return name === block.name ? block : { ...block, name };
 }
 
+/** Keep the picked direction exact in geometry, even when the palette is narrow. */
+export function displayNorthAngle(name: string | undefined, angle: number) {
+  return /^(NORTH-ARROW|SITE-NORTH)(?:_\d+)?$/.test(name ?? '') ? Number(angle.toFixed(1)) : angle;
+}
+
 export function siteBlockLabel(name: string, label = 'SCALEBAR') {
   const match = /^D2D-SCALE-(?:SHEET|MODEL|V[a-z0-9_]+)-(?:m|ft)-([0-9.e+-]+)(?:_\d+)?$/.exec(name);
   return match ? label + ' 1:' + (Number(match[1]) || '?') : name;

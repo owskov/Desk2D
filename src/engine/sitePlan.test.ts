@@ -104,7 +104,12 @@ it('aims a north arrow from the first click and commits the preview on the secon
   expect(pick.docPatch).toBeUndefined();
   expect(commandPrompt(pick.nextState!, 'en')).toBe('Click the base, then the north direction.');
   const diagonal = handleCommandPointInSpace(pick.nextState!, { x: 151, y: 41.00000000000001 }, doc, .1);
-  expect(diagonal.nextState?.numbers?.[2]).toBe(-45);
+  expect(diagonal.nextState?.numbers?.[2]).toBeCloseTo(-45, 10);
+  const free = handleCommandPointInSpace(pick.nextState!, { x: 151, y: 43 }, doc, .1);
+  expect(free.nextState!.prompt).toContain('rot -18.4°');
+  expect(free.logs?.join(' ')).toContain('rot -18.4°');
+  const copy = free.docPatch!(doc).layouts[0].paperEntities![0];
+  expect(copy.type === 'insert' && copy.rotation).toBeCloseTo(-Math.atan2(1, 3), 12);
   expect(commandPrompt(diagonal.nextState!, 'en')).toContain('rot -45°');
   const ghost = computeCommandPreviewInSpace(pick.nextState!, east, doc);
   const expected = { position: point, rotation: -Math.PI / 2, scaleX: 1 };
