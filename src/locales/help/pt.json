@@ -1093,7 +1093,7 @@
     },
     "academy-mode": {
       "title": "Modo Academy — o vídeo curto do comando que você inicia (ACADEMY)",
-      "summary": "Uma ajuda de aprendizagem em prévia: enquanto estiver ativada, cada comando que você inicia pela faixa de opções ou pela linha de comando mostra o vídeo curto dele em uma coluna estreita ao lado do desenho, por exemplo o vídeo de LINE ao iniciar LINE.",
+      "summary": "Academy mostra ao lado do desenho vídeos curtos sobre comandos como LINE. Pode praticar sem ligação e sem vídeo.",
       "keywords": [
         "academy",
         "modo academy",
@@ -1108,7 +1108,7 @@
         "youtube"
       ],
       "steps": [
-        "Ative Configurações → Mostrar recursos de prévia / experimentais, marque Modo Academy logo abaixo e clique em Salvar. Você também pode clicar em Vista → Academy, ou digitar ACADEMY, para ativá-lo e desativá-lo.",
+        "Ative ou desative Academy em Vista → Academy ou nas configurações. Experimente LINE numa folha em branco. Clique em dois pontos e pressione Enter para terminar.",
         "Inicie um comando como de costume, por um botão da faixa de opções ou digitando-o (por exemplo L para LINE). O comando funciona normalmente; uma coluna estreita ao lado do desenho (nunca por cima dele) mostra a capa e o título do vídeo curto.",
         "Clique na capa para assistir ao vídeo. Ele abre no YouTube em uma janela separada do navegador; se o navegador não permitir, abre em uma nova aba como antes. Nada é carregado do YouTube antes do seu clique.",
         "Escolha na parte inferior da coluna como ela é exibida. Abrir sozinho (padrão): ela espera como uma faixa estreita na borda, abre sozinha quando você inicia um comando com vídeo e recolhe de novo para um comando sem vídeo. Ela nunca abre sob o ponteiro do mouse nem enquanto você segura um botão do mouse; espera até você afastar o mouse. Sempre: ela fica aberta. Manual: ela continua uma faixa até você clicar nela.",
@@ -1118,7 +1118,7 @@
       ],
       "tips": [
         "O painel nunca toma o teclado: Esc no desenho cancela primeiro o comando em execução, e os objetos que você selecionou antes continuam selecionados.",
-        "Os vídeos são os mesmos da Ajuda F1 em Vídeos, então uma busca lá também encontra cada vídeo de comando."
+        "Os vídeos são os mesmos da Ajuda F1 em Vídeos, então uma busca lá também encontra cada vídeo de comando. LASERCLEAN e NESTREMNANT estão disponíveis por padrão. Ao salvar o DXF para laser, escolha se deseja incluir as cotas."
       ]
     },
     "laser-heal": {
@@ -1220,7 +1220,7 @@
         "Os contornos já incluem a largura do corte: os dentes são desenhados uma largura de corte mais largos e os encaixes uma mais estreitos, então após o corte ambos têm exatamente a largura do dente. Defina a compensação de kerf do software do laser como 0.",
         "Meça a largura do corte com um corte de teste: corte um quadrado de 20 mm, meça-o e use 20 menos a medida. Um encaixe frouxo demais pede uma largura de corte maior; um apertado demais, menor.",
         "Para uma fresadora CNC, adicione alívios de canto com Alívios (DOGBONE) para que os cantos quadrados dos encaixes se ajustem.",
-        "As placas são polilinhas fechadas na camada atual."
+        "As placas são polilinhas fechadas na camada atual. Use NEST para as chapas ou guarde um DXF para laser. Escolha se quer incluir as cotas. A lista de corte requer Preview."
       ]
     },
     "cnc-cam-workflow": {

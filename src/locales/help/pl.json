@@ -1064,7 +1064,7 @@
     },
     "academy-mode": {
       "title": "Tryb Academy — krótki film do uruchamianego polecenia (ACADEMY)",
-      "summary": "Pomoc w nauce w wersji podglądowej: gdy jest włączona, każde polecenie uruchomione ze wstążki lub z wiersza poleceń pokazuje swój krótki film w wąskiej kolumnie obok rysunku, na przykład film o LINE po uruchomieniu LINE.",
+      "summary": "Academy pokazuje obok rysunku krótkie filmy o poleceniach takich jak LINE. Możesz ćwiczyć bez internetu i bez filmu.",
       "keywords": [
         "academy",
         "tryb academy",
@@ -1079,7 +1079,7 @@
         "youtube"
       ],
       "steps": [
-        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne, zaznacz poniżej Tryb Academy i kliknij Zapisz. Możesz go też włączać i wyłączać przez Widok → Academy lub wpisując ACADEMY.",
+        "Włącz lub wyłącz Academy w menu Widok → Academy lub w ustawieniach. Wypróbuj LINE na pustym arkuszu. Kliknij dwa punkty i naciśnij Enter, aby zakończyć.",
         "Uruchom polecenie jak zwykle, przyciskiem na wstążce lub wpisując je (na przykład L dla LINE). Polecenie działa normalnie; wąska kolumna obok rysunku (nigdy na nim) pokazuje miniaturę i tytuł jego krótkiego filmu.",
         "Kliknij miniaturę, aby obejrzeć film. Otwiera się w serwisie YouTube w osobnym oknie przeglądarki; jeśli przeglądarka na to nie pozwala, otwiera się jak dotąd w nowej karcie. Nic nie jest pobierane z YouTube przed kliknięciem.",
         "Na dole kolumny wybierz, jak ma się pokazywać. Wysuwaj samoczynnie (domyślnie): czeka jako wąski pasek przy krawędzi, wysuwa się sama po uruchomieniu polecenia z filmem i zwija się z powrotem przy poleceniu bez filmu. Nigdy nie otwiera się pod wskaźnikiem myszy ani gdy przytrzymujesz przycisk myszy; czeka, aż odsuniesz mysz. Zawsze: pozostaje otwarta. Ręcznie: pozostaje paskiem, dopóki go nie klikniesz.",
@@ -1089,7 +1089,7 @@
       ],
       "tips": [
         "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
-        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
+        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
       ]
     },
     "laser-heal": {
@@ -1191,7 +1191,7 @@
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
         "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
         "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
-        "Płyty to zamknięte polilinie na bieżącej warstwie."
+        "Płyty to zamknięte polilinie na bieżącej warstwie. Użyj NEST dla płyt lub zapisz DXF do lasera. Wybierz, czy uwzględnić wymiary. Lista cięcia wymaga Preview."
       ]
     },
     "cnc-cam-workflow": {

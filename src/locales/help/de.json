@@ -1122,7 +1122,7 @@
     },
     "academy-mode": {
       "title": "Academy-Modus — das kurze Video zum Befehl, den Sie starten (ACADEMY)",
-      "summary": "Eine Lernhilfe in der Vorschau: Solange sie eingeschaltet ist, zeigt jeder Befehl, den Sie über die Multifunktionsleiste oder die Befehlszeile starten, sein kurzes Anleitungsvideo in einer schmalen Spalte neben der Zeichnung, z. B. das LINE-Video, wenn Sie LINE starten.",
+      "summary": "Academy zeigt neben der Zeichnung kurze Videos zu Befehlen wie LINE. Sie können auch offline ohne Video üben.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1137,7 +1137,7 @@
         "youtube"
       ],
       "steps": [
-        "Schalten Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen ein, setzen Sie darunter das Häkchen bei Academy-Modus und klicken Sie auf Speichern. Sie können ihn auch mit Ansicht → Academy oder durch Eingabe von ACADEMY ein- und ausschalten.",
+        "Schalten Sie Academy unter Ansicht → Academy oder in den Einstellungen ein oder aus. Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie Enter.",
         "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
         "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
         "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",
@@ -1147,7 +1147,7 @@
       ],
       "tips": [
         "Das Panel übernimmt nie die Tastatur: Esc in der Zeichnung bricht zuerst den laufenden Befehl ab, und zuvor ausgewählte Objekte bleiben ausgewählt.",
-        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
+        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo. LASERCLEAN und NESTREMNANT finden Sie unter Ausgabe. Wählen Sie beim Speichern einer Laser-DXF, ob Sie Maße einschließen möchten."
       ]
     },
     "laser-heal": {
@@ -1251,7 +1251,7 @@
         "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
         "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
         "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
-        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer. Verwenden Sie NEST für die Platten oder speichern Sie eine Laser-DXF. Wählen Sie, ob Maße enthalten sein sollen. Die Zuschnittliste erfordert Preview."
       ]
     },
     "cnc-cam-workflow": {

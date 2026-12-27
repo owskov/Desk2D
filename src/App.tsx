@@ -1757,7 +1757,7 @@ export const App: React.FC = () => {
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
   const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
-  // Academy Mode (Preview, off by default): the short guide video for the command just started.
+  // Academy Mode (off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
@@ -5132,8 +5132,11 @@ export const App: React.FC = () => {
     (enabled: boolean) => {
       const saved = writeAcademyMode(enabled);
       setAcademyMode(saved);
-      if (!saved) setAcademyPanel(null);
       if (saved) {
+        const cmd = activeCommandRef.current?.name;
+        if (cmd && !isAcademyIgnoredCommand(cmd)) {
+          setAcademyPanel({ cmd, film: pickAcademyFilm(cmd, showPreviewFeatures, uiLang) });
+        }
         // Turning Academy on shows the open panel once (except in "manually"), so the user sees what it does.
         academyPopOutPendingRef.current = false;
         setAcademyCollapsed(academyCollapsedAtStart(academyViewRef.current, readAcademyManualCollapsed(), true));
@@ -5149,20 +5152,10 @@ export const App: React.FC = () => {
           : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
-    [appendLogs, uiLang],
+    [appendLogs, showPreviewFeatures, uiLang],
   );
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
-    if (!showPreviewFeatures) {
-      appendLogs([
-        trBi(
-          'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
-          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Indstillinger → Vis Preview / Eksperimentelle funktioner til.',
-          uiLang,
-        ),
-      ]);
-      return;
-    }
     handleUpdateAcademyMode(!academyMode);
   };
   /** Called for every accepted command start (Ribbon, command line, menu): shows its guide or the neutral empty state. */
@@ -5198,8 +5191,10 @@ export const App: React.FC = () => {
     [],
   );
   /** Pops the waiting panel out, unless that would cover the pointer or a click in progress (then it waits). */
-  const tryAcademyPopOutRef = useRef<() => void>(() => {});
-  tryAcademyPopOutRef.current = () => {
+  const academyRestTimer = useRef<number | undefined>(undefined);
+  const tryAcademyPopOutRef = useRef<(rested?: boolean) => void>(() => {});
+  tryAcademyPopOutRef.current = (rested = false) => {
+    window.clearTimeout(academyRestTimer.current);
     if (!academyPopOutPendingRef.current) return;
     if (!academyActiveRef.current || !academyCollapsedRef.current) {
       academyPopOutPendingRef.current = false;
@@ -5216,7 +5211,13 @@ export const App: React.FC = () => {
       const right = el.getBoundingClientRect().right;
       if (canvasRight === null || right > canvasRight) canvasRight = right;
     });
-    if (academyPopOutWouldCover(academyPointerRef.current, dock, openWidth, canvasRight)) return;
+    const pointer = academyPointerRef.current;
+    // Do not open across a moving pointer. If the user pauses on the Ribbon to watch, recheck clearance.
+    if (!rested && dock && pointer && !pointer.outside && !pointer.buttons && pointer.y < dock.top) {
+      academyRestTimer.current = window.setTimeout(() => tryAcademyPopOutRef.current(true), 250);
+      return;
+    }
+    if (academyPopOutWouldCover(pointer, dock, openWidth, canvasRight, rested)) return;
     academyPopOutPendingRef.current = false;
     academyCollapsedRef.current = false;
     setAcademyCollapsed(false);
@@ -5240,6 +5241,7 @@ export const App: React.FC = () => {
     window.addEventListener('pointerup', track, opts);
     window.addEventListener('mouseout', leave, opts);
     return () => {
+      window.clearTimeout(academyRestTimer.current);
       window.removeEventListener('pointermove', track, opts);
       window.removeEventListener('pointerdown', track, opts);
       window.removeEventListener('pointerup', track, opts);
@@ -13906,6 +13908,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
+        onToggleAcademy={() => toggleAcademyModeRef.current()}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}

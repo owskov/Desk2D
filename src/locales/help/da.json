@@ -1116,7 +1116,7 @@
     },
     "academy-mode": {
       "title": "Academy Mode — den korte film til den kommando, du starter (ACADEMY)",
-      "summary": "En læringshjælp i Preview: mens den er slået til, viser hver kommando, du starter fra båndet eller kommandolinjen, sin korte film i en smal kolonne ved siden af tegningen, fx LINE-filmen, når du starter LINE.",
+      "summary": "Academy viser korte film om bl.a. LINE ved siden af tegningen. Du kan øve dig offline uden at afspille en film.",
       "keywords": [
         "academy",
         "academy mode",
@@ -1132,7 +1132,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, sæt hak i Academy Mode under den, og klik Gem. Du kan også klikke Visning → Academy eller skrive ACADEMY for at slå den til og fra.",
+        "Slå Academy til eller fra under Visning → Academy eller i Indstillinger. Prøv LINE på et tomt ark. Klik på to punkter, og tryk Enter for at afslutte.",
         "Start en kommando som du plejer, fra en knap på båndet eller ved at skrive den (fx L for LINE). Kommandoen kører som normalt; en smal kolonne ved siden af tegningen (aldrig oven på den) viser plakaten og titlen på kommandoens korte film.",
         "Klik på plakaten for at se filmen. Den åbner på YouTube i et separat browservindue; tillader din browser ikke det, åbner den i en ny fane som før. Intet hentes fra YouTube, før du klikker.",
         "Vælg nederst i kolonnen, hvordan den vises. Pop ud af sig selv (standard): den venter som en smal strimmel i kanten, åbner af sig selv, når du starter en kommando med en film, og folder sammen igen ved en kommando uden film. Den åbner aldrig under musemarkøren eller mens du holder en museknap nede; den venter, til du flytter musen væk. Altid: den forbliver åben. Manuelt: den forbliver en strimmel, til du klikker på den.",
@@ -1142,7 +1142,7 @@
       ],
       "tips": [
         "Panelet tager aldrig tastaturet: Esc i tegningen annullerer først den kørende kommando, og objekter, du har markeret først, forbliver markeret.",
-        "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm."
+        "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm. Laserrens og Nest på pladerest ligger under Eksport. Vælg, om mål skal med, når du gemmer en laserfil i DXF."
       ]
     },
     "laser-heal": {
@@ -1245,7 +1245,7 @@
         "Konturerne er allerede kompenseret for kerf: tappe tegnes én snitbredde bredere og notter én snitbredde smallere, så begge er præcis fingerbredden efter skæring. Sæt kerf-forskydningen i dit laserprogram til 0.",
         "Mål snitbredden med et prøvesnit: skær et kvadrat på 20 mm, mål det, og brug 20 minus det målte. En samling, der er for løs, kræver større snitbredde; en, der er for stram, mindre.",
         "Til en CNC-fræser tilføjer du hjørneaflastninger med Fræsehjørner (DOGBONE), så de firkantede nothjørner passer.",
-        "Pladerne er lukkede polylinjer på det aktuelle lag."
+        "Pladerne er lukkede polylinjer på det aktuelle lag. Brug NEST til pladerne, eller gem en laserfil i DXF. Vælg, om mål skal med. Skærelisten kræver Preview."
       ]
     },
     "cnc-cam-workflow": {
