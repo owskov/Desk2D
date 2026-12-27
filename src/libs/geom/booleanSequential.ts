@@ -306,10 +306,8 @@ function hotPoints(loops: readonly Point2D[][], probes: readonly Probe[], eps: n
  * lies within `eps` of an edge of another loop or of a non-adjacent edge of its own loop (the `hotPoints` test).
  *
  * Needed because a Boolean's output is not always its own fixpoint. Example: a bridge side crosses a spike thinner
- * than the snap tolerance, so its two crossings snap to one vertex that the bridge's outline and the island share;
- * `removeCollinear` then drops that vertex from the straight bridge side only. The island's vertex lies on the bridge
- * side without being one of its vertices, and the next Boolean (whatever its cutter) splits the side there and traces
- * the two loops differently. Such a contact has no hot point up front, because it only exists after the cut.
+ * than the snap tolerance, so its two crossings snap to one vertex that the bridge's outline and the island share.
+ * The next Boolean must trace both contours at this junction together, even for a distant cutter.
  */
 function nearContacts(loops: readonly Point2D[][], B: readonly Point2D[], eps: number): Point2D[] {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -712,7 +710,9 @@ function localStep(
       order.push(o.raw);
       for (const h of o.holes) order.push(h);
     }
-    const cleaned = order.map((rw) => (rw.rec ? null : booleanRemoveCollinear(rw.pts, tol).map((p) => ({ x: p.x, y: p.y }))));
+    const cleaned = order.map((rw) =>
+      rw.rec ? null : booleanRemoveCollinear(rw.pts, tol, traced.junctions).map((p) => ({ x: p.x, y: p.y })),
+    );
     const ok = addNearContacts(
       cleaned.filter((c): c is Point2D[] => c !== null),
       B,
