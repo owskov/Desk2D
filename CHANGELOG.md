@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
 - **See a typed point before pressing Enter.** A gold ring marks the point on the drawing. An arrow points to it when it is outside the view. Clear the entry to follow the mouse again.
 - Add a sheet with + beside Model. Click a viewport to set its scale on the sheet or in Properties. Double-click or use MSPACE to pan without changing that scale. Esc or PSPACE returns to the sheet. The sheet and dialog use the same viewport numbers, and Plot asks before downloading a cropped PDF.
+- Working Drawing now shows settings, warnings and suggestions in the app language. The sheet still uses the language in its template.
+- Maximize Working Drawing and Box Maker, or press F for a full preview. Zoom with the wheel, drag to move and press Esc to return. The sheet and plates stay unchanged.
 
 ### Added
 

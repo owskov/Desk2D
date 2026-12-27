@@ -2126,6 +2126,8 @@ function studioTip(id: string, lang: AppLanguage): string | undefined {
     case 'engrave-file-name': return [size, shiftPan, full].join(' ');
     case '2d-sheet-nesting': return size;
     case 'layouts-plotting-pdf': return [size, pan, full, print].join(' ');
+    case 'finger-joint-box':
+    case 'dimensions-annotation':
     case 'cnc-cam-workflow':
     case 'ai-to-laser-studio':
     case 'dxf-laser-cleanup': return [size, pan, full].join(' ');
