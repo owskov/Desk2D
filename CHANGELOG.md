@@ -136,6 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **SCALE with Reference can now measure the old length between two points.** After choosing `R` (Reference), type the old length or click two points anywhere in the drawing (including the base point itself), then enter the new length, click from the base point, or choose **Points (P)** to measure the new length between two points. The command line and cursor field show what the next click means and display the measured length, the live preview shows the exact size before clicking, identical points are refused with a short message without leaving the command, and Copy (`C`), in-command Undo (`U` / `Ctrl+Z`), commas, fractions, scripts, and LISP all work cleanly.
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

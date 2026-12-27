@@ -370,7 +370,8 @@
         "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır. Yapıştırılan ölçüler hedef çizimin sayı biçimini kullanır. UNITSWITCH boyutları ve toleransları dönüştürür. Elle girdiğiniz metinleri kontrol edin. Ayarlarda tüm çizimi dönüştürün. SCALE kullandıysanız yalnızca boyutları uyarlayın.",
         "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir).",
         "FILLET ayrıca bir çizgi ile daire, iki yay, bir yay ile daire veya iki daire arasında da yuvarlatma yapar (daireler kırpılmaz; çizgiler ve yaylar teğet noktasına kadar kırpılır veya uzatılır).",
-        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler."
+        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler.",
+        "SCALE komutunda Referans (R) seçeneğiyle eski uzunluğu yazabilir veya iki nokta tıklayarak ölçebilirsiniz (taban noktası dâhil); ardından yeni uzunluğu yazın, taban noktasından tıklayın veya yeni uzunluğu iki nokta arasında ölçmek için Noktalar (P) seçeneğini kullanın. Geri Al (U veya Ctrl+Z) komut içinde bir adım geri gider."
       ]
     },
     "layers-properties": {

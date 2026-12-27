@@ -373,7 +373,8 @@
         "Ctrl+V i Wklej w menu prawego przycisku umieszczają skopiowane obiekty przy kursorze z przyciąganiem do obiektów: kliknij lub wpisz x,y dla lewego dolnego narożnika kopii albo naciśnij Esc, aby niczego nie wklejać. PASTEORIG wkleja obiekty skopiowane w innym rysunku we współrzędnych, z których zostały skopiowane. Wklejone wymiary używają formatu rysunku docelowego. UNITSWITCH przelicza rozmiary i tolerancje. Sprawdź ręcznie wpisane teksty. W ustawieniach przelicz cały rysunek. Po użyciu SCALE dopasuj tylko rozmiary.",
         "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik).",
         "FILLET zaokrągla także między linią a okręgiem, dwoma łukami, łukiem a okręgiem oraz dwoma okręgami (okręgi nie są przycinane; linie i łuki są przycinane lub wydłużane do punktu styczności).",
-        "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło."
+        "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło.",
+        "W poleceniu SCALE wybierz Odniesienie (R), aby wpisać starą długość lub wskazać dwa punkty do jej zmierzenia (w tym punkt bazowy), a następnie wpisz nową długość, kliknij od punktu bazowego lub wybierz Punkty (P), aby zmierzyć nową długość między dwoma punktami. Cofnij (U lub Ctrl+Z) cofa o jeden krok wewnątrz polecenia."
       ]
     },
     "layers-properties": {

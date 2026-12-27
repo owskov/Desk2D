@@ -410,7 +410,8 @@
         "Ctrl+V en Plakken in het rechtermuismenu zetten de gekopieerde objecten aan de cursor met objectsnap: klik of typ x,y voor de linkeronderhoek van de kopie, of druk op Esc om niets te plakken. PASTEORIG plakt objecten die in een andere tekening zijn gekopieerd op de coördinaten waarvandaan ze zijn gekopieerd. Geplakte maten gebruiken de getalnotatie van de doeltekening. UNITSWITCH rekent afmetingen en toleranties om. Controleer zelf ingevoerde tekst. Zet in Instellingen de hele tekening om. Als je SCALE al hebt gebruikt, pas dan alleen de groottes aan.",
         "FILLET en CHAMFER werken ook op een rechthoek of gesloten polylijn: kies twee van de zijden om de hoek ertussen af te ronden of af te schuinen (straal 0 maakt hem weer scherp).",
         "FILLET rondt ook af tussen een lijn en een cirkel, twee bogen, een boog en een cirkel of twee cirkels (cirkels worden niet getrimd; lijnen en bogen worden tot het raakpunt getrimd of verlengd).",
-        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen."
+        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen.",
+        "Kies in SCALE voor Referentie (R) om de oude lengte in te typen of twee punten aan te klikken om deze te meten (ook het basispunt), en typ daarna de nieuwe lengte, klik vanaf het basispunt of kies Punten (P) om de nieuwe lengte tussen twee punten te meten. Ongedaan maken (U of Ctrl+Z) gaat één stap terug binnen het commando."
       ]
     },
     "layers-properties": {

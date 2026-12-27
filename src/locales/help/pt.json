@@ -385,7 +385,8 @@
         "Ctrl+V e Colar no menu do botão direito colocam os objetos copiados no cursor com snap de objeto: clique ou digite x,y para o canto inferior esquerdo da cópia, ou pressione Esc para não colar nada. PASTEORIG cola objetos copiados em outro desenho nas coordenadas de onde foram copiados. As cotas coladas usam o formato do desenho de destino. UNITSWITCH converte tamanhos e tolerâncias. Confira os textos digitados manualmente. Nas configurações, converta todo o desenho. Se já usou SCALE, ajuste apenas os tamanhos.",
         "FILLET e CHAMFER também funcionam em um retângulo ou polilinha fechada: escolha duas das arestas para arredondar ou chanfrar o canto entre elas (raio 0 deixa o canto vivo de novo).",
         "FILLET também arredonda entre uma linha e um círculo, dois arcos, um arco e um círculo ou dois círculos (círculos não são aparados; linhas e arcos são aparados ou estendidos até o ponto de tangência).",
-        "Objetos em camadas bloqueadas não são alterados. Se tudo o que você escolheu estiver em uma camada bloqueada, o comando informa a camada e oferece desbloqueá-la; se só alguns objetos estiverem bloqueados, ele atua no restante e informa quantos ignorou."
+        "Objetos em camadas bloqueadas não são alterados. Se tudo o que você escolheu estiver em uma camada bloqueada, o comando informa a camada e oferece desbloqueá-la; se só alguns objetos estiverem bloqueados, ele atua no restante e informa quantos ignorou.",
+        "Em SCALE, escolha Referência (R) para digitar o comprimento anterior ou clicar dois pontos para medi-lo (incluindo o ponto base) e, em seguida, digite o novo comprimento, clique a partir do ponto base ou escolha Pontos (P) para medir o novo comprimento entre dois pontos. Desfazer (U ou Ctrl+Z) volta um passo dentro do comando."
       ]
     },
     "layers-properties": {

@@ -386,7 +386,8 @@
         "Ctrl+V og Lim inn i høyreklikkmenyen setter de kopierte objektene på markøren med objektsnap: klikk eller skriv x,y for kopiens nedre venstre hjørne, eller trykk Esc for ikke å lime inn noe. PASTEORIG limer inn objekter som er kopiert i en annen tegning, på koordinatene de ble kopiert fra. Innsatte mål bruker tallformatet i måltegningen. UNITSWITCH regner om størrelser og toleranser. Kontroller tekst du skrev selv. I Innstillinger kan du regne om hele tegningen. Har du allerede brukt SCALE, tilpasser du bare størrelsene.",
         "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: velg to av kantene for å avrunde eller fase av hjørnet mellom dem (radius 0 gjør det skarpt igjen).",
         "FILLET avrunder også mellom en linje og en sirkel, to buer, en bue og en sirkel eller to sirkler (sirkler trimmes ikke; linjer og buer trimmes eller forlenges til tangeringspunktet).",
-        "Objekter på låste lag endres ikke. Ligger alt du valgte på et låst lag, nevner kommandoen laget og tilbyr å låse det opp; er bare noen objekter låst, virker den på resten og sier hvor mange den hoppet over."
+        "Objekter på låste lag endres ikke. Ligger alt du valgte på et låst lag, nevner kommandoen laget og tilbyr å låse det opp; er bare noen objekter låst, virker den på resten og sier hvor mange den hoppet over.",
+        "I SCALE kan du velge Referanse (R) for å skrive den gamle lengden eller klikke to punkter for å måle den (også selve basispunktet), og deretter skrive den nye lengden, klikke fra basispunktet eller velge Punkter (P) for å måle den nye lengden mellom to punkter. Angre (U eller Ctrl+Z) går ett trinn tilbake inne i kommandoen."
       ]
     },
     "layers-properties": {
