@@ -1426,13 +1426,16 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
+  // The sheets-only copy has a download suffix. Freeze the dialog title for preview and output,
+  // keeping automatic titles live in the saved page setup.
+  const printCfg = useMemo(() => plotSheetsOnly ? { ...effectiveCfg, autoTitle: undefined } : effectiveCfg, [effectiveCfg, plotSheetsOnly]);
   const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
       cssH,
       plotDoc,
-      effectiveCfg,
+      printCfg,
       tileGrid
         ? {
             cols: tileGrid.cols,
@@ -1446,7 +1449,7 @@ const PlotModal: React.FC<{
         : null,
       effectivePlotArea,
     );
-  }, [plotDoc, effectiveCfg, tileGrid, effectivePlotArea, rasterImageRev]);
+  }, [plotDoc, printCfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -2266,7 +2269,7 @@ const PlotModal: React.FC<{
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
           // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
+          onExportPdf(printCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

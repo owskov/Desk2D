@@ -426,6 +426,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
   /** Optional material/layer group name when nested per material (nesting-materialer-01). */
   material?: string;
   /**
