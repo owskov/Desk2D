@@ -12,6 +12,7 @@ import {
 } from '@core/index';
 import { renderCadScene, renderPaperSpaceLayout, renderPlotPreview } from '../renderer/canvasRenderer';
 import { exportDocumentToPdf } from './pdfExporter';
+import { deserializeProject, serializeProject } from './projectIO';
 
 // pdf-fyld-visning-01 (Point A): Plot Preview and Paper Space must match the exported vector PDF
 // in both colour and opacity for SOLID hatches, gradients, pattern hatches (built-in and custom .PAT),
@@ -295,6 +296,41 @@ function makeLayout(over: Partial<LayoutConfig> = {}): LayoutConfig {
 }
 
 describe('pdf-fyld-visning-01 (Point A): Plot Preview & Paper Space match PDF opacity & colour', () => {
+  it('fills one even-odd region after reopening, preserving holes, islands and independent outline opacity', () => {
+    const source = createBlankDocument('Island', 'mm');
+    const loops = [rectLoop(0, 0, 120, 64), rectLoop(26, 12, 68, 40), rectLoop(46, 22, 28, 20)];
+    source.layers[0].transparency = 0.5;
+    source.entities = [{ ...makeBaseProps(source), type: 'region', id: 'area', loops, color: '#c02050', fillOpacity: 0.4, transparency: 0.25 }];
+    const doc = deserializeProject(serializeProject(source));
+    expect(doc.entities[0]).toMatchObject({ loops, fillOpacity: 0.4, transparency: 0.25 });
+    for (const layout of [makeLayout(), makeLayout({ monochrome: true }), makeLayout({ plotStyleName: 'grayscale.ctb' }), makeLayout({ pdfA: true })]) {
+      const bytes = exportDocumentToPdf(doc, layout);
+      const pdf = parsePdfPaintWithAlpha(bytes);
+      expect(pdf.fills).toHaveLength(1);
+      expect(new TextDecoder('latin1').decode(bytes)).toMatch(/(?:[\d. -]+m\s+(?:[\d. -]+l\s+){3}h\s+){3}f\*/);
+      expect(pdf.fills[0].alpha).toBeCloseTo(layout.pdfA ? 1 : 0.3);
+      expect(pdf.strokes.filter(s => s.alpha === (layout.pdfA ? 1 : 0.75)).length).toBeGreaterThanOrEqual(3);
+      for (const draw of [renderPlotPreview, renderPaperSpaceLayout]) {
+        const rec = recordCanvasPaint(ctx => draw(ctx, 900, 700, doc, layout), 900, 700);
+        expect(rec.fills.some(f => Math.abs(f.alpha - pdf.fills[0].alpha) < 0.001 && nearRgb255(hexToRgb255(f.color), pdf.fills[0].rgb))).toBe(true);
+      }
+    }
+    const region = doc.entities[0];
+    if (region.type !== 'region') throw new Error('Region lost');
+    delete region.transparency;
+    delete region.fillOpacity;
+    const paint = () => parsePdfPaintWithAlpha(exportDocumentToPdf(doc, makeLayout()));
+    expect(paint().fills[0].alpha).toBeCloseTo(0.08);
+    region.fillOpacity = 0.006;
+    expect(paint().fills[0].alpha).toBeCloseTo(0.003, 4);
+    region.fillOpacity = 0;
+    expect(paint().fills).toHaveLength(0);
+    expect(paint().strokes.filter(s => s.alpha === 0.5)).toHaveLength(3);
+    doc.sectionStyles = [{ id: 's', name: 'S', strokeColor: '#123456', lineweight: 0.3, fillColor: '#208060', fillOpacity: 0.6 }];
+    region.sectionStyleId = 's';
+    expect(paint().fills).toEqual([{ rgb: [32, 128, 96], alpha: 0.3 }]);
+  });
+
   it.each([
     ['color (no plot style)', makeLayout({ monochrome: false, plotStyleName: 'none' }), (d: CadDocument) => d],
     ['grayscale', makeLayout({ monochrome: false, plotStyleName: 'grayscale.ctb' }), (d: CadDocument) => d],

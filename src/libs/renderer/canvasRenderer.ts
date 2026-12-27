@@ -1,6 +1,7 @@
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
+  type BBox,
   bboxCenter,
   bboxSize,
   bboxUnion,
@@ -58,6 +59,7 @@ import {
   isAdaptiveColor7,
   isEntityPlotted,
   resolvePlotEntityAlpha,
+  regionFillPaint,
   resolvePlotEntityColorAndWeight,
   resolvePlotInlineTextColor,
   inlineRunObject,
@@ -69,7 +71,11 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
-  plotPointMarkSizeMm,
+  draftingPointSizePx,
+  paperPointSizeMm,
+  plotPointSettings,
+  lowerLayerSet,
+  modelPlotExtents,
   pointMarkerShape,
   POINT_DOT_MM,
   parseRichMText,
@@ -1638,6 +1644,7 @@ function renderCadPass(
             ghost: false,
             paperSpaceEntity: true,
             fieldSpace: activeLayout,
+            pointPlot: { pxPerMm: pl.pxPerMm, windowHeightMm: pl.ph },
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1705,6 +1712,7 @@ function renderCadPass(
             ghost: true,
             paperSpaceEntity: true,
             fieldSpace: activeLayout,
+            pointPlot: { pxPerMm: pl.pxPerMm, windowHeightMm: pl.ph },
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1840,6 +1848,7 @@ function renderModelPaneScene(
       zoom: camera.zoom,
       theme: overlay.theme,
       viewDiagWorld,
+      modelHeightPx: height,
       screenImageDim: true,
     },
     camera.x,
@@ -1881,6 +1890,7 @@ function renderModelPaneScene(
       hovered: false,
       ghost: false,
       viewDiagWorld,
+      modelHeightPx: height,
       parentColor: overrideColor,
       forceColor: overrideColor,
     });
@@ -1910,6 +1920,7 @@ function renderModelPaneScene(
         hovered: false,
         ghost: false,
         viewDiagWorld,
+        modelHeightPx: height,
         parentColor: overrideColor,
         forceColor: overrideColor,
       });
@@ -1934,6 +1945,7 @@ function renderModelPaneScene(
         hovered: false,
         ghost: false,
         viewDiagWorld,
+        modelHeightPx: height,
         parentColor: overrideColor,
         forceColor: overrideColor,
       });
@@ -1999,6 +2011,7 @@ function renderModelPaneOverlay(
               hovered: true,
               ghost: false,
               viewDiagWorld,
+              modelHeightPx: height,
             },
             batcher,
             viewMinWorld.x,
@@ -2017,6 +2030,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          modelHeightPx: height,
           highlightOnly: true,
         });
       }
@@ -2042,6 +2056,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          modelHeightPx: height,
           parentColor: '#facc15',
         });
       }
@@ -2104,6 +2119,7 @@ function renderModelPaneOverlay(
           hovered: false,
           ghost: false,
           viewDiagWorld,
+          modelHeightPx: height,
           bulkSelection: bulk,
           highlightOnly: true,
         });
@@ -2119,6 +2135,7 @@ function renderModelPaneOverlay(
         hovered: false,
         ghost: false,
         viewDiagWorld,
+        modelHeightPx: height,
       });
     }
     if (so.vertices && so.vertices.length > 0) {
@@ -2167,6 +2184,7 @@ function renderModelPaneOverlay(
         (overlay.activeGrip.gripId === 'p1' || overlay.activeGrip.gripId === 'p2')) ||
         controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
+      modelHeightPx: height,
     });
     if (overlay.activeCommand === 'DIMANGULAR' && ghost.type === 'dimension' && ghost.dimType === 'angular' && overlay.cursorWorld) {
       const g = dimensionDisplayGeometry(ghost, ghostDoc);
@@ -2625,7 +2643,8 @@ interface DrawCtx {
    * Drawn as on paper (plot preview, sheet tab): point marks take their printed size, as in the PDF.
    * `windowHeightMm` is the height of the model area, viewport or sheet the point is printed in.
    */
-  pointPlot?: { pxPerMm: number; windowHeightMm: number };
+  pointPlot?: { pxPerMm: number; windowHeightMm: number; fit?: boolean };
+  modelHeightPx?: number;
   /**
    * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
    * selected objects are highlighted in batched strokes without the per-object glow and spline
@@ -3037,15 +3056,15 @@ function drawEntity(
     }
 
     case 'point': {
-      // One mark for screen, PNG, plot preview, PDF and SVG (pointMarkerShape). On screen it keeps a
-      // fixed size in pixels; drawn as on paper it takes the printed size (plotPointMarkSizeMm).
+      // Relative symbols follow the height of this pane, viewport or sheet.
       const shape = pointMarkerShape(doc.settings.pdmode);
       if (!shape) break;
       const p = toScreen(entity.position);
       const plot = dc.pointPlot;
       const sz = plot
-        ? plotPointMarkSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm) * plot.pxPerMm
-        : Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
+        ? paperPointSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm, plot.fit) * plot.pxPerMm
+        : draftingPointSizePx(doc.settings.pdsize, dc.modelHeightPx);
+      if (plot && !dc.selected && !dc.hovered) ctx.lineWidth = Math.max(0.3 * 25.4 / 72, lwMm) * plot.pxPerMm;
       ctx.setLineDash([]);
       ctx.beginPath();
       for (const [a, b] of shape.lines) {
@@ -3063,7 +3082,7 @@ function drawEntity(
       if (shape.lines.length || shape.circle || shape.square) ctx.stroke();
       if (shape.dot) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, plot ? Math.max(1, (POINT_DOT_MM / 2) * plot.pxPerMm) : 2, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, plot ? Math.max(lwMm, POINT_DOT_MM) * plot.pxPerMm / 2 : 2, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -3681,7 +3700,8 @@ function drawEntity(
     }
 
     case 'region': {
-      drawRegionEntity(ctx, entity, toScreen, color, dc.selected, dc.hovered);
+      drawRegionEntity(ctx, entity, toScreen, color, dc.selected, dc.hovered,
+        regionFillPaint(entity, color, dc.ghost ? undefined : secStyle, dc.plotCtx));
       break;
     }
 
@@ -4291,12 +4311,17 @@ function drawDynamicInputHud(
  * frozen, plot), so the render loop does not re-measure and editing a block (BSAVE) or toggling a layer refits at
  * once. The layers of an XREF live in the XREF object itself: a change there gives a new entity list.
  */
+interface ViewportFitBox {
+  size: { width: number; height: number };
+  center: Point2D;
+  points?: Pick<CadDocument['settings'], 'pdmode' | 'pdsize'>;
+}
 interface ViewportFitCacheEntry {
   textStyles: CadDocument['textStyles'];
   dimStyle: CadDocument['dimStyle'];
   dimStyles: CadDocument['dimStyles'];
   annotativeScale: number;
-  byKey: Map<string, { size: { width: number; height: number }; center: Point2D }>;
+  byKey: Map<string, ViewportFitBox>;
 }
 const viewportFitCache = new WeakMap<readonly CadEntity[], WeakMap<CadDocument['blocks'], ViewportFitCacheEntry>>();
 function viewportFitLayerKey(layers: CadDocument['layers']): string {
@@ -4309,8 +4334,8 @@ function viewportFitLayerKey(layers: CadDocument['layers']): string {
   }
   return key;
 }
-export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
-  const key = `${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
+export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): ViewportFitBox {
+  const key = `${doc.settings.pdmode}/${doc.settings.pdsize}#${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
   const annotativeScale = doc.settings.annotativeScale ?? 1;
   let byBlocks = viewportFitCache.get(doc.entities);
   if (!byBlocks) {
@@ -4338,9 +4363,21 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
   if (hit) return hit;
   // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
   const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
-  const out = { size: bboxSize(bb), center: bboxCenter(bb) };
+  const out = { size: bboxSize(bb), center: bboxCenter(bb), points: plotPointSettings(doc, lowerLayerSet(frozenLayers)) };
   entry.byKey.set(key, out);
   return out;
+}
+
+function sheetModelView(doc: CadDocument, scale: number, drawW: number, drawH: number, pxPerMm: number, windowBox?: BBox) {
+  const bb = windowBox ?? (scale > 0 ? modelPlotExtents(doc) : plotExtents(doc)) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const sz = bboxSize(bb);
+  const ctr = bboxCenter(bb);
+  const zoom = computeViewportModelTransform(
+    { x: 0, y: 0, width: drawW / pxPerMm, height: drawH / pxPerMm, scale, camera: doc.camera },
+    doc.settings.units,
+    { size: sz, center: ctr, points: scale > 0 ? undefined : plotPointSettings(doc) },
+  ).paperMmPerModelUnit * pxPerMm;
+  return { sz, ctr, zoom };
 }
 
 /**
@@ -4387,17 +4424,6 @@ export function listPaperViewportTransforms(
   const { pw, ph, pxPerMm, sx, sy } = computePaperSheetTransform(width, height, layout, paperView);
   const sheetW = pw * pxPerMm;
   const sheetH = ph * pxPerMm;
-  const unitToMm =
-    doc.settings.units === 'in'
-      ? 25.4
-      : doc.settings.units === 'ft'
-        ? 304.8
-        : doc.settings.units === 'cm'
-          ? 10
-          : doc.settings.units === 'm'
-            ? 1000
-            : 1;
-
   if (layout.viewports && layout.viewports.length > 0) {
     const out: PaperViewportScreenTransform[] = [];
     for (const vp of layout.viewports) {
@@ -4406,10 +4432,7 @@ export function listPaperViewportTransforms(
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
       const vw = vp.width * pxPerMm;
       const vh = vp.height * pxPerMm;
-      const vpZoom =
-        vp.scale > 0
-          ? (unitToMm * pxPerMm) / vp.scale
-          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
+      const vpZoom = computeViewportModelTransform(vp, doc.settings.units, fit).paperMmPerModelUnit * pxPerMm;
       const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
       const cx = vx + vw * 0.5;
       const cy = vy + vh * 0.5;
@@ -4432,20 +4455,14 @@ export function listPaperViewportTransforms(
   }
 
   // Default single full-sheet viewport
-  const margin = 10 * pxPerMm;
+  const margin = layout.pageMargin === 'full' ? 0 : 10 * pxPerMm;
   const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
-  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const inset = layout.pageMargin === 'full' ? 0 : (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
   const drawH = sheetH - margin * 2 - tbH - 2 * inset;
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
-  const sz = bboxSize(bb);
-  const ctr = bboxCenter(bb);
-  const zoom =
-    layout.scale > 0
-      ? (unitToMm * pxPerMm) / layout.scale
-      : Math.min(drawW / Math.max(1e-3, sz.width), drawH / Math.max(1e-3, sz.height)) * 0.9;
+  const { ctr, zoom } = sheetModelView(doc, layout.scale, drawW, drawH, pxPerMm);
   const safeZoom = Math.max(zoom, 1e-9);
   const drawCx = drawX + drawW * 0.5;
   const drawCy = drawY + drawH * 0.5;
@@ -4553,27 +4570,7 @@ export function renderPaperSpaceLayout(
         }),
       }
     : resolvedArea.doc;
-  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
-  const sz = bboxSize(bb);
-  const ctr = bboxCenter(bb);
-
-  let zoom: number;
-  if (layout.scale > 0) {
-    const unitToMm =
-      doc.settings.units === 'in'
-        ? 25.4
-        : doc.settings.units === 'ft'
-          ? 304.8
-          : doc.settings.units === 'cm'
-            ? 10
-            : doc.settings.units === 'm'
-              ? 1000
-              : 1;
-    zoom = (unitToMm * pxPerMm) / layout.scale;
-  } else {
-    zoom = Math.min(drawW / Math.max(1e-3, sz.width), drawH / Math.max(1e-3, sz.height)) * 0.9;
-  }
-
+  const { sz, ctr, zoom } = sheetModelView(areaDoc, layout.scale, drawW, drawH, pxPerMm, windowBox);
   const drawCx = drawX + drawW * 0.5;
   const drawCy = drawY + drawH * 0.5;
   const toScreen = (p: Point2D) => ({
@@ -4638,7 +4635,7 @@ export function renderPaperSpaceLayout(
           paperPxPerMm: pxPerMm,
           isPaperSpace: true,
           linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpt.paperMmPerModelUnit },
-          pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
+          pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm, fit: vp.scale <= 0 },
         },
         vpCenter.x,
         vpCenter.y,
@@ -4704,7 +4701,7 @@ export function renderPaperSpaceLayout(
         paperPxPerMm: pxPerMm,
         isPaperSpace: true,
         linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
-        pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
+        pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm, fit: layout.scale <= 0 },
       },
       ctr.x,
       ctr.y,
@@ -4898,6 +4895,7 @@ function drawUxCanvasOverlay(
         hovered: isActive,
         ghost: false,
         viewDiagWorld,
+        modelHeightPx: height,
         fieldSpace,
         parentColor: isActive ? accentAmber : accentCyan,
         forceColor: isActive ? accentAmber : accentCyan,
@@ -4926,6 +4924,7 @@ function drawUxCanvasOverlay(
         hovered: false,
         ghost: true,
         viewDiagWorld,
+        modelHeightPx: height,
         fieldSpace,
         parentColor: accentCyan,
         forceColor: accentCyan,

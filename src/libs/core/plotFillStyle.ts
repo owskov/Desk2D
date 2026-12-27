@@ -1,5 +1,5 @@
 import { hexToRgb, resolvePlotGradientColor, toGrayscaleHex, type SheetPlotColorContext } from './colors';
-import type { CadDocument, CadEntity, GradientEntity, SectionStyle } from './types';
+import type { CadDocument, CadEntity, GradientEntity, RegionEntity, SectionStyle } from './types';
 
 /**
  * Shared fill & opacity rules for vector PDF output, Paper Space sheets, and Plot Preview.
@@ -39,6 +39,21 @@ function rgbToHex(r: number, g: number, b: number): string {
 function normalizeHex(hex: string): string {
   const [r, g, b] = hexToRgb(hex);
   return rgbToHex(r, g, b);
+}
+
+/** Region paint is relative to the entity's opacity. PDF/A flattens the tint onto white paper. */
+export function regionFillPaint(
+  region: RegionEntity, pen: string, section?: SectionStyle,
+  plot?: SheetPlotColorContext,
+): PlotFillPaint | null {
+  const paint = section?.fillColor
+    ? resolvePlotSectionFillPaint(section, plot ?? { monochrome: false, grayscale: false })
+    : { color: pen, alpha: Math.max(0, Math.min(1, region.fillOpacity ?? 0.16)) };
+  if (!paint || !paint.alpha) return null;
+  if (!plot?.pdfA || paint.alpha === 1) return paint;
+  const [r, g, b] = hexToRgb(paint.color);
+  const tint = (v: number) => 255 + (v - 255) * paint.alpha;
+  return { color: rgbToHex(tint(r), tint(g), tint(b)), alpha: 1 };
 }
 
 /**

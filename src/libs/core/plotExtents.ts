@@ -16,6 +16,7 @@ import {
   type Point2D,
 } from '@geom/index';
 import type { CadDocument, CadEntity, InsertEntity, LayoutConfig, PlotAreaChoice, XrefEntity } from './types';
+import { pointMarkerReach, pointMarkerShape } from './pointMarker';
 import { resolvePlotArea } from './plotArea';
 import { getLayer } from './colors';
 import {
@@ -41,6 +42,11 @@ export function lowerLayerSet(names?: Iterable<string>): Set<string> {
   const out = new Set<string>();
   if (names) for (const n of names) out.add(n.toLowerCase());
   return out;
+}
+
+/** Only visible plotted points can affect the fitting margin. */
+export function plotPointSettings(doc: CadDocument, frozen?: ReadonlySet<string>) {
+  return doc.entities.some(e => e.type === 'point' && isEntityPlotted(e, doc, frozen)) ? doc.settings : undefined;
 }
 
 /**
@@ -483,4 +489,25 @@ export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 
 /** Send as ZIP: the package was written without its PDF. */
 export function noPackagePdfText(lang: AppLanguage): string {
   return trUi('No PDF was added to the package.', lang);
+}
+
+/**
+ * Box of a point's whole mark when PDSIZE is absolute: the mark is printed at the scale of the sheet.
+ * Relative marks have a size on paper and are kept clear by the plot margin. Undefined for anything else.
+ */
+export function pointMarkBBox(e: CadEntity, doc: CadDocument): ReturnType<typeof emptyBBox> | undefined {
+  if (e.type !== 'point' || !(doc.settings.pdsize > 0)) return undefined;
+  const shape = pointMarkerShape(doc.settings.pdmode);
+  const r = shape ? doc.settings.pdsize * pointMarkerReach(shape) : 0;
+  const { x, y } = e.position;
+  return { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
+}
+
+/**
+ * Extents of what a model window prints (plotExtents): no Plot-off, hidden or frozen layers, no XLINE/RAY.
+ * Points with an absolute PDSIZE count with their whole mark.
+ * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
+ */
+export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
+  return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
 }

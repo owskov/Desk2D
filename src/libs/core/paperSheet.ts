@@ -3,6 +3,7 @@
  * and the sheet/publish exporters. Pure functions only (no DOM, no React).
  */
 import { drawingScaleOptions, formatDrawingScale } from './drawingScale';
+import { pointFitPadMm } from './pointMarker';
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
 import { pointInPolygon, type Point2D } from '@geom/index';
@@ -182,7 +183,7 @@ export interface ViewportModelTransform {
 export function computeViewportModelTransform(
   vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height' | 'camera' | 'scale' | 'viewTwistAngle'>,
   units: CadDocument['settings']['units'],
-  fitBox?: { size: { width: number; height: number }; center: Point2D } | null,
+  fitBox?: { size: { width: number; height: number }; center: Point2D; points?: Pick<CadDocument['settings'], 'pdmode' | 'pdsize'> } | null,
   padMm = 0,
 ): ViewportModelTransform {
   const paperCx = vp.x + vp.width * 0.5;
@@ -205,6 +206,7 @@ export function computeViewportModelTransform(
     const ctr = fitBox?.center ?? { x: vp.camera.x, y: vp.camera.y };
     const rotW = twistRad === 0 ? size.width : size.width * Math.abs(cos) + size.height * Math.abs(sin);
     const rotH = twistRad === 0 ? size.height : size.width * Math.abs(sin) + size.height * Math.abs(cos);
+    if (fitBox?.points) padMm = pointFitPadMm(fitBox.points.pdmode, fitBox.points.pdsize, vp.height);
     const availW = Math.max(1e-3, vp.width - 2 * padMm);
     const availH = Math.max(1e-3, vp.height - 2 * padMm);
     paperMmPerModelUnit =
