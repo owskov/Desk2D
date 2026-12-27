@@ -3,7 +3,6 @@ import {
   CadDocument,
   CadEntity,
   getLayer,
-  ImageEntity,
   isEntityLocked,
   isEntityVisible,
   pickBestEntity,
@@ -12,7 +11,6 @@ import {
   setPdfUnderlayPage,
 } from '@core/index';
 import { pdfClipEn, pdfClipKeyword, pdfClipPageNumber } from '@core/pdfClipText';
-import { traceImageUnderlayEntity } from '@export/index';
 import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 import { historyLine, historyLineCount } from '@core/historyMessage';
@@ -115,26 +113,6 @@ export function tryStartV5Command(
   switch (cmd) {
     // GAP-01: Raster-to-Vector Image Tracer
     case 'IMAGETRACE': {
-      const selImage = doc.entities.find(
-        (e): e is ImageEntity => e.type === 'image' && selectedIds.has(e.id),
-      );
-      if (selImage) {
-        const traced = traceImageUnderlayEntity(doc, selImage);
-        if (traced.contourCount > 0) {
-          return {
-            nextState: null,
-            docPatch: () => traced.doc,
-            pushUndo: true,
-            selection: new Set(traced.createdIds),
-            logs: [
-              historyLineCount(traced.contourCount,
-                'IMAGETRACE: Traced "{name}" into 1 closed vector polyline on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
-                'IMAGETRACE: Traced "{name}" into {count} closed vector polylines on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
-                { name: selImage.name }),
-            ],
-          };
-        }
-      }
       return {
         nextState: null,
         openDialog: 'v5Studio',
@@ -234,7 +212,7 @@ export function tryStartV5Command(
         nextState: null,
         openDialog: 'v5Studio',
         dialogTab: 'stdpart',
-        logs: ['STDPART: Opened ISO / DIN Standard Parts & Involute Spur Gear generator.'],
+        logs: ['STDPART: Standard parts, gears and steel sections'],
       };
 
     case 'GEAR':

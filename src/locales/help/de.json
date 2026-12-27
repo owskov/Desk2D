@@ -242,7 +242,8 @@
         "Drücken Sie F8 für ORTHO (sperrt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spurverfolgung mit konfigurierbaren Winkelschritten (15°, 30°, 45°, 90°).",
         "Drücken Sie F11 für OTRACK, um über vorhandene Fangpunkte zu fahren und temporäre Ausrichtungshilfslinien zu erfassen.",
         "Drücken Sie F7, um das visuelle Raster umzuschalten, und F9 für den Rasterfang.",
-        "Drücken Sie F5 (oder Ctrl+E / ISOPLANE), um den isometrischen Fang umzuschalten und zwischen den Iso-Ebenen Oben, Rechts und Links zu wechseln."
+        "Drücken Sie F5 (oder Ctrl+E / ISOPLANE), um den isometrischen Fang umzuschalten und zwischen den Iso-Ebenen Oben, Rechts und Links zu wechseln.",
+        "ISODRAFT einschalten und in ELLIPSE Isokreis (I) wählen. Mittelpunkt wählen und Radius eingeben oder Durchmesser (D) wählen. F5 wechselt beim Zeichnen die Ebene."
       ],
       "tips": [
         "Sie können Zeichenhilfen mitten im laufenden Befehl transparent umschalten, indem Sie F3/F7/F8/F9/F10/F11/F12 drücken oder 'ORTHO / 'OSNAP eingeben."
@@ -550,6 +551,7 @@
       "steps": [
         "Suchen Sie nach Heizung oder Schweißen. Geben Sie vor dem Platzieren a (Kehlnaht) oder s und die Länge ein. Wählen Sie bei Bedarf beidseitig oder umlaufend.",
         "Registerkarte „Einfügen“ → Symbolbibliothek (TOOLPALETTES) öffnet eine angedockte Palette, die offen bleibt: Wählen Sie eine Kategorie oder suchen Sie und klicken Sie ein Symbol an. Es folgt dem Cursor mit Live-Vorschau und OSNAP — klicken Sie zum Stempeln und klicken Sie weiter für zusätzliche Exemplare. Start → Grundriss → Tür / Fenster öffnet sie direkt bei Türen und Fenster; Wand (MLINE) in derselben Gruppe zeichnet Wände als Doppellinie (W für die Dicke eingeben).",
+        "Lageplan (SCALEBAR, NORTHARROW) — Wählen Sie im Modell den Druckmaßstab und auf dem Blatt ein Ansichtsfenster mit festem Maßstab. Die Leiste folgt diesem Maßstab. Zeigen Sie Norden mit zwei Klicks oder geben Sie einen Winkel ein. Legen Sie die Anzahl der Stellplätze vor dem Platzieren fest.",
         "Drücken Sie beim Platzieren R zum Drehen um 90° (Shift+R in Gegenrichtung) und F zum Spiegeln. Klicken Sie ein anderes Symbol in der Palette an, um ohne Unterbrechung zu wechseln. Enter oder Esc beendet das Werkzeug; ein zweites Esc schließt die Palette.",
         "Symbole sind in Originalgröße gezeichnet und werden automatisch in Ihre Zeichnungseinheiten umgerechnet (eine 90-cm-Tür wird in einer mm-Zeichnung zu 900). Jede Kachel zeigt die Abmessung; nutzen Sie „Größe %“ für abweichende Maße. „Zuletzt“ und ★ Favoriten halten Ihre häufigsten Symbole einen Klick entfernt. Ändern Sie die Wandstärke mit Breite (W). Beginnen oder beenden Sie eine Trennwand auf einer Wand, um sie zu verbinden. Klicken Sie auf die Wand, um Tür oder Fenster zu zentrieren und die Öffnung auszuschneiden. Ctrl+Z macht beides rückgängig. Ändern Sie eine der Breiten in der Palette. Eine Tür von 900 mm braucht mit Zarge 980 mm. F spiegelt an Ort und Stelle. Ein neues Symbol startet mit eigenem Maßstab und Winkel.",
         "Start → Grundriss → Wandöffnung (WALLOPENING): Klicken Sie eine auf einer Wand platzierte Tür oder ein Fenster an — die Wand wird automatisch erkannt, die Tür zentriert und eine rechtwinklige Öffnung ausgeschnitten. Bei MLINE-Wänden wandert die Öffnung beim Verschieben (MOVE) mit der Tür mit und schließt sich beim Löschen der Tür. Wände aus LINE/PLINE erhalten einen einmaligen Schnitt beider Wandseiten; verlaufen mehrere parallele Linien entlang der Tür, klicken Sie zuerst die eine und dann die andere Wandseite an (parallele Dämm-/Schalenlinien dazwischen werden ebenfalls durchtrennt). Raumstempel messen bis zu den Wandflächen: Jede von Wand zu Wand gezeichnete Linie (z. B. Trennwand, Arbeitsplattenkante) teilt den Raum.",
@@ -608,6 +610,7 @@
         "Firmenvorlage und Referenzen steuern Zeichnungsrahmen, Blattsprache, Hinweisblock und Bemaßungsstil. Ein gewählter XY-Ursprung erzwingt eine Tabelle mit vorzeichenbehafteten Koordinaten entlang der Zeichnungsachsen. P-Zeilen folgen den Kontur-Eckpunkten der Reihe nach. Ein Paar B-Zeilen bezeichnet die Endpunkte einer Linie auf einem Biegelayer — prüfen Sie Biegeangaben separat. Detailvorschläge verwenden Modellkoordinaten.",
         "Beschriften → Lochbild (BOLTHOLES) setzt Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt. Bei einem Lochbild zeichnet Beides den Lochkreis durch die Lochmitten, eine radiale Mittellinie durch jedes Loch und eine waagerechte und eine senkrechte Hauptmittellinie durch den Mittelpunkt, wie auf einer technischen Zeichnung. Mittelpunktsmarkierungen setzt ein einfaches Kreuz auf jedes Loch. Mehrere Lochbilder in einer Auswahl, zum Beispiel zwei Flansche, erhalten jeweils einen eigenen Lochkreis und eigene Mittellinien. Wählen Sie die Löcher zuerst aus, oder starten Sie das Werkzeug, klicken Sie die Löcher an oder ziehen Sie einen Rahmen, und drücken Sie Enter. Die Vorschau zeigt das Ergebnis: Wählen Sie Beides, Mittelpunktsmarkierungen oder Lochkreis, klicken Sie ein Loch an, um es hinzuzufügen oder zu entfernen, und drücken Sie Enter zum Anwenden. Eine Mittelbohrung wird beim Lochkreis nicht berücksichtigt. Liegen die Löcher nicht auf einem Kreis, nennt das Werkzeug das abweichende Loch und zeichnet keinen Lochkreis. Alles kommt auf den Layer CENTER, und Ctrl+Z macht es in einem Schritt rückgängig.",
         "Erstellen Sie assoziative Bemaßungen mit DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) und DIMORDINATE (DOR). Klicken Sie bei DIMANGULAR auf zwei Linien (auch Polyliniensegmente, Linien in Blöcken oder Linien, die sich nicht berühren) und bewegen Sie den Zeiger in den gewünschten Bereich für einen Winkel unter 180°, klicken Sie auf einen Bogen für den Bogenwinkel, oder klicken Sie mit Objektfang auf eine Ecke (oder drücken Sie die Eingabetaste) für drei Punkte einschließlich Winkeln über 180° mit deutlicher Wertvorschau.",
+        "Maße vor oder nach DIMEDIT → O wählen. Richtung eingeben, zwei Punkte oder eine Achse (30°, 90°, 150°) wählen. P stellt senkrechte Hilfslinien wieder her.",
         "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten). Dezimalzeichen schreibt den Bemaßungstext als 12.5 oder 12,5; nur die Schreibweise ändert sich, nicht der Wert. Eine geöffnete DXF- oder DWG-Zeichnung behält ihre eigene Wahl, auch wenn Sie sie wieder speichern. Von Hand geschriebener Bemaßungstext bleibt wie eingegeben.",
         "Prüfen Sie englische Zeichnungsnotizen mit dem geöffneten SPELL-Panel auf Tippfehler — das englische Wörterbuch wird erst beim Öffnen von SPELL geladen (und funktioniert in der installierten App auch offline). CAD-Befehle, Werkstoffe, Maße, Teilenummern, Abkürzungen, Tabellen und erzeugte Felder werden übersprungen, und Texte in anderen Sprachen werden als fremdsprachig gemeldet statt als Fehler markiert. Klicken Sie auf ein markiertes Wort, um darauf zu zoomen, wählen Sie einen Vorschlag, geben Sie eine eigene Korrektur ein, ignorieren Sie es oder fügen Sie es Ihrem Benutzerwörterbuch hinzu; Objekte auf gesperrten Layern bleiben schreibgeschützt und Ctrl+Z macht jede Korrektur rückgängig.",
         "Platzieren Sie einzeiligen TEXT (DT), mehrzeiligen Umbruchtext mit MTEXT (MT) oder Führungslinien-Hinweise mit LEADER / MLEADER. TEXT fragt nach Startpunkt, Höhe und Drehung: Enter behält jeden Vorschlag bei, und sofort eingegebene Wörter werden zum Text. Neue Führungslinien übernehmen den aktiven Textstil (STYLE) und lassen sich in den Eigenschaften oder über STYLE umstellen.",
@@ -968,8 +971,8 @@
         "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
         "Zeichnen Sie die Form zuerst grob mit LINE, PLINE, RECTANG, CIRCLE oder ARC. Die Größen müssen noch nicht stimmen.",
         "Länge: Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
-        "Radius oder Durchmesser: Klicken Sie auf einen Kreis, einen Bogen oder ein gebogenes Polylinien-Segment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
-        "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
+        "Radius oder Durchmesser: Klicken Sie auf den Mittelpunkt oder Rand eines Kreises, einen Bogen oder ein gebogenes Polyliniensegment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
+        "Klicken Sie auf eine Linie, wählen Sie Winkel und klicken Sie auf eine zweite, nicht parallele gerade Kante. Klicken Sie in den gewünschten Winkel, um das Maß zu platzieren.",
         "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
         "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
         "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Ctrl+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
@@ -1072,6 +1075,8 @@
       ],
       "steps": [
         "Öffnen Sie Ausgabe → Namen gravieren (oder geben Sie ENGRAVETEXT / ENGRAVE ein). Wählen Sie vorab ein Teil aus, um den Text auf dieses Teil zu beschränken; andernfalls wird die größte geschlossene Kontur der offenen Zeichnung verwendet.",
+        "Ein Text pro Teil — Geben Sie pro Zeile einen Namen ein oder fügen Sie eine Spalte ein. Klicken Sie in der Vorschau auf ein Teil, um den Namen zu ändern. Die Pfeile ändern die Reihenfolge.",
+        "Die Reihenfolge verläuft von links nach rechts und von oben nach unten. Wählen Sie die größtmögliche oder eine eigene gemeinsame Höhe. Mit einmal Rückgängig entfernen Sie alle Namen. Die Zeichnung merkt sich Höhe, Platzierung, Schrift und Ausgabeart.",
         "Wählen Sie unter „Regeln & Ausgabe“ den Gravurlayer, die Stiftnummer (Farbe), die Einlinien-Schriftart, die Platzierungsregel (Auto oder eine beliebige Ecke/Kante wie Unten links), die Texthöhe, Mindesthöhe, Unterzeilen-%, Randabstand und Drehung. Speichern Sie die Einstellungen als Vorlage für das nächste Mal.",
         "Verwenden Sie Dateinamenregeln (+ Links kürzen, + Rechts kürzen, + Ersetzen), um einen Teil jedes Dateinamens zu extrahieren — z. B. 1_1234-rev3_dex2.dxf → 1234-rev3 durch Kürzen links am 1. „_“ von links und rechts am 1. „_“ von rechts. Nutzen Sie „Zu allen Dateien hinzufügen“, um stapelweiten Text (z. B. „Charge 41235“) anzuhängen, voranzustellen oder darunter zu stapeln, oder passen Sie die Vorlage mit Platzhaltern wie {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} an.",
         "Klicken Sie auf + Dateien hinzufügen oder + Ordner hinzufügen (oder ziehen Sie Dateien hinein), um einen Stapel zu laden. Jede Zeile zeigt Dateiname, den zu gravierenden Text (direkt bearbeitbar), Unterzeile, Höhe, Passform und Warnungen.",
@@ -1082,7 +1087,7 @@
         "Text, der bei Mindesthöhe nicht passt oder keine geschlossene Kontur hat, wird als „Zu prüfen“ markiert und erst gespeichert, wenn Sie ihn verschieben oder die Einstellungen ändern. Alle angehakten Zeilen, die nicht gespeichert werden können, werden mit Grund sowohl vor dem Speichern (mit Schaltfläche Erste zeigen) als auch nach dem Speichern aufgeführt.",
         "Wählen Sie „Aufgelöste Linien“, wenn Ihre Laser-/CAM-Software keine TEXT-Objekte liest. TEXT nutzt die entsprechende SHX-Einlinien-Schriftart (simplex.shx, romans.shx …).",
         "„Alte Gravur ersetzen“ entfernt Text und erkannte Desk2D-Gravurlinien im Teil. Unmarkierte Linien und Polylinien bleiben erhalten, einschließlich Linien aus älteren Exporten.",
-        "Der Gravurlayer bleibt strikt vom Schneidlayer getrennt, damit die Maschine ihn einem Markierstift zuordnen kann. Liegt auf diesem Layer bereits eine Schneidkontur, wird die Zeile gesperrt, bis Sie einen anderen Layer wählen.",
+        "Der Gravurlayer bleibt strikt vom Schneidlayer getrennt, damit die Maschine ihn einem Markierstift zuordnen kann. Liegt auf diesem Layer bereits eine Schneidkontur, wird die Zeile gesperrt, bis Sie einen anderen Layer wählen. Ein Rahmen auf einem Layer, dessen Name Gravur sagt (ENGRAVE, GRAVUR …), ist eine Markierung und kein Schnitt und blockiert die Zeile nicht. Die Gravur übernimmt die Farbe eines vorhandenen Layers, außer Sie geben eine Stiftnummer ein. Das Feld H zeigt die Höhe, die der Text wirklich bekommt, und die Zeile sagt, ob Speichern Text oder Linien schreibt.",
         "Die integrierten Einlinien-Schriftarten unterstützen nur Großbuchstaben, sodass der Text in Großbuchstaben angezeigt und geschrieben wird. Nicht darstellbare Zeichen sperren die Zeile, bis der Text angepasst wird."
       ]
     },
@@ -1386,9 +1391,39 @@
         "PLOTSTYLE importiert und exportiert Standard-.ctb- und benannte .stb-Plotstildateien.",
         "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
-        "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
+        "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Wählen Sie in STDPART Stahlprofil und Größe. Bei Rohren steht die letzte Zahl für die Wanddicke. EN 10210 und EN 10219 verwenden unterschiedliche Eckradien. Setzen Sie den Mittelpunkt in die Zeichnung, drehen Sie mit R und klicken Sie erneut für eine Kopie. Esc oder Enter beendet den Vorgang.",
         "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben.",
         "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Verknüpfte Iso-Ansichten (ISOLINK, Vorschau)",
+      "summary": "Erstellen Sie eine Iso-Ansicht, die mit ihren 2D-Originalen verknüpft bleibt: Verschieben, strecken, skalieren, abrunden, stutzen oder löschen Sie die Originale oder fügen Sie eine Bohrung hinzu, und die Ansicht wird im selben Ctrl+Z-Schritt aktualisiert.",
+      "keywords": [
+        "isolink",
+        "verknüpfte iso",
+        "assoziativ",
+        "live-link",
+        "iso-ansicht",
+        "isometrisch",
+        "isoproject",
+        "projektion",
+        "verknüpfung lösen"
+      ],
+      "steps": [
+        "Aktivieren Sie Einstellungen -> Vorschau / Experimentelle Funktionen anzeigen, öffnen Sie das Register Power-Edit und klicken Sie in der Gruppe Power-Zeichnen unter Iso-Projektion auf Verknüpfte Iso-Ansicht (oder geben Sie ISOLINK ein).",
+        "Wählen Sie zuerst die Originale, oder klicken Sie zuerst auf die Schaltfläche, klicken Sie die Originale auf der Zeichenfläche an und drücken Sie Enter.",
+        "Wählen Sie eine Projektion (Iso oben, Iso links, Iso rechts, Dimetrisch, Kabinett, Kavalier oder Zylinder). Die Ansicht folgt der Maus: Klicken Sie zum Platzieren, oder drücken Sie Enter, um sie neben die Originale zu legen.",
+        "Bearbeiten Sie die Originale wie gewohnt: Die Ansicht wird im selben Rückgängig-Schritt aktualisiert. Teile aus Stutzen, Bruch oder Abrunden werden automatisch zu Originalen. Um die ganze Ansicht zu verschieben, klicken Sie eine ihrer Linien an (das wählt die ganze Ansicht) und verwenden Sie Verschieben; sie bleibt verknüpft.",
+        "Klicken Sie eine beliebige Linie der Ansicht und dann Verknüpfte Iso-Ansicht an (oder starten Sie Verknüpfte Iso-Ansicht und klicken Sie die Ansicht an), um Projektion wechseln, Originale hinzufügen (z. B. ein neues Loch), Originale entfernen, Originale auswählen, Ansicht auswählen oder Verknüpfung lösen zu wählen.",
+        "Wird nur ein Teil einer verknüpften Ansicht bearbeitet, wird das mit einer Meldung rückgängig gemacht, und dieselben Auswahlmöglichkeiten erscheinen. Verknüpfung lösen macht die Ansicht zu normaler Geometrie."
+      ],
+      "tips": [
+        "Der Projektionsursprung ist fest, daher lässt eine neue oder verschobene Bohrung den Rest der Ansicht nie springen. Werden alle Originale gemeinsam verschoben, bleibt die Ansicht, wo sie ist.",
+        "Blöcke können Originale sein: Das Speichern einer Änderung im Blockeditor aktualisiert die verknüpften Ansichten.",
+        "DXF-, DWG- und PDF-Exporte enthalten nur reine 2D-Geometrie; die Verknüpfung selbst wird nur in .f2d-Zeichnungen gespeichert.",
+        "Verknüpfte Iso-Ansichten sind Illustrationen und werden beim Schneiden ausgelassen. Um eine als Geometrie zu verwenden, wählen Sie sie aus und lösen Sie die Verknüpfung. Lösen Sie die Verknüpfung, bevor Sie eine Iso-Ansicht in einen Block aufnehmen. Die Linien können dann geschnitten werden.",
+        "Eine Bemaßung auf der Ansicht misst die gezeichnete (projizierte) Länge, nicht die wahre Länge des Originals. Sie folgt der Ansicht, wenn sich die Originale ändern."
       ]
     },
     "split-parts-to-files": {
@@ -1425,6 +1460,7 @@
         "Passen Sie die Dateinamenvorlage (z. B. {part}_{material}_{thickness}_{qty}x) sowie die Ursprungsausrichtung (0,0) an und exportieren Sie als ZIP-Archiv samt Excel-Stückliste (CSV), speichern Sie direkt in einen lokalen Ordner oder öffnen Sie getrennte Teile als Desk2D-Registerkarten."
       ],
       "tips": [
+        "Wählen Sie vor dem Aufteilen ganze Teile mit Bohrungen aus. Nur deren Texte erscheinen. Jede Registerkarte trägt den Exportdateinamen. Bei einer Teilauswahl entfernt die Bestätigung die angehakten Teile und ihre Texte aus dem Original. Speichern Sie zuerst Kopien. Ctrl+Z stellt alles auf einmal wieder her.",
         "Wenn Sie eine getrennte DXF- oder F2D-Datei ohne ausgewählte Objekte wieder in Desk2D öffnen, erscheinen die freien benutzerdefinierten Eigenschaftsfelder im Eigenschaften-Inspektor unter „Benutzerdefinierte Eigenschaften“.",
         "Verwenden Sie „Als Kundenprofil speichern“ sowie JSON-Export/-Import, um Trennregeln für verschiedene Kunden zu standardisieren.",
         "Ziehen Sie den Trennbalken zwischen Übersichtskarte und Teileliste (oder fokussieren Sie ihn und nutzen Sie ←/→), um der Karte mehr Platz zu geben; ein Doppelklick setzt zurück. Deaktivieren Sie „Detailansicht“, um das Detailfenster auszublenden.",

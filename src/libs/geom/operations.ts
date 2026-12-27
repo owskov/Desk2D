@@ -662,6 +662,7 @@ export function trimSegmentByParams(
   seg: Segment2D,
   cutParams: readonly number[],
   clickT: number,
+  removedOnly = false,
 ): Segment2D[] | null {
   const segLen = dist(seg.p1, seg.p2);
   // Scale parametric margin inversely with segment length so 10 km UTM lines keep 1e-5 world-unit precision
@@ -696,6 +697,7 @@ export function trimSegmentByParams(
     y: seg.p1.y + (seg.p2.y - seg.p1.y) * t,
   });
 
+  if (removedOnly) return [{ p1: pAt(stops[removeIdx]), p2: pAt(stops[removeIdx + 1]) }];
   // Merge contiguous kept intervals on left and right of removed interval
   if (removeIdx > 0) {
     remaining.push({ p1: pAt(0), p2: pAt(stops[removeIdx]) });
@@ -757,6 +759,7 @@ export function trimArcByAngles(
   arc: Arc2D,
   cutAngles: readonly number[],
   clickAngle: number,
+  removedOnly = false,
 ): Arc2D[] | null {
   // Normalize to CCW representation
   const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
@@ -791,6 +794,11 @@ export function trimArcByAngles(
     }
   }
 
+  if (removedOnly) return [{
+    center: arc.center, radius: arc.radius, clockwise: false,
+    startAngle: normalizeAngle(start + stops[removeIdx]),
+    endAngle: normalizeAngle(start + stops[removeIdx + 1]),
+  }];
   const out: Arc2D[] = [];
   if (removeIdx > 0) {
     out.push({

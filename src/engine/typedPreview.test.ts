@@ -115,12 +115,16 @@ describe('Typed targets across drawing spaces and editors', () => {
     else throw Error(e.type);
   });
 
-  it('previews the typed OFFSET side once there is a source', () => {
-    const state = handleCommandPoint(command('OFFSET', '5'), line.p1, doc, 0.1).nextState!;
+  it.each([false, true])('previews the typed OFFSET side (preselected: %s)', preselected => {
+    const start = startCommand('OFFSET', doc, new Set(preselected ? [line.id] : [])).nextState!;
+    const afterDistance = handleCommandInput(start, '5', doc, cursor, 0).nextState!;
+    const state = preselected ? afterDistance : handleCommandPoint(afterDistance, line.p1, doc, 0.1).nextState!;
+    expect(state.entityIds).toEqual([line.id]);
     const ghost = preview(state, '100;20');
     expect(ghost.typedPoint).toEqual({ x: 100, y: 20 });
+    expect(ghost.entities).toHaveLength(1);
     const e = ghost.entities[0];
-    expect(e.type).toBe('line');
+    expect(e).toMatchObject({ type: 'line', p1: { x: 14, y: 17 }, p2: { x: 17, y: 21 } });
     if (e.type === 'line') expect(handleCommandInput(state, '100;20', doc, cursor, 0).docPatch!(doc).entities.at(-1))
       .toMatchObject({ p1: e.p1, p2: e.p2 });
   });

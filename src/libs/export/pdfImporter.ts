@@ -24,6 +24,7 @@ import {
   hexToRgb,
   Layer,
   LinetypeName,
+  PAPER_SIZES_MM,
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
 import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
@@ -3755,7 +3756,7 @@ async function readPdfDrawing(
   pdfData: ArrayBuffer | Uint8Array,
   fileName: string,
   options?: PdfImportOptions,
-  onText?: (run: PdfTextRun) => void,
+  scalePages?: Map<number, ScalePage>,
 ): Promise<PdfImportResult> {
   const { file, pages } = await loadPdfForImport(pdfData);
 
@@ -3778,6 +3779,7 @@ async function readPdfDrawing(
     const page = pages[pageIndex];
     interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
+    scalePages?.set(pageIndex, { width, height, runs: [] });
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
     const chunks: string[] = [];
@@ -3794,8 +3796,8 @@ async function readPdfDrawing(
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
-  if (onText) {
-    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) onText(run);
+  if (scalePages) {
+    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) scalePages.get(run.page)!.runs.push(run);
   }
   const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
@@ -3924,7 +3926,28 @@ export interface PdfScaleGuess {
 }
 
 // 1:N, or a fractional inch on paper for one foot on the drawing. Exclude times and chained ratios.
-const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
+const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
+// NFKC maps non-breaking spaces to spaces. Only whole groups of three are thousands.
+function scaleDenominator(value: string): number {
+  return /^\d{1,3}(?:[ .,]\d{3})+$/.test(value) ? Number(value.replace(/[ .,]/g, '')) : Number(value.replace(',', '.'));
+}
+
+type PageSize = PdfImportInspection['pages'][number];
+type ScalePage = PageSize & { runs: PdfTextRun[] };
+const SCALE_PAPERS: Record<string, PageSize> = {
+  A0: PAPER_SIZES_MM.A0, A1: PAPER_SIZES_MM.A1, A2: PAPER_SIZES_MM.A2, A3: PAPER_SIZES_MM.A3, A4: PAPER_SIZES_MM.A4,
+  LETTER: PAPER_SIZES_MM.Letter, LEGAL: { width: 215.9, height: 355.6 }, TABLOID: PAPER_SIZES_MM['ANSI B'],
+  ARCHA: { width: 228.6, height: 304.8 }, ARCHB: { width: 304.8, height: 457.2 }, ARCHC: { width: 457.2, height: 609.6 },
+  ARCHD: PAPER_SIZES_MM.ArchD, ARCHE: { width: 914.4, height: 1219.2 },
+};
+const PAPER_AFTER_RE = /^\s*(?:@\s*)?(?:\(\s*)?(A\d+|Letter|Legal|Tabloid|Arch[\s-]*[A-E])\b(?:\s*\))?/i;
+
+function matchesPaper(page: PageSize, paper: PageSize): boolean {
+  // Allow for rounding to whole PDF points and small differences in plotter presets.
+  return Math.abs(Math.min(page.width, page.height) - paper.width) <= 2 &&
+    Math.abs(Math.max(page.width, page.height) - paper.height) <= 2;
+}
+
 const SCALE_WORD_BEFORE_RE =
   /(?:(?<![\p{L}\d])(?:scale|målestokk?|maalestokk?|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|m)|比例尺?)\s*\.?\s*[:=]?\s*$/iu;
 const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
@@ -3941,10 +3964,13 @@ function scaleGuess(values: Set<number>, labelled: boolean): PdfScaleGuess {
   return { status, suggestion: status === 'found' ? found[0] : 1, found };
 }
 
-/** A named scale wins over other ratios. A bare ratio, even on a line of its own, needs confirmation. */
-export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
+/** A named scale wins over other ratios. A paper-specific list must resolve to one scale on this sheet. */
+export function detectDrawingScale(lines: readonly string[], page?: PageSize): PdfScaleGuess {
   const labelled = new Set<number>();
   const unlabelled = new Set<number>();
+  const matching = new Set<number>();
+  let hasUnqualifiedScale = false;
+  let hasScaleLabel = false;
   const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC').trim());
   for (const [i, line] of text.entries()) {
     let end = 0;
@@ -3953,14 +3979,16 @@ export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
       const before = line.slice(end, m.index);
       end = m.index + m[0].length;
       const after = line.slice(end, end + 96);
-      const n = m[1] ? Number(m[1].replace(',', '.')) : 12 * Number(m[3]) / Number(m[2]);
+      const n = m[1] ? scaleDenominator(m[1]) : 12 * Number(m[3]) / Number(m[2]);
       if (!(n > 0 && n <= 1e6) || CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
 
       const label = before.match(SCALE_WORD_BEFORE_RE);
       const previous = text[i - 1] ?? '';
       const next = text[i + 1] ?? '';
       const splitLabel = !before && previous.match(SCALE_WORD_BEFORE_RE)?.index === 0;
-      const continuation = inScaleList && /^\s*(?:[,;/|&–-]|and|or)\s*$/i.test(before);
+      const suffix = after.match(PAPER_AFTER_RE);
+      if (suffix) end += suffix[0].length; // The suffix belongs to this ratio, not the next list separator.
+      const continuation = inScaleList && /^(?:[,;/|&–-]|and|or)?$/i.test(before.trim());
       inScaleList = false;
       if (label || splitLabel || continuation) {
         const prefix = label ? before.slice(0, label.index) : '';
@@ -3969,18 +3997,32 @@ export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
         if (!prefix && caption && LOCAL_RATIO_RE.test(caption) && !/1\s*:/.test(caption)) continue;
         // A separate caption can belong to the next value instead (SCALE / 1:40 / FALL / 1:50).
         const following = after.trim() || (/1\s*:/.test(next) || /^1\s*:/.test(text[i + 2] ?? '') ? '' : next);
-        if ((splitLabel || continuation) && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
-        labelled.add(n);
-        inScaleList = true;
+        const nextRatio = suffix && /1\s*:/.test(following);
+        if ((splitLabel || continuation) && !nextRatio && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
+        if (label || splitLabel) hasScaleLabel = true;
       } else {
         const left = before || (/1\s*:/.test(previous) ? '' : previous);
         const right = after || (/1\s*:/.test(next) ? '' : next);
         const context = left + ' ' + right;
-        if (!GRADE_RE.test(context) && !LOCAL_RATIO_RE.test(context)) unlabelled.add(n);
+        if (GRADE_RE.test(context) || LOCAL_RATIO_RE.test(context)) continue;
+        if (!suffix || !page) {
+          unlabelled.add(n);
+          continue;
+        }
+      }
+      labelled.add(n);
+      inScaleList = true;
+      if (!suffix) hasUnqualifiedScale = true;
+      else {
+        const paper = SCALE_PAPERS[suffix[1].toUpperCase().replace(/[\s-]/g, '')];
+        if (page && paper && matchesPaper(page, paper)) matching.add(n);
       }
     }
   }
-  return labelled.size ? scaleGuess(labelled, true) : scaleGuess(unlabelled, false);
+  // A single bare ratio still needs confirmation. A list can identify the scale by paper alone.
+  if (matching.size === 1 && !hasUnqualifiedScale && (hasScaleLabel || labelled.size > 1)) return scaleGuess(matching, true);
+  if (!labelled.size) return scaleGuess(unlabelled, false);
+  return scaleGuess(labelled, hasUnqualifiedScale || !page);
 }
 
 /**
@@ -3988,7 +4030,8 @@ export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
  * caption only with a nearby value below or to its right, in the caption's own axes.
  * Limit the search to neighbouring fields even on sheets containing thousands of texts.
  */
-function pageScale(runs: PdfTextRun[]): PdfScaleGuess {
+function pageScale(page: ScalePage): PdfScaleGuess {
+  const { runs } = page;
   const lines = runs.map((r) => r.entity.text.trim());
   for (const [i, label] of runs.entries()) {
     if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
@@ -4028,7 +4071,7 @@ function pageScale(runs: PdfTextRun[]): PdfScaleGuess {
       lines[value] = caption + ' ' + lines[value];
     }
   }
-  return detectDrawingScale(lines);
+  return detectDrawingScale(lines, page);
 }
 
 /** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
@@ -4037,8 +4080,8 @@ export async function detectPdfPageScale(
   pageOrPages: number | number[],
 ): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
   const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
-  const byPage = new Map<number, PdfTextRun[]>(pages.map((page) => [page - 1, []]));
-  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, (run) => byPage.get(run.page)!.push(run));
+  const byPage = new Map<number, ScalePage>();
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, byPage);
   const guesses = [...byPage.values()].map(pageScale);
   const values = new Set(guesses.flatMap((g) => g.found));
   const certain = guesses.every((g) => g.status === 'found');

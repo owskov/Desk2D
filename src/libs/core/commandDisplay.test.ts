@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { suggestGuideCommands } from './aliasOps';
 import { resolveCommandName, resolveGuideCommand, searchCommands } from './commands';
-import { commandHistoryLine, commandPrompt, danishHistoryLine, drawingCounts, overkillScope, overkillSummary } from './commandDisplay';
+import { commandHistoryLine, commandOptionLabel, commandPrompt, danishHistoryLine, drawingCounts, overkillScope, overkillSummary } from './commandDisplay';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
+  it('keeps the projection options consistent with the separate ISOPROJECT and ISOLINK prompts', () => {
+    expect(commandOptionLabel('Iso Top', 'ISOLINK', 'da')).toBe('Iso top');
+    expect(commandOptionLabel('Iso Top', 'ISOPROJECT', 'da')).toBe('Iso ovenfra');
+    expect(commandHistoryLine('ISOPROJECT (1 object): Choose projection (Enter = Iso Top):', 'da'))
+      .toBe('ISOPROJECT (1 objekt): Vælg projektion (Enter = Iso ovenfra):');
+    expect(commandHistoryLine('PURE2D: Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?', 'da'))
+      .toContain('fremtidige DXF/DWG-importer');
+  });
+
   it('localizes a download start without claiming a completed save or changing the file name', () => {
     expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Overførsel startet for “Ark Ø 1.f2d”.');
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');

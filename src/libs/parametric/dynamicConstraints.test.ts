@@ -533,7 +533,7 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     expect(outA.p1.y).toBeCloseTo(outA.p2.y, 4);
   });
 
-  it('prunes orphaned constraints on EXPLODE and JOIN, keeps horizontal pieces after BREAK and captures erasedConstraints on ERASE', () => {
+  it('transfers horizontal rules on EXPLODE, folds coincident endpoints on JOIN, keeps horizontal pieces after BREAK and captures erasedConstraints on ERASE', () => {
     let doc = createBlankDocument();
     const pl: PolylineEntity = {
       ...base,
@@ -545,13 +545,14 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     doc.entities = [pl];
     doc.constraints = [{ id: 'c_h', category: 'geometric', kind: 'horizontal', entityIds: ['pl1'], pointIndices: [0] }];
 
-    // EXPLODE prunes constraint referencing destroyed polyline ID
+    // EXPLODE moves the horizontal rule to the first edge, removing the destroyed polyline ID.
     const expRes = startCommand('EXPLODE', doc, new Set(['pl1']));
     const afterExp = expRes.docPatch!(doc);
-    expect(afterExp.constraints ?? []).toHaveLength(0);
+    expect(afterExp.constraints).toEqual([{ ...doc.constraints[0], entityIds: [afterExp.entities[0].id], pointIndices: [0, 1] }]);
+    expect(afterExp.entities[0]).toMatchObject({ type: 'line', p1: pt(0, 0), p2: pt(100, 0) });
     expect(solveConstraintsSafe(afterExp).rolledBack).toBe(false);
 
-    // JOIN prunes constraints referencing consumed line IDs
+    // The two coincident endpoints now share one vertex.
     const l1 = mkLine('j1', 0, 0, 50, 0);
     const l2 = mkLine('j2', 50, 0, 100, 0);
     const joinDoc = {
@@ -564,6 +565,7 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     const joinRes = startCommand('JOIN', joinDoc, new Set(['j1', 'j2']));
     const afterJoin = joinRes.docPatch!(joinDoc);
     expect(afterJoin.constraints ?? []).toHaveLength(0);
+    expect(afterJoin.entities[0]).toMatchObject({ type: 'polyline', vertices: [pt(0, 0), pt(50, 0), pt(100, 0)] });
 
     // Both pieces still satisfy the horizontal rule. Each must reference its own line.
     const brkDoc = {

@@ -7,6 +7,7 @@ import {
   type ParametricConstraint,
   type UserParameter,
   type WireNet,
+  asPlainIsoCopy,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -14,6 +15,10 @@ import {
   hasOverlappingContainerFillInDocument,
   insertFillInDrawOrder,
   mirrorEntity,
+  getDesignatorPrefix,
+  nextFreeDesignator,
+  isAuxiliaryContact,
+  relayReferences,
   remapWireNetsForCopy,
   rotateEntity,
   scaleEntity,
@@ -350,6 +355,31 @@ function withoutSheetBox<T extends CadEntity>(e: T): T {
   return { ...e, nestCopy: tag };
 }
 
+// Allocate once per prefix per COPY. A contact copied with its coil follows the new coil,
+// even if the contact was selected first. User-defined tags and unrelated blocks stay untouched.
+function numberElectricalCopies(doc: CadDocument, copies: CadEntity[]): void {
+  const next = new Map<string, number>();
+  const paired = new Map<string, string>();
+  const owners = new Set(relayReferences({ entities: copies }).map(tag => tag.toUpperCase()));
+  for (const e of copies) {
+    if (e.type !== 'insert' || !e.blockName.startsWith('ELEC-')) continue;
+    const prefix = getDesignatorPrefix(doc.blocks[e.blockName]);
+    const old = e.attributes?.TAG?.trim().toUpperCase();
+    if (!prefix || !old || !old.startsWith(prefix) || !/^\d+$/.test(old.slice(prefix.length))) continue;
+    if (isAuxiliaryContact(e.blockName) && owners.has(old)) continue;
+    const n = next.get(prefix) ?? Number(nextFreeDesignator(doc, prefix).slice(prefix.length));
+    const TAG = prefix + n;
+    next.set(prefix, n + 1);
+    e.attributes = { ...e.attributes, TAG };
+    if (owners.has(old)) paired.set(old, TAG);
+  }
+  if (paired.size) for (const e of copies) {
+    if (e.type !== 'insert' || !isAuxiliaryContact(e.blockName)) continue;
+    const TAG = paired.get(e.attributes?.TAG?.trim().toUpperCase() ?? '');
+    if (TAG) e.attributes = { ...e.attributes, TAG };
+  }
+}
+
 export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEntity[], op: CopyTransform) {
   const transform =
     op.action === 'move'
@@ -361,6 +391,9 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
           : (e: CadEntity) => withoutSheetBox(mirrorEntity(e, op.p1, op.p2));
   const idMap = new Map<string, string>();
   let copies = cloneEntitySetWithRemap(sources, transform, undefined, idMap);
+  if (op.action === 'move' && copies.some(e => e.type === 'insert' && e.blockName.startsWith('ELEC-'))) {
+    numberElectricalCopies(doc, copies);
+  }
   if (op.action === 'mirror') {
     const arcs = new Set(copies.filter((e) => e.type === 'arc').map((e) => e.id));
     if (arcs.size) copies = copies.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, arcs) : e));
@@ -569,7 +602,7 @@ export function pasteCopiedLinks(
 ): { entities: CadEntity[]; constraints: ParametricConstraint[]; wireNets: WireNet[]; parameters: UserParameter[] } {
   const scaled = unitFactor === 1 ? copiedEntities : copiedEntities.map((e) => scaleEntityForUnits(e, unitFactor));
   const idMap = new Map<string, string>();
-  const entities = cloneEntitySetWithRemap(scaled, (e) => translateEntity(cloneEntity(e, false), dx, dy), undefined, idMap);
+  const entities = cloneEntitySetWithRemap(scaled, (e) => asPlainIsoCopy(translateEntity(cloneEntity(e, false), dx, dy)), undefined, idMap);
   const { constraints, wireNets, addedParameters } = remapClipboardAttachments(
     targetDoc,
     clip,

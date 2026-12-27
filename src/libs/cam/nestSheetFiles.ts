@@ -112,7 +112,7 @@ export function nestExportButtonLabel(scope: NestExportScope, sheetCount: number
   if (sheetCount < 2) return t('Export Sheet DXF', lang);
   const s = normalizeNestExportScope(scope, sheetCount);
   if (typeof s === 'number') return f('Export DXF (sheet {n} of {sheets})', { n: s + 1, sheets: sheetCount }, lang);
-  return f('Export DXF ({sheets} sheets)', { sheets: sheetCount }, lang);
+  return f(s === 'each' ? 'ZIP · all {sheets} sheets' : 'DXF · all {sheets} sheets', { sheets: sheetCount }, lang);
 }
 
 /** Choices of the export scope select (only shown for more than one sheet). */

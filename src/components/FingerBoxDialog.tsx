@@ -1,3 +1,5 @@
+import { PlatePreview } from './PlotPreview';
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 /**
  * FINGERBOX — finger-joint box generator dialog (Output → Box Maker, preview group `laser_box_maker`).
@@ -49,6 +51,7 @@ function writeFixedGrain(on: boolean): void {
 
 export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEntities }) => {
   const { tr, trFmt } = useUiI18n();
+  const studio = useStudioWindow('fingerBox');
   const units = doc.settings.units;
   const draft = useDialogDraft<{ params: FingerBoxParams }>(FINGER_BOX_DRAFT_KEY);
   const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? { ...defaultFingerBoxParams(units), fixedGrain: readFixedGrain() });
@@ -170,9 +173,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
   const preview = useMemo(() => {
     if (!result.ok) return null;
     const W = result.layout.width, H = result.layout.height;
-    const pad = Math.max(W, H) * 0.04;
     return {
-      viewBox: `${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`,
+      width: W, height: H,
       paths: result.plates.map((p) => {
         const pts = plateCutPathAt(p);
         const d = pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(3)} ${(H - q.y).toFixed(3)}`).join(' ') + ' Z';
@@ -183,8 +185,9 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
 
   const fingers = result.fingers;
   return <>
-    <div className="modal-header">
+    <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
       <h3>{tr('Finger-Joint Box (Laser / CNC)')}</h3>
+      {studio.button}
       <button type="button" onClick={onClose} aria-label={tr('Close dialog')}>✕</button>
     </div>
     <div className="modal-body fbox-body">
@@ -209,20 +212,15 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
         <p className="prop-hint">{tr('Kerf is the width the beam or bit removes. The outlines already include it — set the kerf offset in your laser software to 0. Make a test cut to measure it.')}</p>
       </div>
       <div className="fbox-preview-col">
-        <div className="fbox-preview" role="img" aria-label={result.ok ? trFmt('Preview: {count} plates laid out for cutting', { count: result.plates.length }) : tr('Preview not available — fix the values')}>
-          {preview ? (
-            <svg viewBox={preview.viewBox} preserveAspectRatio="xMidYMid meet">
-              {preview.paths.map((p) => (
-                <g key={p.id}>
-                  <path d={p.d} className="fbox-plate" vectorEffect="non-scaling-stroke" />
-                  <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={plateLabelSize(p.w, p.h, plateName(p.id))} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
-                </g>
-              ))}
-            </svg>
-          ) : (
-            <p className="fbox-preview-empty">{tr('Fix the highlighted value to see the box.')}</p>
-          )}
-        </div>
+        <PlatePreview width={preview?.width ?? 0} height={preview?.height ?? 0}
+          label={result.ok ? trFmt('Preview: {count} plates laid out for cutting', { count: result.plates.length }) : tr('Preview not available — fix the values')}>
+          {preview ? preview.paths.map((p) => (
+            <g key={p.id}>
+              <path d={p.d} className="fbox-plate" vectorEffect="non-scaling-stroke" />
+              <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={plateLabelSize(p.w, p.h, plateName(p.id))} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
+            </g>
+          )) : <p className="fbox-preview-empty">{tr('Fix the highlighted value to see the box.')}</p>}
+        </PlatePreview>
         {result.ok && fingers && (
           <dl className="fbox-summary">
             <dt>{tr('Outside')}</dt><dd>{fmt(result.outer.width)} × {fmt(result.outer.depth)} × {fmt(result.outer.height)} {units}</dd>

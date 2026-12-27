@@ -324,7 +324,7 @@ function isDirectNumericStep(state: ActiveCommandState): boolean {
   return (state.name === 'CIRCLE' && state.step === 1 && (!state.mode || state.mode === 'CR' || state.mode === 'CD')) ||
     (state.name === 'SCALE' && state.step === 1 && (state.mode === 'REF_BASE' || state.mode === 'REF_NEW')) ||
     (state.name === 'POLYGON' && state.step === 1 && (state.mode === 'CENTER' || state.mode === 'I' || state.mode === 'C')) ||
-    (state.name === 'ELLIPSE' && state.step === 2) ||
+    (state.name === 'ELLIPSE' && (state.step === 2 || (state.step === 1 && state.mode?.startsWith('ISO') === true))) ||
     (state.name === 'RECTANG' && (state.mode === 'DIM_W' || state.mode === 'DIM_H' || state.mode === 'WAIT_R')) ||
     (state.name === 'ARC' && state.step === 2 &&
       (state.mode === 'SER' || state.mode === 'SEA' || state.mode === 'SCA' || state.mode === 'CSA' || state.mode === 'SCL' || state.mode === 'CSL'));

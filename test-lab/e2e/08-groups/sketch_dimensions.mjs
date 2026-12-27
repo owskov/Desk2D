@@ -452,7 +452,7 @@ export default {
 
         await startTool();
         await expectStep('PICK', 'Start');
-        await click(152, 100);
+        await click(140, 100); // Circle centre
         const placing = await expectStep('PLACE', 'Pick the circle');
         assert(/diameter dimension/i.test(placing.activeCommand.prompt), 'A circle must start as a diameter: ' + placing.activeCommand.prompt);
         assert(await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).isVisible() &&
@@ -620,7 +620,7 @@ export default {
 
       let lineA;
       let lineB;
-      await recordStep('Sketch Dim', 'Angle between two lines', 'Two clicks, the mouse picks the quadrant, type the angle', async () => {
+      await recordStep('Sketch Dim', 'Angle between two lines', 'Choose Angle, the mouse picks the quadrant, type the angle', async () => {
         await key('Escape');
         for (const input of ['LINE', '0,-90', '50,-90']) await submitCli(page, input);
         await key('Escape');
@@ -633,6 +633,8 @@ export default {
         await startTool();
         await click(25, -90);
         await expectStep('PLACE', 'Pick the first line');
+        await page.locator('.cli-opt-chip', { hasText: /^Angle$/ }).click();
+        await expectStep('PICK_ANGLE', 'Choose Angle');
         await click(75, -80);
         const anglePlace = await expectStep('PLACE', 'Pick the second line');
         assert(/into the angle/i.test(anglePlace.activeCommand.prompt), 'The second line must start an angle: ' + anglePlace.activeCommand.prompt);
@@ -717,6 +719,15 @@ export default {
         await startTool();
         await click(25, -200);
         await expectStep('PLACE', 'Pick the first corner line');
+        await click(50, -180);
+        await expectStep('VALUE', 'Place length on the adjacent edge');
+        assert(/^Length$/i.test((await boxLabel(placeBox)).trim()), 'The adjacent edge must not change a length into an angle');
+        await key('Escape');
+        await expectStep('PICK', 'Leave the length uncommitted');
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line again');
+        await page.locator('.cli-opt-chip', { hasText: /^Angle$/ }).click();
+        await expectStep('PICK_ANGLE', 'Choose Angle');
         await click(50, -180);
         await expectStep('PLACE', 'Pick the second corner line');
         await moveTo(45, -195);
@@ -853,6 +864,8 @@ export default {
             await p.keyboard.press('Escape');
             await waitRaf(p);
             await at(25, 0);
+            await p.locator('.cli-opt-chip').nth(3).click();
+            await check('second edge');
             await at(75, 10);
             await check('angle placement');
             await at(55, 8);

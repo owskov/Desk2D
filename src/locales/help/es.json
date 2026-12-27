@@ -239,7 +239,8 @@
         "Pulsa F8 para ORTHO (bloquea el movimiento a 0°/90°/180°/270°) o F10 para rastreo POLAR en incrementos configurables (15°, 30°, 45°, 90°).",
         "Pulsa F11 para OTRACK, pasa el cursor sobre puntos de referencia existentes y obtén líneas temporales de proyección y alineación.",
         "Pulsa F7 para mostrar u ocultar la rejilla visual y F9 para el forzado a rejilla.",
-        "Pulsa F5 (o Ctrl+E / ISOPLANE) para activar el forzado isométrico y alternar entre los isoplanos Superior, Derecho e Izquierdo."
+        "Pulsa F5 (o Ctrl+E / ISOPLANE) para activar el forzado isométrico y alternar entre los isoplanos Superior, Derecho e Izquierdo.",
+        "Activa ISODRAFT y elige Isocírculo (I) en ELLIPSE. Elige el centro e indica el radio o selecciona diámetro (D). F5 cambia el plano mientras dibujas."
       ],
       "tips": [
         "Puedes alternar las ayudas de dibujo de forma transparente en medio de un comando pulsando F3/F7/F8/F9/F10/F11/F12 o escribiendo 'ORTHO / 'OSNAP."
@@ -513,6 +514,7 @@
       "steps": [
         "Busque calefacción o soldadura. Antes de colocar la soldadura, indique a (ángulo) o s y la longitud. Puede elegir ambos lados o todo el contorno.",
         "Pestaña Insertar -> Biblioteca de símbolos (TOOLPALETTES) abre una paleta acoplada que permanece abierta: elige una categoría o busca, y haz clic en un símbolo. Seguirá al cursor con vista previa en vivo y OSNAP; haz clic para estampar y sigue haciendo clic para colocar más. Inicio -> Planta -> Puerta / ventana la abre directamente en Puertas y ventanas; Muro (MLINE) en el mismo grupo dibuja muros como línea doble (escribe W para el grosor).",
+        "Plano de situación (SCALEBAR, NORTHARROW) — Elija la escala de impresión en el modelo. En la hoja, seleccione una ventana con escala fija. La escala gráfica se ajusta a ella. Indique el norte con dos clics o introduzca un ángulo. Elija el número de plazas antes de colocar la fila.",
         "Durante la colocación, pulsa R para girar 90° (Shift+R en sentido contrario) y F para voltear. Haz clic en otro símbolo de la paleta para cambiar sin detenerte. Enter o Esc finaliza; un segundo Esc cierra la paleta.",
         "Los símbolos están dibujados a tamaño real y se convierten automáticamente a las unidades de tu dibujo (una puerta de 90 cm pasa a 900 en un dibujo en mm). Cada ficha muestra el tamaño; usa Tamaño % para otros tamaños. Recientes y ★ Favoritos mantienen tus símbolos habituales a un clic. Cambie el grosor con Ancho (W). Inicie o termine un tabique en un muro para unirlos. Haga clic en el muro para centrar la puerta o ventana y abrir el hueco. Ctrl+Z deshace ambas acciones. Edite uno de los anchos en la paleta. Una puerta de 900 mm necesita un hueco de 980 mm con el marco. F invierte el símbolo sin desplazarlo. Cada nuevo símbolo usa su propia escala y ángulo.",
         "Inicio -> Planta -> Hueco en muro (WALLOPENING): haz clic en una puerta o ventana situada sobre un muro; el muro se detecta automáticamente, la puerta se centra en él y se recorta un hueco recto. En muros MLINE el hueco sigue a la puerta al usar MOVE y se cierra al borrarla. Los muros dibujados con LINE/PLINE reciben un corte único en ambas caras; cuando hay varias líneas paralelas junto a la puerta, haz clic en una cara del muro y luego en la opuesta (las líneas paralelas o cámaras intermedias también se recortan). Etiqueta de estancia mide hasta las caras del muro: cualquier línea de muro a muro (un tabique o una encimera) divide la estancia.",
@@ -569,6 +571,7 @@
         "Plantilla de empresa y referencias controla el marco, el idioma de la hoja, las notas y el estilo de cota. Un origen XY elegido fuerza una tabla con desfases con signo a lo largo de los ejes del dibujo. Las filas P siguen los vértices del contorno en orden. Un par de filas B indica los extremos de una línea en una capa de plegado; verifica la información de plegado aparte. Las sugerencias de detalle usan coordenadas de Espacio modelo.",
         "Anotar → Agujeros (BOLTHOLES) añade marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso. En un patrón de pernos, Ambos dibuja el círculo de taladros por los centros de los agujeros, una línea de centro radial por cada agujero y una línea de centro principal horizontal y otra vertical por el centro, como en un plano técnico. Marcas de centro pone una cruz sencilla en cada agujero. Si la selección tiene varios patrones, por ejemplo dos bridas, cada uno recibe su propio círculo de taladros y sus líneas de centro. Seleccione primero los agujeros, o inicie la herramienta y haga clic en los agujeros o arrastre un rectángulo, y pulse Intro. La vista previa muestra el resultado: elija Ambos, Marcas de centro o Círculo de taladros, haga clic en un agujero para añadirlo o quitarlo y pulse Intro para aplicar. Un taladro central en el medio queda fuera del círculo de taladros. Si los agujeros no están en un mismo círculo, la herramienta indica qué agujero se desvía y no añade el círculo. Todo va a la capa CENTER y Ctrl+Z lo deshace en un solo paso.",
         "Cree cotas asociativas con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) y DIMORDINATE (DOR). Con DIMANGULAR, haga clic en dos líneas (incluidos segmentos de polilínea, líneas en bloques o líneas que no se tocan) y mueva el cursor a la zona que desee para obtener un ángulo menor de 180°, haga clic en un arco para medir el ángulo del arco, o haga clic en una esquina con referencia a objetos (o pulse Intro) para usar tres puntos, incluidos ángulos mayores de 180°, con una vista previa clara del valor.",
+        "Selecciona las cotas antes o después de DIMEDIT → O. Indica una dirección, dos puntos o un eje (30°, 90°, 150°). P restablece las líneas perpendiculares.",
         "Configura estilos de texto, altura de texto de cota, estilo de flecha o trazo, tolerancias y precisión en directo desde el panel lateral con STYLE y DIMSTYLE (también accesible desde Ajustes → Editar estilos de cota). Separador decimal escribe el texto de cota como 12.5 o 12,5; solo cambia la forma de escribir el número, no su valor. Un dibujo DXF o DWG que abra conserva su propia elección, también al guardarlo de nuevo. El texto de cota escrito a mano queda tal como se escribió.",
         "Revise las notas en inglés del dibujo con el panel SPELL en vivo — el diccionario inglés solo se carga al abrir SPELL (y funciona sin conexión en la aplicación instalada). Los comandos CAD, materiales, medidas, números de pieza, abreviaturas, tablas y campos generados se omiten, y los textos en otros idiomas se indican en lugar de marcarse como errores. Haga clic en cualquier palabra marcada para hacer zoom sobre ella, elija una sugerencia, escriba su propia corrección, ignórela o añádala a su diccionario personalizado; los objetos en capas bloqueadas son de solo lectura y Ctrl+Z deshace cualquier corrección.",
         "Coloca texto de una línea con TEXT (DT), texto multilínea ajustado con MTEXT (MT) o llamadas con directriz mediante LEADER / MLEADER. TEXT pide el punto inicial, la altura y la rotación: Enter mantiene cada propuesta, y las palabras que escriba de inmediato se convierten en el texto. Las nuevas directrices usan el estilo de texto activo (STYLE) y pueden cambiarse en Propiedades o desde STYLE.",
@@ -925,8 +928,8 @@
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
         "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
         "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
-        "Radio o diámetro: haz clic en una circunferencia, un arco o un tramo curvo de polilínea. Haz clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
-        "Ángulo: haz clic en una línea y después en una segunda línea o lado recto que no sea paralelo. Mueve el ratón hacia el ángulo que quieras (la cota muestra cuál) y haz clic para colocarla.",
+        "Radio o diámetro: Haga clic en el centro o el borde de un círculo, en un arco o en un segmento curvo de polilínea. Haga clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
+        "Haga clic en una línea, elija Ángulo y haga clic en otra arista recta que no sea paralela. Haga clic dentro del ángulo deseado para colocar la cota.",
         "Escribe el valor en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Tanto 12,5 como 12.5 funcionan. Intro sin un valor nuevo mantiene el valor actual. Esc en el cuadro vuelve atrás para que puedas hacer clic en otro objeto; un segundo Esc termina la herramienta.",
         "Si otras cotas o reglas lo impiden, el cuadro las nombra con palabras sencillas y las marca en rojo en el dibujo. Cambia o elimina primero esa, o haz clic en Añadir como conducida para mantener la nueva cota entre paréntesis.",
         "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
@@ -1024,6 +1027,8 @@
       ],
       "steps": [
         "Abre Salida -> Grabar nombre (o escribe ENGRAVETEXT / ENGRAVE). Selecciona primero una pieza para limitar el texto a esa pieza; de lo contrario se usa el contorno cerrado más grande del dibujo abierto.",
+        "Un texto por pieza — Escriba un nombre por fila o pegue una columna. Pulse una pieza en la vista previa para editar su nombre. Las flechas cambian el orden.",
+        "El orden va de izquierda a derecha y de arriba abajo. Elija la altura máxima o escriba una común. Deshacer quita todos los nombres en un paso. El dibujo recuerda la altura, la posición, la fuente y el tipo de salida.",
         "En Reglas y salida elige la capa de grabado, número de plumilla (color), fuente de trazo único, regla de colocación (Auto o cualquier esquina/borde como Inferior-Izquierda), altura de texto, altura mínima, % de sublínea, margen y giro. Guárdalo como ajuste preestablecido para la próxima vez.",
         "Usa las reglas de nombre de archivo (+ Recortar izquierda, + Recortar derecha, + Reemplazar) para extraer parte de cada nombre — p. ej. 1_1234-rev3_dex2.dxf → 1234-rev3 recortando a la izquierda en el 1.º «_» desde la izquierda y a la derecha en el 1.º «_» desde la derecha. Usa «Añadir a todos los archivos» para anteponer, añadir detrás o apilar texto común del lote (p. ej. «lote 41235»), o personaliza la plantilla con tokens como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Haz clic en + Añadir archivos o + Añadir carpeta (o suelta archivos) para cargar un lote. Cada fila muestra el nombre de archivo, el texto que se grabará (editable en el sitio), la sublínea, la altura, el encaje y advertencias.",
@@ -1034,7 +1039,7 @@
         "El texto que no cabe a la altura mínima o no tiene contorno cerrado se marca como «Por revisar» y no se guarda hasta que usted lo mueva o cambie los ajustes. Las filas marcadas que no se pueden guardar se muestran con su motivo tanto antes de Guardar (con el botón Mostrar primero) como después de Guardar.",
         "Elige «Líneas descompuestas» cuando el software láser/CAM no lea entidades TEXT. TEXT utiliza la fuente SHX de trazo único correspondiente (simplex.shx, romans.shx …).",
         "Reemplazar grabado anterior elimina texto y trazos de grabado identificados de Desk2D dentro de la pieza. Las líneas y polilíneas sin etiquetar se conservan, incluidos los trazos de exportaciones antiguas.",
-        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa.",
+        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa. Un marco en una capa cuyo nombre indica grabado (ENGRAVE, GRABADO …) es una marca, no un corte, y no bloquea la fila. El grabado toma el color de una capa existente, salvo que usted escriba un número de plumilla. El campo H muestra la altura que el texto tiene realmente, y la fila indica si Guardar escribe texto o líneas.",
         "Las fuentes integradas de trazo único solo tienen mayúsculas, por lo que el texto se muestra y escribe en mayúsculas. Los caracteres que la fuente no puede trazar bloquean la fila hasta editar el texto."
       ]
     },
@@ -1329,9 +1334,39 @@
         "PLOTSTYLE importa y exporta archivos estándar .ctb y con nombre .stb.",
         "SHEETSET combina varios archivos .f2d/.dxf en un paquete numerado automáticamente con tabla índice y exportación a PDF combinado.",
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
-        "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes.",
+        "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Elija un perfil de acero y su tamaño en STDPART. En los tubos, la última cifra indica el espesor de pared. EN 10210 y EN 10219 usan radios de esquina distintos. Sitúe el centro en el dibujo, gire con R y vuelva a hacer clic para colocar otra copia. Termine con Esc o Enter.",
         "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD.",
         "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Vistas iso vinculadas (ISOLINK, funciones preliminares)",
+      "summary": "Crea una vista iso que sigue vinculada a sus originales 2D: mueve, estira, escala, empalma, recorta o borra los originales, o añade un agujero, y la vista se actualiza en el mismo paso de Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso vinculada",
+        "asociativa",
+        "vínculo en vivo",
+        "vista iso",
+        "isométrica",
+        "isoproject",
+        "proyección",
+        "romper vínculo"
+      ],
+      "steps": [
+        "Activa Ajustes -> Mostrar funciones de vista previa / experimentales, abre la pestaña Edición Pro y haz clic en Vista iso vinculada en el grupo Dibujo avanzado, bajo Proyección iso (o escribe ISOLINK).",
+        "Selecciona primero los originales, o haz clic primero en el botón, haz clic en los originales en el lienzo y pulsa Intro.",
+        "Elige una proyección (Iso superior, Iso izquierda, Iso derecha, Dimétrica, Gabinete, Caballera o Cilindro). La vista sigue al ratón: haz clic para colocarla, o pulsa Intro para ponerla junto a los originales.",
+        "Edita los originales como siempre: la vista se actualiza en el mismo paso de deshacer. Las piezas creadas con Recortar, Partir o Empalme pasan a ser originales automáticamente. Para mover toda la vista, haz clic en cualquiera de sus líneas (eso selecciona toda la vista) y usa Mover; sigue vinculada.",
+        "Haz clic en cualquier línea de la vista y luego en Vista iso vinculada (o inicia Vista iso vinculada y haz clic en la vista) para Cambiar proyección, Añadir originales (por ejemplo un agujero nuevo), Quitar originales, Seleccionar originales, Seleccionar vista o Romper vínculo.",
+        "Si editas solo una parte de una vista vinculada, el cambio se deshace con un mensaje y aparecen las mismas opciones. Romper vínculo convierte la vista en geometría normal."
+      ],
+      "tips": [
+        "El origen de la proyección es fijo, así que un agujero nuevo o movido nunca hace saltar el resto de la vista. Si mueves todos los originales juntos, la vista se queda donde está.",
+        "Los bloques pueden ser originales: guardar un cambio en el Editor de bloques actualiza las vistas vinculadas.",
+        "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d.",
+        "Las vistas iso vinculadas son ilustraciones y se omiten en el corte. Para usar una como geometría, selecciónela y rompa el vínculo. Rompa el vínculo antes de incluir una vista iso en un bloque. Sus líneas podrán cortarse.",
+        "Una cota en la vista mide la longitud dibujada (proyectada), no la longitud real del original. Sigue a la vista cuando cambian los originales."
       ]
     },
     "split-parts-to-files": {
@@ -1364,6 +1399,7 @@
         "Personaliza la plantilla de nombre de archivo (p. ej., {part}_{material}_{thickness}_{qty}x), la alineación al origen (0,0), y exporta como archivo ZIP con BOM CSV para Excel, guarda directamente en una carpeta local o abre las piezas divididas como pestañas de Desk2D."
       ],
       "tips": [
+        "Selecciona piezas completas con sus orificios antes de separarlas. Solo aparecen sus textos. Cada pestaña lleva el nombre del archivo exportado. En una selección parcial, al confirmar se quitan las piezas marcadas y sus textos del original. Guarda copias primero. Ctrl+Z lo restaura todo en un paso.",
         "Cuando vuelves a abrir en Desk2D un DXF o F2D dividido sin nada seleccionado, sus campos libres de propiedades personalizadas aparecen en el Inspector de propiedades bajo Propiedades personalizadas.",
         "Usa Guardar como perfil de cliente y Exportar/Importar JSON para estandarizar reglas de división entre distintos clientes.",
         "Arrastra el divisor entre el mapa y la lista de piezas (o enfócalo y usa ←/→) para dar más espacio al mapa; haz doble clic para restablecerlo. Desmarca Vista de detalle para ocultar ese panel.",

@@ -3,7 +3,8 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { NumberInput } from './NumberInput';
 import { PdfExportButton } from './PdfExportButton';
 import { notePdfExportOutcome } from '@core/resultFeedback';
-import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
+import { arcEndpoints, arcSweepCCW, bulgeToArc, dist, pt, type Point2D } from '@geom/index';
+import { isSteelFamily, steelFamilies, steelSizes, type HollowStandard } from '@niche/steelSections';
 import {
   AppLanguage,
   BlockDefinition,
@@ -15,6 +16,7 @@ import {
   tUi,
 } from '@core/index';
 import {
+  calibrateEntitiesBy2Points,
   addDocumentToSheetSet,
   AsciiPointFormat,
   AsciiPointImportMode,
@@ -40,7 +42,7 @@ import {
 import { parseDxfWithStats } from '@dxf/index';
 import { openReplacementsLine } from '@core/openReplacements';
 import { commandHistoryLine } from '@core/commandDisplay';
-import { drawingBaseName } from '@core/paperSheet';
+import { docUnitToMm, drawingBaseName } from '@core/paperSheet';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 
 // IMPORTPOINTS: how the points were imported, as the history line says it.
@@ -74,6 +76,7 @@ interface V5StudioDialogProps {
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
     nextSelection?: Set<string>,
+    revealTrace?: boolean,
   ) => boolean;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
   onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
@@ -83,7 +86,20 @@ interface V5StudioDialogProps {
   onClose: () => void;
 }
 
-const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
+const PartSvgPreview: React.FC<{
+  block: BlockDefinition;
+  trace?: boolean;
+  reference?: Point2D[];
+  pick?: (p: Point2D) => void;
+}> = ({ block, trace, reference, pick }) => {
+  const { tr } = useUiI18n();
+  const anchors = useMemo(() => pick ? block.entities.flatMap((e): Point2D[] => {
+    if (e.type === 'line') return [e.p1, e.p2];
+    if (e.type === 'polyline') return e.vertices;
+    if (e.type === 'circle') return [e.center];
+    if (e.type === 'arc') return [e.center, arcEndpoints(e).start, arcEndpoints(e).end];
+    return [];
+  }) : [], [block, !!pick]);
   const { viewBox, elements, strokeW } = useMemo(() => {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const expand = (x: number, y: number) => {
@@ -113,16 +129,30 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
     return {
       viewBox: `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(sx + pad * 2).toFixed(2)} ${(sy + pad * 2).toFixed(2)}`,
       elements: block.entities,
-      strokeW: Math.max(sx, sy) * 0.014,
+      strokeW: Math.max(sx, sy) * (trace ? 0.005 : 0.014),
     };
-  }, [block]);
+  }, [block, trace]);
 
   return (
     <svg
       viewBox={viewBox}
+      aria-label={trace ? tr('Preview') : undefined}
+      onClick={pick ? (event) => {
+        const ctm = event.currentTarget.getScreenCTM();
+        if (!ctm) return;
+        const cursor = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
+        const p = pt(cursor.x, -cursor.y);
+        let closest = p, tolerance = 12 / Math.abs(ctm.a);
+        for (const a of anchors) {
+          const d = dist(p, a);
+          if (d < tolerance) { closest = a; tolerance = d; }
+        }
+        pick(closest);
+      } : undefined}
       style={{
         width: '100%',
-        height: 150,
+        height: trace ? 'clamp(170px, 30vh, 360px)' : 150,
+        cursor: pick ? 'crosshair' : undefined,
         background: 'var(--bg-canvas)',
         borderRadius: 6,
         border: '1px solid var(--border-bright)',
@@ -152,6 +182,17 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
           return <path key={i} d={d} fill="none" stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />;
         }
         if (e.type === 'polyline' && e.vertices.length >= 2) {
+          if (e.vertices.some(v => v.bulge)) {
+            const vs = e.vertices;
+            let d = `M ${vs[0].x} ${-vs[0].y}`;
+            for (let j = 0; j < vs.length - (e.closed ? 0 : 1); j++) {
+              const v = vs[j], end = vs[(j + 1) % vs.length];
+              const arc = v.bulge && bulgeToArc(v, end, v.bulge);
+              d += arc ? ` A ${arc.radius} ${arc.radius} 0 ${Math.abs(v.bulge!) > 1 ? 1 : 0} ${arc.clockwise ? 1 : 0}` : ' L';
+              d += ` ${end.x} ${-end.y}`;
+            }
+            return <path key={i} d={d + (e.closed ? ' Z' : '')} fill="none" stroke={stroke} strokeWidth={strokeW} />;
+          }
           const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
           return e.closed
             ? <polygon key={i} points={pts} fill="none" stroke={stroke} strokeWidth={strokeW} />
@@ -159,6 +200,10 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
         }
         return null;
       })}
+      {anchors.map((p, i) => <circle key={'snap' + i} cx={p.x} cy={-p.y} r={strokeW * 2.4} fill="#fbbf24" />)}
+      {reference?.length === 2 && <line x1={reference[0].x} y1={-reference[0].y} x2={reference[1].x} y2={-reference[1].y}
+        stroke="#f97316" strokeWidth={strokeW * 1.5} />}
+      {reference?.map((p, i) => <circle key={'ref' + i} cx={p.x} cy={-p.y} r={strokeW * 4} fill="#f97316" />)}
     </svg>
   );
 };
@@ -262,7 +307,13 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [traceEps, setTraceEps] = usePanelState(1.0);
   const [traceFitArcs, setTraceFitArcs] = usePanelState(false);
   const [traceLayer, setTraceLayer] = useState('TRACED_VECTORS');
-  const [tracePixels, setTracePixels] = useState<{ width: number; height: number; rgba: Uint8ClampedArray } | null>(null);
+  const [sketch, setSketch] = useState(false);
+  const [filterText, setFilterText] = useState(true);
+  const [calibrate, setCalibrate] = useState(false);
+  const [reference, setReference] = useState<Point2D[]>([]);
+  const [target, setTarget] = useState('');
+  const [unit, setUnit] = useState<'mm' | 'in'>('mm');
+  const [tracePixels, setTracePixels] = useState<{ key: string; sketch: boolean; reduced: boolean; width: number; height: number; rgba: Uint8ClampedArray } | null>(null);
 
   const deferredThresh = useDeferredValue(traceThresh);
   const deferredEps = useDeferredValue(traceEps);
@@ -270,15 +321,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const activeTraceImage = imageEntities.find((e) => e.id === traceImgId) ?? imageEntities[0];
 
   useEffect(() => {
+    setReference([]);
+    setTracePixels(null);
     if (tab !== 'trace' || !activeTraceImage?.dataUrl) {
-      setTracePixels(null);
       return;
     }
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
       if (cancelled) return;
-      const maxDim = 512;
+      const maxDim = sketch ? 2048 : 512;
       const ratio = Math.min(1, maxDim / Math.max(1, img.naturalWidth, img.naturalHeight));
       const w = Math.max(2, Math.round(img.naturalWidth * ratio));
       const h = Math.max(2, Math.round(img.naturalHeight * ratio));
@@ -289,7 +341,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       if (!ctx) return;
       ctx.drawImage(img, 0, 0, w, h);
       const data = ctx.getImageData(0, 0, w, h);
-      setTracePixels({ width: w, height: h, rgba: data.data });
+      setTracePixels({ key: activeTraceImage.id, sketch, reduced: ratio < 1, width: w, height: h, rgba: data.data });
     };
     img.onerror = () => {
       if (!cancelled) {
@@ -301,11 +353,12 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [tab, activeTraceImage?.id, activeTraceImage?.dataUrl]);
+  }, [tab, activeTraceImage?.id, activeTraceImage?.dataUrl, sketch]);
 
   const tracePreview = useMemo(() => {
-    if (!activeTraceImage || !tracePixels) return null;
+    if (!activeTraceImage || !tracePixels || tracePixels.key !== activeTraceImage.id || tracePixels.sketch !== sketch) return null;
     return traceImageUnderlayEntity(doc, activeTraceImage, tracePixels, {
+      mode: sketch ? 'sketch' : 'contour', filterText,
       threshold: deferredThresh,
       invert: traceInvert,
       despeckle: traceDespeckle,
@@ -313,7 +366,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       fitArcs: traceFitArcs,
       layer: traceLayer,
     });
-  }, [doc, activeTraceImage, tracePixels, deferredThresh, traceInvert, traceDespeckle, deferredEps, traceFitArcs, traceLayer]);
+  }, [doc, activeTraceImage, tracePixels, deferredThresh, traceInvert, traceDespeckle, deferredEps, traceFitArcs, traceLayer, sketch, filterText]);
+
+  useEffect(() => { setReference([]); }, [traceInvert, deferredThresh, deferredEps, filterText, traceFitArcs, traceDespeckle]);
 
   const tracePreviewBlock = useMemo<BlockDefinition | null>(() => {
     if (!tracePreview || tracePreview.createdEntities.length === 0) return null;
@@ -322,6 +377,18 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       basePoint: pt(0, 0),
       entities: tracePreview.createdEntities,
     };
+  }, [tracePreview]);
+
+  const length = reference.length === 2 ? dist(reference[0], reference[1]) : 0;
+  const inputLength = target.trim().replace(',', '.');
+  const targetLength = (/^(?:\d+\.?\d*|\.\d+)$/.test(inputLength) ? Number(inputLength) : 0) * (unit === 'in' ? 25.4 : 1) / docUnitToMm(doc.settings.units);
+  const factor = calibrate ? targetLength / length : 1;
+  const validScale = !calibrate || (length > 1e-9 && targetLength > 1e-9 && factor >= 1e-6 && factor <= 1e6);
+  const traceStats = useMemo(() => {
+    if (!tracePreview) return '';
+    const counts = new Map<string, number>();
+    for (const e of tracePreview.createdEntities) counts.set(e.type, (counts.get(e.type) || 0) + 1);
+    return Array.from(counts, ([type, n]) => n + ' × ' + type.toUpperCase()).join(' · ');
   }, [tracePreview]);
 
   // --- GAP-04: ASCII / CSV Points state ---
@@ -432,6 +499,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
+  const [steelChoice, setSteelChoice] = useState('');
+  const [hollowStandard, setHollowStandard] = useState<HollowStandard>('EN 10210');
+  const sizes = useMemo(() => isSteelFamily(partKind) ? steelSizes(partKind) : [], [partKind]);
+  const steelSize = sizes.includes(steelChoice) ? steelChoice : sizes[0];
+  const hollow = partKind === 'SHS' || partKind === 'RHS' || partKind === 'CHS';
   const [partSize, setPartSize] = useState<MetricSize>('M8');
   const [partView, setPartView] = useState<'top' | 'side'>('top');
   const [partLen, setPartLen] = useState(30);
@@ -450,6 +522,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     () =>
       buildStandardPartBlock({
         kind: partKind,
+        steelSize,
+        hollowStandard,
         size: partSize,
         view: partView,
         lengthMm: partLen,
@@ -458,7 +532,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         boreDiameter: gearBore,
         includeKeyway: gearKeyway,
       }),
-    [partKind, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
+    [partKind, steelSize, hollowStandard, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
   );
 
   const handleUploadPointsFile = (file: File) => {
@@ -519,7 +593,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     { id: 'trace', label: tr("Image Tracer") },
     { id: 'points', label: tr("ASCII Points") },
     { id: 'sheetset', label: tr("Sheet Set") },
-    { id: 'stdpart', label: tr("ISO/DIN Parts & Gears") },
+    { id: 'stdpart', label: tr("Parts & Steel") },
   ];
 
   return (
@@ -533,7 +607,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         aria-describedby={tab === 'sheetset' ? 'sheet-set-owner' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
-        style={{ maxWidth: 820, width: '94vw' }}
+        style={{ maxWidth: tab === 'trace' ? 940 : 820, width: '94vw' }}
       >
         <div className="modal-header">
           <h3 id="v5-dialog-title">
@@ -581,45 +655,83 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 </div>
               ) : (
                 <>
-                  {tracePreviewBlock && (
-                    <div style={{ gridColumn: '1 / -1' }}>
-                      <PartSvgPreview block={tracePreviewBlock} />
+                  <div style={{ display: 'grid', alignContent: 'start', gap: 9, minWidth: 0 }}>
+                    <label>
+                      {tr("Tracing mode")}
+                      <select value={sketch ? 'sketch' : 'contour'} onChange={e => setSketch(e.target.value === 'sketch')}>
+                        <option value="contour">{tr("Outline – logo or silhouette")}</option>
+                        <option value="sketch">{tr("Line drawing – centerlines")}</option>
+                      </select>
+                    </label>
+                    <label>
+                      {tr("Attached Image")}
+                      <select value={activeTraceImage?.id ?? ''} onChange={(e) => setTraceImgId(e.target.value)}>
+                        {imageEntities.map((im) => (
+                          <option key={im.id} value={im.id}>{im.name} ({im.width.toFixed(0)} × {im.height.toFixed(0)})</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {tr("Target Layer")}
+                      <input type="text" value={traceLayer} onChange={(e) => setTraceLayer(e.target.value)} />
+                    </label>
+                    <label>
+                      {tr("Threshold (")}{traceThresh})
+                      <input type="range" min={10} max={245} value={traceThresh} onChange={(e) => setTraceThresh(Number(e.target.value))} />
+                    </label>
+                    <label>
+                      {tr("Simplify Tolerance (")}{traceEps.toFixed(1)} {tr("px)")}
+                      <input type="range" min={0.2} max={4} step={0.1} value={traceEps} onChange={(e) => setTraceEps(Number(e.target.value))} />
+                    </label>
+                    <label className="check-inline">
+                      <input type="checkbox" checked={traceInvert} onChange={(e) => setTraceInvert(e.target.checked)} />
+                      {tr("Invert (bright lines on dark background)")}
+                    </label>
+                    {sketch ? (
+                      <label className="check-inline">
+                        <input type="checkbox" checked={filterText} onChange={e => setFilterText(e.target.checked)} />
+                        {tr("Skip likely text and small specks")}
+                      </label>
+                    ) : <>
+                      <label className="check-inline">
+                        <input type="checkbox" checked={traceDespeckle} onChange={(e) => setTraceDespeckle(e.target.checked)} />
+                        {tr("Despeckle noise pixels")}
+                      </label>
+                      <label className="check-inline">
+                        <input type="checkbox" checked={traceFitArcs} onChange={(e) => setTraceFitArcs(e.target.checked)} />
+                        {tr("Fit smooth circular arcs")}
+                      </label>
+                    </>}
+                    {tracePixels?.reduced && <small>{tr("Reduced resolution")} · {tracePixels.width} × {tracePixels.height} px</small>}
+                  </div>
+                  <div style={{ display: 'grid', alignContent: 'start', gap: 8, minWidth: 0, fontSize: 12 }}>
+                    {tracePreviewBlock && (
+                      <PartSvgPreview trace block={tracePreviewBlock} reference={calibrate ? reference : undefined}
+                        pick={calibrate ? p => setReference(prev => prev.length === 1 ? [prev[0], p] : [p]) : undefined} />
+                    )}
+                    <div role="status">
+                      {tracePreview && !tracePreviewBlock ? tr("No geometry. Adjust the threshold or invert the image.") : traceStats}
+                      {!!tracePreview?.skipped && <div>{tr("Skipped groups")} · {tracePreview.skipped}</div>}
                     </div>
-                  )}
-                  <label>
-                    {tr("Attached Image")}
-                    <select value={activeTraceImage?.id ?? ''} onChange={(e) => setTraceImgId(e.target.value)}>
-                      {imageEntities.map((im) => (
-                        <option key={im.id} value={im.id}>{im.name} ({im.width.toFixed(0)} × {im.height.toFixed(0)})</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    {tr("Target Layer")}
-                    <input type="text" value={traceLayer} onChange={(e) => setTraceLayer(e.target.value)} />
-                  </label>
-                  <label>
-                    {tr("Threshold (")}{traceThresh})
-                    <input type="range" min={10} max={245} value={traceThresh} onChange={(e) => setTraceThresh(Number(e.target.value))} />
-                  </label>
-                  <label>
-                    {tr("Simplify Tolerance (")}{traceEps.toFixed(1)} {tr("px)")}
-                    <input type="range" min={0.2} max={4} step={0.1} value={traceEps} onChange={(e) => setTraceEps(Number(e.target.value))} />
-                  </label>
-                  <label className="check-inline">
-                    <input type="checkbox" checked={traceInvert} onChange={(e) => setTraceInvert(e.target.checked)} />
-                    {tr("Invert (bright lines on dark background)")}
-                  </label>
-                  <label className="check-inline">
-                    <input type="checkbox" checked={traceDespeckle} onChange={(e) => setTraceDespeckle(e.target.checked)} />
-                    {tr("Despeckle noise pixels")}
-                  </label>
-                  <label className="check-inline">
-                    <input type="checkbox" checked={traceFitArcs} onChange={(e) => setTraceFitArcs(e.target.checked)} />
-                    {tr("Fit smooth circular arcs")}
-                  </label>
-                  <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                    {tr("Preview contours detected:")} <strong>{tracePreview?.contourCount ?? 0}</strong> {tr("closed vector polyline(s).")}
+                    <label className="check-inline">
+                      <input type="checkbox" checked={calibrate} onChange={e => { setCalibrate(e.target.checked); setReference([]); }} />
+                      {tr("Scale new objects by a known length")}
+                    </label>
+                    {calibrate && <>
+                      <span>{tr("Pick two points in the preview. Yellow dots snap. The image stays unchanged.")}</span>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'end' }}>
+                        <label style={{ minWidth: 0, flex: 1 }}>{tr("Known length")}
+                          <input type="text" inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} />
+                        </label>
+                        <select aria-label={tr("Units")} value={unit} onChange={e => setUnit(e.target.value as 'mm' | 'in')}>
+                          <option value="mm">mm</option><option value="in">in</option>
+                        </select>
+                        <button className="btn-secondary" type="button" onClick={() => setReference([])}>{tr("Reset")}</button>
+                      </div>
+                      <div role="status">{reference.length} / 2 · {validScale
+                        ? length.toFixed(3) + ' → ' + targetLength.toFixed(3) + ' ' + doc.settings.units + ' (×' + factor.toPrecision(5) + ')'
+                        : reference.length === 2 ? tr("Pick distinct points and enter a positive length.") : tr("Known length")}</div>
+                    </>}
                   </div>
                 </>
               )}
@@ -839,7 +951,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <div className="grid-2">
               <div style={{ gridColumn: '1 / -1' }}>
                 <PartSvgPreview block={previewPartBlock} />
-                <div style={{ fontSize: 11, marginTop: 4 }}>{previewPartBlock.description} {tr("(Block:")} <code>{previewPartBlock.name}</code>)</div>
+                <div aria-live="polite" style={{ fontSize: sizes.length ? 13 : 11, marginTop: 4 }}>
+                  {previewPartBlock.description}
+                  {!sizes.length && <> {tr("(Block:")} <code>{previewPartBlock.name}</code>)</>}
+                </div>
               </div>
               <label>
                 {tr("Part Type")}
@@ -850,9 +965,35 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   <option value="iso4762-shcs">{tr("ISO 4762 / DIN 912 Socket Head Cap Screw")}</option>
                   <option value="iso273-hole">{tr("ISO 273 Clearance & Counterbore Hole")}</option>
                   <option value="din867-gear">{tr("DIN 867 / ISO 53 Involute Spur Gear")}</option>
+                  <optgroup label={tr("Steel sections")}>
+                    {steelFamilies.map(family => (
+                      <option key={family} value={family}>
+                        {family} · {family === 'SHS' ? tr("Square tube") : family === 'RHS' ? tr("Rectangular tube")
+                          : family === 'CHS' ? tr("Round tube") : tr("Steel sections")}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </label>
-              {partKind !== 'din867-gear' ? (
+              {sizes.length ? (
+                <>
+                  <label>
+                    {tr("Section size (mm)")}
+                    <select value={steelSize} onChange={e => setSteelChoice(e.target.value)}>
+                      {sizes.map(size => <option key={size} value={size}>{partKind} {size.replaceAll('x', ' × ')}</option>)}
+                    </select>
+                  </label>
+                  {hollow && (
+                    <label>
+                      {tr("Section standard")}
+                      <select value={hollowStandard} onChange={e => setHollowStandard(e.target.value as HollowStandard)}>
+                        <option value="EN 10210">EN 10210 · {tr("Hot finished")}</option>
+                        <option value="EN 10219">EN 10219 · {tr("Cold formed")}</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              ) : partKind !== 'din867-gear' ? (
                 <>
                   <label>
                     {tr("Metric Thread Size")}
@@ -938,20 +1079,23 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className="btn-primary"
-                disabled={!tracePreview || tracePreview.contourCount === 0}
+                disabled={!validScale || !tracePreview || tracePreview.contourCount === 0 || deferredThresh !== traceThresh || deferredEps !== traceEps}
                 onClick={() => {
-                  if (!tracePreview || tracePreview.contourCount === 0) return;
+                  if (!validScale || !tracePreview || tracePreview.contourCount === 0) return;
+                  const { createdEntities, createdIds } = tracePreview;
+                  const scaled = calibrate ? calibrateEntitiesBy2Points(
+                    { ...doc, entities: createdEntities }, createdIds, reference[0], reference[1], targetLength,
+                  ).doc.entities : createdEntities;
                   const applied = onApplyDoc(
-                    () => tracePreview.doc,
-                    historyLineCount(tracePreview.contourCount, 'IMAGETRACE: Traced 1 vector polyline onto layer {layer}.',
-                      'IMAGETRACE: Traced {count} vector polylines onto layer {layer}.', { layer: traceLayer }),
-                    new Set(tracePreview.createdIds),
+                    d => ({ ...d, entities: [...d.entities, ...scaled], layers: tracePreview.doc.layers }),
+                    historyLine('IMAGETRACE: {objects} on layer {layer}.', { objects: traceStats, layer: createdEntities[0].layer }),
+                    new Set(createdIds), calibrate,
                   );
                   if (applied) onClose();
                   else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay). Exit TRACE to commit.');
                 }}
               >
-                {tr("Commit Traced Polylines")}
+                {tr("Insert geometry")}
               </button>
             )
           )}
@@ -1103,6 +1247,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     doc,
                     {
                       kind: partKind,
+                      steelSize,
+                      hollowStandard,
                       size: partSize,
                       view: partView,
                       lengthMm: partLen,

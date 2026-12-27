@@ -54,7 +54,7 @@ export const SymbolSvgPreview: React.FC<SymbolSvgPreviewProps> = ({
     const svgH = bounds.height + pad * 2;
     return {
       viewBox: `${svgMinX.toFixed(2)} ${svgMinY.toFixed(2)} ${svgW.toFixed(2)} ${svgH.toFixed(2)}`,
-      strokeW: Math.max(0.15, maxSpan * 0.022),
+      strokeW: block.units === 'm' ? maxSpan * .018 : Math.max(0.15, maxSpan * 0.022),
       span: maxSpan,
     };
   }, [block, rotRad]);

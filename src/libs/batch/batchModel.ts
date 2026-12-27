@@ -17,7 +17,7 @@ export type BatchSource =
    * `label` is shown in the list (»Current drawing — Tegning1«); `outputName` names the saved file (`Tegning1.dxf`),
    * so a file on disk never carries the list's wording. Without it the label names the file.
    */
-  | { kind: 'custom'; label: string; data: unknown; outputName?: string };
+  | { kind: 'custom'; label: string; data: unknown; outputName?: string; initialFields?: Record<string, string> };
 
 /** Per-item override of one operation rule: `undefined` = follow the global profile. */
 export type BatchOverrides = Record<string, boolean>;
@@ -77,7 +77,7 @@ export function createBatchItem<R = unknown>(source: BatchSource): BatchItem<R> 
     status: 'queued',
     warnings: [],
     note: '',
-    fields: {},
+    fields: source.kind === 'custom' ? { ...source.initialFields } : {},
     overrides: {},
     include: true,
     reviewed: false,

@@ -52,10 +52,12 @@ import {
   type CadDocument,
   type CadEntity,
   updateAssociativeArray,
+  selectionUnitKey,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { handleIsoLinkInput, handleIsoLinkPoint, isoLinkObjectPick, isoLinkPreview, isoLinkSelectPoint, startIsoLink } from './isoLinkCommands';
 
 // ---------------------------------------------------------------------------
 // §7.1 Verb-first selection specs
@@ -100,6 +102,8 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  // ISOLINK (Preview): originals for a linked iso view, or a click on a linked view to manage it.
+  ISOLINK: { noun: 'objects to project or a linked iso view', filter: (e, d) => isEntityVisible(e, d) },
   // Hidden polylines (HIDEOBJECTS, layer off or frozen) are never simplified, also not by "Whole drawing" (as OVERKILL).
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
@@ -295,6 +299,8 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
 
 /** Object-pick override for `isObjectPickStep` (OSNAP off while picking objects, on while placing). */
 export function powerEditObjectPick(state: ActiveCommandState): boolean | undefined {
+  const iso = isoLinkObjectPick(state);
+  if (iso !== undefined) return iso;
   if (state.name === 'NCOPY') return state.mode === 'NESTED' || state.mode === 'SELECT';
   if (state.name === 'SELLAYER') return true;
   if (state.name === 'ARRAYEDIT' && state.step === 0) return true;
@@ -511,6 +517,9 @@ export function tryStartPowerEditCommand(
     case 'CALIBRATE': {
       return calibrateStart(doc, ids, 'SEL');
     }
+
+    case 'ISOLINK':
+      return startIsoLink(doc, ids);
 
     case 'ISOPROJECT':
       return {
@@ -825,6 +834,10 @@ export function tryHandlePowerEditPoint(
 ): CommandActionResult | null {
   if (isPowerEditSelectState(state) && state.mode !== 'SELECT') return null; // W / C corner: commandRunner
   if (isPowerEditSelectState(state) && state.mode === 'SELECT') {
+    if (state.name === 'ISOLINK') {
+      const manage = isoLinkSelectPoint(state, worldPt, doc, pickTol);
+      if (manage) return manage;
+    }
     const spec = POWER_EDIT_PICK_SPECS[state.name];
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
     if (!hit) {
@@ -850,8 +863,9 @@ export function tryHandlePowerEditPoint(
     if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
     const current = new Set(state.entityIds ?? []);
     // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
-    const picked = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const picked = hitUnit
+      ? doc.entities.filter((e) => selectionUnitKey(e) === hitUnit && spec.filter(e, doc)).map((e) => e.id)
       : [hit.id];
     const removing = current.has(hit.id);
     for (const id of picked) {
@@ -866,6 +880,9 @@ export function tryHandlePowerEditPoint(
   }
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkPoint(state, worldPt, doc, pickTol);
+
     case 'SELLAYER': {
       const hit = pickBestEntity(doc, worldPt, pickTol);
       if (!hit) return { nextState: state, logs: ['SELLAYER: No object there — click an object on the layer you want.'] };
@@ -992,6 +1009,9 @@ export function tryHandlePowerEditInput(
   };
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkInput(state, rawInput, doc, cursorWorld);
+
     case 'SELECTSIMILAR': {
       if (state.mode !== 'REFINE') return null;
       if (!up || up === 'DONE' || up === 'D') {
@@ -1366,6 +1386,8 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
   switch (state.name) {
     case 'SPLINEDIT':
       return state.mode === 'CONFIRM_FIT' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
+    case 'ISOLINK':
+      return isoLinkPreview(state, cursor);
     case 'ISOPROJECT': {
       if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {

@@ -28,6 +28,14 @@ describe('commandOutcomePolicy — refused command dismissal vs important-button
   const laserLeftovers: OutcomeLifecycleInfo = { cmd: 'LASERCLEAN', tone: 'warn', undoDepth: 5 };
   const dimMovedSuccess: OutcomeLifecycleInfo = { cmd: 'DIMLINEAR', tone: 'success' };
 
+  it('keeps the DIST reading after the second point until dismissed or work resumes', () => {
+    const reading = { cmd: 'DIST', tone: 'info' } as const;
+    expect(outcomeAfterActiveCommandChange(reading, 'DIST', undefined)).toBe(reading);
+    expect(outcomeAfterEscape(reading)).toBeNull();
+    expect(outcomeAfterCommandStart(reading)).toBeNull();
+    expect(outcomeAfterCanvasClick(reading)).toBeNull();
+  });
+
   it('classifies refused/no-op outcomes separately from committed results with Undo or Move buttons', () => {
     for (const refused of [hatchRefusal, gradientRefusal, roomTagRefusal, lockedRefusal, paperRefusal, previewGate, gripHeld]) {
       expect(isRefusedCommandOutcome(refused)).toBe(true);

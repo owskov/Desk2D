@@ -2582,6 +2582,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...dimExtra,
         type: 'dimension',
         dimType: dimKind === 1 ? 'aligned' : 'linear',
+        ...(hasCode(52) && num(52) ? { extensionAngle: num(52) * DEG2RAD } : {}),
         p1,
         p2,
         textPos,
