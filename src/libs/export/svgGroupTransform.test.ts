@@ -29,6 +29,8 @@ describe('SVG group transform', () => {
   it.each([
     ['cssback', 'style="transform:scale(2)"'],
     ['attrback', 'transform="scale(2)"'],
+    ['same transform once', 'transform="scale(2)" style="transform:scale(2)"'],
+    ['comment after transform', 'transform="scale(2)" style="transform:scale(2); /* old; transform:scale(1); */"'],
   ])('%s matches cssref at import and after F2D and DXF round trips', (_, attrs) => {
     const doc = plate(`<g ${attrs}>${hole}</g>`);
     const f2d = serializeProject(doc);
@@ -50,7 +52,6 @@ describe('SVG group transform', () => {
 
   it.each([
     ['overrides the attribute', `<g transform="scale(3)" style="transform:scale(2)">${hole}</g>`, [60, 30, 12]],
-    ['applies identical transforms once', `<g transform="scale(2)" style="transform:scale(2)">${hole}</g>`, [60, 30, 12]],
     ['cancels the attribute', `<g transform="scale(2)" style="transform:none">${hole}</g>`, [30, 40, 6]],
     ['composes nested groups', `<g style="transform:translate(5px,-3px)"><g transform="scale(2)">${hole}</g></g>`, [65, 33, 12]],
     ['preserves list order', `<g style="transform:scale(2) translate(5px,-3px)">${hole}</g>`, [70, 36, 12]],
@@ -63,6 +64,29 @@ describe('SVG group transform', () => {
     ['ignores invalid lengths', `<g transform="scale(2)" style="transform:translate(1bad,2px)">${hole}</g>`, [60, 30, 12]],
   ] as const)('%s', (_, group, expected) => {
     expect(measure(plate(group))).toEqual(expected);
+  });
+
+  it.each([
+    '/* group */ transform:scale(2)',
+    '/* before */ transform/**/:scale(2) !/**/important; transform:none',
+    'transform:scale(2) !important; /* old; transform:none !important; */ transform:none',
+    'transform:none !important; transform:scale(2) !IMPORTANT; transform:none',
+    'transform:scale(/*factor*/2) /* old; transform:none; */',
+    'transform:scale(2); --note:&quot;old; transform:none !important; end&quot;',
+    "transform:scale(2); --note:'it\\'s old; transform:none; end'",
+    "--note:'/*'; transform:scale(2); --end:'*/'",
+    'transform:scale(2); --other:fn(a(b; transform:none; c))',
+    'transform:scale(2); --other:{x:[a; transform:none; b]}',
+    'transform:scale(2); --escaped:a\\;transform:none;',
+    'transform:scale(2); trans/**/form:none',
+    'transform:scale(2) /* old; transform:none;',
+  ])('reads only active top-level declarations in %s', style => {
+    expect(measure(plate(`<g transform="scale(3)" style="${style}">${hole}</g>`))).toEqual([60, 30, 12]);
+  });
+
+  it('keeps the presentation attribute when all CSS transforms are inert', () => {
+    const style = "/* old; transform:none; */ --note:'a; transform:scale(3); b'";
+    expect(measure(plate(`<g transform="scale(2)" style="${style}">${hole}</g>`))).toEqual([60, 30, 12]);
   });
 
   it('uses CSS angle units for rotation and skew', () => {

@@ -1169,6 +1169,39 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
   return matrix;
 }
 
+// A semicolon ends a declaration only at the top level. Keep strings intact
+// and separate tokens across comments so "trans/**/form" cannot become a key.
+function* groupDeclarations(style: string): Generator<string> {
+  const closers: string[] = [];
+  let quote = '', prefix = '', start = 0;
+  for (let i = 0; i < style.length; i++) {
+    const c = style[i];
+    if (c === '\\') { i++; continue; }
+    if (quote) {
+      if (c === quote || c === '\n' || c === '\r' || c === '\f') quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '/' && style[i + 1] === '*') {
+      prefix += style.slice(start, i) + ' ';
+      const end = style.indexOf('*/', i + 2);
+      start = end < 0 ? style.length : end + 2;
+      i = start - 1;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') {
+      closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
+    } else if (c === closers[closers.length - 1]) {
+      closers.pop();
+    } else if (c === ';' && !closers.length) {
+      yield prefix + style.slice(start, i);
+      prefix = '';
+      start = i + 1;
+    }
+  }
+  yield prefix + style.slice(start);
+}
+
 function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
   let selected: Matrix2D | undefined;
   let important = false;
@@ -1176,7 +1209,7 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
-  for (const decl of style.split(';')) {
+  for (const decl of groupDeclarations(style)) {
     const colon = decl.indexOf(':');
     if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
     const value = decl.slice(colon + 1).trim();
@@ -1550,7 +1583,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       return;
     }
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const groupMat = tag === 'g' && style.transform
+    const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
       ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
     const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
