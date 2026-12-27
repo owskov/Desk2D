@@ -1,3 +1,4 @@
+import { loadAppLanguage } from './i18n';
 import { describe, expect, it } from 'vitest';
 import { expectGrowth } from '../../test-support/growth';
 import {
@@ -6,6 +7,7 @@ import {
   auditDrawing,
   BOM_TABLE_MAX_ROWS,
   planAudit,
+  refreshGroupedPartsLists,
   bomToCsv,
   bomToTable,
   buildBom,
@@ -31,6 +33,7 @@ import {
   runPreExportCheck,
   isPlotPrecheckIssue,
   isPreExportIssue,
+  plotPrecheckQuietLaser,
 } from '@core/index';
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -303,6 +306,88 @@ describe('COUNT: stacked copies, selection scope, plain names', () => {
 });
 
 describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CSV', () => {
+  function valves(pressures = ['PN16', 'PN25', 'PN16', 'PN25', 'PN40']) {
+    const doc = withBlocks(createBlankDocument('Valves', 'mm'));
+    doc.blocks.DN50 = { ...doc.blocks.STOL, name: 'DN50', attDefs: ['PN', 'ID'].map((tag, i) => ({ ...doc.blocks.STOL.attDefs![i], tag })) };
+    doc.entities = pressures.map((PN, i) => ({
+      ...chair(doc, String(i), i * 600, 0), blockName: 'DN50', attributes: { PN, ID: 'V-' + (101 + i) },
+    }));
+    return doc;
+  }
+  const keys = ['name', 'qty', 'attr:PN', 'attr:ID'];
+
+  it('counts variants and lists every individual mark in the preview, drawing and CSV', () => {
+    const d = valves();
+    const bom = buildBom(d, { groupBy: 'block' });
+    const rows = [
+      ['DN50', '2', 'PN16', 'V-101 / V-103'],
+      ['DN50', '2', 'PN25', 'V-102 / V-104'],
+      ['DN50', '1', 'PN40', 'V-105'],
+    ];
+    expect(bomToCsv(bom, keys, ';')).toBe('\uFEFFBlock;Qty;PN;ID\r\n' + rows.map(row => row.join(';')).join('\r\n'));
+    expect(bomToTable(bom, keys, d, { x: 0, y: 0 }).cells.slice(1)).toEqual(rows);
+    expect(bom.rows.map(r => r.entityIds)).toEqual([['0', '2'], ['1', '3'], ['4']]);
+    expect(buildBom(d, { groupBy: 'none' }).rows.map(r => r.values.qty)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('keeps error-like part attributes literal during PDF preflight after reopening', () => {
+    const doc = valves(['#ERR!', '#VALUE!', '=Z99', '#ERR!']);
+    const parts = bomToTable(buildBom(doc, { groupBy: 'block' }), keys, doc, { x: 0, y: 0 });
+    doc.entities.push(parts);
+    const reopened = deserializeProject(serializeProject(doc));
+    expect(reopened.entities.at(-1)).toMatchObject({ cells: parts.cells });
+    expect(parts.cells.flat()).toEqual(expect.arrayContaining(['#ERR!', '#VALUE!', '=Z99']));
+    expect(getPreExportCheck(reopened).find(c => c.key === 'tableErrors')?.count).toBe(0);
+  });
+
+  it('keeps long lists of marks intact, even beyond the drawing limit for static tables', () => {
+    const d = valves(Array(600).fill('PN16'));
+    const bom = buildBom(d, { groupBy: 'block' });
+    const marks = d.entities.map((_, i) => 'V-' + (101 + i)).join(' / ');
+    expect(bom.rows).toHaveLength(1);
+    expect(bomToCsv(bom, keys).endsWith(marks)).toBe(true);
+    expect(bomToTable(bom, keys, d, { x: 0, y: 0 }).cells[1][3] === marks).toBe(true);
+  });
+
+  it('round-trips more variants than the static table caps without dropping rows', () => {
+    const d = valves(['repeat', 'repeat', ...Array.from({ length: 5000 }, (_, i) => String(i))]);
+    const bom = buildBom(d, { groupBy: 'block' });
+    const table = bomToTable(bom, keys, d, { x: 0, y: 0 });
+    expect(table.rows).toBe(5002);
+    d.entities.push(table);
+    const saved = deserializeProject(serializeProject(d)).entities.at(-1);
+    expect(saved?.type === 'table' && saved.cells.at(-1)).toEqual(table.cells.at(-1));
+  });
+
+  it('keeps literal fields, case, quotes, decimals and line breaks with either Excel separator', () => {
+    const values = ['a', 'A', 'a', '', '1,25', '1.25', 'æøå;İı"阀\n水', '=2+2', ' +2', '@SUM', '-2+3'];
+    const bom = buildBom(valves(values), { groupBy: 'block' });
+    expect(bom.rows).toHaveLength(values.length - 1);
+    expect(bom.rows.find(r => r.values['attr:PN'] === 'a')?.values.qty).toBe(2);
+    for (const sep of [';', ','] as const) {
+      const csv = bomToCsv(bom, ['qty', 'attr:PN'], sep);
+      expect(csv.startsWith('\uFEFFQty' + sep + 'PN\r\n')).toBe(true);
+      for (const field of ['"æøå;İı""阀\n水"', "'=2+2", "' +2", "'@SUM", "'-2+3", '1.25', sep === ',' ? '"1,25"' : '1,25']) {
+        expect(csv).toContain('1' + sep + field);
+      }
+    }
+  });
+
+  it('refreshes placed groups after save and reopen, keeping selection, columns, position and the undo snapshot', () => {
+    const d = valves();
+    const bom = buildBom(d, { groupBy: 'block', ids: new Set(['0', '1', '2', '3']), nested: false });
+    const pos = { x: 25, y: 40 };
+    d.entities.push(bomToTable(bom, keys, d, pos));
+    const saved = deserializeProject(serializeProject(d));
+    const next = refreshGroupedPartsLists({ ...saved, entities: saved.entities.map(e =>
+      e.type === 'insert' && e.id === '1' ? { ...e, attributes: { PN: 'PN16', ID: 'V-102' } } : e) });
+    expect(next.entities.at(-1)).toMatchObject({ position: pos, cells: [
+      ['Block', 'Qty', 'PN', 'ID'], ['DN50', '3', 'PN16', 'V-101 / V-102 / V-103'], ['DN50', '1', 'PN25', 'V-104'],
+    ] });
+    expect(saved.entities.at(-1)).toEqual(d.entities.at(-1));
+    expect(refreshGroupedPartsLists(next)).toBe(next);
+  });
+
   it('groups blocks with quantities and one column per attribute, skipping hidden/empty geometry', () => {
     const bom = buildBom(revB());
     expect(bom.hasBlocks).toBe(true);
@@ -340,6 +425,20 @@ describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CS
 });
 
 describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF height', () => {
+  it('localizes repair and deletion details without changing the audit targets', async () => {
+    const doc = revB();
+    doc.entities[0].layer = 'Missing';
+    const en = planAudit(doc);
+    for (const lang of ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
+      await loadAppLanguage(lang);
+      const localized = planAudit(doc, lang);
+      for (const kind of ['repairs', 'deletions'] as const) {
+        expect(localized[kind].map(i => i.entityId)).toEqual(en[kind].map(i => i.entityId));
+        expect(localized[kind][0].text, lang).not.toMatch(/Missing layer|Zero length|on layer|has zero length/i);
+      }
+    }
+  });
+
   it('AUDIT asks before deleting and describes objects in plain words; Enter only shows, Delete is undo-able', () => {
     const b = revB();
     const report = auditDrawing(b);
@@ -588,9 +687,9 @@ describe('Council round 1 regressions', () => {
     expect(stol[0].values.qty).toBe(9);
     expect(stol[0].values['attr:VARENR']).toBe('ST-100');
     d.entities.push(chair(d, 'variant', 5000, 100, 'ST-200'));
-    const byBlock = buildBom(d, { groupBy: 'block' }).rows.find((r) => r.values.name === 'STOL')!;
-    expect(byBlock.values['attr:VARENR']).toBe('ST-100 / ST-200');
-    expect(byBlock.values['attr:BESKRIVELSE']).toBe('Mødestol');
+    const byBlock = buildBom(d, { groupBy: 'block' }).rows.filter((r) => r.values.name === 'STOL');
+    expect(byBlock.map(r => [r.values['attr:VARENR'], r.values.qty])).toEqual([['ST-100', 9], ['ST-200', 1]]);
+    expect(byBlock[0].values['attr:BESKRIVELSE']).toBe('Mødestol');
     // Stacked copies are flagged in the parts list too.
     expect(buildBom(revB()).stackedCopyIds).toEqual(['dup']);
     // Very long lists: the drawing table is capped (and the dialog says so); the CSV keeps every row.
@@ -794,11 +893,11 @@ describe('Council round 3 regressions', () => {
     expect(dwgRawElevation({ fitPoints: [{ x: 0, y: 0, z: -2 }] })).toBe(2);
   });
 
-  it('one row per block name shows a blank value as "(blank)"; Window chip shows a box preview', () => {
+  it('grouped parts lists count blanks separately; Window chip shows a box preview', () => {
     const d = revA();
     d.entities.push({ ...chair(d, 'blank', 100, 100), attributes: { VARENR: '', BESKRIVELSE: 'Mødestol' } } as InsertEntity);
-    const row = buildBom(d, { groupBy: 'block' }).rows.find((r) => r.values.name === 'STOL')!;
-    expect(row.values['attr:VARENR']).toBe('(blank) / ST-100');
+    const rows = buildBom(d, { groupBy: 'block' }).rows.filter((r) => r.values.name === 'STOL');
+    expect(rows.map(r => [r.values['attr:VARENR'], r.values.qty])).toEqual(expect.arrayContaining([['', 1], ['ST-100', 8]]));
     const w = handleCommandInput(createDialogPickCommandState('count'), 'W', d, null, 1).nextState!;
     const first = handleCommandPoint(w, { x: 0, y: 0 }, d, 1).nextState!;
     expect(computeCommandPreview(first, { x: 100, y: 50 }, d).rubberBands).toHaveLength(4);
@@ -1095,13 +1194,22 @@ describe('Council round 7 regressions', () => {
 
   it('a shown trace comment is exported even when its CAD layer was turned off', () => {
     const a = revA();
+    // The file also holds the drawing's random id (doc-<8 letters and digits>), which now and then contains 777, so
+    // the test looks for the mark's own line, never for three loose digits. The id is fixed to one with 777 in it.
+    a.id = 'doc-a777b777';
     a.layers = [...a.layers, { ...a.layers[0], name: 'NOTES', visible: false }];
     const mark = { ...line(a, 'mk', -777, -777, -555, -555, 'NOTES') };
     a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
+    // SVG turns y around: the mark from (-777, -777) to (-555, -555) is drawn from (-777, 777) to (-555, 555).
+    const markLine = /x1="-777" y1="777" x2="-555" y2="555"/;
     const html = exportShareableRedlineHtml(a, a.name);
-    expect(html).toMatch(/-777|777/);
+    expect(html).toContain('doc-a777b777');
+    expect(html).toMatch(markLine);
     a.traces = [{ ...a.traces[0], visible: false }];
-    expect(exportShareableRedlineHtml(a, a.name)).not.toMatch(/777/);
+    const hidden = exportShareableRedlineHtml(a, a.name);
+    expect(hidden).not.toMatch(markLine);
+    // Nor any other drawn form of the mark: no SVG value of -777, 777, -555 or 555.
+    expect(hidden).not.toMatch(/="-?(777|555)"|[ ,M L](-?777|-?555)[ ,]/);
   });
 
   it('markups with no drawing id but another drawing name get the generic question', () => {
@@ -2364,5 +2472,39 @@ describe('Loose line ends: the PDF dialog asks only in laser work; a drawing tha
 
   it('the explanation is in the UI language', () => {
     expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/ligner ikke laser- eller CNC-arbejde.*Markér & zoom viser, hvor de er/);
+  });
+
+  // laser-lagnavne-01 (finde-ux-20261225-1540 K4): no green tick when the check finds loose ends in a plate the PDF
+  // dialog does not see as cut work; a cut layer named in any app language is cut work.
+  const plate = (layer: string) => {
+    const d = createBlankDocument('Plaat', 'mm');
+    d.layers = [...d.layers, { ...d.layers[0], name: layer }];
+    d.entities = [line(d, 'a', 0, 0, 200, 0, layer), line(d, 'b', 200, 0, 200, 100, layer), line(d, 'c', 200, 100, 0, 100, layer), line(d, 'd', 0, 100, 0, 3, layer)];
+    return d;
+  };
+
+  it('a plate on a layer that does not say cut: the PDF dialog shows a neutral line instead of the green tick', () => {
+    const d = plate('PLAAT');
+    const all = getPreExportCheck(d);
+    const c = all.find((x) => x.key === 'openEnds')!;
+    expect(isPreExportIssue(c)).toBe(true);
+    expect(isPlotPrecheckIssue(c, d)).toBe(false);
+    expect(plotPrecheckQuietLaser(all, d).map((x) => x.key)).toEqual(['openEnds']);
+  });
+
+  for (const layer of ['SNIJDEN', 'DECOUPE', 'TAGLIO', 'KESIM', 'CIĘCIE', '切割']) {
+    it(`a plate on ${layer} is cut work: the PDF dialog asks about its open ends`, () => {
+      const d = plate(layer);
+      const all = getPreExportCheck(d);
+      expect(isPlotPrecheckIssue(all.find((x) => x.key === 'openEnds')!, d)).toBe(true);
+      expect(plotPrecheckQuietLaser(all, d)).toEqual([]);
+    });
+  }
+
+  it('a wiring diagram keeps no warning and no extra line in the PDF dialog (081d30463)', () => {
+    const d = wiring();
+    const all = getPreExportCheck(d);
+    expect(all.filter((c) => isPlotPrecheckIssue(c, d)).map((c) => c.key)).not.toContain('openEnds');
+    expect(plotPrecheckQuietLaser(all, d)).toEqual([]);
   });
 });

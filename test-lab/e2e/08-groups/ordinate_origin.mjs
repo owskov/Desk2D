@@ -46,7 +46,7 @@ function ordinateOrigins(text) {
 export default {
   id: 'ordinate_origin',
   title: 'Ordinate dimensions measure from their own origin when opened, made, moved and saved',
-  commands: ['DIMORDINATE', 'UCS', 'MOVE'],
+  commands: ['DIMORDINATE', 'UCS', 'MOVE', 'STRETCH'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, recordStep, submitCli } = ctx;
     const shots = process.env.ORDINATE_REVIEW_DIR;
@@ -204,6 +204,37 @@ export default {
           await shot('05-reopened');
           assert(x === '30.00' && moved === '100.00', `Reopened values changed: ${x} / ${moved}`);
           return `Group 10 written; reopened X ${x} and ${moved}`;
+        });
+
+        await recordStep('Ordinate origin', 'Stretch feature point without text > keeps X axis > one Ctrl+Z restores', w, async () => {
+          await page.keyboard.press('Escape');
+          const beforeDoc = await getActiveDoc(page);
+          const target = beforeDoc.entities.find((e) => e.type === 'dimension' && Math.abs(e.p1.x - 250) < 5 && Math.abs(e.p1.y - 140) < 5);
+          assert(target && target.ordinateAxis === 'x', 'Expected reopened X ordinate at (250,140)');
+          const depthBefore = (await state()).undoDepth;
+          // Stretch only the feature corner around target.p1 by (+60,0) while leaving textPos outside the box.
+          // Use * world coordinates because the reopened DXF keeps the moved UCS origin.
+          const x1 = (target.p1.x - 8).toFixed(2);
+          const y1 = (target.p1.y - 8).toFixed(2);
+          const x2 = (target.p1.x + 8).toFixed(2);
+          const y2 = (target.p1.y + 8).toFixed(2);
+          for (const input of ['STRETCH', `*${x1},${y1}`, `*${x2},${y2}`, '*0,0', '*60,0']) await submitCli(page, input);
+          await waitRaf(page);
+          assert((await state()).undoDepth === depthBefore + 1, 'STRETCH must be one undo step');
+          const stretchedDoc = await getActiveDoc(page);
+          const after = stretchedDoc.entities.find((e) => e.id === target.id);
+          assert(after?.type === 'dimension' && after.ordinateAxis === 'x', 'Stretched ordinate must keep ordinateAxis="x"');
+          await selectOnly((after.p1.x + after.textPos.x) / 2, (after.p1.y + after.textPos.y) / 2);
+          const stretchedVal = await shownLength();
+          assert(stretchedVal === '160.00', `Stretched X ordinate must show 160.00, got ${stretchedVal}`);
+          // One Ctrl+Z restores feature point and value
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert((await state()).undoDepth === depthBefore, 'One Ctrl+Z must undo STRETCH');
+          const undone = (await getActiveDoc(page)).entities.find((e) => e.id === target.id);
+          assert(undone?.type === 'dimension' && Math.hypot(undone.p1.x - target.p1.x, undone.p1.y - target.p1.y) < 1e-6, 'Undo must restore p1');
+          return `Stretched X=${stretchedVal}, one Ctrl+Z restored`;
         });
         assert(guards.telemetry.pageErrors.length === 0, 'Unexpected page errors: ' + guards.telemetry.pageErrors.join(' | '));
       } finally {

@@ -16,15 +16,14 @@ function fixture() {
 }
 
 describe('NESTREMNANT command', () => {
-  it('is blocked with a Preview explanation when Preview is off (typed command, noun-first or verb-first)', () => {
-    const { doc, remnant } = fixture();
-    for (const sel of [new Set<string>(), new Set([remnant.id])]) {
-      const res = startNestRemnant(doc, sel, false);
-      expect(res.nextState).toBeNull();
-      expect(res.openDialog).toBeUndefined();
-      expect(res.logs).toEqual([NEST_REMNANT_PREVIEW_OFF_LOG]);
-      expect(res.logs?.[0]).toMatch(/Show Preview \/ Experimental Features/);
-    }
+  it('works with Preview off: it is a standard command since it graduated (typed command, noun-first or verb-first)', () => {
+    const { doc, remnant, part } = fixture();
+    const verb = startNestRemnant(doc, new Set(), false);
+    expect(verb.nextState?.name).toBe('NESTREMNANT');
+    expect(verb.logs).not.toEqual([NEST_REMNANT_PREVIEW_OFF_LOG]);
+    const noun = startNestRemnant(doc, new Set([part.id, remnant.id]), false);
+    expect(noun.openDialog).toBe('nesting');
+    expect(noun.dialogTab).toBe(`remnant:${remnant.id}`);
   });
 
   it('verb-first with Preview on asks for the outline on the canvas', () => {

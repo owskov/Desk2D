@@ -49,14 +49,46 @@ async function runAiScriptWorkflow(ctx) {
           await page.locator('[data-ribbon-cmd="AISCRIPT"]').click();
           await id('script-console').waitFor();
           await id('script-ai-setup').waitFor();
+          const checkLayout = async () => {
+            for (const control of ['script-lang-lisp', 'script-ai-request', 'script-ai-test', 'script-editor', 'script-run']) {
+              assert(await id(control).evaluate(el => {
+                const panel = el.closest('.script-dock-body').getBoundingClientRect();
+                const r = el.getBoundingClientRect();
+                return r.top >= panel.top - 1 && r.bottom <= panel.bottom + 1 &&
+                  el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+              }), 'Control outside the visible script panel: ' + control);
+            }
+          };
+          await checkLayout();
           const guide = await id('script-ai-setup').innerText();
           assert(/Install Ollama/.test(guide) && /Test connection/.test(guide), 'No setup guidance without a provider');
+          assert(await id('script-ai-request').isVisible(), 'Description hidden before setup');
+          assert(guide.includes('ollama pull ' + await id('script-ai-model').inputValue()), 'Guide and default model disagree');
+          await id('script-ai-request').fill('Draw three holes');
+          await page.locator('.cad-tool-btn[data-ribbon-cmd="APPLOAD"]').click();
+          await id('script-ai-open').waitFor();
+          for (const control of ['script-editor', 'script-run']) {
+            assert(await id(control).evaluate(el => {
+              const panel = el.closest('[data-testid="script-console"]').getBoundingClientRect();
+              const r = el.getBoundingClientRect();
+              return r.top >= panel.top && r.bottom <= panel.bottom + 1;
+            }), 'Manual LISP control hidden after AI setup: ' + control);
+          }
+          await page.locator('[data-ribbon-cmd="AISCRIPT"]').click();
+          await id('script-ai-request').waitFor();
+          assert(await id('script-ai-request').inputValue() === 'Draw three holes', 'Switching to LISP erased the draft');
           assert(!await id('script-ai-generate').count(), 'Write script shown before a provider is set up');
           assert(await id('script-ai-save').isEnabled() && await id('script-ai-test').isEnabled(), 'Setup buttons must be usable');
           // A cloud address is refused with an explanation (phase 1: this PC only).
           await id('script-ai-url').fill('https://api.example.com/v1');
           await id('script-ai-save').click();
           await id('script-ai-probe').filter({ hasText: /only uses an AI app on this PC/ }).waitFor();
+          assert(await id('script-ai-probe').evaluate(el => {
+            const panel = el.closest('[data-testid="script-console"]').getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return r.top >= panel.top && r.bottom <= panel.bottom + 1;
+          }), 'Connection feedback outside the visible panel');
+          await checkLayout();
           await id('script-ai-preset').selectOption('custom');
           await id('script-ai-url').fill(server.baseUrl + '/v1');
           await id('script-ai-model').fill('workshop-coder');
@@ -64,6 +96,7 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-probe').filter({ hasText: /"workshop-coder" is installed/ }).waitFor();
           await id('script-ai-save').click();
           await id('script-ai-request').waitFor();
+          assert(await id('script-ai-request').inputValue() === 'Draw three holes', 'Setup erased the draft');
           assert(await focusLands(page, 'script-ai-request'), 'Description not focused after Save');
           assert(requests.length === 0, 'Setup must not ask the AI anything');
           return 'Guidance with working buttons, cloud address refused, local provider tested and saved';
@@ -304,7 +337,16 @@ export default {
               assert(await zoom.innerText() === before, 'Zoom changed on closing AI');
             }
             await id('ribbon-ai').click();
-            await id('ai-settings-toggle').click();
+            const localRequests = [];
+            await page.route('http://localhost:11434/v1/**', route => {
+              localRequests.push([route.request().method(), route.request().url()]);
+              return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { data: [] } });
+            });
+            await id('ai-retry').click();
+            await id('ai-panel').getByRole('status').filter({ hasText: 'Model not listed' }).waitFor();
+            assert(JSON.stringify(localRequests) === JSON.stringify([['GET', 'http://localhost:11434/v1/models']]),
+              'Retry must only request the list of models');
+            await id('ai-open-settings').click();
             const preset = page.locator('#ai-preset-select');
             await preset.selectOption('custom');
             const endpoint = server.baseUrl + '/v1';
@@ -329,9 +371,27 @@ export default {
               });
             }), 'Settings or composer clipped');
             await id('ai-bridge-toggle').click();
+            assert(await page.getByRole('button', { name: 'Connect external AI', exact: true }).count() === 1,
+              'The drawer toggle and submit button have the same accessible name');
+            await id('bridge-connect-btn').click();
+            assert(await id('bridge-token-input').evaluate(el => el === document.activeElement && el.getAttribute('aria-invalid') === 'true'),
+              'An empty connection code should focus the invalid field');
+            assert(await page.locator('#bridge-code-error').isVisible(), 'Missing code feedback hidden');
+            await id('ai-agent-guide').click();
+            // The dialog mounts before it resolves the host and displays the browser instructions.
+            const webGuide = id('agent-connect-dialog').getByTestId('agent-connect-web');
+            await webGuide.getByText('This needs the Desk2D desktop app', { exact: true }).waitFor();
+            assert(await webGuide.getByTestId('agent-connect-download').isEnabled(), 'Desktop download unavailable');
+            await page.keyboard.press('Escape');
+            await id('agent-connect-dialog').waitFor({ state: 'hidden' });
+            assert(await id('bridge-token-input').isVisible(), 'Closing the guide lost the connection form');
+            assert(!/--bridge-port|MCP stderr/.test(await id('ai-panel').innerText() + await id('bridge-token-input').getAttribute('placeholder')),
+              'Developer instructions in the connection guide');
             assert(!/Free2dCad|&amp;/i.test(await id('ai-panel').innerText()), 'Stale product label or HTML entity');
             await id('lang-toggle-btn').click();
             await id('lang-opt-da').click();
+            // Danish is fetched before the switch (sprogfiler-efter-behov-01), so the new UI language comes a moment later.
+            await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
             assert(/Bed AI om/.test(await id('ai-prompt-input').getAttribute('placeholder')), 'Danish composer hint missing');
             assert(await id('ai-send-btn').getAttribute('title') === 'Send besked (Enter)', 'Danish Send title');
             // The language preference is applied after rendering the new UI language.
@@ -358,7 +418,7 @@ export default {
             await page.route(models, route => route.abort('internetdisconnected'), { times: 1 });
             const probe = page.getByRole('button', { name: 'Test forbindelse' });
             await probe.click();
-            await page.locator('.ai-probe [role=status]').filter({ hasText: 'CORS' }).waitFor();
+            await page.locator('.ai-probe [role=status]').filter({ hasText: 'Kontrollér adresse og adgang' }).waitFor();
             assert(await probe.evaluate(button => {
               const range = document.createRange();
               range.selectNodeContents(button);

@@ -220,6 +220,12 @@ export default {
             const s = await nearGrip[kind](before);
             await page.mouse.dblclick(s.x, s.y);
             await waitRaf(page);
+            if (kind === 'insert') {
+              // 3 px from the REVBOX grip and about 10 px from the REV text: the block's own line is nearer, so the
+              // double-click selects the block and Edit Values (ATTEDIT) stays shut (b951ec0a2, which narrowed 3aefda9ea).
+              // A double-click on the field text itself still opens Edit Values (double_click_edit covers it).
+              assert((await summary()).openModal === null, `Double-click next to the block's grip must only select the block, got the window ${JSON.stringify((await summary()).openModal)}`);
+            }
             assert(sameJson((await summary()).selectionIds, [id]), `Double-click must select the ${kind} (got ${JSON.stringify((await summary()).selectionIds)})`);
             const edit = edits[kind];
             const editing = ending !== 'no edit';

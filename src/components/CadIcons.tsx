@@ -13,6 +13,9 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
   const accent = '#38bdf8';
   const hi = '#4ade80';
   const warn = '#fbbf24';
+  // The laser tools share an orange beam / laser-ready outline; red dashed marks what a tool removes (as in TRIM).
+  const laser = '#ea580c';
+  const removed = '#f87171';
 
   switch (name) {
     // Home › Floor Plan: a wall drawn as a double line, and a door with its swing
@@ -23,6 +26,10 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M7 9h10v6H7z" stroke={accent} />
         </svg>
       );
+    case 'SCALEBAR':
+      return <svg {...s}><path d="M2 9v8h20V9M2 12h20M12 9v8" /><path d="M3 14.5h8" stroke={accent} strokeWidth="3" /></svg>;
+    case 'NORTHARROW':
+      return <svg {...s}><circle cx="12" cy="13" r="8" /><path d="M12 2 7 18l5-4 5 4zM12 2v12" stroke={accent} /></svg>;
     case 'DOORSYMBOL':
       return (
         <svg {...s}>
@@ -201,6 +208,16 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polyline points="18,4 22,2 20,6" stroke={accent} />
         </svg>
       );
+    case 'ISOLINK':
+      // A flat part (left) linked to its iso view (right): small square, link arrow, iso rhombus.
+      return (
+        <svg {...s}>
+          <rect x="2" y="13" width="7" height="7" />
+          <polygon points="15,4 22,8 15,12 8,8" />
+          <path d="M6 11 C6 7 8 6 10 6" stroke={accent} />
+          <polyline points="8,4 10,6 8,8" stroke={accent} />
+        </svg>
+      );
     case 'RAY':
       return (
         <svg {...s}>
@@ -271,19 +288,27 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="21,18 15,18 15,7" stroke={accent} />
         </svg>
       );
+    // Offset: a curve and its parallel copy at a distance (the arrow). Two curves, so it is not read as Join, Arc or
+    // Fillet (User Test r1 and r2)
     case 'OFFSET':
       return (
         <svg {...s}>
-          <path d="M4 19 Q4 5 18 5" opacity="0.6" />
-          <path d="M9 21 Q9 10 20 10" stroke={accent} />
+          <path d="M8 20a4 4 0 0 1 8 0" opacity="0.65" />
+          <path d="M3 20a9 9 0 0 1 18 0" stroke={accent} />
+          <path d="M12 15.2V11.8M10.4 13.4 12 11.8l1.6 1.6" strokeWidth={1.4} />
         </svg>
       );
+    // Trim: scissors cutting off the red dashed end of a line at the blue cutting edge (User Test r1: the bare
+    // cross was not recognised)
     case 'TRIM':
       return (
         <svg {...s}>
-          <line x1="12" y1="3" x2="12" y2="21" stroke={accent} />
-          <line x1="3" y1="12" x2="12" y2="12" />
-          <line x1="12" y1="12" x2="21" y2="12" stroke="#f87171" strokeDasharray="2 2" />
+          <line x1="10" y1="2.5" x2="10" y2="11.5" stroke={accent} />
+          <line x1="2.5" y1="7" x2="10" y2="7" />
+          <line x1="10" y1="7" x2="21.5" y2="7" stroke="#f87171" strokeDasharray="2 2" />
+          <circle cx="11.5" cy="19.3" r="2.4" />
+          <circle cx="19" cy="19.3" r="2.4" />
+          <path d="M13.2 17.6 20.5 10M17.3 17.6 10 10" strokeWidth={1.6} />
         </svg>
       );
     case 'EXTEND':
@@ -334,13 +359,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="15" y1="8" x2="15" y2="16" stroke={warn} />
         </svg>
       );
+    // Join: two pieces pushed together (green arrows) meet in one point and become one line. One row, so it is not
+    // read as Offset (User Test r1 and r2)
     case 'JOIN':
       return (
         <svg {...s}>
-          <line x1="3" y1="12" x2="10" y2="12" />
-          <line x1="14" y1="12" x2="21" y2="12" />
-          <polyline points="8,9 11,12 8,15" stroke={hi} />
-          <polyline points="16,9 13,12 16,15" stroke={hi} />
+          <path d="M4 8h5M7 6l2 2-2 2M20 8h-5M17 6l-2 2 2 2" stroke={hi} strokeWidth={1.5} />
+          <line x1="3" y1="16" x2="12" y2="16" />
+          <line x1="12" y1="16" x2="21" y2="16" stroke={accent} />
+          <circle cx="12" cy="16" r="2.3" fill={hi} stroke={hi} />
         </svg>
       );
     case 'EXPLODE':
@@ -434,6 +461,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="4,18 7,6 20,8 17,19" fill="rgba(74,222,128,0.22)" stroke={hi} />
         </svg>
       );
+    case 'LAYLCK':
+    case 'LAYULK':
+      return (
+        <svg {...s} aria-hidden="true" strokeWidth={2}>
+          <rect x="4" y="10" width="16" height="12" rx="2" />
+          <path d={name === 'LAYLCK' ? 'M7 10V7a5 5 0 0 1 10 0v3' : 'M7 10V7a5 5 0 0 1 10 0'} />
+          <path d="M12 15v2" />
+        </svg>
+      );
     case 'LAYER':
       return (
         <svg {...s}>
@@ -461,6 +497,20 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="6" y="3" width="12" height="5" />
           <rect x="3" y="8" width="18" height="8" rx="1.5" stroke={accent} />
           <rect x="6" y="13" width="12" height="8" fill="#161b24" />
+        </svg>
+      );
+    // View › Quick Bar: a window whose Ribbon has a row of three tool buttons right below it
+    case 'QUICKBAR':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3.5" width="18" height="17" rx="1.5" />
+          <path d="M3 7.5h18" />
+          <g stroke={accent} fill={accent} strokeWidth={1.2}>
+            <rect x="5.5" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="10.3" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="15.1" y="9.8" width="3.4" height="3.4" rx="0.6" />
+          </g>
+          <path d="M6 17h12" opacity="0.45" />
         </svg>
       );
     case 'ACADEMY':
@@ -515,13 +565,43 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M8 17h2M14 17h2" stroke={hi} />
         </svg>
       );
+    // Output › Laser Clean: a batch of parts (sheet behind); the front part has a laser-ready outline and two red dashed
+    // bend lines, one of them being wiped off by an eraser
     case 'LASERCLEAN':
       return (
         <svg {...s}>
-          <rect x="3" y="9" width="14" height="11" rx="1" stroke={accent} />
-          <circle cx="10" cy="14.5" r="2" stroke={hi} />
-          <path d="M19 2v5M17 4.5h4" stroke={warn} />
-          <path d="M14 3l1 1M21 10l-1-1" stroke={warn} />
+          <path d="M5.5 3.5V3a1.3 1.3 0 0 1 1.3-1.3h14A1.3 1.3 0 0 1 22.3 3v13a1.3 1.3 0 0 1-1.3 1.3h-.5" opacity="0.55" strokeWidth={1.4} />
+          <rect x="1.7" y="5.5" width="17.3" height="16" rx="1.5" stroke={laser} />
+          <path d="M1.7 10h17.3M1.7 16.5h8" stroke={removed} strokeWidth={2.1} strokeDasharray="3 2" />
+          <g transform="rotate(-45 13.4 16.9)">
+            <rect x="10.3" y="14.95" width="6.2" height="3.9" rx="1" fill={accent} stroke={accent} strokeWidth={1.1} />
+            <path d="M12.7 14.95v3.9" stroke="#13181c" strokeWidth={1.1} />
+          </g>
+        </svg>
+      );
+    // Output › Engrave Name: a name tag with the number 12, and the laser writing the next character
+    case 'ENGRAVETEXT':
+      return (
+        <svg {...s}>
+          <path d="M6.5 8.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13L2.5 15z" stroke={accent} />
+          <circle cx="5.9" cy="15" r="1" stroke={accent} strokeWidth={1.3} />
+          <path d="M8.2 13.4l1.5-1.2v6.6M11.6 13.2a1.7 1.7 0 0 1 3.2.8c0 1.5-3.2 3-3.2 4.8h3.5" />
+          <path d="M15.8 2h5.2l-1.6 3.2h-2z" strokeWidth={1.5} />
+          <path d="M18.4 6.6V18.4" stroke={laser} />
+          <circle cx="18.4" cy="18.4" r="1.3" fill={laser} stroke={laser} strokeWidth={1} />
+        </svg>
+      );
+    // Tools › AI → Laser: an artwork file (.ai, SVG, PDF) whose curve the laser is cutting: cut part solid, rest dashed
+    case 'AILASER':
+      return (
+        <svg {...s}>
+          <path d="M3 7h10l4 4v11H3z" />
+          <path d="M13 7v4h4" strokeWidth={1.4} />
+          <path d="M5.5 19.5c1.5-2.5 2.5-4 4.5-4.5" stroke={accent} strokeWidth={1.9} />
+          <path d="M10 15c2-.5 3.5-1.5 4.5-3" stroke={accent} strokeWidth={1.3} strokeDasharray="1.4 1.5" />
+          <path d="M7.4 0.8h5.2l-1.6 3.2h-2z" strokeWidth={1.5} />
+          <path d="M10 5.4V15" stroke={laser} />
+          <circle cx="10" cy="15" r="1.3" fill={laser} stroke={laser} strokeWidth={1} />
         </svg>
       );
     case 'GEOMDOCTOR':

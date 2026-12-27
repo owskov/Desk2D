@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { formatUi, type TypedCommaMode } from '@core/index';
-import { DECIMAL_POINT_EXAMPLE } from '../libs/core/commandComma';
+import { DECIMAL_POINT_EXAMPLE, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface CommaChoiceRequest {
   /** The typed text, e.g. "12,5". */
   raw: string;
+  /** True when the step also accepts a real point (e.g. CIRCLE radius), false when only one number is valid. */
+  acceptsPoint?: boolean;
 }
 
 interface CommaChoiceDialogProps {
@@ -20,9 +22,10 @@ interface CommaChoiceDialogProps {
  * is 12,5 the point x=12, y=5 or the number 12.5? The choice is remembered and can be changed in Settings.
  */
 export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, onChoose, onCancel }) => {
-  const { tr } = useUiI18n();
+  const { lang, tr } = useUiI18n();
   const firstRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const decimalFirst = prefersDecimalCommaLanguage(lang);
 
   useEffect(() => {
     if (request) firstRef.current?.focus();
@@ -66,7 +69,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
         role="dialog"
         aria-modal="true"
         aria-labelledby="comma-choice-title"
-        aria-describedby="comma-choice-message"
+        aria-describedby="comma-choice-message comma-choice-remembered"
         data-testid="comma-choice-dialog"
       >
         <div className="modal-header">
@@ -79,29 +82,53 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
           <p id="comma-choice-message" className="comma-choice-message">
             {tr('Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.')}
           </p>
+          {/* Said before the choice, not after it (komma-dialog-tydelig): the answer is kept, so it is asked only once. */}
+          <p id="comma-choice-remembered" className="comma-choice-remembered" data-testid="comma-choice-remembered">
+            {tr('Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.')}
+          </p>
           <div className="comma-choice-options">
-            <button
-              ref={firstRef}
-              type="button"
-              className="comma-choice-option"
-              data-testid="comma-choice-separator"
-              onClick={() => onChoose('separator')}
-            >
-              <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
-              <span>{f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')}</span>
-            </button>
-            <button
-              type="button"
-              className="comma-choice-option"
-              data-testid="comma-choice-decimal"
-              onClick={() => onChoose('decimal')}
-            >
-              <strong>{tr('Decimal mark (12,5)')}</strong>
-              <span>{f('{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.')}</span>
-            </button>
+            {(() => {
+              const decimalBtn = (
+                <button
+                  key="decimal"
+                  ref={decimalFirst ? firstRef : undefined}
+                  type="button"
+                  className={`comma-choice-option${decimalFirst ? ' comma-choice-option-default' : ''}`}
+                  data-testid="comma-choice-decimal"
+                  onClick={() => onChoose('decimal')}
+                >
+                  <strong>{tr('Decimal mark (12,5)')}</strong>
+                  <span>{f('{raw} becomes the number {dot}.')}</span>
+                  {/* The point notation on its own line, so it is seen at a glance and not read inside a sentence. */}
+                  <span className="comma-choice-example">
+                    <span>{tr('A point is typed as:')}</span>
+                    <code data-testid="comma-choice-point-example">{DECIMAL_POINT_EXAMPLE}</code>
+                    <span>{tr('semicolon (;) between x and y')}</span>
+                  </span>
+                </button>
+              );
+              const separatorBtn = (
+                <button
+                  key="separator"
+                  ref={!decimalFirst ? firstRef : undefined}
+                  type="button"
+                  className={`comma-choice-option${!decimalFirst ? ' comma-choice-option-default' : ''}`}
+                  data-testid="comma-choice-separator"
+                  onClick={() => onChoose('separator')}
+                >
+                  <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
+                  <span>
+                    {request.acceptsPoint
+                      ? f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')
+                      : f('A comma is used for coordinates (x,y). Here one number is needed — type {dot}.')}
+                  </span>
+                </button>
+              );
+              return decimalFirst ? [decimalBtn, separatorBtn] : [separatorBtn, decimalBtn];
+            })()}
           </div>
           <p className="prop-hint comma-choice-note">
-            {tr('Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.')}
+            {tr('Esc goes back to the command line.')}
           </p>
         </div>
       </div>

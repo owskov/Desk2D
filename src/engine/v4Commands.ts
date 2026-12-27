@@ -9,31 +9,39 @@ import {
   createLiveWorksheet,
   createMidpointLineEntity,
   createSlotEntity,
-  diagnoseHatchBoundaryLeaks,
+  diagnoseHatchBoundaryGaps,
+  formatGapDistance,
+  formatGapNumber,
   editLiveWorksheetCell,
-  enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
+  FILLETRAD_STALE_MEMORY_MSG,
+  filletMemoryLockedSplit,
   findStretchAffectedIds,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
   makeBaseProps,
   multiWindowStretch,
-  offsetEntitySymmetric,
+  offsetEntitySymmetricDetailed,
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
   resolveDimensionCollisions,
+  resolveValidFilletMemory,
+  RESTORECORNER_STALE_MEMORY_MSG,
   restoreFilletOrChamferCorner,
   selectByLayer,
   selectClosedCurves,
   selectDuplicateEntities,
   selectOpenCurves,
   selectZeroLengthEntities,
+  parseCommandNumber,
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
+  hasManualDimensionText,
+  trackUnlinkedDimensionsInPatch,
   updateAssociativeArray,
   updateSmartFilletRadius,
 } from '@core/index';
@@ -69,7 +77,21 @@ import {
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 import { handleNestRemnantInput, handleNestRemnantPoint, startNestRemnant } from './nestRemnantCommand';
 import { arrayEditLogs } from '@core/arrayEditLog';
+import { lockedRefusalLine, type LockedSplit } from '@core/lockedLayers';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+
+function lockedRefusalV4(
+  state: ActiveCommandState | null,
+  cmd: string,
+  split: Pick<LockedSplit, 'locked' | 'layers'>,
+): CommandActionResult {
+  const line = lockedRefusalLine(cmd, split);
+  return {
+    nextState: state,
+    logs: [line],
+    outcome: { cmd, summary: line, tone: 'warn', zero: true, persistent: state === null, lockedLayers: [...split.layers] },
+  };
+}
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
@@ -154,27 +176,23 @@ export function tryStartV4Command(
       };
     }
 
-    // --- FR-005: Enforce Pure 2D ---
-    case 'PURE2D': {
-      const preview = enforcePure2DDocument(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => enforcePure2DDocument(d).doc,
-        pushUndo: preview.zValuesFound > 0,
-        logs: [preview.report],
-      };
-    }
-
     // --- FR-006: Restore Smart Fillet/Chamfer Corner & Edit Fillet Radius ---
     case 'RESTORECORNER': {
-      const selFillet = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return (e?.type === 'arc' || e?.type === 'line') && Boolean(e.filletMemory);
-      });
-      if (selFillet) {
+      const candidates = [...selectedIds]
+        .map((id) => doc.entities.find((x) => x.id === id))
+        .filter((e): e is CadEntity => Boolean(e && (e.type === 'arc' || e.type === 'line') && e.filletMemory));
+      const selEnt = candidates.find((e) => Boolean(resolveValidFilletMemory(doc, e))) ?? candidates[0];
+      if (selEnt) {
+        const selFillet = selEnt.id;
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = restoreFilletOrChamferCorner(doc, selFillet, resolvePairFast);
+        if (check.invalidMemory) {
+          return { nextState: null, logs: [RESTORECORNER_STALE_MEMORY_MSG] };
+        }
+        if (check.blockedByLock && check.lockedSplit) {
+          return lockedRefusalV4(null, 'RESTORECORNER', check.lockedSplit);
+        }
         if (check.blockedByFix) {
           return {
             nextState: null,
@@ -216,11 +234,19 @@ export function tryStartV4Command(
     }
 
     case 'FILLETRAD': {
-      const selFillet = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e?.type === 'arc' && e.filletMemory?.kind === 'fillet';
-      });
-      if (selFillet) {
+      const candidates = [...selectedIds]
+        .map((id) => doc.entities.find((x) => x.id === id))
+        .filter((e): e is CadEntity => Boolean(e && e.type === 'arc' && e.filletMemory?.kind === 'fillet'));
+      const selEnt = candidates.find((e) => Boolean(resolveValidFilletMemory(doc, e))) ?? candidates[0];
+      if (selEnt) {
+        const valid = resolveValidFilletMemory(doc, selEnt);
+        if (!valid) {
+          return { nextState: null, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        const lockedSplit = filletMemoryLockedSplit(doc, selEnt, valid.line1, valid.line2);
+        if (lockedSplit.locked.length > 0) {
+          return lockedRefusalV4(null, 'FILLETRAD', lockedSplit);
+        }
         return {
           nextState: {
             name: 'FILLETRAD',
@@ -228,7 +254,7 @@ export function tryStartV4Command(
             prompt: 'FILLETRAD: Enter new fillet radius:',
             options: [],
             points: [],
-            entityIds: [selFillet],
+            entityIds: [selEnt.id],
           },
         };
       }
@@ -373,17 +399,69 @@ export function tryStartV4Command(
         },
       };
     case 'HATCHLEAKS': {
-      const leaks = diagnoseHatchBoundaryLeaks(doc, Math.max(1e-3, doc.settings.hatchGapTolerance ?? 0));
+      const hasSel = selectedIds.size > 0;
+      const gaps = diagnoseHatchBoundaryGaps(doc, { selectedIds: hasSel ? selectedIds : undefined });
+      const unit = doc.settings.units || 'mm';
+      if (gaps.length === 0) {
+        const msg = hasSel
+          ? historyLine('No boundary gaps found in the selection.')
+          : historyLine('No boundary gaps found — all contours are closed.');
+        const logLine = hasSel
+          ? historyLine('HATCHLEAKS: No boundary gaps found in the selection.')
+          : historyLine('HATCHLEAKS: No boundary gaps found — all contours are closed.');
+        return {
+          nextState: null,
+          executed: true,
+          logs: [logLine],
+          outcome: {
+            cmd: 'HATCHLEAKS',
+            summary: msg,
+            tone: 'success',
+            scope: hasSel ? 'selection' : 'drawing',
+            zero: true,
+          },
+        };
+      }
+      const maxSize = gaps[0].size;
+      const minSize = gaps[gaps.length - 1].size;
+      const maxText = formatGapDistance(maxSize, unit);
+      const minNum = formatGapNumber(minSize, unit);
+      const maxNum = formatGapNumber(maxSize, unit);
+      const summary =
+        gaps.length === 1
+          ? historyLine('1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('{count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('{count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
+      const logLine =
+        gaps.length === 1
+          ? historyLine('HATCHLEAKS: 1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('HATCHLEAKS: {count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
       return {
         nextState: null,
         executed: true,
-        logs: [
-          leaks.length === 0
-            ? 'HATCHLEAKS: No open boundary endpoints detected — all contours are tightly closed.'
-            : historyLineCount(leaks.length, 'HATCHLEAKS: Found 1 open boundary endpoint: {points}', 'HATCHLEAKS: Found {count} open boundary endpoints: {points}', {
-              points: `${leaks.slice(0, 6).map((p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join(', ')}${leaks.length > 6 ? ' ...' : ''}`,
-            }),
-        ],
+        logs: [logLine],
+        outcome: {
+          cmd: 'HATCHLEAKS',
+          summary,
+          tone: 'warn',
+          scope: hasSel ? 'selection' : 'drawing',
+          persistent: true,
+          gapPoints: gaps.map((g) => g.point),
+          boundaryGaps: gaps,
+        },
       };
     }
 
@@ -538,10 +616,16 @@ export function tryStartV4Command(
         logs: [
           selectedIds.size > 0
             ? historyLineCount(selectedIds.size,
-              'AILASER: Preparing 1 selected object in AI → Laser Studio — review before/after, then Apply or Save.',
-              'AILASER: Preparing {count} selected objects in AI → Laser Studio — review before/after, then Apply or Save.')
-            : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+              'AILASER: Preparing 1 selected object in Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in Laser Studio — review before/after, then Apply or Save.')
+            : 'AILASER: Opened Laser Studio — drop .dxf/.ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
+      };
+    case 'LASERHEAL':
+      return {
+        nextState: null,
+        openDialog: 'aiToLaser',
+        logs: ['LASERHEAL: Opened Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
       };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
@@ -582,6 +666,8 @@ export function tryStartV4Command(
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
     case 'NESTREMNANT':
       return startNestRemnant(doc, selectedIds);
+    case 'UNFOLD':
+      return { nextState: null, openDialog: 'unfold' };
     case 'FINGERBOX':
       return {
         nextState: null,
@@ -628,6 +714,7 @@ export function tryStartV4Command(
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
               historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
+              ...(n('unlinkedDims') > 0 ? [historyCount(n('unlinkedDims'), '1 dimension left behind', '{count} dimensions left behind')] : []),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
             ]),
@@ -666,13 +753,47 @@ export function tryHandleV4CommandPoint(
       if (!ent) return { nextState: state, logs: ['SYMOFFSET: No entity picked — click a line, polyline, or circle.'] };
       const distVal = state.numbers?.[0] ?? doc.settings.offsetDist;
       const closeMode = (state.mode?.toLowerCase() ?? 'none') as 'none' | 'line' | 'arc';
-      const created = offsetEntitySymmetric(ent, distVal, closeMode, doc);
+      const res = offsetEntitySymmetricDetailed(ent, distVal, closeMode, doc);
+      if (res.status === 'self-intersecting') {
+        return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
+      }
+      if (res.status === 'no-room') {
+        const summary = 'SYMOFFSET: No room left on either side at this distance.';
+        return { nextState: state, logs: [summary], outcome: { cmd: 'SYMOFFSET', summary, tone: 'warn' } };
+      }
+      const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      let warning: string | undefined;
+      if (res.status === 'partial') {
+        warning =
+          res.omittedSide === 'inward'
+            ? historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.',
+                'SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.',
+                { distance: distVal },
+              )
+            : historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.',
+                'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
+                { distance: distVal },
+              );
+      } else if (res.split) {
+        const values = { count: res.split.parts, distance: distVal };
+        switch (res.split.side) {
+          case 'inward': warning = historyLine('SYMOFFSET: The inward offset split into {count} parts at {distance}.', values); break;
+          case 'outward': warning = historyLine('SYMOFFSET: The outward offset split into {count} parts at {distance}.', values); break;
+          case 'one': warning = historyLine('SYMOFFSET: One side split into {count} parts at {distance}.', values); break;
+          case 'both': warning = historyLine('SYMOFFSET: Both sides split at {distance} ({count} parts in total).', values); break;
+        }
+      }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
         pushUndo: true,
-        logs: [historyLineCount(created.length,
+        ...(warning ? { outcome: { cmd: 'SYMOFFSET', summary: warning, tone: 'warn' as const } } : {}),
+        logs: [warning ?? historyLineCount(created.length,
           'SYMOFFSET: Created 1 object at ±{distance}. Click another line, or press Enter / Esc to finish.',
           'SYMOFFSET: Created {count} objects at ±{distance}. Click another line, or press Enter / Esc to finish.', { distance: distVal })],
       };
@@ -747,6 +868,12 @@ export function tryHandleV4CommandPoint(
       const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
       const check = restoreFilletOrChamferCorner(doc, ent.id, resolvePairFast);
+      if (check.invalidMemory) {
+        return { nextState: state, logs: [RESTORECORNER_STALE_MEMORY_MSG] };
+      }
+      if (check.blockedByLock && check.lockedSplit) {
+        return lockedRefusalV4(state, 'RESTORECORNER', check.lockedSplit);
+      }
       if (check.blockedByFix) {
         return {
           nextState: null,
@@ -774,6 +901,14 @@ export function tryHandleV4CommandPoint(
       if (state.step === 0) {
         const ent = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'arc' && e.filletMemory?.kind === 'fillet');
         if (!ent) return { nextState: state, logs: ['FILLETRAD: Pick a remembered smart fillet arc.'] };
+        const valid = resolveValidFilletMemory(doc, ent);
+        if (!valid) {
+          return { nextState: state, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        const lockedSplit = filletMemoryLockedSplit(doc, ent, valid.line1, valid.line2);
+        if (lockedSplit.locked.length > 0) {
+          return lockedRefusalV4(state, 'FILLETRAD', lockedSplit);
+        }
         return {
           nextState: { ...state, step: 1, entityIds: [ent.id], prompt: 'FILLETRAD: Enter new fillet radius:' },
         };
@@ -832,7 +967,7 @@ export function tryHandleV4CommandPoint(
       const check = multiWindowStretch(doc, windows, delta);
       return {
         nextState: null,
-        docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
+        docPatch: check.stretchedCount > 0 ? (d) => trackUnlinkedDimensionsInPatch(d, multiWindowStretch(d, windows, delta).doc, 'STRETCH') : undefined,
         pushUndo: check.stretchedCount > 0,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [historyLineCount(check.stretchedCount, 'MSTRETCH: Stretched 1 object across {windows}.', 'MSTRETCH: Stretched {count} objects across {windows}.', {
@@ -909,14 +1044,16 @@ export function tryHandleV4CommandInput(
             : up === 'LINE' ? 'SYMOFFSET: Ends set to straight caps. Click the line to offset.' : 'SYMOFFSET: Ends set to round caps. Click the line to offset.'],
         };
       }
-      const val = Number(rawInput.trim());
+      const trimmedSym = rawInput.trim();
+      if (!trimmedSym) return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      const val = parseCommandNumber(trimmedSym) ?? NaN;
       if (Number.isFinite(val) && val > 0) {
         return {
           nextState: { ...state, numbers: [val], prompt: symOffsetPrompt(val, state.mode, false) },
           logs: [historyLine('SYMOFFSET: Distance set to {distance} to each side. Click the line to offset.', { distance: val })],
         };
       }
-      return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      return null;
     }
 
     case 'SLOT': {
@@ -927,7 +1064,7 @@ export function tryHandleV4CommandInput(
       if (up === 'A' || up === 'ARC') return { nextState: restartSlot(state, 'ARC') };
       if (up === 'S' || up === 'STRAIGHT') return { nextState: restartSlot(state, 'STRAIGHT') };
       if (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC') {
-        const w = Number(rawInput.trim());
+        const w = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!Number.isFinite(w) || w <= 0) return { nextState: state, logs: ['SLOT: Enter a positive width.'] };
         const mode = state.mode === 'WAIT_W_ARC' ? 'ARC' : 'STRAIGHT';
         if (mode === 'ARC' && state.points.length >= 2 && !validSlotRadius(dist(state.points[0], state.points[1]), w)) {
@@ -939,7 +1076,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'SLOTEQUAL': {
-      const w = Number(rawInput.trim());
+      const w = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!(w > 0) || !state.entityIds) return { nextState: state, logs: ['SLOTEQUAL: Enter a positive width.'] };
       const ids = state.entityIds;
       const check = equalizeSlotEntities(doc, ids, w);
@@ -954,13 +1091,19 @@ export function tryHandleV4CommandInput(
     case 'FILLETRAD': {
       if (state.step === 1 && state.entityIds?.[0]) {
         const trimmed = rawInput.trim();
-        const parsedR = trimmed === '' ? null : parseNumberExpr(trimmed);
+        const parsedR = trimmed === '' ? null : parseCommandNumber(trimmed);
         const newR = parsedR === null ? Number.NaN : parsedR;
         if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = updateSmartFilletRadius(doc, fid, newR, resolvePairFast);
+        if (check.invalidMemory) {
+          return { nextState: null, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        if (check.blockedByLock && check.lockedSplit) {
+          return lockedRefusalV4(null, 'FILLETRAD', check.lockedSplit);
+        }
         if (check.blockedByFix) {
           return {
             nextState: null,
@@ -1061,7 +1204,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'HPGAPTOL': {
-      const val = Number(rawInput.trim());
+      const val = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!Number.isFinite(val) || val < 0) return { nextState: state, logs: ['HPGAPTOL: Enter a non-negative number.'] };
       return {
         nextState: null,
@@ -1152,11 +1295,15 @@ export function tryHandleV4CommandInput(
         return { nextState: state, logs: ['UNITSWITCH: Valid units are mm, cm, m, in, ft.'] };
       }
       const check = switchDocumentUnits(doc, unit, true);
+      const warn = unit !== doc.settings.units && hasManualDimensionText(doc);
+      const values = { unit, factor: check.scaleFactor.toFixed(5) };
       return {
         nextState: null,
         docPatch: (d) => switchDocumentUnits(d, unit, true).doc,
         pushUndo: true,
-        logs: [historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', { unit, factor: check.scaleFactor.toFixed(5) })],
+        logs: [warn
+          ? historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}). Check manual dimension text. It was left unchanged.', values)
+          : historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', values)],
       };
     }
 
@@ -1208,7 +1355,7 @@ export function tryHandleV4CommandInput(
 
     case 'CALIBRATE': {
       if (state.step === 2 && state.points.length >= 2) {
-        const target = Number(rawInput.trim());
+        const target = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!(target > 0)) return { nextState: state, logs: ['CALIBRATE: Enter a positive target distance.'] };
         const ids = state.entityIds ?? null;
         const p1 = state.points[0];

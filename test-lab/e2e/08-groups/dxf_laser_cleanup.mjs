@@ -10,6 +10,50 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeBendPartDxf, makeSheetMetalDrawing, makeSyntheticBatch, buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 
+// Own Ribbon icon check (kept in this group file so an isolated test stage needs no extra helper module).
+/**
+ * Reads the icon of a visible Ribbon button as the user sees it: its rendered size, its SVG markup and the number
+ * of pixels in a given colour when the same SVG is drawn at that size and device pixel ratio.
+ * Used by Suite 08 groups that check a tool has its own recognisable icon (not one borrowed from another tool).
+ */
+async function inspectRibbonIcon(page, cmd, { colour = '#ea580c', tolerance = 60 } = {}) {
+  const btn = page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).first();
+  await btn.waitFor({ state: 'visible', timeout: 5000 });
+  return btn.evaluate(async (b, { colour, tolerance }) => {
+    const svg = b.querySelector('svg');
+    if (!svg) return { missing: true };
+    const box = svg.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('color', getComputedStyle(b).color);
+    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d');
+    g.drawImage(img, 0, 0, w, h);
+    const { data } = g.getImageData(0, 0, w, h);
+    const want = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+    let hits = 0, ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      ink++;
+      if (Math.abs(data[i] - want[0]) + Math.abs(data[i + 1] - want[1]) + Math.abs(data[i + 2] - want[2]) <= tolerance) hits++;
+    }
+    return { w: box.width, h: box.height, dpr, html: svg.innerHTML, colourPixels: hits, inkPixels: ink };
+  }, { colour, tolerance });
+}
+
+/** Signatures of icons a laser tool must not borrow: Text (T glyph), Trim (cutting cross) and the unknown-icon square. */
+const BORROWED_ICON_SIGNATURES = {
+  TEXT: 'points="5,7 5,5 19,5 19,7"',
+  TRIM: 'x1="12" y1="3" x2="12" y2="21"',
+  fallback: '<rect x="5" y="5" width="14" height="14" rx="2"',
+};
+
 // File pickers may enumerate a directory in any order. Keep navigation positional
 // and address the fixtures used for edits by their original names.
 const geometryFile = 'plate_005_geometry.dxf';
@@ -330,11 +374,22 @@ export default {
         return lit;
       }, at);
     };
-    const loadDrawing = async (name, dxf) => {
+    /** `exact`: the drawing's object count, for drawings with 10 objects or fewer (waits for that count instead). */
+    const loadDrawing = async (name, dxf, exact) => {
       const p = path.join(tmp, name);
       fs.writeFileSync(p, dxf);
+      const expectedName = name.replace(/\.dxf$/i, '');
       await page.setInputFiles('[data-testid="file-open-input"]', p);
-      await page.waitForFunction((n) => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > n, 10, { timeout: 15000 });
+      // The opened file's own tab (not a stale one) holding the drawing: exactly `exact` objects, or more than 10.
+      await page.waitForFunction(
+        ({ want, exact, min }) => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          const n = s.entityCount ?? 0;
+          return (s.activeTabName === want || s.activeTabName === `${want}.dxf`) && (exact !== null ? n === exact : n > min);
+        },
+        { want: expectedName, exact: exact ?? null, min: 10 },
+        { timeout: 15000 },
+      );
       await waitRaf(page);
       return page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
     };
@@ -343,6 +398,12 @@ export default {
       // 1 — Ribbon reachable + verb-first on a blank drawing: empty state with an enabled escape hatch.
       await recordStep('DXF Laser Cleanup', 'Ribbon > Output > Laser Clean', 'Verb-First (blank drawing, 0 selection)', async () => {
         await ctx.startBlankViaRibbon(page);
+        await ctx.clickRibbonTab(page, 'Output');
+        const icon = await inspectRibbonIcon(page, 'LASERCLEAN');
+        assert(!icon.missing && icon.w >= 14 && icon.w <= 21 && icon.h === icon.w, 'Icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
+        for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `Laser Clean must not use the ${name} icon: ${icon.html}`);
+        assert(/stroke="#f87171"[^>]*stroke-dasharray="3 2"/.test(icon.html) && icon.html.includes('rotate(-45'), 'Expected red dashed bend lines being wiped off: ' + icon.html);
+        assert(icon.colourPixels >= 12, `The laser-ready part outline must be visible at ${icon.w} px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
         await openStudioViaRibbon();
         await page.locator('[data-testid="bfs-empty"]').waitFor({ state: 'visible', timeout: 3000 });
         const dead = await ctx.inspectOpenModalForDeadEnd(page);
@@ -353,7 +414,7 @@ export default {
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'Esc must close the studio without orphans');
-        return 'empty state + enabled Add Files escape hatch, Save disabled, Esc closes';
+        return `own icon (bend lines wiped off a laser-ready part, ${icon.w} px), empty state + enabled Add Files escape hatch, Save disabled, Esc closes`;
       });
 
       // 2 — Verb-first on a populated drawing: whole drawing listed, before/after, Apply = one Undo step.
@@ -434,7 +495,8 @@ export default {
         return `selection of ${sel} → ${removed} removed, rest untouched, Undo restores`;
       });
 
-      // 3b — What Apply leaves: open contours and overlaps are counted, selected and shown; a profile switch re-runs.
+      // 3b — What Apply leaves: open contours are counted, selected and shown; a profile switch re-runs. A line partly on
+      //      top of another is cut back so the edge is cut once (laserclean-rester-01); with Duplicates off it is reported.
       const leftoverDxf = buildDxf({
         layers: [{ name: 'KONTUR' }, { name: 'TEKST' }],
         entities: [
@@ -445,7 +507,7 @@ export default {
           { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [15, 40] }, // open U
           { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [40, 15] },
           { t: 'LINE', layer: 'KONTUR', a: [40, 15], b: [40, 40] },
-          { t: 'LINE', layer: 'KONTUR', a: [55, 45], b: [80, 45] }, // overlapping pair (cut twice)
+          { t: 'LINE', layer: 'KONTUR', a: [55, 45], b: [80, 45] }, // partly overlapping pair: cut back to one 55–95 cut
           { t: 'LINE', layer: 'KONTUR', a: [65, 45], b: [95, 45] },
           { t: 'CIRCLE', layer: 'KONTUR', c: [95, 22], r: 3.4 },
           { t: 'ARC', layer: 'KONTUR', c: [95, 22], r: 4, s: 0, e: 270 }, // ¾ thread arc: geometry rule only
@@ -460,22 +522,45 @@ export default {
         await waitAllProcessed(1);
         const read = async () => ({ open: Number(await cell(rows.first(), 'open').innerText()), thread: Number(await cell(rows.first(), 'thread').innerText()) });
         const std = await read();
-        assert(std.open === 3 && std.thread === 1, `Standard: ${JSON.stringify(std)}`);
+        assert(std.open === 2 && std.thread === 1, `Standard (overlap cut back, U + one 55–95 line): ${JSON.stringify(std)}`);
         await page.locator('[data-testid="laser-profile"]').selectOption('names-only');
         await waitAllProcessed(1);
         const cons = await read();
-        assert(cons.open === 4 && cons.thread === 0, `Conservative keeps the thread arc as an open cut: ${JSON.stringify(cons)}`);
+        assert(cons.open === 3 && cons.thread === 0, `Conservative keeps the thread arc as an open cut: ${JSON.stringify(cons)}`);
         await page.locator('[data-testid="laser-profile"]').selectOption('standard');
         await waitAllProcessed(1);
         const back = await read();
         assert(back.open === std.open && back.thread === std.thread, `back to Standard: ${JSON.stringify(back)}`);
+        // Duplicates off: the overlap is left as drawn and reported (both lines open, nothing cut back).
+        // The rule re-runs the cleanup: wait for the new count itself (the row can still read "done" for a moment).
+        const waitOpen = (n) => page.waitForFunction((v) => {
+          const c = document.querySelector('[data-testid="bfs-row"] td[data-col="open"]');
+          return c && c.textContent.trim() === String(v);
+        }, n, { timeout: 15000 });
+        await page.locator('[data-testid="laser-rule-duplicates"]').uncheck();
+        await waitOpen(3);
+        await waitAllProcessed(1);
+        const kept = await read();
+        const warnOff = await page.locator('[data-testid="bfs-warnings"]').innerText();
+        assert(kept.open === 3 && /overlapping line/i.test(warnOff), `Duplicates off keeps and reports the overlap: ${JSON.stringify(kept)} ${warnOff}`);
+        await page.locator('[data-testid="laser-rule-duplicates"]').check();
+        await waitOpen(std.open).catch(() => undefined);
+        await waitAllProcessed(1);
+        const again = await read();
+        assert(again.open === std.open, `Duplicates on again cuts the overlap back: ${JSON.stringify(again)}`);
         await page.locator('[data-testid="bfs-apply-drawing"]').click();
         await studio.waitFor({ state: 'detached', timeout: 4000 });
         await waitRaf(page);
         const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const line = s.lastLogs[s.lastLogs.length - 1] ?? '';
-        assert(line.includes('⚠ Left in the drawing: 3 open contour(s), 1 overlapping line(s)/arc(s).') && line.includes('They are selected'), `log line: ${line}`);
-        assert(s.selectionIds.length === 3, `leftovers selected: ${s.selectionIds.length}`);
+        assert(line.includes('⚠ Left in the drawing: 2 open contour(s), 0 overlapping line(s)/arc(s).') && line.includes('They are selected'), `log line: ${line}`);
+        assert(s.selectionIds.length === 2, `leftovers selected: ${s.selectionIds.length}`);
+        const doc = await ctx.getActiveDoc(page);
+        const segs = doc.entities.filter((e) => e.type === 'line' && Math.abs(e.start.y - 45) < 1e-9 && Math.abs(e.end.y - 45) < 1e-9);
+        const polys = doc.entities.filter((e) => e.type === 'polyline' && e.vertices.every((v) => Math.abs(v.y - 45) < 1e-9));
+        const xs = [...segs.flatMap((e) => [e.start.x, e.end.x]), ...polys.flatMap((e) => e.vertices.map((v) => v.x))];
+        const len = segs.reduce((a, e) => a + Math.abs(e.end.x - e.start.x), 0) + polys.reduce((a, e) => a + e.vertices.slice(1).reduce((b, v, i) => b + Math.abs(v.x - e.vertices[i].x), 0), 0);
+        assert(Math.abs(len - 40) < 1e-6 && Math.min(...xs) === 55 && Math.max(...xs) === 95, `the 55–95 edge is cut once (length ${len}, ${Math.min(...xs)}–${Math.max(...xs)})`);
         const bar = page.locator('[data-testid="command-outcome-bar"]');
         await bar.waitFor({ state: 'visible', timeout: 3000 });
         assert((await bar.getAttribute('data-outcome-cmd')) === 'LASERCLEAN', 'result bar is the Laser Clean one');
@@ -487,7 +572,54 @@ export default {
         await capture('leftovers');
         await page.locator('[data-testid="outcome-undo-btn"]').click();
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nLeft, { timeout: 4000 });
-        return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Apply reported 3 open + 1 overlap, selected 3, Show zoomed, Undo restored ${nLeft}`;
+        return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Duplicates off reports the overlap; Apply cut the 55–95 edge once (40 mm, was 55 mm), reported 2 open + 0 overlaps, selected 2, Show zoomed, Undo restored ${nLeft}`;
+      });
+
+      // 3b2 — A 0.03 mm stub goes once the join tolerance covers it; small holes stay; a tolerance above the limit is
+      //       never cut short silently, and the preview follows while typing, without Enter (laserclean-rester-01).
+      const stubDxf = buildDxf({
+        layers: [{ name: 'KONTUR' }],
+        entities: [
+          { t: 'LINE', layer: 'KONTUR', a: [0, 0], b: [100, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 0], b: [100, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 60], b: [0, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [0, 60], b: [0, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 60], b: [100.021, 60.021] }, // 0.03 mm stub on a corner
+          { t: 'CIRCLE', layer: 'KONTUR', c: [20, 20], r: 0.4 }, // small hole: never debris
+        ],
+      });
+      const nStub = await loadDrawing('synthetic_stub.dxf', stubDxf, 6);
+      await recordStep('DXF Laser Cleanup', 'Studio > Tolerance', 'Short stub removed within the tolerance; limit shown; preview follows while typing', async () => {
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const openNow = async () => Number(await cell(rows.first(), 'open').innerText());
+        assert(await openNow() === 1, `at 0.001 mm the 0.03 mm stub is left as an open contour: ${await openNow()}`);
+        const tol = page.locator('[data-testid="laser-tolerance"]');
+        await tol.click();
+        await tol.fill('5');
+        const limit = page.locator('[data-testid="laser-tolerance-limit"]');
+        await limit.waitFor({ state: 'visible', timeout: 3000 });
+        const msg = (await limit.innerText()).trim();
+        assert(msg === 'Max 1 mm: 5 mm was changed to 1 mm.', `limit notice: "${msg}"`);
+        assert(await tol.evaluate((el) => el === document.activeElement), 'the field keeps focus (no Enter, no blur)');
+        await page.waitForFunction(() => {
+          const c = document.querySelector('[data-testid="bfs-row"] td[data-col="open"]');
+          return c && c.textContent.trim() === '0';
+        }, null, { timeout: 8000 });
+        assert(Number(await cell(rows.first(), 'kept').innerText()) === 2, 'outline and the small hole are kept');
+        await tol.fill('0.05');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="laser-tolerance-limit"]'), null, { timeout: 3000 });
+        await capture('tolerance-limit');
+        await tol.press('Enter');
+        await waitAllProcessed(1);
+        await page.locator('[data-testid="bfs-apply-drawing"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 4000 });
+        const doc = await ctx.getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'circle' && Math.abs(e.radius - 0.4) < 1e-9), 'small hole kept after Apply');
+        assert(!doc.entities.some((e) => e.type === 'line'), `stub gone, outline joined: ${doc.entities.map((e) => e.type)}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nStub, { timeout: 4000 });
+        return `0.001 mm: 1 open (stub) → typed 5: "${msg}", preview 0 open without Enter; Apply kept outline + 0.4 hole, one Undo restored ${nStub}`;
       });
 
       // 3c — Bend lines the user keeps are never cut (finde-ux-20261224-1600 K1): they stay on their own layer in
@@ -905,7 +1037,7 @@ export default {
         // Save → ZIP download.
         assert(downloads === 0 && !fs.existsSync(zipPath), 'nothing was downloaded before Save');
         assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
-        assert(await page.locator('[data-testid="bfs-apply-drawing"]').count() === 0, 'batch files do not show the open drawing Apply action');
+        assert(await page.locator('[data-testid="bfs-apply-drawing"]').isVisible() && await page.locator('[data-testid="bfs-apply-drawing"]').isEnabled(), 'batch files keep Apply to Drawing enabled (unified with Illustrator -> Laser and Engrave Name)');
         await clickedDownload(zipPath);
         assert(downloads === 1, 'one batch ZIP download');
         await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Extract to a folder separate from the source files' }).waitFor({ timeout: 5000 });
@@ -1146,6 +1278,149 @@ export default {
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         return 'Warning counted 2, then 1 unsaved file next to saved ones; no warning after Save all or after saving a single file';
       });
+
+      // K1 & K2 (finde-fejl-20261225-0905): engraving layers stay separate from CUT in R12, R2000, batch ZIP
+      // and Apply to Drawing; Keep layers protects texts on those layers; near-duplicate lines (0.00002 mm) and
+      // circles (0.0006 mm) across a rounding boundary are caught with no false sub-micron join note.
+      await recordStep('DXF Laser Cleanup', 'Batch ZIP (R12 + R2000) + Keep layers + Apply with ENGRAVE/GRAVERING & near-duplicates',
+        'Engraving stays on own layers; Keep layers protects texts; near-duplicates caught without false join note; plain part stays CUT-only', async () => {
+          const engraveDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }, { name: 'ENGRAVE', color: 3 }, { name: 'GRAVERING', color: 5 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [100, 0], [100, 60], [0, 60]] },
+              { t: 'LWPOLYLINE', layer: 'ENGRAVE', closed: true, pts: [[10, 10], [30, 10], [30, 25], [10, 25]] },
+              { t: 'TEXT', layer: 'ENGRAVE', p: [12, 15], h: 3, text: 'PART-A' },
+              { t: 'LINE', layer: 'GRAVERING', a: [40, 10], b: [80, 10] },
+              { t: 'MTEXT', layer: 'GRAVERING', p: [40, 30], h: 3, text: 'REV 2' },
+            ],
+          });
+          const nearDupDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [100, 0], [100, 60], [0, 60]] },
+              { t: 'LINE', layer: 'CUT', a: [10, 40.00049], b: [90, 40.00049] },
+              { t: 'LINE', layer: 'CUT', a: [10, 40.00051], b: [90, 40.00051] },
+              { t: 'CIRCLE', layer: 'CUT', c: [50, 20], r: 8 },
+              { t: 'CIRCLE', layer: 'CUT', c: [50.0006, 20], r: 8 },
+            ],
+          });
+          const plainDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [80, 0], [80, 50], [0, 50]] },
+              { t: 'CIRCLE', layer: 'CUT', c: [40, 25], r: 6 },
+            ],
+          });
+          const fEngrave = path.join(tmp, 'k2_engrave.dxf');
+          const fNearDup = path.join(tmp, 'k1_neardup.dxf');
+          const fPlain = path.join(tmp, 'k2_plain.dxf');
+          fs.writeFileSync(fEngrave, engraveDxf);
+          fs.writeFileSync(fNearDup, nearDupDxf);
+          fs.writeFileSync(fPlain, plainDxf);
+
+          const entityLayers = (dxfText) => {
+            const ents = dxfText.split(/\r?\nENTITIES\r?\n/)[1]?.split(/\r?\n\s*0\r?\nENDSEC/)[0] ?? '';
+            return [...new Set([...ents.matchAll(/\r?\n\s*8\r?\n([^\r\n]+)/g)].map((m) => m[1].trim()))].sort();
+          };
+
+          await openStudioViaRibbon();
+          await page.setInputFiles('[data-testid="bfs-file-input"]', [fEngrave, fNearDup, fPlain]);
+          await waitAllProcessed(3);
+
+          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers; their two texts are engraved
+          //    with them by default (laser-lagnavne-01), and the layer overview says so.
+          await rowFor('k2_engrave.dxf').click();
+          const detailsEng = await studio.getByTestId('laser-details').innerText();
+          assert(/ENGRAVE/.test(detailsEng) && /GRAVERING/.test(detailsEng), `Details must show engraving layers, got: ${detailsEng}`);
+          assert(/4 engraving objects, not cut/i.test(detailsEng) && !/texts & attributes/i.test(detailsEng), `Texts on engraving layers are engraved, got: ${detailsEng}`);
+          const engravedText = await studio.getByTestId('laser-plan-engrave-text').innerText();
+          assert(engravedText.includes('2 texts on engraving layers are engraved.'), `The overview names the engraved texts, got: ${engravedText}`);
+          assert(await studio.getByTestId('laser-legend-engrave-kept').isVisible(), 'Engraving legend item must be visible');
+
+          // 2. Near-duplicate file: 2 duplicates removed, no false sub-micron join note.
+          await rowFor('k1_neardup.dxf').click();
+          const detailsDup = await studio.getByTestId('laser-details').innerText();
+          assert(/duplicates 2/i.test(detailsDup), `Both near-duplicate pairs must be removed, got: ${detailsDup}`);
+          assert(!/sub-micron mismatch/i.test(detailsDup), `No false sub-micron join note allowed, got: ${detailsDup}`);
+
+          // 3. Save multi-file ZIP (R12) and verify all 3 cleaned DXFs inside.
+          const zipR12 = path.join(tmp, 'k12-r12.zip');
+          await clickedDownload(zipR12);
+          const filesR12 = readStoredZip(fs.readFileSync(zipR12));
+          const engR12Text = filesR12.get('k2_engrave_laser.dxf').toString('utf8');
+          const dupR12Text = filesR12.get('k1_neardup_laser.dxf').toString('utf8');
+          const plainR12Text = filesR12.get('k2_plain_laser.dxf').toString('utf8');
+          assert(JSON.stringify(entityLayers(engR12Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `R12 ZIP engrave DXF must preserve ENGRAVE & GRAVERING layers, got ${JSON.stringify(entityLayers(engR12Text))}`);
+          const dupR12Types = dxfEntityTypes(dupR12Text);
+          assert((dupR12Types.LINE ?? 0) === 1 && (dupR12Types.CIRCLE ?? 0) === 1,
+            `R12 near-dup DXF must have 1 LINE and 1 CIRCLE, got ${JSON.stringify(dupR12Types)}`);
+          assert(JSON.stringify(entityLayers(plainR12Text)) === JSON.stringify(['CUT']),
+            `Plain part without engraving must stay CUT-only, got ${JSON.stringify(entityLayers(plainR12Text))}`);
+
+          // 4. Keep layers = "ENGRAVE, GRAVERING" + R2000: protects TEXT/MTEXT on those layers and writes them on own layers.
+          const keepInput = studio.getByTestId('laser-keep-layers');
+          await keepInput.fill('ENGRAVE, GRAVERING');
+          await studio.getByTestId('laser-format').selectOption('R2000');
+          await waitAllProcessed(3);
+          await rowFor('k2_engrave.dxf').click();
+          const detailsKeep = await studio.getByTestId('laser-details').innerText();
+          assert(/4 engraving objects/i.test(detailsKeep) && /nothing removed/i.test(detailsKeep),
+            `Keep layers must keep all 4 engraving objects incl. texts, got: ${detailsKeep}`);
+          const zipR2000 = path.join(tmp, 'k12-r2000.zip');
+          await clickedDownload(zipR2000);
+          const filesR2000 = readStoredZip(fs.readFileSync(zipR2000));
+          const engR2000Text = filesR2000.get('k2_engrave_laser.dxf').toString('utf8');
+          assert(JSON.stringify(entityLayers(engR2000Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `R2000 ZIP engrave DXF must keep ENGRAVE & GRAVERING layers, got ${JSON.stringify(entityLayers(engR2000Text))}`);
+          assert(/PART-A/.test(engR2000Text) && /REV 2/.test(engR2000Text), 'R2000 ZIP engrave DXF must include kept TEXT and MTEXT');
+
+          // 5. Turn off Duplicates rule: near-duplicate file warns about overlaps and STILL shows no false sub-micron join note.
+          await keepInput.fill('');
+          await studio.getByTestId('laser-format').selectOption('R12');
+          await studio.getByTestId('laser-rule-duplicates').uncheck();
+          await waitAllProcessed(3);
+          await rowFor('k1_neardup.dxf').click();
+          const warnOv = await page.locator('[data-testid="bfs-warnings"]').innerText();
+          const detailsOv = await studio.getByTestId('laser-details').innerText();
+          assert(/overlapping line/i.test(warnOv), `Near-duplicates with Duplicates off must warn about overlaps, got: ${warnOv}`);
+          assert(!/sub-micron mismatch/i.test(detailsOv + warnOv), `No false sub-micron join note with Duplicates off, got: ${detailsOv}`);
+          // Restore defaults before closing.
+          await studio.getByTestId('laser-rule-duplicates').check();
+          await waitAllProcessed(3);
+          const closeBtn = studio.locator('button.btn-secondary', { hasText: /^Close$/ });
+          await closeBtn.click();
+          const confirmClose = page.locator('[data-testid="bfs-confirm-close"]');
+          if (await confirmClose.isVisible().catch(() => false)) {
+            await confirmClose.getByRole('button', { name: /Discard & Close/i }).click();
+          }
+          await studio.waitFor({ state: 'detached', timeout: 3000 });
+
+          // 6. Open engrave DXF directly in Desk2D and Apply to Drawing: must match saved DXF layers & objects.
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(fEngrave);
+          await page.waitForFunction(
+            () => document.querySelector('.doc-tab.active')?.textContent?.includes('k2_engrave.dxf'),
+            null,
+            { timeout: 10000 },
+          );
+          await openStudioViaRibbon();
+          await waitAllProcessed(1);
+          // By default the two texts are engraved with their layers, so the drawing is already what the file holds.
+          const applyBtn = page.locator('[data-testid="bfs-apply-drawing"]');
+          assert(await applyBtn.isDisabled() && /nothing to change/.test((await applyBtn.getAttribute('title')) ?? ''), 'Apply has nothing to change while the engraved texts are kept');
+          // »Remove text«: the Texts rule takes them, and Apply gives the same layers as the saved file.
+          await studio.getByTestId('laser-engrave-text-remove').click();
+          await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes('2 texts on engraving layers are removed'), null, { timeout: 10000 });
+          await waitAllProcessed(1);
+          await applyBtn.click();
+          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          const appliedDoc = await ctx.getActiveDoc(page);
+          const appliedLayers = [...new Set(appliedDoc.entities.map((e) => e.layer))].sort();
+          assert(JSON.stringify(appliedLayers) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `Apply to Drawing must preserve CUT, ENGRAVE, GRAVERING layers, got ${JSON.stringify(appliedLayers)}`);
+          assert(appliedDoc.entities.length === 3, `Apply to Drawing must keep 3 objects (1 cut + 2 engrave), got ${appliedDoc.entities.length}`);
+          return 'R12/R2000 ZIP + Apply preserved ENGRAVE/GRAVERING; Keep layers protected texts; near-dups caught without false join note; plain part stayed CUT-only';
+        });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {

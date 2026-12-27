@@ -17,15 +17,20 @@ export function batchSource(tab: Tab) {
 }
 
 /** A selected drawing; Export All as PDF also gets its PDF dialog choices (`BatchTabSource`). */
-export type BatchSource = ReturnType<typeof batchSource> & Pick<BatchTabSource, 'plotChoices' | 'modelTitleBlock'>;
+export type BatchSource = ReturnType<typeof batchSource> & Pick<BatchTabSource, 'modelOutput'>;
 
 // Match the one-based drawing numbers in Batch without changing file names or selection keys.
 export function drawingTabLabels(tabs: readonly { displayFileName: string }[]): string[] {
   const counts = new Map<string, number>();
   const keys = tabs.map(tab => tab.displayFileName.toLowerCase());
   for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return tabs.map(({ displayFileName }, i) =>
-    counts.get(keys[i]) === 1 ? displayFileName : `${i + 1}. ${displayFileName}`);
+  return tabs.map(({ displayFileName }, i) => {
+    if (counts.get(keys[i]) === 1) return displayFileName;
+    // A real file can itself be called "1. Part.dxf". Reserve literal names first.
+    let label = `${i + 1}. ${displayFileName}`;
+    while (counts.has(label.toLowerCase())) label = `${i + 1}. ${label}`;
+    return label;
+  });
 }
 
 // Keep the order shown in the dialog. Never substitute a drawing by name or document id.

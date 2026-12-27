@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { svgImportSummary } from '../../components/SvgImportDialog';
+import { importSvgToCadDocument } from '../export/svgImporter';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trBi, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trBi, trFmt, type AppLanguage } from './i18n';
 import { batchNotice, copyWarning, interruptedSave, saveAllError, saveDetail } from '../export/saveNotice';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx), the save notices (saveNotice.ts,
@@ -140,12 +142,15 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
     // academy-visning (333): the OFF line names the way back.
     'Academy Mode OFF. Turn it on again in View → Academy.',
-    'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
     'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
     'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
   ]);
   // Lines the scan cannot fill in (a nested template or a value that must be a command or a noun), with real examples.
   const DYNAMIC: Record<string, string[]> = {
+    // pdf-import-side-01: the page and scale the import used.
+    'PDFIMPORT: Used 2 at 2 (2). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.': [
+      'PDFIMPORT: Used page 1 of 2 at 1:50 (mm). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+      'PDFIMPORT: Used 2 pages side by side at 1:20 (m). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.'],
     // tekstfejl-samlekort-2: the singular/plural choices give each combination; all are the one AIIMPORT summary line.
     ...Object.fromEntries(['artboard', 'artboards'].flatMap((a) => ['vector2', 'vectors2'].flatMap((v) => ['text2', 'texts2'].map((t) => [
       `AIIMPORT: Imported "2" [2] (2 ${a}, 2 ${v}, 2 ${t}).`, [
@@ -174,8 +179,8 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
       'DD runs DRAWDOOR, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).'],
     '2 is not available inside Block Editor (BEDIT) — save or close the block first.': [
       'LAYOUT is not available inside Block Editor (BEDIT) — save or close the block first.'],
-    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.': [
-      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.'],
+    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model") first.': [
+      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model") first.'],
     'ARRAYPATH: Selected 2 on layer 2 as path curve.': ['ARRAYPATH: Selected LINE on layer Walls as path curve.'],
     'ARRAYPATH: Created 2 associative copies along 2.': ['ARRAYPATH: Created 4 associative copies along SPLINE.'],
     '*Cancel* 2 — the review trace changed, so the unfinished command was ended.': [
@@ -220,7 +225,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   it('finds the app history lines in App.tsx', () => {
     expect(appLines()).toEqual(expect.arrayContaining([
       // The PURGE "Found …" line is built by purgeFoundText since it got singular and plural; purgeHistoryLine shows it.
-      'SHAREVIEWER: Saved "2_review.html" on this computer (nothing is uploaded).',
+      'SHAREVIEWER: Saved "2" on this computer (nothing is uploaded).',
       'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertions.',
     ]));
     expect(appLines().length).toBeGreaterThanOrEqual(130);
@@ -262,6 +267,8 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
       'SVG imported: 3 objects, 44.98 × 25.93 mm.',
       'Not imported: Fills (outline kept): 1, Images: 2, Links to other files (not loaded): 3.',
       'Texts as single-line text (font not kept): 4.',
+      'Solid fills imported: 2.',
+      'Not imported: Backgrounds: 1, Other fills: 3, Letter shapes: 5.',
     ];
     expect(translatedEverywhere(lines)).toEqual([]);
     expect(commandHistoryLine(lines[0], 'da')).toBe('SVG importeret: 3 objekter, 44,98 × 25,93 mm.');
@@ -279,6 +286,17 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     const ai = commandHistoryLine('AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).', 'pl');
     expect(ai).toContain('Cut, Engrave');
     expect(ai).not.toMatch(/artboard|circles|layer\(s\)/);
+    // pdf-import-bogstaver-01: how many pieces the import joined into how many texts, in every language.
+    for (const lang of OTHER_LANGS) {
+      for (const [line, texts] of [['PDFIMPORT: Joined 248 text pieces into 47 texts.', '47'], ['PDFIMPORT: Joined 3 text pieces into 1 text.', '1']] as const) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        expect(shown, lang).toContain(line.includes('248') ? '248' : '3');
+        expect(shown, lang).toContain(texts);
+        expect(shown, lang).not.toMatch(/Joined|pieces/);
+      }
+    }
+    expect(commandHistoryLine('PDFIMPORT: Joined 248 text pieces into 47 texts.', 'da')).toBe('PDFIMPORT: Samlede 248 tekststykker til 47 tekster.');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).toContain('"Door"');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).not.toContain('defined');
   });
@@ -414,4 +432,23 @@ describe('paste and attach between drawings with other units (kopi-enheder-01)',
       .toBe('PASTE: Ikke skaleret: den kopierede tegning angiver ingen enhed.');
     expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'en')).toBe('PASTE: Scaled 1/25.4: millimeters to inches.');
   });
+});
+
+it('uses the right object count in both SVG summary surfaces in every language', () => {
+  const words: Record<AppLanguage, string[]> = {
+    en: ['1 object,', '2 objects,'], da: ['1 objekt,', '2 objekter,'], de: ['1 Objekt,', '2 Objekte,'],
+    es: ['1 objeto,', '2 objetos,'], fr: ['1 objet,', '2 objets,'], it: ['1 oggetto,', '2 oggetti,'],
+    nl: ['1 object,', '2 objecten,'], no: ['1 objekt,', '2 objekter,'], pl: ['1 obiekt,', 'obiekty: 2,'],
+    pt: ['1 objeto,', '2 objetos,'], sv: ['1 objekt,', '2 objekt,'], tr: ['1 nesne,', '2 nesne,'],
+    zh: ['1 个对象', '2 个对象'],
+  };
+  for (const count of [1, 2]) {
+    const result = importSvgToCadDocument('<svg>' + '<circle r="5"/>'.repeat(count) + '</svg>');
+    const summary = (lang: AppLanguage) => svgImportSummary(result, s => s, (key, vars) => trFmt(key, vars, lang), 'en-US')[0];
+    const raw = summary('en');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      expect.soft(summary(lang), lang).toContain(words[lang][count - 1]);
+      expect.soft(commandHistoryLine(raw, lang), lang).toContain(words[lang][count - 1]);
+    }
+  }
 });

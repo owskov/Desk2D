@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { pt } from '@geom/index';
 import {
   arctextGlyphs,
+  commitIsoLink,
   createBlankDocument,
   explodeTextToPolylines,
   makeBaseProps,
+  previewIsoLink,
   type ArcTextEntity,
   type CadDocument,
   type CadEntity,
@@ -14,7 +16,7 @@ import {
   type TextEntity,
 } from '@core/index';
 import { startCommand } from '../../engine/commandRunner';
-import { serializeDrawingForFormat } from './batchFileOps';
+import { buildSvgFile, serializeDrawingBlobForFormat, serializeDrawingForFormat } from './batchFileOps';
 import { exportDocumentToSvg } from './svgExporter';
 import { importSvgToCadDocument } from './svgImporter';
 import { svgExportOptions, svgTextInDrawing, svgDocWithTextAsLines } from './svgCutFile';
@@ -73,6 +75,30 @@ describe('SVG for a cutter or plotter: facit for the sign', () => {
     expect(svgTextInDrawing(sign())).toEqual({ lines: 2, kept: 0 });
   });
 
+  it('does not convert linked illustrations or drawing notes into cuts, or count their text', () => {
+    const source = sign();
+    const { doc } = commitIsoLink(source, previewIsoLink(source, ['tekst'], 'iso-top').link, pt(300, 0));
+    expect(doc.entities.some((e) => e.isoLinkId && e.type === 'text')).toBe(true);
+    doc.layers.push({ ...doc.layers[0], name: 'CUTLIST-NOTES' });
+    const label = doc.entities[2] as TextEntity;
+    doc.entities.push({ ...label, id: 'note', layer: 'CUTLIST-NOTES' });
+    const file = buildSvgFile(doc, { purpose: 'cut', textToLines: true }, 'en');
+    expect(root(file.svg).width).toBe('200mm');
+    expect(svgTextInDrawing(doc)).toEqual({ lines: 2, kept: 0 });
+    expect(file.notices.join(' ')).toContain('Linked iso views');
+  });
+
+  it('makes even marking strokes solid for vinyl, keeping their layer and the usual nest pattern', () => {
+    const doc = sign();
+    doc.layers.push({ ...doc.layers[0], name: 'PLEGADO' });
+    doc.entities[1].layer = 'PLEGADO';
+    const foil = buildSvgFile(doc, { purpose: 'cut' }, 'en').svg;
+    expect(foil).toContain('layer-PLEGADO');
+    expect(foil).not.toContain('stroke-dasharray');
+    doc.entities[0].nestCopy = { role: 'part', run: 'r', place: 0, sheet: 0 };
+    expect(buildSvgFile(doc, {}, 'en').svg).toContain('stroke-dasharray');
+  });
+
   it('text to lines changes the file only, never the drawing', () => {
     const doc = sign();
     const before = JSON.stringify(doc);
@@ -104,11 +130,27 @@ describe('SVG for a cutter or plotter: facit for the sign', () => {
     expect(count(svg, /<rect /g)).toBe(0);
   });
 
+  it('still honours the original cutFile override when no purpose is supplied', () => {
+    const doc = sign();
+    const legacy = (cutFile: boolean) => new TextDecoder().decode(serializeDrawingForFormat(doc, 'svg', undefined, 'en', { cutFile }).bytes);
+    expect(legacy(true)).not.toContain('<rect ');
+    expect(root(legacy(true)).width).toBe('220mm');
+    doc.entities[0].nestCopy = { role: 'part', run: 'r', place: 0, sheet: 0 };
+    expect(legacy(false)).toContain('<rect ');
+  });
+
   for (const [units, k, tol] of [['mm', 1, 0.01], ['in', 1 / 25.4, 0.01 / 25.4]] as const) {
-    it(`reads back in Desk2D at the same size (${units}, at most 0.01 mm off)`, () => {
+    it(`reads back in Desk2D at the same size (${units}, at most 0.01 mm off)`, async () => {
       const doc = sign(units, k);
-      const svg = exportDocumentToSvg(svgDocWithTextAsLines(doc).doc, svgExportOptions('cut', doc));
+      const before = JSON.stringify(doc);
+      const options = { purpose: 'cut', textToLines: true } as const;
+      const { svg } = buildSvgFile(doc, options, 'en');
+      const saved = await serializeDrawingBlobForFormat(doc, 'svg', 'Sign', { svg: options });
+      expect(await saved.blob.text()).toBe(svg);
+      expect(JSON.stringify(doc)).toBe(before);
+      expect(svg).not.toMatch(/<rect |<text |stroke-dasharray/);
       const back = importSvgToCadDocument(svg, 'back', { targetUnits: units }).doc;
+      expect(back.entities).toHaveLength(17);
       const circles = back.entities.filter((e): e is CircleEntity => e.type === 'circle');
       expect(circles).toHaveLength(1);
       expect(Math.abs(circles[0].center.x - 20 * k)).toBeLessThanOrEqual(tol);

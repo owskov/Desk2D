@@ -15,9 +15,13 @@ import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, selectZeroLengthEntities } from './v4ModifyOps';
 import { checkCutPaths, type CutPathCheck } from '../laser/cutPathCheck';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
+import { mmPerUnit } from './v4SymbolLibrary';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
+import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
+import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
+import { findDocumentTableFormulaErrors } from './tableFormulaErrors';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -81,7 +85,8 @@ export function boundsOfEntities(
   }
   for (const p of extraPoints) add(p.x, p.y);
   if (!Number.isFinite(minX)) return null;
-  const pad = Math.max((maxX - minX + maxY - minY) * 0.15, 10);
+  // At least 10 mm of margin, in the drawing's own units (10 inches would zoom far out in an inch drawing).
+  const pad = Math.max((maxX - minX + maxY - minY) * 0.15, 10 / mmPerUnit(doc.settings?.units));
   // Keep some context: never zoom in tighter than about a quarter of the whole drawing.
   let dMinX = Infinity, dMinY = Infinity, dMaxX = -Infinity, dMaxY = -Infinity;
   for (const e of doc.entities) {
@@ -113,38 +118,43 @@ export interface AuditReport {
   checked: number;
 }
 
-function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
+function plainAuditText(raw: string, doc: CadDocument, lang: AppLanguage): AuditIssue {
   const m = /^(.*?): (.*)$/.exec(raw);
   const ent = m ? doc.entities.find((e) => e.id === m[1]) : undefined;
+  const issue = (key: string) => trUi(key, lang, 'auditIssue');
   if (!m || !ent) {
-    if (/^Missing default layer 0/i.test(raw)) return { text: 'Layer "0" is missing and will be recreated.' };
-    if (/^Duplicate id /i.test(raw)) return { text: 'Two objects share the same internal id; one gets a new id.' };
-    return { text: raw };
+    if (/^Missing default layer 0/i.test(raw)) return { text: lang === 'en' ? 'Layer "0" is missing and will be recreated.' : issue('Recreate missing layer 0.') };
+    if (/^Duplicate id /i.test(raw)) return { text: lang === 'en' ? 'Two objects share the same internal id; one gets a new id.' : issue('Assign a new ID to the duplicate.') };
+    return { text: trUi('Drawing errors', lang) };
   }
-  const what = describeEntity(ent, doc);
+  // Keep the English report format for command and API consumers. Translate only the UI description.
+  const describe = (suffix: string, key: string, detail = ''): AuditIssue => {
+    if (lang === 'en') return { entityId: ent.id, text: describeEntity(ent, doc) + ' ' + suffix };
+    const p = entityAnchorPoint(ent, doc);
+    const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` (${round2(p.x)}, ${round2(p.y)})` : '';
+    return { entityId: ent.id, text: `${ent.id} · ${trUi('Layer', lang)} "${ent.layer}"${at} — ${issue(key)}${detail}` };
+  };
   const reason = m[2];
-  let text: string;
   if (/empty or degenerate geometry/i.test(reason)) {
-    text = ent.type === 'line'
-      ? `${what} has zero length (start = end).`
-      : ent.type === 'hatch'
-        ? `${what} has no usable boundary.`
-        : `${what} has too few points to be drawn.`;
-  } else if (/^missing block (.*)$/i.test(reason)) {
-    text = `${what} points to a block definition that does not exist.`;
-  } else if (/^layer (.*) is spelled (.*)$/i.test(reason)) {
-    const [, from, to] = /^layer (.*) is spelled (.*)$/i.exec(reason)!;
-    text = `${what} names layer "${from}" in another letter case — it is set to "${to}".`;
-  } else if (/^missing layer (.*)$/i.test(reason)) {
-    text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
-  } else if (/^non-finite /i.test(reason)) {
-    text = `${what} has an invalid number (${reason.replace(/^non-finite /i, '')}) — it is set to 0.`;
-  } else if (/invalid radius/i.test(reason)) {
-    text = `${what} has a zero or negative radius — it is made positive.`;
-  } else {
-    text = `${what}: ${reason}`;
+    if (ent.type === 'line') return describe('has zero length (start = end).', 'Zero length (start = end).');
+    if (ent.type === 'hatch') return describe('has no usable boundary.', 'No usable boundary.');
+    return describe('has too few points to be drawn.', 'Too few points.');
   }
-  return { entityId: ent.id, text };
+  if (/^missing block /i.test(reason)) {
+    return describe('points to a block definition that does not exist.', 'Missing block definition.', ' ' + reason.replace(/^missing block /i, ''));
+  }
+  const spelling = /^layer (.*) is spelled (.*)$/i.exec(reason);
+  if (spelling) {
+    const [, from, to] = spelling;
+    return describe(`names layer "${from}" in another letter case — it is set to "${to}".`, 'Correct layer name.', ' → ' + to);
+  }
+  if (/^missing layer /i.test(reason)) return describe('uses a layer that does not exist — it is moved to layer "0".', 'Missing layer. Move to layer 0.');
+  if (/^non-finite /i.test(reason)) {
+    const field = reason.replace(/^non-finite /i, '');
+    return describe(`has an invalid number (${field}) — it is set to 0.`, 'Invalid number. Set to 0.', ' ' + field);
+  }
+  if (/invalid radius/i.test(reason)) return describe('has a zero or negative radius — it is made positive.', 'Make the radius positive.');
+  return { entityId: ent.id, text: trUi('Drawing errors', lang) };
 }
 
 const isDeletionIssue = (raw: string) => /: (empty or degenerate geometry|missing block )/i.test(raw);
@@ -160,13 +170,13 @@ export interface AuditPlan extends AuditReport {
  * Plan an AUDIT: safe repairs first, then the objects that would still have to be deleted, found in the
  * repaired drawing. The plan is what the user confirms — `applyAuditPlan` deletes exactly these objects.
  */
-export function planAudit(doc: CadDocument): AuditPlan {
+export function planAudit(doc: CadDocument, lang: AppLanguage = 'en'): AuditPlan {
   const dry = auditAndRecoverDocument(doc, false);
-  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc));
+  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc, lang));
   const fixed = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
   const repairedDoc = fixed.errorsFixed > 0 ? fixed.doc : doc;
   const after = auditAndRecoverDocument(repairedDoc, false);
-  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc));
+  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc, lang));
   const isLocked = (i: AuditIssue) => { const e = i.entityId ? repairedDoc.entities.find((x) => x.id === i.entityId) : undefined; return Boolean(e && isEntityLocked(e, repairedDoc)); };
   const deletions = all.filter((i) => !isLocked(i));
   const locked = all.filter(isLocked);
@@ -182,8 +192,8 @@ export function applyAuditPlan(plan: AuditPlan, deleteIds?: ReadonlySet<string>)
 }
 
 /** Run AUDIT as a dry run and split the findings into safe repairs and deletions that need confirmation. */
-export function auditDrawing(doc: CadDocument): AuditReport {
-  const { repairs, deletions, locked, checked } = planAudit(doc);
+export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditReport {
+  const { repairs, deletions, locked, checked } = planAudit(doc, lang);
   return { repairs, deletions, locked, checked };
 }
 
@@ -191,8 +201,8 @@ export function auditDrawing(doc: CadDocument): AuditReport {
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks';
-export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'tableErrors';
+export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -222,6 +232,14 @@ export function isPreExportIssue(category: PreflightCategory): boolean {
  */
 export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocument): boolean {
   return isPreExportIssue(category) && (!category.laser || openEndsMatter(doc));
+}
+
+/**
+ * The laser findings (loose line ends, double paths) the PDF dialog does not ask about, because the drawing is not
+ * plain cut work (laser-lagnavne-01, K4). The dialog shows one neutral line for them instead of the green tick.
+ */
+export function plotPrecheckQuietLaser(categories: readonly PreflightCategory[], doc: CadDocument): PreflightCategory[] {
+  return categories.filter((c) => c.laser && isPreExportIssue(c) && !isPlotPrecheckIssue(c, doc));
 }
 
 /**
@@ -288,7 +306,7 @@ export function openEndsMatter(doc: CadDocument): boolean {
  * counts, objects and fixes are the same in every language.
  */
 export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): PreflightCategory[] {
-  const audit = auditDrawing(doc);
+  const audit = auditDrawing(doc, lang);
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
   const zeroSet = new Set(zeros);
@@ -308,6 +326,7 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
     ...dimRes.unresolvedIds,
   ];
   const lockedDimCount = dimRes.unresolvedIds.length - dimRes.unresolvedCount;
+  const unlinkedDims = findLeftBehindDimensions(doc);
   const excludedLayers = new Set(doc.layers.filter(l => !l.printable || !l.visible || l.frozen).map(l => l.name));
   const affectedLayers = new Set<string>();
   const hiddenIds: string[] = [];
@@ -410,6 +429,16 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
     {
+      key: 'unlinkedDims',
+      title: trUi('Dimensions left behind', lang),
+      explanation: unlinkedDims.entityIds.length > 0
+        ? trUi('These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.', lang)
+        : trUi('No unlinked dimensions were left behind after geometry edits.', lang),
+      count: unlinkedDims.entityIds.length,
+      entityIds: unlinkedDims.entityIds,
+      points: unlinkedDims.points,
+    },
+    {
       key: 'stackedBlocks',
       title: trUi('Stacked block copies', lang),
       explanation: stacked.length > 0
@@ -435,6 +464,48 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       entityIds: hiddenIds,
       points: [],
     },
+    (() => {
+      const badSheets: string[] = [];
+      let badCount = 0;
+      for (const l of doc.layouts ?? []) {
+        const res = inspectLayoutViewports(doc, l);
+        if (res.hasIssue) {
+          badSheets.push(l.name);
+          badCount += res.badCount;
+        }
+      }
+      return {
+        key: 'sheetViewports' as const,
+        title: trUi('Sheet viewports need fitting', lang),
+        explanation: badCount
+          ? trFmt('{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.', { sheets: badSheets.join(', ') }, lang)
+          : trUi('All sheet viewports fit on their paper.', lang),
+        count: badCount,
+        entityIds: [],
+        points: [],
+        fix: badCount ? ('fitSheetViewports' as const) : undefined,
+        fixLabel: trUi('Fit view to sheet', lang),
+      };
+    })(),
+    (() => {
+      const hits = findDocumentTableFormulaErrors(doc);
+      const codes = [...new Set(hits.map((h) => h.code))].join(', ');
+      const refs = hits.slice(0, 4).map((h) => h.ref).join(', ');
+      return {
+        key: 'tableErrors' as const,
+        title: trUi('Table formula errors', lang),
+        explanation: hits.length > 0
+          ? trFmt('{count} table formula cell(s) show an error ({codes}) at {refs}. Select the table to see why and fix it.', {
+              count: hits.length,
+              codes,
+              refs,
+            }, lang)
+          : trUi('No table cells show formula errors.', lang),
+        count: hits.length,
+        entityIds: [...new Set(hits.map((h) => h.entityId))],
+        points: hits.map((h) => h.center),
+      };
+    })(),
   ];
   return cats;
 }
@@ -495,6 +566,21 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
       const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
       return { doc: { ...doc, entities: doc.entities.filter((e) => !extra.has(e.id)) }, changed: extra.size, log: `Deleted ${extra.size} stacked block copy/copies.` };
     }
+    case 'fitSheetViewports': {
+      let changed = 0;
+      const layouts = (doc.layouts ?? []).map((l) => {
+        const check = inspectLayoutViewports(doc, l);
+        if (!check.hasIssue) return l;
+        const fixed = fitSheetViewportsToPaper(doc, l);
+        if (fixed !== l) changed += check.badCount;
+        return fixed;
+      });
+      return {
+        doc: changed > 0 ? { ...doc, layouts } : doc,
+        changed,
+        log: `Fitted ${changed} sheet viewport(s) to the paper.`,
+      };
+    }
   }
 }
 
@@ -534,6 +620,7 @@ export interface BomRow {
 }
 
 export interface BomResult {
+  source?: Omit<NonNullable<TableEntity['bomBinding']>, 'columns'>;
   columns: BomColumn[];
   /** Columns ticked by default (item, name, qty, attributes, length/area when relevant). */
   defaultColumnKeys: string[];
@@ -560,7 +647,8 @@ function isEmptyGeometry(e: CadEntity): boolean {
 
 /** Build a real parts list: grouped rows with quantities and one column per block attribute. */
 export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
-  const scope = doc.entities.filter((e) => !opts.ids || opts.ids.has(e.id));
+  const scope = doc.entities.filter(e => (!opts.ids || opts.ids.has(e.id)) &&
+    !(opts.groupBy === 'block' && e.type === 'table' && e.bomBinding));
   const skipped = { hidden: 0, empty: 0, notBlock: 0, otherBlock: 0 };
   const blockNameSet = new Set<string>();
   for (const e of scope) if (e.type === 'insert') blockNameSet.add(e.blockName);
@@ -588,8 +676,10 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   if (withNested && hosts.length > 0) {
     const tally = createBlockTally(doc, { includeHidden: opts.includeHidden });
     const byKind = new Map<string, InsertEntity[]>();
+    let soloIdx = 0;
     for (const h of hosts) {
-      const key = groupBy === 'none' ? h.id : `${h.blockName}\u0000${h.layer}\u0000${h.dynamicValues?.visibilityState ?? ''}`;
+      const shared = groupBy === 'none' ? null : tally.groupKey(h);
+      const key = shared ?? `${h.id}\u0001${soloIdx++}`;
       const list = byKind.get(key);
       if (list) list.push(h); else byKind.set(key, [h]);
     }
@@ -620,7 +710,31 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const tagged = new Set<InsertEntity>();
   for (const { copy } of nestedEntries) if (!tagged.has(copy.insert)) { tagged.add(copy.insert); tagsOf(copy.insert); }
 
-  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; hostIds: Set<string>; qty: number; nested: number; isBlock: boolean }
+  // Classify fields once per block name in the filtered scope, before partitioning into variants.
+  // A complete, distinct set identifies individual copies. Missing values and repeated values
+  // stay in the variant key. Count nested occurrences, not just their shared definition.
+  const individual = new Map<string, Set<string>>();
+  if (groupBy === 'block') {
+    const stats = new Map<string, { count: number; values: Map<string, Set<string>> }>();
+    const observe = (e: InsertEntity, count: number) => {
+      let stat = stats.get(e.blockName);
+      if (!stat) stats.set(e.blockName, stat = { count: 0, values: new Map() });
+      stat.count += count;
+      for (const { tag, value } of rowsOf(e)) {
+        if (value === '') continue;
+        let values = stat.values.get(tag);
+        if (!values) stat.values.set(tag, values = new Set());
+        values.add(value);
+      }
+    };
+    for (const e of kept) if (e.type === 'insert') observe(e, 1);
+    for (const { copy, hosts } of nestedEntries) observe(copy.insert, copy.count * hosts.length);
+    for (const [name, { count, values }] of stats) {
+      individual.set(name, new Set([...values].filter(([, set]) => set.size === count).map(([tag]) => tag)));
+    }
+  }
+
+  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, string[]>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; hostIds: Set<string>; qty: number; nested: number; isBlock: boolean }
   const groups = new Map<string, Group>();
   const copyIndex = new Map<InsertEntity, number>();
   const groupFor = (e: CadEntity, layer: string, rowKey?: string): Group => {
@@ -628,27 +742,29 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     const name = isBlock ? e.blockName : friendlyEntityTypeName(e.type);
     // Effective values: the values the drawing shows. A tag left at the block's default counts as that default (same
     // item → same row); a deliberately blank value stays blank (blank ≠ "use the default").
-    const attrs: Record<string, string> = {};
+    const attrs: Record<string, string> = Object.create(null);
     if (isBlock) {
       for (const row of rowsOf(e)) if (row.value !== '') attrs[row.tag] = row.value;
     }
     const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
     let key: string;
     if (groupBy === 'none') key = rowKey ?? e.id;
-    else if (isBlock) key = groupBy === 'block' ? `B|${name}` : `B|${name}|${JSON.stringify(Object.keys(attrs).sort().map((k) => [k, attrs[k]]))}`;
+    else if (isBlock) {
+      const marks = individual.get(name);
+      const variant = Object.keys(attrs).filter(k => !marks?.has(k)).sort().map(k => [k, attrs[k]]);
+      key = 'B|' + JSON.stringify([name, variant]);
+    }
     else key = `O|${e.type}|${e.layer}|${text}`;
     let g = groups.get(key);
     if (!g) {
-      g = { name, attrs: groupBy === 'block' ? {} : attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], hostIds: new Set(), qty: 0, nested: 0, isBlock };
+      g = { name, attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], hostIds: new Set(), qty: 0, nested: 0, isBlock };
       groups.set(key, g);
     }
-    if (groupBy === 'block') {
-      if (e.type === 'insert') for (const { key: k } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) if (!(k in attrs)) attrs[k] = '';
-      for (const [k, v] of Object.entries(attrs)) {
-        const set = g.attrValues.get(k) ?? new Set<string>();
-        set.add(v);
-        g.attrValues.set(k, set);
-      }
+    // Keep corresponding marks from different columns in the same order.
+    if (isBlock && groupBy === 'block') for (const k of individual.get(name) ?? []) {
+      let list = g.attrValues.get(k);
+      if (!list) g.attrValues.set(k, list = []);
+      list.push(attrs[k]);
     }
     g.layers.add(layer);
     return g;
@@ -670,15 +786,8 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     for (const h of list) g.hostIds.add(h.id);
   }
 
-  // One row per block name: show the shared value, or the different values when the instances differ.
-  if (groupBy === 'block') {
-    for (const g of groups.values()) {
-      for (const [k, set] of g.attrValues) {
-        if (set.size === 1 && set.has('')) continue;
-        const vals = [...set].sort().map((v) => (v === '' ? '(blank)' : v));
-        g.attrs[k] = vals.length <= 3 ? vals.join(' / ') : `${vals.slice(0, 3).join(' / ')} / … (${vals.length} values)`;
-      }
-    }
+  for (const g of groups.values()) {
+    for (const [key, values] of g.attrValues) g.attrs[key] = values.join(' / ');
   }
   const sorted = [...groups.values()].sort((a, b) =>
     a.isBlock !== b.isBlock ? (a.isBlock ? -1 : 1) : a.name.localeCompare(b.name) || JSON.stringify(a.attrs).localeCompare(JSON.stringify(b.attrs)),
@@ -723,7 +832,11 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   ];
   const keptIds = new Set(kept.map((e) => e.id));
   const stackedCopyIds = countDrawingObjects(doc, { ids: keptIds }).duplicates.flatMap((d) => d.extraIds);
-  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds, nestedQty: nestedEntries.reduce((n, x) => n + x.copy.count * x.hosts.length, 0) };
+  const source = groupBy === 'block' ? {
+    ids: opts.ids && [...opts.ids], blockNames: opts.blockNames && [...opts.blockNames],
+    includeHidden: !!opts.includeHidden, blocksOnly, nested: withNested,
+  } : undefined;
+  return { source, columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds, nestedQty: nestedEntries.reduce((n, x) => n + x.copy.count * x.hosts.length, 0) };
 }
 
 function bomCell(v: string | number | undefined): string {
@@ -734,7 +847,7 @@ function bomCell(v: string | number | undefined): string {
 export function bomToCsv(bom: BomResult, columnKeys: readonly string[], separator: ',' | ';' = ','): string {
   const cols = columnKeys.map((k) => bom.columns.find((c) => c.key === k)).filter((c): c is BomColumn => Boolean(c));
   const esc = (raw: string) => {
-    const s = csvFormulaGuard(raw);
+    const s = bom.source && /^\s+[=+\-@]/.test(raw) ? "'" + raw : csvFormulaGuard(raw);
     return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [cols.map((c) => esc(c.label)).join(separator)];
@@ -748,24 +861,63 @@ export function bomToCsv(bom: BomResult, columnKeys: readonly string[], separato
   return '﻿' + lines.join('\r\n');
 }
 
-/** Largest parts list placed as one drawing table; the dialog says so before placing (the CSV always has every row). */
+/** Largest static parts list placed as one drawing table; the dialog says so before placing (the CSV always has every row). */
 export const BOM_TABLE_MAX_ROWS = 500;
 
 /** Insertable drawing table for the chosen columns (no internal ids, colours or coordinates). */
 export function bomToTable(bom: BomResult, columnKeys: readonly string[], doc: CadDocument, position: Point2D, maxRows = BOM_TABLE_MAX_ROWS): TableEntity {
   const cols = columnKeys.map((k) => bom.columns.find((c) => c.key === k)).filter((c): c is BomColumn => Boolean(c));
+  if (bom.source) {
+    const binding = { ...bom.source, columns: cols.map(c => c.key) };
+    return { ...makeReportTable(doc, position, groupedCells(bom, binding.columns), Infinity), bomBinding: binding };
+  }
   const cells = [cols.map((c) => c.label), ...bom.rows.slice(0, maxRows).map((r) => cols.map((c) => bomCell(r.values[c.key])))];
   return makeReportTable(doc, position, cells);
 }
 
+function groupedCells(bom: BomResult, keys: string[], previous?: string[]): string[][] {
+  const labels = new Map(bom.columns.map(c => [c.key, c.label]));
+  const header = keys.map((k, i) => labels.get(k) ?? previous?.[i] ?? k);
+  return [header, ...bom.rows.map(row => keys.map(k => bomCell(row.values[k]).replace(/\r\n?|\n/g, ' ↵ ')))];
+}
+
+export function boundPartsList(doc: CadDocument, binding: NonNullable<TableEntity['bomBinding']>): BomResult {
+  const { ids, blockNames, includeHidden, blocksOnly, nested } = binding;
+  return buildBom(doc, {
+    includeHidden, blocksOnly, nested, groupBy: 'block', ids: ids && new Set(ids), blockNames: blockNames && new Set(blockNames),
+  });
+}
+
+/** Rebuild in the source edit's undo step. Never count a report as one of its own objects. */
+export function refreshGroupedPartsLists(doc: CadDocument): CadDocument {
+  if (!doc.entities.some(e => e.type === 'table' && e.bomBinding)) return doc;
+  let changed = false;
+  const entities = doc.entities.map(e => {
+    if (e.type !== 'table' || !e.bomBinding) return e;
+    const { columns } = e.bomBinding;
+    const bom = boundPartsList(doc, e.bomBinding);
+    const cells = groupedCells(bom, columns, e.cells[0]);
+    if (cells.length === e.rows && columns.length === e.cols &&
+        cells.every((row, i) => row.every((v, j) => e.cells[i]?.[j] === v))) return e;
+    changed = true;
+    return { ...e, cells, rows: cells.length, cols: columns.length,
+      colWidths: reportWidths(cells, e.textHeight, Infinity), rowHeights: Array(cells.length).fill(e.textHeight * 2) };
+  });
+  return changed ? { ...doc, entities } : doc;
+}
+
+function reportWidths(cells: string[][], h: number, limit: number): number[] {
+  return (cells[0] ?? []).map((_, c) => {
+    const longest = cells.reduce((n, row) => Math.max(n, (row[c] ?? '').length), 1);
+    return h * Math.min(limit, Math.max(4, longest * 0.93 + 1.5));
+  });
+}
+
 /** Table entity sized to its content (column widths follow the longest cell). */
-export function makeReportTable(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity {
+export function makeReportTable(doc: CadDocument, position: Point2D, cells: string[][], widthLimit = 40): TableEntity {
   const h = doc.settings.textHeight || 1;
   const cols = cells[0]?.length ?? 0;
-  const colWidths = Array.from({ length: cols }, (_, c) => {
-    const longest = Math.max(1, ...cells.map((row) => (row[c] ?? '').length));
-    return h * Math.min(40, Math.max(4, longest * 0.75 + 1.5));
-  });
+  const colWidths = reportWidths(cells, h, widthLimit);
   return {
     id: createId(),
     type: 'table',

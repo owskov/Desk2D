@@ -98,7 +98,7 @@ const MIXED_NUMBER = /^([-+]?)(\d+)(-| +)(\d+)\/(\d+)$/;
  * A whole number, a hyphen or spaces, and a fraction: "6-3/4", "6 3/4", "-6-3/4". Returns undefined for any other
  * text, so it is read as arithmetic as before. Only a proper fraction follows a whole number, as in CAD input.
  */
-function readMixedNumber(s: string): number | null | undefined {
+function readMixedNumber(s: string, record = true): number | null | undefined {
   const m = MIXED_NUMBER.exec(s);
   if (!m) return undefined;
   const [, sign, wholeText, gap, numText, denText] = m;
@@ -111,28 +111,90 @@ function readMixedNumber(s: string): number | null | undefined {
   if (gap !== '-') {
     // "6 3/4": only a fraction can be meant. "6 5/4" means nothing and is refused rather than guessed.
     if (!proper) return null;
-    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    if (record) noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
     return asFraction;
   }
   // "-6-3/4" is -6.75 read either way.
   if (sign === '-') return undefined;
   if (proper && isImperialUnits(currentInputUnits())) {
-    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    if (record) noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
     return asFraction;
   }
   const difference = whole - num / den;
-  noteLengthReading({ raw: s, as: 'subtraction', value: difference });
+  if (record) noteLengthReading({ raw: s, as: 'subtraction', value: difference });
   return difference;
+}
+
+function isValidNumberExpr(raw: string): boolean {
+  const mixed = readMixedNumber(raw.trim(), false);
+  return mixed !== undefined ? mixed !== null : parseArithmetic(raw) !== null;
+}
+
+/**
+ * Architectural feet-and-inches notation in inch or foot drawings: "6'2\"", "6'-2\"", "6'2-1/2\"", "6'", "2-1/2\"", "-6'2\"".
+ * Returns undefined for non-imperial drawings or text without ' / ", and null for malformed feet-inch text.
+ */
+function parseImperialInchPart(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return 0;
+  const mixed = /^(\d+)(?:\s*-\s*|\s+)(\d+)\/(\d+)$/.exec(s);
+  if (mixed) {
+    const whole = Number(mixed[1]);
+    const num = Number(mixed[2]);
+    const den = Number(mixed[3]);
+    if (den === 0 || num >= den) return null;
+    return whole + num / den;
+  }
+  const simpleFrac = /^(\d+)\/(\d+)$/.exec(s);
+  if (simpleFrac) {
+    const num = Number(simpleFrac[1]);
+    const den = Number(simpleFrac[2]);
+    return den === 0 ? null : num / den;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const v = Number(s);
+    return Number.isFinite(v) ? v : null;
+  }
+  return null;
+}
+
+function readFeetInches(raw: string): number | null | undefined {
+  const units = currentInputUnits();
+  if (!isImperialUnits(units)) return undefined;
+  const s = raw.replace(/′/g, "'").replace(/″/g, '"').trim();
+  if (!s.includes("'") && !s.includes('"')) return undefined;
+  // Never intercept transparent commands like 'ORTHO or quoted strings without a leading digit.
+  const ftMatch = /^([-+]?)(\d+(?:\.\d+)?)'(?:(?:\s*-\s*|\s*)([^'"]+?)?"?)?$/.exec(s);
+  if (ftMatch) {
+    const sign = ftMatch[1] === '-' ? -1 : 1;
+    const feet = Number(ftMatch[2]);
+    if (!Number.isFinite(feet)) return null;
+    const inchText = (ftMatch[3] ?? '').trim();
+    const inches = inchText ? parseImperialInchPart(inchText) : 0;
+    if (inches === null) return null;
+    return units === 'ft' ? sign * (feet + inches / 12) : sign * (feet * 12 + inches);
+  }
+  const inMatch = /^([-+]?)([^'"]+)"$/.exec(s);
+  if (inMatch) {
+    const sign = inMatch[1] === '-' ? -1 : 1;
+    const inches = parseImperialInchPart(inMatch[2]);
+    if (inches === null) return null;
+    return units === 'ft' ? sign * (inches / 12) : sign * inches;
+  }
+  return null;
 }
 
 /**
  * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
  * European decimal commas (e.g. "12,5", "-(25,4 + 12,7) / 2"), and scientific notation — zero eval().
- * A length written as a whole number and a fraction ("6-3/4", "6 3/4") follows the drawing's units, see
- * `readMixedNumber`.
+ * A length written as a whole number and a fraction ("6-3/4", "6 3/4") or feet-inches ("6'2\"") follows the
+ * drawing's units, see `readMixedNumber` and `readFeetInches`.
  */
 export function parseNumberExpr(raw: string): number | null {
-  const mixed = readMixedNumber(raw.trim());
+  const trimmed = raw.trim();
+  const feetInches = readFeetInches(trimmed);
+  if (feetInches !== undefined) return feetInches;
+  const mixed = readMixedNumber(trimmed);
   return mixed !== undefined ? mixed : parseArithmetic(raw);
 }
 
@@ -300,6 +362,33 @@ export function withTypedCommaMode<T>(mode: TypedCommaMode, fn: () => T): { resu
   }
 }
 
+/** True while `withTypedCommaMode` is active (human-typed input on the command line or cursor field). */
+export function isTypedCommaModeActive(): boolean {
+  return typedCommaMode !== null;
+}
+
+/**
+ * Parse one numeric value (radius, height, distance, angle, factor, tolerance…) on a step that only takes a number.
+ * While a person's typed comma mode is active (`withTypedCommaMode`), delegates to `parseCadInput` so the comma
+ * choice (`separator` vs `decimal`) and its `CommaReading` tracking apply uniformly. Outside typed input (scripts,
+ * LISP, direct calls) falls back to `parseAngleExpr` / `parseNumberExpr` as before.
+ */
+export function parseCommandNumber(raw: string, isAngle = false): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (typedCommaMode !== null) {
+    const prevAngle = scopedAngleStep;
+    if (isAngle) scopedAngleStep = true;
+    try {
+      const parsed = parseCadInput(s);
+      return parsed.kind === 'number' ? parsed.value : null;
+    } finally {
+      scopedAngleStep = prevAngle;
+    }
+  }
+  return isAngle ? parseAngleExpr(s) : parseNumberExpr(s);
+}
+
 /** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
 export function withScriptCommaReading<T>(fn: () => T): T {
   const prevMode = typedCommaMode;
@@ -335,7 +424,8 @@ export function parseCadInput(
   if (!s) return { kind: 'empty' };
 
   const isRelative = s.startsWith('@');
-  const isAbsoluteForced = s.startsWith('#');
+  // '#' and AutoCAD's '*' (before a number) give world coordinates in a UCS: *400,0 is the world point (400, 0).
+  const isAbsoluteForced = s.startsWith('#') || /^\*\s*[-+.\d(]/.test(s);
   const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
   const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
   const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;
@@ -392,12 +482,17 @@ export function parseCadInput(
   // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
   // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
   if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
-    const n = !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
+    // A decimal mark is followed by a digit. "50,-90", "50, -90", "50,(-90)" and "14 1/2,-1" can only be meant as
+    // x,y, never as the sum 50.-90 = -40, so they are treated like "12,5,3" (startup-cleanup-sprog-01, broek-mellemrum-01).
+    const decimalCommas = !/,(?!\d)/.test(body);
+    const n = decimalCommas && !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
     if (n !== null) {
       noteCommaReading({ raw: s, as: 'number', value: n });
       return { kind: 'number', value: n };
     }
-    if (/^[-+\d.,\s]+$/.test(body)) {
+    const parts = body.split(',');
+    const onlyPoint = (parts.length === 2 || parts.length === 3) && parts.every((p) => isValidNumberExpr(p));
+    if (onlyPoint || /^[-+\d.,\s]+$/.test(body)) {
       noteCommaReading({ raw: s, as: 'rejected' });
       return { kind: 'keyword', keyword: s.toUpperCase() };
     }
@@ -406,12 +501,14 @@ export function parseCadInput(
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
-    // must not quietly become the point (20, 5) (gns-tegn-01).
+    // x,y or x,y,z (z ignored in 2D, but z must be a real number so "95,5," is never read as (95, 5)).
+    // Four or more parts are no coordinate: "20,5,3,25" / "95,5, 52,25" typed with decimal commas must not quietly
+    // become (20, 5) or (95, 5) (gns-tegn-01, komma-forvalg-tal-01).
     if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
-      if (x !== null && y !== null) {
+      const zOk = parts.length === 2 || parseNumberExpr(parts[2]) !== null;
+      if (x !== null && y !== null && zOk) {
         let point: Point2D;
         if (isRelative && basePoint) {
           const c = Math.cos(ucsRot);
@@ -423,6 +520,10 @@ export function parseCadInput(
         if (typedCommaMode) noteCommaReading({ raw: s, as: 'point', point, ambiguous: isAmbiguousCommaNumber(s) });
         return { kind: 'point', point };
       }
+    }
+    if (typedCommaMode === 'separator' && /^[-+\d.,\s]+$/.test(body)) {
+      noteCommaReading({ raw: s, as: 'rejected' });
+      return { kind: 'keyword', keyword: s.toUpperCase() };
     }
   }
 
@@ -453,4 +554,12 @@ export function directDistancePoint(
     x: basePoint.x + (v.x / d) * distance,
     y: basePoint.y + (v.y / d) * distance,
   };
+}
+
+/**
+ * A comma is a decimal mark only when a digit follows it (same rule as command-line decimal input).
+ * Text like "50,", "50,-90", or "12, 5" has a comma not followed by a digit and is not a decimal number.
+ */
+export function hasOnlyDecimalCommas(raw: string): boolean {
+  return !/,(?!\d)/.test(raw);
 }

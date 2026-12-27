@@ -19,6 +19,7 @@ import type { CadDocument, CadEntity, DimensionAssocRef, DimensionEntity, Parame
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { computeDimensionGeometry, createId, makeBaseProps, pickBestEntity, resolveDimStyle } from '../core/entityOps';
 import { parseNumberExpr } from '../core/coords';
+import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { annotationLayerFor } from '../core/annotationLayer';
 import type { AppLanguage } from '../core/i18n';
 import { edgeOfRef, isSketchAngleDimension, polylineSegmentArc, syncAssociativeDimensions } from './associative';
@@ -29,6 +30,7 @@ import { evalParamExpr, exactValueText, resolveParameters } from './expressions'
 import { closestPolylineEdgeIndices } from './inference';
 import { anchorsForConstraints, type MinimalChangeAnchors } from './minimalSolver';
 import { cornersHold, otherEdgesStretched, planCornerSolve, type CornerSolvePlan } from './sketchCorners';
+import { variableChangeAnchors } from './figureOrigin';
 import { constraintKindName, constraintValueText, entityTypeName, paramLang, paramMsg } from './parametricText';
 
 export type SketchDimOrientation = 'aligned' | 'horizontal' | 'vertical';
@@ -151,6 +153,7 @@ export function pickSketchTarget(
     pt,
     pickTol,
     (e) => (isSketchable(e) || isRoundable(e)) && isEntityVisible(e, doc) && (!onlyIds || onlyIds.has(e.id)),
+    false, true,
   );
   if (!hit) {
     const other = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && e.type !== 'dimension');
@@ -779,8 +782,9 @@ function dimensionBands(out: SketchHighlightBand[], dim: DimensionEntity, doc: C
   // A frame around the value, so the dimension in the way stands out even where its lines are short.
   const ds = resolveDimStyle(dim, doc);
   const h = ds.textHeight * (dim.dimScale ?? ds.scale ?? 1);
-  const hw = Math.max(h, g.label.length * h * 0.36) + h * 0.3;
-  const hh = h * 0.95;
+  // The value's capitals stand 0.35…1.35 × height above the dimension line.
+  const hw = Math.max(h, g.label.length * h * TEXT_CHAR_WIDTH * 0.5) + h * 0.3;
+  const hh = h * 1.1;
   const c = Math.cos(g.textAngle);
   const s = Math.sin(g.textAngle);
   const corner = (x: number, y: number) => ({ x: g.textPoint.x + x * c - y * s, y: g.textPoint.y + x * s + y * c });
@@ -889,6 +893,8 @@ export function updateRuleKeepingCorners(
   constraintId: string,
   patch: Partial<Pick<ParametricConstraint, 'expression' | 'targetValue' | 'parameterName'>>,
   lang?: AppLanguage,
+  /** Points that stay instead of the rule's first point (a variable change keeps the figure's origin). */
+  anchors?: MinimalChangeAnchors,
 ): RuleKeepingCorners {
   const link = (doc.constraints ?? []).find((c) => c.id === constraintId);
   if (!link) return { ok: false, reason: 'failed', message: paramMsg('unstable', undefined, lang) };
@@ -896,7 +902,7 @@ export function updateRuleKeepingCorners(
   const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
   const plan = planCornerSolve(trial, updated);
   const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
-  const solved = solveKeepingCorners(joined, updated, plan, false);
+  const solved = solveKeepingCorners(joined, updated, plan, false, anchors ?? variableChangeAnchors(doc, [updated]));
   if (solved === 'corner' || solved === 'tooBig') {
     return { ok: false, reason: solved, message: cornerMessage(solved, link.dimensionId ? 'sketch' : 'rule', lang) };
   }
@@ -923,11 +929,12 @@ function solveKeepingCorners(
   c: ParametricConstraint,
   plan: CornerSolvePlan,
   tilt: boolean,
+  anchors?: MinimalChangeAnchors,
 ): CornerSolve | 'corner' | 'tooBig' | null {
   if (plan.tooBig) return 'tooBig';
   const constraints = doc.constraints ?? [];
   const attempts: Array<{ d: CadDocument; anchors: MinimalChangeAnchors }> = [];
-  const defaults = (d: CadDocument) => anchorsForConstraints([c], d.entities);
+  const defaults = (d: CadDocument) => anchors ?? anchorsForConstraints([c], d.entities);
   const sketchAnchors = (d: CadDocument): MinimalChangeAnchors => {
     const base = defaults(d);
     // An angle inside one polyline keeps both ends of its first (reference) edge, so the second edge turns about

@@ -1,7 +1,8 @@
 import { planExportCleanup } from '@core/exportCleanup';
 import { annotationLayerFor } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
-import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
+import { materialUnitScale, placedHatch } from '@core/hatchSize';
+import { BBox, DEG2RAD, HATCH_PATTERNS, isMaterial, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
   BlockDefinition,
@@ -9,6 +10,8 @@ import {
   CadEntity,
   CadUnit,
   cloneEntity,
+  cloneEntitySetWithRemap,
+  isoLinkText,
   createBlankDocument,
   createDefaultDimStyle,
   createFloorPlanSample,
@@ -19,6 +22,7 @@ import {
   explodeEntity,
   isEntityLocked,
   Layer,
+  layerMakeCurrent,
   LinetypeName,
   makeBaseProps,
   mirrorEntity,
@@ -26,6 +30,7 @@ import {
   rotateEntity,
   scaleEntity,
   translateEntity,
+  upsertDimStyle,
 } from '@core/index';
 import { paperLayoutsForPublishing } from '@core/paperSheet';
 import {
@@ -40,6 +45,7 @@ import {
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { imagesInDrawing } from '@core/imageExchange';
+import { prepareSelectionCopy, type CopyTransform } from '../../engine/copySelection';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
@@ -92,21 +98,7 @@ const VALID_UNITS = new Set<CadUnit>(['mm', 'cm', 'm', 'in', 'ft']);
 const VALID_TEMPLATES = new Set(['blank', 'floorplan', 'flange']);
 const VALID_LINETYPES = new Set<string>(['BYLAYER', ...(ALL_LINETYPES as string[])]);
 const VALID_LAYER_LINETYPES = new Set<string>(ALL_LINETYPES as string[]);
-const VALID_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const VALID_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 const VALID_DIM_TYPES = new Set<DimensionKind>([
   'linear',
   'aligned',
@@ -231,6 +223,11 @@ function sanitizeColor(v: unknown, fallback = 'BYLAYER'): string {
   if (upper === 'BYLAYER' || upper === 'BYBLOCK') return upper;
   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) return trimmed.toLowerCase();
   throw new Error(`Invalid color "${trimmed}". Use hex "#rrggbb" or "BYLAYER".`);
+}
+
+/** An object's lineweight: -1 ByLayer, -2 ByBlock, -3 Default, or 0..10 mm (stregtykkelse-byblock-01). */
+function isEntityLineweight(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && (v === -1 || v === -2 || v === -3 || (v >= 0 && v <= 10));
 }
 
 function sanitizeLinetype(v: unknown, allowByLayer: boolean, fallback: LinetypeName = 'BYLAYER'): LinetypeName {
@@ -479,8 +476,8 @@ function buildEntityFromSpec(
   base.color = sanitizeColor(raw.color, 'BYLAYER');
   base.linetype = sanitizeLinetype(raw.linetype, true, 'BYLAYER');
   if (raw.lineweight !== undefined) {
-    if (typeof raw.lineweight !== 'number' || !Number.isFinite(raw.lineweight) || raw.lineweight < -1 || raw.lineweight > 10) {
-      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER) or 0..10.`);
+    if (!isEntityLineweight(raw.lineweight)) {
+      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.`);
     }
     base.lineweight = raw.lineweight;
   }
@@ -739,6 +736,11 @@ function buildEntityFromSpec(
       const textPos = parseOptionalPoint(raw.textPos, `entities[${idx}].textPos`) ?? (vertical
         ? { x: Math.max(p1.x, p2.x) + defaultOffset, y: (p1.y + p2.y) * 0.5 }
         : { x: (p1.x + p2.x) * 0.5, y: Math.max(p1.y, p2.y) + defaultOffset });
+      const ordinateAxis: 'x' | 'y' | undefined = dimType === 'ordinate'
+        ? (raw.ordinateAxis === 'x' || raw.ordinateAxis === 'y'
+          ? raw.ordinateAxis
+          : (Math.abs(textPos.x - p1.x) > Math.abs(textPos.y - p1.y) ? 'y' : 'x'))
+        : undefined;
       return {
         ...base,
         type: 'dimension',
@@ -748,6 +750,7 @@ function buildEntityFromSpec(
         ...(p3 ? { p3 } : {}),
         textPos,
         ...(linearDir ? { linearDir } : {}),
+        ...(ordinateAxis ? { ordinateAxis } : {}),
         ...(typeof raw.textOverride === 'string' && raw.textOverride.length > 0 ? { textOverride: raw.textOverride } : {}),
         ...(typeof raw.styleName === 'string' && raw.styleName.trim() ? { styleName: raw.styleName.trim() } : {}),
       };
@@ -771,7 +774,7 @@ function buildEntityFromSpec(
       if (!VALID_HATCH_PATTERNS.has(patRaw as HatchPatternName)) {
         throw new Error(`entities[${idx}].pattern "${patRaw}" is unsupported.`);
       }
-      const scale = isFiniteCoord(raw.scale) && raw.scale > 0 ? raw.scale : doc.settings.hatchScale || 1;
+      const scale = isFiniteCoord(raw.scale) && raw.scale > 0 ? raw.scale : isMaterial(patRaw) ? materialUnitScale(doc.settings.units) : doc.settings.hatchScale || 1;
       const angle = isFiniteCoord(raw.angleDeg) ? raw.angleDeg : doc.settings.hatchAngle || 0;
       const solidOpacity =
         isFiniteCoord(raw.solidOpacity) && raw.solidOpacity >= 0 && raw.solidOpacity <= 1
@@ -782,8 +785,7 @@ function buildEntityFromSpec(
         type: 'hatch',
         loops,
         pattern: patRaw as HatchPatternName,
-        scale,
-        angle,
+        ...placedHatch(patRaw as HatchPatternName, loops, doc.settings.units, scale, angle),
         ...(solidOpacity !== undefined ? { solidOpacity } : {}),
       };
     }
@@ -1800,7 +1802,8 @@ export async function executeAgentTool(
         const createdIds: string[] = [];
         const modifiedIds: string[] = [];
         const deletedIds: string[] = [];
-        let nextEntities: CadEntity[];
+        let nextEntities = doc.entities;
+        let copyOp: CopyTransform | undefined;
 
         switch (action) {
           case 'move': {
@@ -1810,13 +1813,7 @@ export async function executeAgentTool(
             const dx = args.dx;
             const dy = args.dy;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = translateEntity(cloneEntity(e, true), dx, dy);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, ids: modifiableSet, dx, dy };
             } else if (dx === 0 && dy === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1838,13 +1835,7 @@ export async function executeAgentTool(
             }
             const rad = args.angleDeg * DEG2RAD;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = rotateEntity(cloneEntity(e, true), center, rad);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, radians: rad };
             } else if (args.angleDeg === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1866,13 +1857,7 @@ export async function executeAgentTool(
             }
             const factor = args.factor;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = scaleEntity(cloneEntity(e, true), center, factor);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, factor };
             } else if (factor === 1) {
               nextEntities = doc.entities;
             } else {
@@ -1894,13 +1879,7 @@ export async function executeAgentTool(
               throw new Error('mirror axisP1 and axisP2 must be distinct.');
             }
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = mirrorEntity(cloneEntity(e, true), axisP1, axisP2);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, p1: axisP1, p2: axisP2 };
             } else {
               nextEntities = doc.entities.map((e) => {
                 if (!modifiableSet.has(e.id)) return e;
@@ -1943,10 +1922,10 @@ export async function executeAgentTool(
             const targetLt = props.linetype !== undefined ? sanitizeLinetype(props.linetype, true) : undefined;
             const targetLw =
               props.lineweight !== undefined
-                ? typeof props.lineweight === 'number' && Number.isFinite(props.lineweight) && props.lineweight >= -1 && props.lineweight <= 10
+                ? isEntityLineweight(props.lineweight)
                   ? props.lineweight
                   : (() => {
-                      throw new Error('properties.lineweight must be -1 or 0..10.');
+                      throw new Error('properties.lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.');
                     })()
                 : undefined;
             const targetLtscale =
@@ -1982,7 +1961,7 @@ export async function executeAgentTool(
               let changed = false;
               if (targetLayer !== undefined && updated.layer !== targetLayer) { updated.layer = targetLayer; changed = true; }
               if (targetColor !== undefined && updated.color !== targetColor) { updated.color = targetColor; changed = true; }
-              if (targetLt !== undefined && updated.linetype !== targetLt) { updated.linetype = targetLt; changed = true; }
+              if (targetLt !== undefined && updated.linetype !== targetLt) { updated.linetype = targetLt; delete updated.linetypeName; changed = true; }
               if (targetLw !== undefined && updated.lineweight !== targetLw) { updated.lineweight = targetLw; changed = true; }
               if (targetLtscale !== undefined && updated.ltscale !== targetLtscale) { updated.ltscale = targetLtscale; changed = true; }
               if (targetTrans !== undefined && updated.transparency !== targetTrans) { updated.transparency = targetTrans; changed = true; }
@@ -2044,6 +2023,16 @@ export async function executeAgentTool(
             };
         }
 
+        let copiedDoc: CadDocument | undefined;
+        if (copyOp) {
+          const result = prepareSelectionCopy(doc, found, copyOp);
+          for (const copy of result.copies) {
+            assertEntityCoordsWithinBounds(copy, doc);
+            createdIds.push(copy.id);
+          }
+          copiedDoc = result.apply(doc);
+        }
+
         const didMutate = modifiedIds.length > 0 || createdIds.length > 0 || deletedIds.length > 0;
         if (!didMutate) {
           return {
@@ -2094,7 +2083,7 @@ export async function executeAgentTool(
           if (rulesRescaled > 0) ruleNotes.push(`${rulesRescaled} dimension(s) on the scaled objects were multiplied by ${Number((args.factor as number).toPrecision(6))}`);
         }
 
-        const nextDoc: CadDocument = {
+        const nextDoc: CadDocument = copiedDoc ?? {
           ...doc,
           entities: nextEntities,
           ...(nextConstraints !== doc.constraints ? { constraints: nextConstraints } : {}),
@@ -2187,7 +2176,7 @@ export async function executeAgentTool(
             return await notifyIfMutated({
               ok: true,
               mutated: true,
-              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}).`,
+              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}). Current layer stays "${doc.currentLayer}"; use set_current_layer to draw on it.`,
               data: { layer },
             });
           }
@@ -2329,7 +2318,8 @@ export async function executeAgentTool(
                 data: { currentLayer: targetLayer.name },
               };
             }
-            sessionMgr.setSessionDocument(sessionId, { ...doc, currentLayer: targetLayer.name }, { recordUndo: true });
+            // Same as -LAYER Set: a frozen layer is thawed, or new objects would be invisible.
+            sessionMgr.setSessionDocument(sessionId, layerMakeCurrent(doc, targetLayer.name), { recordUndo: true });
             return await notifyIfMutated({
               ok: true,
               mutated: true,
@@ -2378,7 +2368,8 @@ export async function executeAgentTool(
               throw new Error(`Block "${canonicalName}" cannot create a circular block reference.`);
             }
 
-            const blockEntities = picked.map((e) => cloneEntity(e, true));
+            if (picked.some(e => e.isoLinkId)) throw new Error(isoLinkText('blockNeedsBreak'));
+            const blockEntities = cloneEntitySetWithRemap(picked, e => cloneEntity(e));
             const blk: BlockDefinition = {
               name: canonicalName,
               basePoint,
@@ -2561,7 +2552,7 @@ export async function executeAgentTool(
                 data: { dimStyle: doc.dimStyle },
               };
             }
-            sessionMgr.setSessionDocument(sessionId, { ...doc, dimStyle: nextDimStyle }, { recordUndo: true });
+            sessionMgr.setSessionDocument(sessionId, upsertDimStyle(doc, nextDimStyle, true), { recordUndo: true });
             return await notifyIfMutated({
               ok: true,
               mutated: true,

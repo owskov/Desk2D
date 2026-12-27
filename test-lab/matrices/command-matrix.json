@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "cee9c4ad78ab7ae92bc5997fcfd0138de4806d5cc314e7758a82ecce93a6a733",
-    "featureRegistry.ts": "64dfa95c7daf5cdd4ba29e7f7d632607537f5940d5fc29c8d15c3d451ca190c2"
+    "commands.ts": "775eb996e4107a4a88f1023c3cf6275c7ff8cf11ae179ecbd974c5d1de3cb109",
+    "featureRegistry.ts": "b245862ed3f4e7ccfc19c21c2dc43fdb649594d3d9f97b54a3abbd7753688220"
   },
   "cleanGroups": [
     {
@@ -20,11 +20,16 @@
       "previewCommands": []
     },
     {
-      "id": "nesting_remnant",
+      "id": "sheet_unfold",
       "graduated": false,
       "previewCommands": [
-        "NESTREMNANT"
+        "UNFOLD"
       ]
+    },
+    {
+      "id": "nesting_remnant",
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "cam_nesting",
@@ -89,13 +94,8 @@
     },
     {
       "id": "automation_scripting",
-      "graduated": false,
-      "previewCommands": [
-        "APPLOAD",
-        "SCRIPT",
-        "JSRUN",
-        "ALIASEDIT"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "compare_data_qa",
@@ -124,10 +124,8 @@
     },
     {
       "id": "dxf_laser_cleanup",
-      "graduated": false,
-      "previewCommands": [
-        "LASERCLEAN"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "ai_laser_studio",
@@ -136,9 +134,14 @@
     },
     {
       "id": "academy_mode",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "quick_band",
       "graduated": false,
       "previewCommands": [
-        "ACADEMY"
+        "QUICKBAR"
       ]
     },
     {
@@ -150,43 +153,53 @@
     },
     {
       "id": "find_blocks",
-      "graduated": false,
-      "previewCommands": [
-        "FINDBLOCKS"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_box_maker",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "laser_heal",
       "graduated": false,
       "previewCommands": [
-        "FINGERBOX"
+        "LASERHEAL"
+      ]
+    },
+    {
+      "id": "linked_iso_views",
+      "graduated": false,
+      "previewCommands": [
+        "ISOLINK"
       ]
     }
   ],
-  "generatedAt": "2026-12-25T05:54:22.967Z",
+  "generatedAt": "2026-12-27T21:29:02.371Z",
   "totals": {
-    "declared": 304,
-    "v1Active": 301,
-    "v2Active": 304,
+    "declared": 315,
+    "v1Active": 312,
+    "v2Active": 315,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 47,
-      "annotate": 36,
-      "blocks": 24,
+      "modify": 48,
+      "annotate": 38,
+      "blocks": 26,
       "inquiry": 15,
-      "view": 23,
-      "settings": 31,
-      "layers": 16,
+      "view": 24,
+      "settings": 33,
+      "layers": 17,
       "file": 34,
       "parametric": 25,
-      "express": 24
+      "express": 26
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 244,
+      "L1": 253,
       "L2": 33,
-      "L3": 24
+      "L3": 26
     }
   },
   "commands": [
@@ -1608,6 +1621,34 @@
       }
     },
     {
+      "canonicalName": "DIMEDIT",
+      "aliases": [
+        "DED",
+        "DIMOBLIQUE"
+      ],
+      "label": "Oblique",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "DIMALIGNED",
       "aliases": [
         "DAL"
@@ -2965,7 +3006,8 @@
       "aliases": [
         "UN",
         "DDPTYPE",
-        "PTYPE"
+        "PTYPE",
+        "DWGUNITS"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -2978,6 +3020,56 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDMODE",
+      "aliases": [],
+      "label": "Point Style Number",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDSIZE",
+      "aliases": [],
+      "label": "Point Size",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
@@ -4123,6 +4215,31 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMSCALE",
+      "aliases": [],
+      "label": "Dimension Scale",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },
@@ -5408,6 +5525,34 @@
       }
     },
     {
+      "canonicalName": "LINETYPE",
+      "aliases": [
+        "LT",
+        "LTYPE"
+      ],
+      "label": "Linetype",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "CETRANSPARENCY",
       "aliases": [
         "TRANSP"
@@ -5631,9 +5776,10 @@
     {
       "canonicalName": "XCLIP",
       "aliases": [
-        "XC"
+        "XC",
+        "CLIP"
       ],
-      "label": "Clip Xref / Image",
+      "label": "Clip Block / Xref / Image",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -5770,6 +5916,56 @@
         "PCLIP"
       ],
       "label": "Clip PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SCALEBAR",
+      "aliases": [],
+      "label": "Scale bar",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "NORTHARROW",
+      "aliases": [],
+      "label": "North arrow",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -6100,6 +6296,33 @@
       }
     },
     {
+      "canonicalName": "QUICKBAR",
+      "aliases": [
+        "QUICKBAND"
+      ],
+      "label": "Quick Bar",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "MEASUREGEOM",
       "aliases": [
         "MEA",
@@ -6299,7 +6522,7 @@
       "aliases": [
         "SCR"
       ],
-      "label": "Run .scr Script",
+      "label": "Run Script",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -7772,7 +7995,7 @@
         "AIIN",
         "ILLUSTRATOR"
       ],
-      "label": "Import Illustrator (.ai)",
+      "label": "Illustrator Import (.ai)",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -7802,7 +8025,32 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "AI → Laser Studio",
+      "label": "Laser Studio",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "LASERHEAL",
+      "aliases": [],
+      "label": "Laser-Heal",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -7830,7 +8078,7 @@
         "CAL2P",
         "POWERSCALE"
       ],
-      "label": "PowerScale",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -8018,8 +8266,41 @@
       }
     },
     {
+      "canonicalName": "UNFOLD",
+      "aliases": [
+        "UDFOLD",
+        "PLADEUDFOLDNING",
+        "AFVIKLING",
+        "BUKKETILLÆG",
+        "FLATPATTERN"
+      ],
+      "label": "Unfold sheet",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
       "canonicalName": "FINGERBOX",
       "aliases": [
+        "BOX",
         "BOXGEN",
         "LASERBOX"
       ],
@@ -8516,7 +8797,7 @@
         "LANG",
         "I18N"
       ],
-      "label": "UI Language (EN/DA)",
+      "label": "UI Language",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,
@@ -8531,6 +8812,34 @@
         "cli_coords"
       ],
       "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "ISOLINK",
+      "aliases": [
+        "LINKEDISO",
+        "ISOVIEWLINK"
+      ],
+      "label": "Linked Iso View",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
       "maturity": {
         "level": "L1",
         "l1Engine": true,
@@ -8600,7 +8909,7 @@
         "ISOFASTENER",
         "TOOLBOX"
       ],
-      "label": "ISO / DIN Parts & Gears",
+      "label": "Standard parts, gears and steel sections",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

@@ -1,11 +1,14 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
 import { historyLine, historyLineCount } from '@core/historyMessage';
+import { trFmt } from '@core/i18n';
 import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
+import { DEFAULT_FIELD_EXPR, FIELD_SHORTCUTS, insertFieldAtCursor } from './fieldExprInsert';
 import { annotationLayerFor, createVerbFirstPickState, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
@@ -17,8 +20,16 @@ import {
   AppLanguage,
   trBi,
   applyTextStyleToDoc,
-  bindXrefIntoDocument,
+  bindXrefGroup,
+  xbindViewportConflictLines,
+  buildEditedDimStyle,
+  buildEditedTextStyle,
+  findDimStyleByName,
   BlockDefinition,
+  detachXrefGroup,
+  setXrefGroupLoaded,
+  xrefLayerGroups,
+  type XrefEntity,
   CadDocument,
   CadEntity,
   createId,
@@ -30,12 +41,18 @@ import {
   PlotStyleEntry,
   restoreLayerState,
   saveLayerState,
+  applySpellWordReplacement,
+  getLoadedEnglishSpellDictionary,
+  loadEnglishSpellDictionary,
   spellCheckDocument,
+  spellCheckDocumentReport,
+  type EnglishSpellDictionary,
   TableEntity,
   TextStyle,
   upsertDimStyle,
   setCurrentDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, UndoControlMode } from '@scripting/index';
 import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
@@ -45,7 +62,7 @@ import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
-import { createClipState, xbindWithoutLayersLines, type WBlockRequest } from '../engine/blockXrefCommands';
+import { createClipPickState, createClipState, xbindWithoutLayersLines, type WBlockRequest } from '../engine/blockXrefCommands';
 import { SheetsDialog } from './SheetsDialog';
 import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
@@ -82,6 +99,8 @@ export interface V3DialogsProps {
   currentTabIndex?: number;
   previousCompare?: CompareSession;
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  /** DWG Compare: the drawing just opened with "Open drawing to compare →". */
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -94,6 +113,8 @@ export interface V3DialogsProps {
   onSelectIds: (ids: Set<string>) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile?: (xrefId: string) => void;
+  /** xref-lag-i-laglisten-01: »Reload all« — one file dialog for every Xref. */
+  onReloadAllXrefs?: () => void;
   lispEnv?: Map<string, unknown>;
   undoStack?: CadDocument[];
   redoStack?: CadDocument[];
@@ -116,6 +137,8 @@ export interface V3DialogsProps {
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  /** Open the Plot PDF dialog again (when PLOTSTYLE was opened from PlotModal). */
+  onReturnToPlot?: (sourceId: string) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
@@ -185,16 +208,18 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
 
 const ToleranceModal: React.FC<V3DialogsProps> = (props) => <ToleranceBuilder {...props} />;
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, onReturnToPlot, uiLang }) => {
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  const plotReturnSource = initialTab?.startsWith('ctb:plot:') ? initialTab.slice('ctb:plot:'.length) : null;
   // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
-  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : null;
   const initTab: StylesTab =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
   const [tab, setTab] = useState<StylesTab>(initTab);
+  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
@@ -206,16 +231,19 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeWord = selectedEnts.length ? 'selected' : 'all';
   const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
   const [applyMsg, setApplyMsg] = useState('');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
+  const [tsBold, setTsBold] = useState(false);
+  const [tsItalic, setTsItalic] = useState(false);
 
   // DimStyle creator / editor state
-  const [dsName, setDsName] = useState('CustomDim');
+  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
+  const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
   const [dsPrec, setDsPrec] = useState(doc.dimStyle.precision);
@@ -225,16 +253,40 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
   const [dsAlt, setDsAlt] = useState(!!doc.dimStyle.altUnits);
 
+  const loadTextStyleIntoForm = (ts: TextStyle) => {
+    setTsBase(ts);
+    setTsName(ts.name);
+    setTsFont(ts.fontFamily);
+    setTsStroke(ts.strokeFont ?? 'none');
+    setTsWf(ts.widthFactor);
+    setTsObl(ts.obliqueDeg);
+    setTsBold(!!ts.bold);
+    setTsItalic(!!ts.italic);
+  };
+
+  const loadDimStyleIntoForm = (ds: DimStyle) => {
+    setDsBase(ds);
+    setDsName(ds.name);
+    setDsTextH(ds.textHeight);
+    setDsArrow(ds.arrowSize);
+    setDsPrec(ds.precision);
+    setDsTick(ds.tickStyle);
+    setDsTolMode(ds.toleranceMode ?? 'none');
+    setDsTolUp(ds.toleranceUpper ?? 0.05);
+    setDsTolLo(ds.toleranceLower ?? 0.05);
+    setDsAlt(Boolean(ds.altUnits));
+  };
+
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
   const [ctbOut, setCtbOut] = useState('#000000');
-  const [ctbLw, setCtbLw] = useState(0.35);
-  const [ctbScreen, setCtbScreen] = useState(100);
+  const [ctbLw, setCtbLw] = usePanelState(0.35);
+  const [ctbScreen, setCtbScreen] = usePanelState(100);
   const [stbName, setStbName] = useState('Heavy_Black');
   const [stbOut, setStbOut] = useState('#000000');
-  const [stbLw, setStbLw] = useState(0.5);
-  const [stbScreen, setStbScreen] = useState(100);
-  const [stbGrayscale, setStbGrayscale] = useState(false);
+  const [stbLw, setStbLw] = usePanelState(0.5);
+  const [stbScreen, setStbScreen] = usePanelState(100);
+  const [stbGrayscale, setStbGrayscale] = usePanelState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -295,6 +347,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             </label>
             <label>{__tr("Width Factor")}<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
             <label>{__tr("Oblique (°)")}<NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label"><input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />{__tr("Bold")}</label>
+              <label className="check-label"><input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />{__tr("Italic")}</label>
+            </div>
             <label className="span-2">{__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
                 <option value="none">{__tr("None (normal font)")}</option>
@@ -308,8 +364,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
-                onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke, bold: tsBold, italic: tsItalic };
+                const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
+                loadTextStyleIntoForm(st);
+                onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true);
                 onLog([historyLine('STYLE: Saved & activated Text Style "{style}".', { style: st.name })]);
               }}
             >
@@ -318,7 +376,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                    title={__tr("Load this style's parameters into the form above")}
+                    onClick={() => loadTextStyleIntoForm(s)}
+                  >
+                    <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                  </button>
                   <button
                     type="button"
                     className="mini-btn"
@@ -330,8 +396,16 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       onCommitDoc((d) => ({
                         ...d,
                         entities: d.entities.map((e) =>
-                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                            ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                            ? {
+                                ...e,
+                                styleName: s.name,
+                                fontFamily: s.fontFamily,
+                                bold: Boolean(s.bold),
+                                italic: Boolean(s.italic),
+                                annotative: s.annotative ? true : undefined,
+                                ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                              }
                             : e,
                         ),
                       }), true);
@@ -345,7 +419,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     type="button"
                     className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
-                    onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
+                    onClick={() => {
+                      loadTextStyleIntoForm(s);
+                      onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false);
+                    }}
                   >
                     {doc.currentTextStyle === s.name ? 'Active' : 'Use'}
                   </button>
@@ -379,8 +456,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                 <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
-            <label>{__tr("Text Height")}<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
-            <label>{__tr("Arrow Size")}<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
+            <label>{__tr("Text Height")}<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} /></label>
+            <label>{__tr("Arrow Size")}<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} /></label>
             <label>{__tr("Precision")}<NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
             <label>{__tr("Tolerance Mode")}
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
@@ -407,21 +484,19 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const nextStyle: DimStyle = {
-                  ...doc.dimStyle,
-                  name: dsName.trim() || 'CustomDim',
-                  textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
-                  arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
-                  precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                const dsDraft = {
+                  textHeight: dsTextH,
+                  arrowSize: dsArrow,
+                  precision: dsPrec,
                   tickStyle: dsTick,
                   toleranceMode: dsTolMode,
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
-                  altScale: 1 / 25.4,
-                  altSuffix: 'in',
                 };
-                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true);
+                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                loadDimStyleIntoForm(nextStyle);
+                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true);
                 onLog([historyLine('DIMSTYLE: Saved & activated "{style}".', { style: nextStyle.name })]);
               }}
             >
@@ -430,7 +505,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {dimStyles.map((ds: DimStyle) => (
                 <div key={ds.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                    title={__tr("Load this style's parameters into the form above")}
+                    onClick={() => loadDimStyleIntoForm(ds)}
+                  >
+                    <strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}
+                  </button>
                   <button
                     type="button"
                     className="mini-btn"
@@ -454,7 +537,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     className={`mini-btn ${doc.dimStyle.name === ds.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
-                      onCommitDoc((d) => setCurrentDimStyle(d, ds), true);
+                      loadDimStyleIntoForm(ds);
+                      onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true);
                       onLog([historyLine('DIMSTYLE: Active dimension style set to "{style}".', { style: ds.name })]);
                     }}
                   >
@@ -718,15 +802,32 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        {plotReturnSource !== null && onReturnToPlot ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="plotstyle-back-to-plot"
+              onClick={() => onReturnToPlot(plotReturnSource)}
+            >
+              {__tr('‹ Back to PDF dialog')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        )}
       </div>
     </>
   );
 };
 
-const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onStartCommandState, onSelectIds, onZoomWindow, onUxOverlayChange }) => {
-  const { tr } = useUiI18n();
-  const xrefs = doc.entities.filter((e) => e.type === 'xref');
+const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onReloadAllXrefs, onStartCommandState, onSelectIds, onZoomWindow, onUxOverlayChange }) => {
+  const { tr, lang } = useUiI18n();
+  // xref-lag-i-laglisten-01: one row per Xref, however often it is inserted (facit: the same file attached twice,
+  // COPY and ARRAY are insertions of one Xref). Reload, Unload, Bind and Detach act on every insertion.
+  const groups = xrefLayerGroups(doc);
+  const byId = new Map(doc.entities.filter((e): e is XrefEntity => e.type === 'xref').map((e) => [e.id, e]));
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   return (
     <>
@@ -735,23 +836,45 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body">
-        <button type="button" className="btn-primary" style={{ marginBottom: 10 }} onClick={() => { onClose(); onAttachXrefFile(); }}>
-          {tr("+ Attach Drawing as Xref (XATTACH)…")}
-        </button>
-        {xrefs.length === 0 ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <button type="button" className="btn-primary" onClick={() => { onClose(); onAttachXrefFile(); }}>
+            {tr("+ Attach Drawing as Xref (XATTACH)…")}
+          </button>
+          {groups.length > 0 && onReloadAllXrefs && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="xref-reload-all-btn"
+              title={tr("Choose the updated files (several at once): each one reloads the Xref of that file name")}
+              onClick={() => { onClose(); onReloadAllXrefs(); }}
+            >
+              {tr("Reload All…")}
+            </button>
+          )}
+        </div>
+        {groups.length === 0 ? (
           <p className="prop-hint">{tr("No External References attached yet.")}</p>
         ) : (
-          xrefs.map((xr) =>
-            xr.type === 'xref' ? (
+          groups.map((g) => {
+            const xr = byId.get(g.ids[0]);
+            if (!xr) return null;
+            const ids = new Set(g.ids);
+            const insertions = g.ids.length;
+            return (
               <div
-                key={xr.id}
+                key={g.name}
                 className="layer-card xref-manager-row"
-                onMouseEnter={() => onUxOverlayChange?.({ highlightIds: new Set([xr.id]) })}
+                data-testid="xref-manager-row"
+                data-xref={g.name}
+                onMouseEnter={() => onUxOverlayChange?.({ highlightIds: ids })}
                 onMouseLeave={() => onUxOverlayChange?.(null)}
               >
                 <div>
-                  <strong>{xr.name}</strong> ({xr.entities.length} {tr("objects)")}
-                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} · {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
+                  <strong>{g.name}</strong> ({xr.entities.length} {tr("objects)")}
+                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                    {g.fileName} · {g.loaded ? tr('Loaded') : tr('Unloaded')}
+                    {insertions > 1 ? ` · ${trFmt('{count} insertions', { count: insertions }, lang)}` : ''}
+                  </div>
                 </div>
                 <div className="xref-manager-actions">
                   <button
@@ -760,9 +883,15 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     data-testid="xref-locate-btn"
                     title={tr("Select and zoom to this Xref on the canvas")}
                     onClick={() => {
-                      onSelectIds(new Set([xr.id]));
-                      onUxOverlayChange?.({ highlightIds: new Set([xr.id]) });
-                      const bb = entityBBox(xr, doc);
+                      onSelectIds(new Set(ids));
+                      onUxOverlayChange?.({ highlightIds: ids });
+                      let bb: ReturnType<typeof entityBBox> | null = null;
+                      for (const id of g.ids) {
+                        const e = byId.get(id);
+                        const b = e ? entityBBox(e, doc) : null;
+                        if (!b) continue;
+                        bb = bb ? { minX: Math.min(bb.minX, b.minX), minY: Math.min(bb.minY, b.minY), maxX: Math.max(bb.maxX, b.maxX), maxY: Math.max(bb.maxY, b.maxY) } : b;
+                      }
                       if (bb && onZoomWindow) {
                         const pad = Math.max((bb.maxX - bb.minX) * 0.2, (bb.maxY - bb.minY) * 0.2, 10);
                         onZoomWindow({ x: bb.minX - pad, y: bb.minY - pad }, { x: bb.maxX + pad, y: bb.maxY + pad });
@@ -787,27 +916,30 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn"
-                    onClick={() =>
-                      onCommitDoc((d) => ({
-                        ...d,
-                        entities: d.entities.map((e) => (e.id === xr.id && e.type === 'xref' ? { ...e, loaded: !e.loaded } : e)),
-                      }), true)
-                    }
+                    data-testid="xref-unload-btn"
+                    onClick={() => onCommitDoc((d) => setXrefGroupLoaded(d, xr.id, !g.loaded), true)}
                   >
-                    {xr.loaded ? 'Unload' : 'Show'}
+                    {g.loaded ? tr('Unload') : tr('Show')}
                   </button>
                   {onStartCommandState && (
                     <button
                       type="button"
                       className="mini-btn"
-                      title={tr("Crop the Xref to a rectangle you drag on the canvas (XCLIP)")}
+                      title={insertions > 1
+                        ? tr("Crop one insertion of the Xref: click it, then drag a rectangle (XCLIP)")
+                        : tr("Crop the Xref to a rectangle you drag on the canvas (XCLIP)")}
                       onClick={() => {
-                        onSelectIds(new Set([xr.id]));
-                        onStartCommandState(createClipState('XCLIP', xr.id));
+                        if (insertions > 1) {
+                          onSelectIds(new Set());
+                          onStartCommandState(createClipPickState());
+                        } else {
+                          onSelectIds(new Set([xr.id]));
+                          onStartCommandState(createClipState('XCLIP', xr.id));
+                        }
                         onClose();
                       }}
                     >
-                      {xr.clipPolygon ? 'Re-clip' : 'Clip'}
+                      {xr.clipPolygon && insertions === 1 ? tr('Re-clip') : tr('Clip')}
                     </button>
                   )}
                   <button
@@ -815,8 +947,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
-                      onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
+                      onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -826,8 +959,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
-                      onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
+                      onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}
@@ -835,14 +969,14 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn"
-                    onClick={() => onCommitDoc((d) => ({ ...d, entities: d.entities.filter((e) => e.id !== xr.id) }), true)}
+                    onClick={() => onCommitDoc((d) => detachXrefGroup(d, xr.id), true)}
                   >
                     {tr("Detach")}
                   </button>
                 </div>
               </div>
-            ) : null,
-          )
+            );
+          })
         )}
       </div>
       <div className="modal-footer">
@@ -857,59 +991,77 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const { tr } = useUiI18n();
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [loadingDict, setLoadingDict] = useState<boolean>(() => !getLoadedEnglishSpellDictionary());
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setLoadingDict(false);
+      return;
+    }
+    let cancelled = false;
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) setEnglishDict(dict);
+      setLoadingDict(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const report = useMemo(() => {
+    if (loadingDict) {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, ignored, englishDict);
+  }, [doc, ignored, englishDict, loadingDict]);
+
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, ignored)) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored]);
+  }, [report.issues]);
+
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) => value.replace(
-      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-      (word) => {
-        if (!keys.has(word.toLowerCase())) return word;
-        if (word === word.toUpperCase()) return fixed.toUpperCase();
-        if (word === word.toLowerCase()) return fixed.toLowerCase();
-        if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-          return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-        }
-        return fixed;
-      },
-    );
+    const spellCmd = 'SPELL';
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      const refusal = lockedRefusalLine(spellCmd, lockSplit);
+      onLog([refusal]);
+      return;
+    }
+    let changedCount = lockSplit.editable.length;
+    let skippedCount = lockSplit.locked.length;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        changedCount = res.changedIds.length;
+        skippedCount = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
     );
-    onLog([historyLineCount(ids.size, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })]);
+    const logs = [historyLineCount(changedCount, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })];
+    if (skippedCount > 0) {
+      const skipped = lockedSkippedLine(spellCmd, skippedCount);
+      logs.push(skipped);
+    }
+    onLog(logs);
   };
 
   return (
@@ -961,7 +1113,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                         placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
                         style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
                       />
-                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{group.length === 1 ? 'Replace' : 'Replace all'}</button>
+                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{tr('Fix')}</button>
                     </form>
                   </div>
                 </div>
@@ -995,8 +1147,31 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const { tr } = useUiI18n();
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const [tpl, setTpl] = useState(draft.tpl ?? DEFAULT_FIELD_EXPR);
+  const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
+  const exprInputRef = useRef<HTMLInputElement>(null);
+  const untouchedDefaultRef = useRef(draft.tpl === undefined);
+  const selRef = useRef<{ start: number; end: number }>({ start: tpl.length, end: tpl.length });
+  const syncSelection = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    const len = el.value.length;
+    selRef.current = { start: el.selectionStart ?? len, end: el.selectionEnd ?? len };
+  };
+  const handleShortcutInsert = (token: string, defaultExpr: string) => {
+    const el = exprInputRef.current;
+    const start = el?.selectionStart ?? selRef.current.start;
+    const end = el?.selectionEnd ?? selRef.current.end;
+    const next = insertFieldAtCursor(tpl, start, end, token, defaultExpr, untouchedDefaultRef.current);
+    untouchedDefaultRef.current = false;
+    selRef.current = { start: next.cursor, end: next.cursor };
+    setTpl(next.value);
+    requestAnimationFrame(() => {
+      const inp = exprInputRef.current;
+      if (!inp) return;
+      inp.focus();
+      inp.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -1009,19 +1184,46 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
-          {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
-          ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+          {FIELD_SHORTCUTS.map(({ label: lbl, token, defaultExpr }) => (
+            <button
+              key={lbl}
+              type="button"
+              className="mini-btn"
+              style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }}
+              title={tr("Insert at cursor")}
+              onClick={() => handleShortcutInsert(token, defaultExpr === token
+                ? token
+                : tr(lbl === 'Object Count' ? 'Objects' : lbl) + ': ' + token)}
+            >
+              {lbl === 'Sheet name' ? tr('Sheet name', 'field') : tr(lbl === 'Filename' ? 'File name' : lbl)}
+            </button>
           ))}
         </div>
-        <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
+        <label className="span-2">
+          {tr("Field Expression")}
+          <input
+            ref={exprInputRef}
+            type="text"
+            value={tpl}
+            onChange={(e) => {
+              untouchedDefaultRef.current = false;
+              setTpl(e.target.value);
+              syncSelection(e.currentTarget);
+            }}
+            onClick={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onKeyUp={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onSelect={(e) => syncSelection(e.currentTarget)}
+            onBlur={(e) => syncSelection(e.currentTarget)}
+          />
+        </label>
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
-        <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
+        <div className="prop-kv" style={{ alignSelf: 'end', gap: 8, padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>{tr("Live Value")}</span>
           <strong style={{ color: 'var(--green)' }}>{preview}</strong>
         </div>

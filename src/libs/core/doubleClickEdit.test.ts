@@ -59,11 +59,19 @@ describe('doubleClickEditFor', () => {
     expect(doubleClickEditFor(room, doc, { x: 180, y: 15 }, 1)).toBeNull();
   });
 
+  it('a block field within reach, but a line of the block is nearer: the block wins, the field box stays shut', () => {
+    const room = of(doc, (e) => e.type === 'insert' && e.blockName === 'ROOM');
+    // On the bottom line next to the insertion grip. The AREA text (y 6..11) is about 6 away, inside the reach of 8.
+    expect(doubleClickEditFor(room, doc, { x: 121, y: 0.5 }, 8)).toBeNull();
+    // Just left of the AREA text, far from every line: still the field.
+    expect(doubleClickEditFor(room, doc, { x: 123, y: 8 }, 8)).toEqual({ kind: 'attribute', key: 'AREA' });
+  });
+
   it('a block without fields → nothing (it is only selected)', () => {
     expect(doubleClickEditFor(of(doc, (e) => e.type === 'insert' && e.blockName === 'CHAIR'), doc, { x: 225, y: 0 }, 1)).toBeNull();
   });
 
-  it('a table: the cell under the cursor, the title row → Title, rows Properties does not show → nothing', () => {
+  it('a table: the cell under the cursor (also beyond row 8), the title row → Title, outside → nothing', () => {
     const table: TableEntity = {
       ...makeBaseProps(doc), type: 'table', position: { x: 0, y: 0 }, rows: 10, cols: 3,
       colWidths: [30, 40, 50], rowHeights: Array(10).fill(10), cells: Array.from({ length: 10 }, () => ['', '', '']),
@@ -73,6 +81,8 @@ describe('doubleClickEditFor', () => {
     expect(doubleClickEditFor(table, doc, { x: 10, y: -2 }, 1)).toEqual({ kind: 'field', field: 'title' });
     expect(doubleClickEditFor(table, doc, { x: 45, y: -titleH - 15 }, 1)).toEqual({ kind: 'cell', row: 1, col: 1 });
     expect(doubleClickEditFor(table, doc, { x: 100, y: -titleH - 5 }, 1)).toEqual({ kind: 'cell', row: 0, col: 2 });
-    expect(doubleClickEditFor(table, doc, { x: 10, y: -titleH - 95 }, 1)).toBeNull();
+    expect(doubleClickEditFor(table, doc, { x: 10, y: -titleH - 95 }, 1)).toEqual({ kind: 'cell', row: 9, col: 0 });
+    expect(doubleClickEditFor(table, doc, { x: 10, y: -titleH - 115 }, 1)).toBeNull();
+    expect(doubleClickEditFor(table, doc, { x: 10, y: -titleH - 105 }, 1)).toBeNull();
   });
 });

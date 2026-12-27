@@ -66,37 +66,127 @@ export function promptExpectsNumber(prompt: string | undefined | null): boolean 
   return !pt || pt.index > num.index;
 }
 
+export type CommaStepRole =
+  /** Step expects ONLY one number: a comma-pair must never be used as size, distance or click. */
+  | 'number-only'
+  /** Step mainly expects one number (so unset asks once), but a real point is also a legal answer (e.g. CIRCLE radius). */
+  | 'number-or-point'
+  /** Step expects a point, pick, keyword or comma-separated list (never asks the one-time dialog). */
+  | 'point';
+
+export type CommaRefuseReason =
+  /** Separates x and y active on a number-only step (hint: type a number with a dot or switch in Settings). */
+  | 'separator-number-only'
+  /** Separates x and y active, and the typed comma list is not a valid coordinate (e.g. "95,5, 52,25"). */
+  | 'separator-invalid-coord';
+
 export type CommaDecision =
   /** Send the text to the command as usual. */
   | { kind: 'submit'; mode: TypedCommaMode; asPoint?: true }
-  /** Ask once: point or number? */
+  /** Ask once: point or number? (Decimal mark is pre-selected.) */
   | { kind: 'ask' }
-  /** Decimal comma choice, the text could only be a point with commas (12,5,3 or @10,5) and one number is asked:
-   *  explain, do not guess. (Where a point is asked it is read as that point: `submit` with `asPoint`.) */
-  | { kind: 'refuse' };
+  /** Keep the text on the command line and show a short hint instead of guessing or drawing wrong geometry.
+   *  When `reason` is omitted, the decimal mark refusal hint applies (semicolon for points). */
+  | { kind: 'refuse'; reason?: CommaRefuseReason };
 
 /**
  * Decide what to do with typed text from what `parseCadInput` did with it in a dry run (`readings`, collected with the
- * effective mode), the saved choice (`saved`, null = not chosen) and whether the step waits for one number.
+ * effective mode), the saved choice (`saved`, null = not chosen) and the step's comma role.
+ * `separatorValidPoint`: in decimal mode, whether a rejected coordinate-only value (e.g. 12,5,0 / @10,5 / 1.5,2.5)
+ * actually parses as a valid point in separator mode (false for invalid 4-part lists like "95,5, 52,25").
  */
 export function decideTypedComma(
   readings: readonly CommaReading[],
   saved: TypedCommaMode | null,
-  expectsNumber: boolean,
+  roleOrExpectsNumber: CommaStepRole | boolean,
   commandRefused = false,
+  separatorValidPoint = true,
 ): CommaDecision {
+  const role: CommaStepRole =
+    typeof roleOrExpectsNumber === 'boolean'
+      ? (roleOrExpectsNumber ? 'number-or-point' : 'point')
+      : roleOrExpectsNumber;
+  const expectsNumber = role !== 'point';
   const mode: TypedCommaMode = saved ?? 'separator';
   if (mode === 'decimal') {
     // A comma number the step cannot use (100,100 at "Specify center point") is most likely a point typed out of habit:
     // keep the text and show how to type a point instead of turning it into "Invalid input".
     if (readings.some((r) => r.as === 'rejected')) {
-      // 12,5,0 / 1.5,2.5 / @10,5 can only be a coordinate: where a point is asked, it is that point (#172 svar).
-      return expectsNumber ? { kind: 'refuse' } : { kind: 'submit', mode: 'separator', asPoint: true };
+      // Multi-comma values like @12,5,0 or 12,5,3 must NEVER be read as 3D points in decimal mode:
+      // refuse them with a semicolon hint (finde-ux-20261225-1320 K1).
+      const hasMultiComma = readings.some((r) => r.as === 'rejected' && (r.raw.match(/,/g)?.length ?? 0) >= 2);
+      if (hasMultiComma) return { kind: 'refuse' };
+      // Single-comma coordinate-only forms like 1.5,2.5 or @10,5 where a point is asked stay points (#172 svar).
+      return !expectsNumber && separatorValidPoint
+        ? { kind: 'submit', mode: 'separator', asPoint: true }
+        : { kind: 'refuse' };
     }
-    return commandRefused && readings.some((r) => r.as === 'number') ? { kind: 'refuse' } : { kind: 'submit', mode };
+    return commandRefused && readings.some((r) => r.as === 'number')
+      ? { kind: 'refuse' }
+      : { kind: 'submit', mode };
+  }
+  if (readings.some((r) => r.as === 'rejected')) {
+    return { kind: 'refuse', reason: role === 'number-only' ? 'separator-number-only' : 'separator-invalid-coord' };
   }
   if (saved === null && expectsNumber && readings.some((r) => r.as === 'point' && r.ambiguous)) return { kind: 'ask' };
+  if (role === 'number-only' && readings.some((r) => r.as === 'point')) {
+    return { kind: 'refuse', reason: 'separator-number-only' };
+  }
   return { kind: 'submit', mode };
+}
+
+/** Concrete examples derived from a refused typed input for concise history hints. */
+export function suggestCommaHintExamples(typed: string): { number: string; semicolon: string; dotCoord: string } {
+  const s = typed.trim();
+  // "95,5, 52,25" or "@95,5, 52,25" -> semicolon "95,5;52,25", dot-comma "95.5,52.25"
+  const pair = /^([@#]?)([-+]?\d+,\d+)\s*,\s*([-+]?\d+,\d+)$/.exec(s);
+  if (pair) {
+    const [, prefix, a, b] = pair;
+    return {
+      number: a.replace(',', '.'),
+      semicolon: `${prefix}${a};${b}`,
+      dotCoord: `${prefix}${a.replace(',', '.')},${b.replace(',', '.')}`,
+    };
+  }
+  // 3-part comma input like "@12,5,0" or "12,5,0" -> semicolon "@12,5;0" / "12,5;0"
+  const triple = /^([@#]?)([-+]?\d+,\d+)\s*,\s*([-+]?\d+)$/.exec(s);
+  if (triple) {
+    const [, prefix, a, b] = triple;
+    return {
+      number: a.replace(',', '.'),
+      semicolon: `${prefix}${a};${b}`,
+      dotCoord: `${prefix}${a.replace(',', '.')},${b}`,
+    };
+  }
+  // Single ambiguous number like "80,5" or "-12,5"
+  if (/^[-+]?\d+,\d+$/.test(s)) {
+    return {
+      number: s.replace(',', '.'),
+      semicolon: s.replace(',', ';'),
+      dotCoord: '10.5,20',
+    };
+  }
+  // Simple coordinate like "@10,5", "100,100", "14 1/2,-1", or "6-3/4,-3"
+  if (/^[@#]?[-+]?\d*\.?\d+,[-+]?\d*\.?\d+$/.test(s)) {
+    return {
+      number: '12.5',
+      semicolon: s.replace(',', ';'),
+      dotCoord: '10.5,20',
+    };
+  }
+  const commaParts = s.split(',');
+  if (commaParts.length === 2 && commaParts.every((p) => /^[@#]?[-+\d./()\s]+$/.test(p.trim()) && /\d/.test(p))) {
+    return {
+      number: '12.5',
+      semicolon: `${commaParts[0].trim()};${commaParts[1].trim()}`,
+      dotCoord: '10.5,20',
+    };
+  }
+  return {
+    number: '12.5',
+    semicolon: DECIMAL_POINT_EXAMPLE,
+    dotCoord: '10.5,20',
+  };
 }
 
 /**
@@ -113,4 +203,33 @@ export function isSinglePastedValue(text: string): boolean {
 export function formatCommaPoint(p: { x: number; y: number }): string {
   const f = (n: number) => String(Number(n.toPrecision(12)));
   return `(${f(p.x)}, ${f(p.y)})`;
+}
+
+/**
+ * Languages whose users normally write decimal commas (true) vs decimal points (false: English, Chinese).
+ * Determines which option is pre-selected and focused in the first-time "point or number?" dialog (K2).
+ */
+export function prefersDecimalCommaLanguage(lang: string): boolean {
+  const code = String(lang || 'en').toLowerCase().split('-')[0];
+  return code !== 'en' && code !== 'zh';
+}
+
+/**
+ * Clear history note when a comma number like "10,20" is read as a direct distance at a point step in decimal mode,
+ * showing the exact distance and reminding the user how to type a point with a semicolon (K1).
+ */
+export function formatDecimalDistanceNote(
+  raw: string,
+  value: number,
+  _lang: string,
+  fmt: (key: string, vars: Record<string, string>) => string,
+): string {
+  const trimmed = raw.trim();
+  const distText = /^[-+]?\d+,\d+$/.test(trimmed) ? trimmed : String(Number(value.toPrecision(12)));
+  const pointHint = suggestCommaHintExamples(trimmed).semicolon;
+  return fmt('{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).', {
+    v0: trimmed,
+    v1: distText,
+    v2: pointHint,
+  });
 }

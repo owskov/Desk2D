@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processesUsingProfile, stopPids, waitForDevToolsEndpoint } from './devtools-endpoint.mjs';
 import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { SITE_COUNT_TEXT_NEEDS } from './site-count-build.mjs';
 
 if (typeof WebSocket === 'undefined') {
   console.error(`✖ check-privacy needs Node 22 or newer (built-in WebSocket); this is Node ${process.versions.node}`);
@@ -27,6 +28,9 @@ if (typeof WebSocket === 'undefined') {
 const BASE = (process.argv[2] || 'http://127.0.0.1:8788').replace(/\/$/, '');
 const ORIGIN = new URL(BASE).origin;
 const config = JSON.parse(fs.readFileSync(new URL('../site.config.json', import.meta.url), 'utf8'));
+// F-073: the server counts cookie-free daily totals exactly when functions/_middleware.js exists, and then every
+// page language must say so (an element with data-site-count that names ?via= and ?notrack=1).
+const COUNTING = fs.existsSync(new URL('../functions/_middleware.js', import.meta.url));
 const DEMO = config.demo?.url || '';
 
 const candidates = [
@@ -180,6 +184,15 @@ const storageState = () => evaluate(`(async () => ({
   })(),
 }))()`);
 
+const siteCountText = () => evaluate(`(() => {
+  const el = document.querySelector('[data-site-count]');
+  return el ? el.textContent.replace(/\\s+/g, ' ').trim() : null;
+})()`);
+const expectSiteCountText = async (label) => {
+  const text = await siteCountText();
+  const ok = COUNTING ? Boolean(text && SITE_COUNT_TEXT_NEEDS.every((need) => text.includes(need))) : text === null;
+  report(`${label}: privacy text ${COUNTING ? 'describes' : 'does not claim'} the cookie-free counting`, ok, text ? text.slice(0, 90) : 'no data-site-count text');
+};
 const failures = [];
 const report = (name, ok, detail) => {
   console.log(`${ok ? '✔' : '✖'} ${name}${detail ? ` — ${detail}` : ''}`);
@@ -276,6 +289,7 @@ try {
   report('Site: no cookies', (await cookies()) === 0 && st.cookie === '');
   report('Site: no web storage (local, session, IndexedDB, Cache Storage, OPFS)', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
   report('Site: no CSP violations', st.csp.length === 0, st.csp.join('; '));
+  await expectSiteCountText('Site');
 
   // Load every introduction page (/tr/, /zh/, …) and all its local posters without consenting or following outbound
   // links: local files only, nothing stored before consent, no CSP violations.
@@ -299,6 +313,37 @@ try {
     report(`${name}: no cookies or web storage before consent`, (await cookies()) === 0 && !st.cookie &&
       !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
     report(`${name}: no CSP violations`, !st.csp.length, st.csp.join('; '));
+    await expectSiteCountText(name);
+  }
+
+  // Both cookie policies and the Danish home page describe the cookie-free counting too
+  for (const [label, p, marker] of [['Cookie policy', '/cookies/', 'Cookie & Privacy Policy'], ['Danish cookie policy', '/da/cookies/', 'Cookie- & privatlivspolitik'], ['DA', '/da/', 'Desk2D']]) {
+    await open(`${BASE}${p}`);
+    await expectPage(label, `${BASE}${p}`, 200, marker);
+    await expectSiteCountText(label);
+    st = await storageState();
+    report(`${label}: no cookies or web storage before consent`, (await cookies()) === 0 && !st.cookie && !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  }
+
+  // English-only /nesting/ landing page: same rules as the introduction pages.
+  {
+    const url = `${BASE}/nesting/`;
+    await open(url);
+    await expectPage('Nesting page', url, 200, 'Free 2D nesting in your browser');
+    await s('Page.bringToFront');
+    await evaluate(`(() => {
+      for (const img of document.images) img.loading = 'eager';
+      document.getElementById('video')?.scrollIntoView({ behavior: 'instant' });
+    })()`);
+    for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+    const missing = await missingImages();
+    report('Nesting page: local images loaded', !missing.length, missing.join(', '));
+    st = await storageState();
+    const unexpected = [...foreign(), ...unlisted(url)];
+    report('Nesting page: only published same-origin files before consent', !unexpected.length, unexpected.join(', '));
+    report('Nesting page: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+      !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+    report('Nesting page: no CSP violations', !st.csp.length, st.csp.join('; '));
   }
 
   // 2) 404 page
@@ -324,6 +369,14 @@ try {
     st = await storageState();
     report('Source page: only same-origin requests, no cookies, no CSP violations', foreign().length === 0 && (await cookies()) === 0 && st.csp.length === 0, foreign().concat(st.csp).join(', '));
     report('Source page: no web storage', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
+  }
+
+  // 4a) The start button goes through /start/ to the app, without a cookie
+  if (DEMO && config.demo?.startUrl) {
+    await open(`${BASE}${config.demo.startUrl}`);
+    await sleep(1500);
+    const doc = lastDocument || {};
+    report('Start link: /start/ leads to the app without a cookie', doc.url === `${BASE}${DEMO}` && doc.status === 200 && (await cookies()) === 0, `got ${doc.url} → HTTP ${doc.status}`);
   }
 
   // 4) Online app

@@ -7,7 +7,7 @@ import { aciToHex } from './colors';
  *  - `\L ... \l` (underline on/off), `\O ... \o` (overline on/off)
  *  - `\fFontName|b1|i1|...;` (bold / italic / font family switches)
  *  - `\H2x;` or `\H5;` (relative or absolute height override)
- *  - `\C1;` (ACI color) and `\c16711680;` (24-bit BGR true color)
+ *  - `\C1;` (ACI color), `\C256;` (ByLayer), `\C0;` (ByBlock) and `\c16711680;` (24-bit BGR true color)
  *  - `\Snum/den;`, `\Snum^den;`, `\Snum#den;` (stacked horizontal, tolerance, or diagonal fractions)
  *  - `{ ... }` (scoped formatting groups) and `\\`, `\{`, `\}`, `\~` escapes
  *  - Leading `- `, `* `, `• `, `1. ` (bullet / numbered list indentation)
@@ -25,6 +25,12 @@ export interface RichMTextSpan {
   /** Optional absolute text height override from `\H5;` */
   absHeight?: number;
   color?: string;
+  /** The ACI number of a `\C<n>;` colour, so the run prints through the same pen as an object of that colour. */
+  colorAci?: number;
+  /** True for a `\c<bgr>;` TrueColor run. */
+  colorTrueColor?: boolean;
+  /** A `\C256;` (ByLayer) or `\C0;` (ByBlock) run: shown like the text with that colour (no `color`). */
+  colorBy?: 'layer' | 'block';
   /** When present, render as a stacked fraction instead of plain `text` */
   stack?: {
     top: string;
@@ -48,6 +54,9 @@ interface FormatState {
   fontFamily?: string;
   absHeight?: number;
   color?: string;
+  colorAci?: number;
+  colorTrueColor?: boolean;
+  colorBy?: 'layer' | 'block';
 }
 
 const MAX_CTRL_ARG_LEN = 128;
@@ -107,6 +116,9 @@ export function parseRichMText(
       ...(st.fontFamily ? { fontFamily: st.fontFamily } : {}),
       ...(st.absHeight !== undefined ? { absHeight: st.absHeight } : {}),
       color: st.color,
+      ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
+      ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
+      ...(st.colorBy ? { colorBy: st.colorBy } : {}),
     });
     buf = '';
   };
@@ -209,6 +221,15 @@ export function parseRichMText(
             const aci = parseInt(arg.trim(), 10);
             if (Number.isInteger(aci) && aci >= 1 && aci <= 255) {
               cur().color = aciToHex(aci);
+              cur().colorAci = aci;
+              cur().colorTrueColor = undefined;
+              cur().colorBy = undefined;
+            } else if (aci === 0 || aci === 256) {
+              // mtext-lagfarve-01: ByBlock / ByLayer, the colour the text would have with that colour itself.
+              cur().color = undefined;
+              cur().colorAci = undefined;
+              cur().colorTrueColor = undefined;
+              cur().colorBy = aci === 256 ? 'layer' : 'block';
             }
           } else if (next === 'c') {
             // 24-bit BGR true-color override (per DXF MTEXT \c<int>; spec)
@@ -219,6 +240,9 @@ export function parseRichMText(
               const g = (bgr >>> 8) & 0xff;
               const b = (bgr >>> 16) & 0xff;
               cur().color = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+              cur().colorAci = undefined;
+              cur().colorTrueColor = true;
+              cur().colorBy = undefined;
             }
           } else if (next === 'S') {
             flushBuf();
@@ -237,6 +261,9 @@ export function parseRichMText(
               ...(st.fontFamily ? { fontFamily: st.fontFamily } : {}),
               ...(st.absHeight !== undefined ? { absHeight: st.absHeight } : {}),
               color: st.color,
+      ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
+      ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
+      ...(st.colorBy ? { colorBy: st.colorBy } : {}),
               stack: { top, bottom, divider },
             });
           }
@@ -262,4 +289,42 @@ export function richMTextToPlain(raw: string): string {
   return parseRichMText(raw)
     .map((line) => line.spans.map((s) => s.text).join(''))
     .join('\n');
+}
+
+/**
+ * Scale absolute inline height codes (`\H50;` -> `\H500;`) in an MTEXT string by `scale`,
+ * leaving relative codes (`\H2x;`) and escaped backslashes (`\\H50;`) untouched.
+ * Used when exporting annotative MTEXT at its effective height to DXF/DWG.
+ */
+export function scaleRichMTextAbsHeights(raw: string, scale: number): string {
+  if (!raw || !Number.isFinite(scale) || Math.abs(scale - 1) < 1e-9 || scale <= 0) return raw;
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      const next = raw[i + 1];
+      if (next === '\\' || next === '{' || next === '}') {
+        out += raw.slice(i, i + 2);
+        i++;
+        continue;
+      }
+      if (next === 'H') {
+        const semi = findBoundedSemicolon(raw, i + 2);
+        if (semi > i + 1) {
+          const arg = raw.slice(i + 2, semi).trim();
+          if (!/[xX]$/.test(arg)) {
+            const val = parseFloat(arg);
+            if (Number.isFinite(val) && val > 0 && val < 1e5) {
+              const scaled = Number((val * scale).toFixed(4)).toString();
+              out += `\\H${scaled};`;
+              i = semi;
+              continue;
+            }
+          }
+        }
+      }
+    }
+    out += ch;
+  }
+  return out;
 }

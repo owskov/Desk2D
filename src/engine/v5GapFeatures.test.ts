@@ -79,6 +79,7 @@ import {
   searchParametricStandardParts,
 } from '@niche/index';
 import { handleCommandInput, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 function bytesToLatin1(bytes: Uint8Array): string {
   let out = '';
@@ -451,8 +452,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(st.nextState?.name).toBe('ISOPROJECT');
     const place = handleCommandInput(st.nextState!, 'RIGHT', doc, null, 5);
     expect(place.nextState?.mode).toBe('PLACE');
-    // Enter = place the projection beside the original (never on top of it)
-    const step = handleCommandInput(place.nextState!, '', doc, null, 5);
+    const step = handleCommandInput(place.nextState!, '500,500', doc, null, 5);
     const nextDoc = step.docPatch!(doc);
     const projectedEllipse = nextDoc.entities.find((e) => e.type === 'ellipse');
     expect(projectedEllipse).toBeDefined();
@@ -539,7 +539,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(fallbackRes.companionDxfVersion).toBe('AC1032');
     expect(fallbackRes.warnings.length).toBeGreaterThan(0);
 
-    // Layout viewports (MVIEW): kept as Desk2D data in the R2000 file (restored on reopen), with a specific warning.
+    // Layout viewports (MVIEW): native in R2000, with a warning only when metadata is too large.
     const withVp = {
       ...doc,
       layouts: doc.layouts.map((l, i) =>
@@ -549,7 +549,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     const vpRes = await exportDocumentToDwgModern(withVp, { version: 'AC1032' });
     expect(vpRes.actualVersion).toBe('AC1015');
     expect(vpRes.encoderBackend).toBe('pure-ts-ac1015');
-    expect(vpRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept for reopening in Desk2D/);
+    expect(vpRes.warnings.join(' ')).not.toMatch(/layout viewport/i);
     const vpBack = await parseDwg(vpRes.bytes, 'vp.dwg');
     expect(vpBack.doc.layouts.find((l) => l.name === withVp.layouts[0].name)?.viewports).toEqual([
       expect.objectContaining({ id: 'vp1', x: 20, y: 20, width: 200, height: 150 }),
@@ -566,7 +566,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       ),
     };
     const dRes = await exportDocumentToDwgModern(danish, { version: 'AC1032' });
-    expect(dRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept .*1 without their frozen-layer lists/);
+    expect(dRes.warnings.join(' ')).toMatch(/1 native layout viewport\(s\) saved without some Desk2D settings/);
     const dBack = await parseDwg(dRes.bytes, 'dk.dwg');
     expect(dBack.doc.layouts.find((l) => l.name === 'Plan Øst')?.viewports).toEqual([
       expect.objectContaining({ id: 'big', frozenLayers: [] }),
@@ -1237,11 +1237,11 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(overflowPts.warnings.length).toBeGreaterThan(0);
 
     // 5. Rich MTEXT O(n) pathological malformed input stays fast, supports \c BGR true-color, and monochrome SVG suppresses \C
-    const t0 = Date.now();
+    const t0 = cpuNow();
     const malformed = '\\f'.repeat(20_000);
     const parsedBad = parseRichMText(malformed);
     expect(parsedBad.length).toBeGreaterThan(0);
-    expect(Date.now() - t0).toBeLessThan(250);
+    expect(cpuNow() - t0).toBeLessThan(250);
 
     const bgrLines = parseRichMText('\\c255;PureRed');
     expect(bgrLines[0].spans[0].color).toBe('#ff0000');

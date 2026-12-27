@@ -6,7 +6,7 @@
  * `src/components/helpPlaces.test.ts`, which fails as soon as the two drift apart.
  * Regenerate with `UPDATE_HELP_PLACES=1 npx vitest run src/components/helpPlaces.test.ts`.
  */
-import { COMMAND_CATALOG, localizeCommandMeta, type CommandMeta } from './commands';
+import { COMMAND_CATALOG, localizeCommandMeta, previousCommandLabels, type CommandMeta } from './commands';
 import {
   FEATURE_REGISTRY,
   getRibbonTabLabel,
@@ -19,6 +19,8 @@ import {
 import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { type AppLanguage, trUi } from './i18n';
 import { getTauriInvoke } from './appPreferences';
+import type { HelpVideoTutorial } from './helpContent';
+import agentPlace from './helpAgentPlace.json';
 import placesJson from './helpPlaces.json';
 
 export type HelpPlaceAt = 'ribbon' | 'qat' | 'file' | 'status' | 'context';
@@ -56,6 +58,8 @@ export interface HelpPlacesData {
 
 const PLACES_DATA = placesJson as unknown as HelpPlacesData;
 export const HELP_PLACES: readonly HelpPlace[] = PLACES_DATA.places;
+// Generated alongside helpPlaces.json. A separate import keeps the agent out of web-only builds.
+const AGENT_PLACE = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__ ? agentPlace as HelpPlace : undefined;
 
 const AT_RANK: Record<HelpPlaceAt, number> = { ribbon: 0, qat: 1, file: 2, status: 3, context: 4 };
 
@@ -182,9 +186,10 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
   for (const p of HELP_PLACES) {
     if (!inMode(p, preview)) continue;
     if (p.at === 'ribbon' && p.tab && !visibleTabs.has(p.tab)) continue;
-    const list = byId.get(p.cmd) ?? [];
+    const canonical = p.cmd === 'U' ? 'UNDO' : p.cmd;
+    const list = byId.get(canonical) ?? [];
     list.push(p);
-    byId.set(p.cmd, list);
+    byId.set(canonical, list);
   }
   const ids = new Set<string>(byId.keys());
   for (const c of COMMAND_CATALOG) if (isCommandVisibleInUi(c.name, preview)) ids.add(c.name);
@@ -210,6 +215,39 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
     });
   }
   return out;
+}
+
+/** Use the command taught by a short guide, or the first button in a multi-command workflow.
+ * Nested parts and split parts are also under Tools, but the films demonstrate them on Output. */
+export function helpVideoPath(
+  video: HelpVideoTutorial,
+  ctx: HelpPlaceContext,
+  buttons: ReadonlyMap<string, HelpFunction>,
+) {
+  const commands = video.academyCommand ? [video.academyCommand] : video.relatedCommands;
+  for (const id of commands) {
+    const fn = buttons.get(id);
+    // In a desktop build opened in a plain browser the film is present but its button isn't.
+    // Identify the installed app explicitly instead of directing the user to an unrelated export.
+    if (AGENT_PLACE?.cmd === id && ctx.showPreviewFeatures) {
+      const place = AGENT_PLACE;
+      const hidden = Boolean(fn && place.tab && ctx.hiddenTabs?.includes(place.tab));
+      return { place, steps: placeSteps(place, ctx), preview: isCommandInPreview(id), hidden, desktopOnly: !fn };
+    }
+    if (!fn) continue;
+    // Home opens a specific door/window category. Symbol tutorials need the whole library.
+    if (id === 'TOOLPALETTES') {
+      const library = fn.places.find(p => p.tab === 'insert');
+      const place = library ?? fn.hiddenPlaces.find(p => p.tab === 'insert');
+      if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden: !library };
+    }
+    const hidden = fn.places.length === 0;
+    const places = hidden ? fn.hiddenPlaces : fn.places;
+    const output = id === 'NEST' || id === 'SPLITPARTS';
+    const place = (output && places.find(p => p.tab === 'output')) || places[0];
+    if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden };
+  }
+  return undefined;
 }
 
 export interface HelpRibbonSection {
@@ -271,6 +309,8 @@ export interface HelpFunctionHit {
   score: number;
   /** Matched an everyday phrase such as »round corners«. */
   everyday?: string;
+  /** Exact case-insensitive match on the command name or one of its aliases. */
+  exact?: 'name' | 'alias';
 }
 
 export interface HelpFunctionSearch {
@@ -281,20 +321,100 @@ export interface HelpFunctionSearch {
   more: HelpFunctionHit[];
 }
 
-const norm = (s: string) => s.toLocaleLowerCase().normalize('NFC').replace(/[\s,/]+/g, ' ').trim();
+export interface HelpFunctionSearchWithPreview extends HelpFunctionSearch {
+  /** Matching Preview-only tools when Preview features are off. */
+  previewHits: HelpFunctionHit[];
+  /**
+   * True when Preview is off and a Preview-only tool should stand at the top
+   * (exact command/alias, stronger everyday phrase, or no Core match). When true, `best`
+   * is null so no other tool appears as "Best answer".
+   */
+  previewPromoted: boolean;
+  /** Top answer shown first and pre-selected in the card (Core `best` or top Preview hit). */
+  top: HelpFunctionHit | null;
+}
 
-function fieldScore(tokens: string[], fields: Array<[string, number]>): { score: number; matched: number } {
+const ASCII_RE = /^[\x00-\x7f]*$/;
+const norm = (s: string) =>
+  (ASCII_RE.test(s) ? s.toLowerCase() : s.toLowerCase().normalize('NFC'))
+    .replace(/[\s,/]+/g, ' ')
+    .trim();
+
+const exactRank = (exact?: 'name' | 'alias'): number => (exact === 'name' ? 2 : exact === 'alias' ? 1 : 0);
+
+interface IndexedField {
+  text: string;
+  spaceWords: string[];
+  words: string[];
+  w: number;
+}
+
+interface IndexedHelpFunction {
+  fn: HelpFunction;
+  idUpper: string;
+  aliasesUpper: string[];
+  fields: IndexedField[];
+  placeBonus: number;
+}
+
+const searchIndexCache = new WeakMap<readonly HelpFunction[], Map<AppLanguage, IndexedHelpFunction[]>>();
+
+function getIndexedFunctions(fns: readonly HelpFunction[], lang: AppLanguage): IndexedHelpFunction[] {
+  let byLang = searchIndexCache.get(fns);
+  if (!byLang) {
+    byLang = new Map();
+    searchIndexCache.set(fns, byLang);
+  }
+  const cached = byLang.get(lang);
+  if (cached) return cached;
+  const indexed: IndexedHelpFunction[] = fns.map((fn) => {
+    const en = catalogByName.get(fn.id);
+    const labels = fn.places.map((p) => plainButtonText(placeText(p, 'label', lang)));
+    // The group a button sits in (»Oprydning og opsætning«) also says what it is for.
+    const groups = [...new Set(fn.places.flatMap((p) => (p.group ? [placeText(p, 'group', lang), p.group] : [])))];
+    const rawFields: Array<[string, number]> = [
+      [fn.id, 12],
+      ...previousCommandLabels(fn.id, lang).map((label): [string, number] => [label, 10]),
+      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
+      ...labels.map((l): [string, number] => [l, 10]),
+      [fn.name, 9],
+      [en?.label ?? '', 6],
+      ...groups.map((g): [string, number] => [g, 4]),
+      [fn.description, 3],
+      [en?.description ?? '', 2],
+    ];
+    const fields: IndexedField[] = [];
+    for (const [raw, w] of rawFields) {
+      const text = norm(raw);
+      if (!text) continue;
+      fields.push({
+        text,
+        spaceWords: text.split(' '),
+        words: text.split(/[ -]/).map((word) => word.replace(/\.+$/, '')),
+        w,
+      });
+    }
+    return {
+      fn,
+      idUpper: fn.id.toUpperCase(),
+      aliasesUpper: (fn.command?.aliases ?? []).map((a) => a.toUpperCase()),
+      fields,
+      placeBonus: fn.places.length > 0 ? 1 : 0,
+    };
+  });
+  byLang.set(lang, indexed);
+  return indexed;
+}
+
+function fieldScoreIndexed(tokens: string[], fields: readonly IndexedField[]): { score: number; matched: number } {
   let score = 0;
   let matched = 0;
   for (const tok of tokens) {
     let best = 0;
-    for (const [raw, w] of fields) {
-      const text = norm(raw);
-      if (!text) continue;
-      const words = text.split(/[ -]/).map((word) => word.replace(/\.+$/, ''));
+    for (const { text, spaceWords, words, w } of fields) {
       if (text === tok) best = Math.max(best, w * 3);
-      else if (text.split(' ').includes(tok)) best = Math.max(best, w * 2.4);
-      else if (text.startsWith(tok) || text.split(' ').some((word) => word.startsWith(tok))) best = Math.max(best, w * 2);
+      else if (spaceWords.includes(tok)) best = Math.max(best, w * 2.4);
+      else if (text.startsWith(tok) || spaceWords.some((word) => word.startsWith(tok))) best = Math.max(best, w * 2);
       else if (tok.length >= 3 && text.includes(tok)) best = Math.max(best, w);
       // A shortened button name (»Laser-oprydn.«) still matches the whole word the user types.
       else if (tok.length >= 6 && words.some((word) => word.length >= 5 && tok.startsWith(word))) best = Math.max(best, w * 1.2);
@@ -305,16 +425,26 @@ function fieldScore(tokens: string[], fields: Array<[string, number]>): { score:
   return { score, matched };
 }
 
+const normalizedEverydayCache = new Map<AppLanguage, ReadonlyArray<readonly [string, string, readonly string[]]>>();
+
+function getNormalizedEveryday(lang: AppLanguage): ReadonlyArray<readonly [string, string, readonly string[]]> {
+  let cached = normalizedEverydayCache.get(lang);
+  if (!cached) {
+    cached = (HELP_EVERYDAY_WORDS[lang] ?? []).map(([phraseRaw, cmds]) => [norm(phraseRaw), phraseRaw, cmds] as const);
+    normalizedEverydayCache.set(lang, cached);
+  }
+  return cached;
+}
+
 /** Everyday phrases for `lang` (and English, which many users type anyway). */
 function everydayScores(query: string, lang: AppLanguage): Map<string, { score: number; phrase: string }> {
   const out = new Map<string, { score: number; phrase: string }>();
   const q = norm(query);
   if (!q) return out;
-  const lists: Array<[readonly (readonly [string, readonly string[]])[], number]> = [[HELP_EVERYDAY_WORDS[lang] ?? [], 1]];
-  if (lang !== 'en') lists.push([HELP_EVERYDAY_WORDS.en, 0.6]);
+  const lists: Array<[ReadonlyArray<readonly [string, string, readonly string[]]>, number]> = [[getNormalizedEveryday(lang), 1]];
+  if (lang !== 'en') lists.push([getNormalizedEveryday('en'), 0.6]);
   for (const [list, factor] of lists) {
-    for (const [phraseRaw, cmds] of list) {
-      const phrase = norm(phraseRaw);
+    for (const [phrase, phraseRaw, cmds] of list) {
       let base = 0;
       if (phrase === q) base = 1000;
       else if (` ${q} `.includes(` ${phrase} `)) base = 500 + phrase.length;
@@ -331,42 +461,96 @@ function everydayScores(query: string, lang: AppLanguage): Map<string, { score: 
 }
 
 /**
- * Rank functions for a search: everyday phrases first (»runde hjørner« → Fillet), then the button text,
- * the name, the typed command and aliases, and the description. All words must match; if none do, the
- * functions that match most words are shown instead.
+ * Rank functions for a search: exact command names and aliases always win first (case-insensitive),
+ * then everyday phrases (»runde hjørner« → Fillet), button text, name, typed command/aliases, group
+ * and description. All words must match; if none do, the functions that match most words are shown instead.
  */
 export function searchHelpFunctions(query: string, fns: readonly HelpFunction[], ctx: HelpPlaceContext): HelpFunctionSearch {
-  const tokens = norm(query).split(' ').filter(Boolean);
+  const qTrim = query.trim();
+  const tokens = norm(qTrim).split(' ').filter(Boolean);
   if (tokens.length === 0) return { best: null, alternatives: [], more: [] };
+  const qUpper = qTrim.toUpperCase();
   const everyday = everydayScores(query, ctx.lang);
+  const indexed = getIndexedFunctions(fns, ctx.lang);
   const scored: Array<HelpFunctionHit & { matched: number }> = [];
-  for (const fn of fns) {
-    const en = catalogByName.get(fn.id);
-    const labels = fn.places.map((p) => plainButtonText(placeText(p, 'label', ctx.lang)));
-    // The group a button sits in (»Oprydning og opsætning«) also says what it is for.
-    const groups = [...new Set(fn.places.flatMap((p) => (p.group ? [placeText(p, 'group', ctx.lang), p.group] : [])))];
-    const { score, matched } = fieldScore(tokens, [
-      [fn.id, 12],
-      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
-      ...labels.map((l): [string, number] => [l, 10]),
-      [fn.name, 9],
-      [en?.label ?? '', 6],
-      ...groups.map((g): [string, number] => [g, 4]),
-      [fn.description, 3],
-      [en?.description ?? '', 2],
-    ]);
-    const ev = everyday.get(fn.id);
-    if (!ev && matched === 0) continue;
-    scored.push({ fn, score: (ev?.score ?? 0) + score + (fn.places.length > 0 ? 1 : 0), matched: ev ? tokens.length : matched, everyday: ev?.phrase });
+  for (const item of indexed) {
+    const exact: 'name' | 'alias' | undefined = item.idUpper === qUpper
+      ? 'name'
+      : item.aliasesUpper.includes(qUpper)
+        ? 'alias'
+        : undefined;
+    const { score, matched } = fieldScoreIndexed(tokens, item.fields);
+    const ev = everyday.get(item.fn.id);
+    if (!ev && matched === 0 && !exact) continue;
+    scored.push({
+      fn: item.fn,
+      score: (ev?.score ?? 0) + score + item.placeBonus,
+      matched: ev || exact ? tokens.length : matched,
+      everyday: ev?.phrase,
+      exact,
+    });
   }
   const full = scored.filter((s) => s.matched === tokens.length);
   const pool = full.length > 0 ? full : scored.filter((s) => s.matched === Math.max(0, ...scored.map((x) => x.matched)));
-  pool.sort((a, b) => b.score - a.score || a.fn.name.localeCompare(b.fn.name));
+  pool.sort((a, b) => exactRank(b.exact) - exactRank(a.exact) || b.score - a.score || a.fn.name.localeCompare(b.fn.name));
   const [best, ...rest] = pool.map(({ matched: _m, ...hit }) => hit);
   if (!best) return { best: null, alternatives: [], more: [] };
   const alternatives = rest.filter((h) => h.score >= best.score * 0.4).slice(0, 3);
   const more = rest.filter((h) => !alternatives.includes(h));
   return { best, alternatives, more };
+}
+
+/**
+ * Search Help functions while also checking Preview-only functions when Preview features are off.
+ * If Preview wins by exact command/alias or a stronger everyday phrase, or Core has no match,
+ * the Preview tool is promoted to the top and no Core tool is shown as "Best answer".
+ */
+export function searchHelpFunctionsWithPreview(
+  query: string,
+  functions: readonly HelpFunction[],
+  ctx: HelpPlaceContext,
+  previewExtra?: readonly HelpFunction[],
+): HelpFunctionSearchWithPreview {
+  const core = searchHelpFunctions(query, functions, ctx);
+  if (ctx.showPreviewFeatures || !query.trim()) {
+    return { ...core, previewHits: [], previewPromoted: false, top: core.best };
+  }
+  const pctx: HelpPlaceContext = { ...ctx, showPreviewFeatures: true };
+  let extra = previewExtra;
+  if (!extra) {
+    const coreIds = new Set(functions.map((f) => f.id));
+    extra = getHelpFunctions(pctx).filter((f) => !coreIds.has(f.id));
+  }
+  const previewRes = searchHelpFunctions(query, extra, pctx);
+  const previewTop = [previewRes.best, ...previewRes.alternatives].filter((h): h is HelpFunctionHit => Boolean(h));
+  const previewBeatsCoreExact =
+    Boolean(previewRes.best?.exact) && exactRank(previewRes.best?.exact) > exactRank(core.best?.exact);
+  const strongerPhrase = previewRes.best?.everyday && !core.best?.exact &&
+    previewRes.best.score > (core.best?.score ?? 0);
+  const previewPromoted = Boolean(previewRes.best && (previewBeatsCoreExact || strongerPhrase || !core.best));
+  if (previewPromoted && previewRes.best) {
+    const previewHits = previewTop.slice(0, 3);
+    const coreAll = [core.best, ...core.alternatives, ...core.more].filter((h): h is HelpFunctionHit => Boolean(h));
+    const altThreshold = previewRes.best.score * 0.4;
+    const alternatives = coreAll.filter((h) => h.score >= altThreshold).slice(0, 3);
+    const more = coreAll.filter((h) => !alternatives.includes(h));
+    return {
+      best: null,
+      alternatives,
+      more,
+      previewHits,
+      previewPromoted: true,
+      top: previewHits[0] ?? null,
+    };
+  }
+  const bar = core.best ? core.best.score * 0.8 : 0;
+  const previewHits = previewTop.filter((h) => h.score >= bar).slice(0, 3);
+  return {
+    ...core,
+    previewHits,
+    previewPromoted: false,
+    top: core.best,
+  };
 }
 
 /** Explanation when the button cannot be shown right now (hidden tab, Preview, narrow window), else null. */

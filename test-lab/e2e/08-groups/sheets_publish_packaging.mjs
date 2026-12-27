@@ -566,7 +566,7 @@ export default {
         const magic = dwg.bytes.subarray(0, 6).toString('latin1');
         const card = await page.locator('[data-testid="package-result"]').innerText();
         assert(magic === 'AC1015' && card.includes(magic), `Expected R2000 DWG and matching report, got ${magic}: ${card}`);
-        assert(/saved viewports from the \.dwg file/.test(card), 'DWG viewport compatibility is unclear');
+        assert(/Native paper-space viewports in \.dwg — [1-9]/.test(card), 'DWG viewport compatibility is unclear');
         assert(!/Free2dCad/i.test(card), 'Result uses the old product name');
         const ascii = dxf?.bytes.toString('latin1') ?? '';
         assert(ascii.includes('AC1015') && ascii.includes('DESK2D_LAYOUTS_B64:') && !/FREE2DCAD_LAYOUTS/i.test(ascii), 'DXF version or layout metadata incorrect');
@@ -773,7 +773,7 @@ export default {
         return 'Transformed glyph paths stay inside the 72 mm-wide cell';
       });
 
-      await recordStep('Plot at 1:50 warns about unreadable dimensions and fixes them in one undoable click', 'Open a plan › Output › Plot PDF › A4, 1:50 › Set dimension scale › Download › Ctrl+Z ×2', 'Dialog → data → file', async () => {
+      await recordStep('Plot at 1:50 warns about unreadable dimensions and fixes them in one undoable click', 'Open a plan › Output › Plot PDF › A4, 1:50 › Set dimension scale › Download › Ctrl+Z', 'Dialog → data → file', async () => {
         const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
         const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
         const iso = { name: 'ISO-25', textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' };
@@ -826,26 +826,22 @@ export default {
         await capture('PLOT-dim-fixed');
         const [pdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
         const content = pdf.bytes.toString('latin1');
-        assert(/Layout 1 \\?\(A4\\?\)/.test(content) && !/Layout 1 \\?\(A3\\?\)/.test(content), 'A4 PDF footer does not name the A4 sheet');
+        // Plotted from Model: the footer names Model, never the old "Layout 1 (A3)" sheet (mtext-lagfarve-01).
+        assert(/Desk2D - Model - Page 1\/1/.test(content) && !/Layout 1 \\?\(A[34]\\?\)/.test(content), 'The footer of a PDF from Model does not name Model');
         assert(!content.includes('Desk2D User') && !content.includes('DWG-001') && !content.includes('REV A'), 'PDF title block prints demo text');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);
-        assert(doc.layouts[0].name === 'Layout 1 (A4)' && doc.layouts[0].paperSize === 'A4', `Sheet is "${doc.layouts[0].name}"`);
-        assert(await page.getByText('PLOT: Sheet "Layout 1 (A4)" saved (A4, 1:50). Undo (Ctrl+Z) restores the previous sheet.').count() > 0,
-          'The download changed the sheet without saying so in the history');
-        // The sheet the download saved is its own undo step: first Ctrl+Z restores the A3 sheet, the second the dimension scale.
-        await page.keyboard.press('Control+z');
-        await page.waitForFunction(() => {
-          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
-          return d.layouts[0].paperSize === 'A3' && d.layouts[0].name === 'Layout 1 (A3)' && d.dimStyle.scale === 15;
-        }, null, { timeout: 3000 });
+        assert(doc.layouts[0].paperSize === 'A3', 'Download wrote the PDF choices to the drawing');
+        assert(doc.layouts[0].name === 'Layout 1 (A3)', 'Download renamed the layout');
+        assert(await page.getByText(/PLOT: Sheet .* saved/).count() === 0, 'A PDF download reported a sheet edit');
+        // One undo reaches the real edit, the dimension scale.
         await page.keyboard.press('Control+z');
         await page.waitForFunction(() => {
           const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
           return d.dimStyle.scale === 1 && d.layouts[0].paperSize === 'A3';
         }, null, { timeout: 3000 });
         await escAll();
-        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores the A3 sheet, a second Ctrl+Z scale 1';
+        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, sheet stays A3, Ctrl+Z restores scale 1';
       });
 
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {

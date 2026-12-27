@@ -1,4 +1,6 @@
+import { CUT_LIST_LAYER } from '@core/cutLayerNames';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { withoutImages } from '@core/imageExchange';
 import {
   bboxCenter,
@@ -40,6 +42,8 @@ import {
   type PreferenceStorageLike,
 } from '@core/index';
 import { extractNestableParts } from '@cam/index';
+import { classifyCadName, isStrongTitleBlockName } from '../laser/layerRoles';
+import { classifyEntityForSplit, detectLaserDrawingFrame } from '../laser/laserCleanup';
 import {
   deduplicateBatchFileNames,
   sanitizeDrawingBaseName,
@@ -178,6 +182,20 @@ export interface SplitPartUserEdit {
   textActionOverride?: SplitTextAction | 'default';
 }
 
+export interface SplitMetadataAmbiguityOption {
+  label: string;
+  partName?: string;
+  quantity?: number;
+  material?: string;
+  thickness?: string;
+}
+
+export interface SplitMetadataAmbiguity {
+  field: 'quantity' | 'partName' | 'material' | 'thickness';
+  rawText: string;
+  options: SplitMetadataAmbiguityOption[];
+}
+
 export interface ParsedPartMetadata {
   partName: string;
   material: string;
@@ -187,6 +205,7 @@ export interface ParsedPartMetadata {
   remainder: string;
   rawCombined: string;
   warnings: string[];
+  ambiguities?: SplitMetadataAmbiguity[];
 }
 
 export interface DetectedTextItem {
@@ -237,6 +256,7 @@ export interface DetectedSplitPart {
   layers: string[];
   previewPolylines: Point2D[][];
   parsed: ParsedPartMetadata;
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -263,10 +283,37 @@ export interface SplitLayerStat {
   excluded: boolean;
 }
 
+export type SplitFilteredCategory =
+  | 'frame'
+  | 'titleblock'
+  | 'dimension'
+  | 'bend'
+  | 'centerline'
+  | 'hatch'
+  | 'construction'
+  | 'hidden';
+
+export interface SplitFilteredOutItem {
+  category: SplitFilteredCategory;
+  entityCount: number;
+  layers: string[];
+}
+
+export interface SplitSheetDefaults {
+  material: string;
+  thickness: string;
+  sourceTextIds: string[];
+  sourceTexts: string[];
+}
+
 export interface SplitAnalysisResult {
   parts: DetectedSplitPart[];
   texts: DetectedTextItem[];
   frames: DetectedFrameCandidate[];
+  /** Non-part items sorted out by Laser Clean classification / frame detection so real geometry never vanishes silently. */
+  filteredOut: SplitFilteredOutItem[];
+  /** Sheet-wide material & thickness defaults discovered from sheet notes (per-part values always win). */
+  sheetDefaults?: SplitSheetDefaults;
   unassignedTextIds: string[];
   layerStats: SplitLayerStat[];
   worldBBox: BBox;
@@ -277,6 +324,8 @@ export interface SplitAnalysisResult {
   skippedLooseGeoCount: number;
   /** True when analysis was scoped to a subset of entities (selection mode). */
   scopedSelection?: boolean;
+  /** A drawing-wide property cannot identify one of several parts of the same size. */
+  hasUnselectedGeometry?: boolean;
 }
 
 export interface ResolvedSplitPartForExport {
@@ -334,6 +383,9 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
+/** Shared with Laser Clean (`classifyCadName`): recognizes TITLE, TITEL, TEGNINGSHOVED, SCHRIFTFELD, A3_RAMME, etc. */
+const isFrameOrTitleLayer = (layer: string): boolean =>
+  classifyCadName(layer, false) === 'titleblock' || FRAME_LAYER_RE.test(layer);
 const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?|drawn\s+by|designed\s+by|checked\s+by|approved\s+by|tegnet\s+af|kontrolleret\s+af|godkendt\s+af|vægt|weight)\s*(?=[:#]|\d|\s|$)/i;
 const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?)\s*(?=[:#]|\d|$)/i;
 const TITLE_PROCESS_FIELD_RE = /^(?:finish|surface(?:\s+(?:treatment|finish))?|overflade(?:behandling)?|oberfl(?:ä|ae)che)\s*[:=]/i;
@@ -348,10 +400,12 @@ const PART_LIST_COLUMNS = [
   /\b(?:materiale|material|werkstoff)\b/i,
   /\b(?:antal|quantity|qty|menge|anzahl)\b/i,
 ];
-const SHEET_NOTE_RE = /^(?:(?:alle|all)\s+(?:emner|dele|parts|items|teile)\b|(?:arknote|sheet\s+note|general\s+note|allgemeine\s+hinweise)\s*:)/i;
+const SHEET_NOTE_RE = /^(?:(?:alle|all|alla|toutes\s+les|todas\s+(?:las|as)|tutte\s+le|wszystkie|tüm|所有|全部)\s*(?:emner|dele|deler|delar|detaljer|parts|items|teile|pi[èe]ces|piezas|parti|pezzi|onderdelen|cz[ęe][śs]ci|pe[çc]as|parçalar|零件)(?=$|[\s:：,;·-])|(?:arknote|sheet\s+note|general\s+note|allgemeine\s+hinweise|note\s+g[ée]n[ée]rale|nota\s+general[e]?)\s*[:：])/iu;
+const ORDER_SHEET_HEADER_RE = /^(?:orderblad|ordreblad|order\s*sheet|bestellblatt|auftrag(?:sblatt)?|feuille\s+de\s+commande|bon\s+de\s+commande|hoja\s+de\s+pedido|foglio\s+(?:d['’])?ordine|bestelbon|arkusz(?:\s+zlecenia)?|folha\s+de\s+pedido|sipari[şs](?:\s+sayfas[ıi])?|订单|工单)(?=$|[\s:：,;·#0-9-])/iu;
 const EDGE_NOTE_RE = /^(?:alle|all)\s+(?:kanter|edges|kanten)\b/i;
 const LOCAL_NOTE_RE = /^(?:note|bemærk|hinweis)\s*:/i;
-const MATERIAL_HEADING_RE = /^(?:materiale|material|werkstoff)\b/i;
+const MATERIAL_HEADING_RE = /^(?:mat(?:eriale?|erial|ériau|eriau|eriaal|eriał)?|werkstoff|malzeme|材料|材质)(?=$|[\s:：,;·])/iu;
+const HOLE_CALLOUT_RE = /^(?:(?:\d+\s*[x×]\s*)?(?:[Øø⌀]\s*\d|M\d+(?:\s*[x×]\s*\d)?|R\s*\d|C\s*\d|DIA\.?\s*\d))/i;
 const TEXT_ENTITY_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'leader']);
 const NON_GEO_TYPES = new Set<CadEntity['type']>([
   'text',
@@ -1270,57 +1324,59 @@ export function compileSafeUserRegex(pattern: string): { regex: RegExp | null; e
 const DIMENSION_CHAIN_RE =
   /(?:^|[\s,;:|/(\[])(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?(?:\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?)?(?=$|[\s,;:|/)\]])/i;
 
-// Built-in smart matchers covering Danish, English, German, and ISO sheet-metal/CNC/wood conventions
+// Built-in smart matchers covering all 13 app languages (EN, DA, DE, ES, FR, IT, NL, NO, PL, PT, SV, TR, ZH) & ISO sheet-metal/CNC/wood conventions
 const QTY_PATTERNS: readonly RegExp[] = [
-  // Explicit labelled quantity (single-letter `n` strictly requires `:` or `=` so N101 / S355J2 N never match)
-  /(?:^|[\s,;:|/(\[])(?:(?:antal|qty|quantity|menge|st[ck]\.?|pcs\.?|count|num)\s*[:=#]?\s*|n\s*[:=]\s*)(\d{1,5})(?:\s*(?:stk\.?|pcs\.?|pc\.?|ea\.?|stck\.?|x|off))?(?=$|[\s,;:|/)\]])/i,
-  // Suffix unit quantity ("4 stk", "12 pcs", "6 off")
-  /(?:^|[\s,;:|/(\[])(\d{1,5})\s*(?:stk\.?|pcs\.?|pc\.?|ea\.?|stck\.?|st\.|off)(?=$|[\s,;:|/)\]])/i,
-  // Compact "4x" / "4 x" NOT followed by another digit (never matches "100 x 200")
-  /(?:^|[\s,;:|/(\[])(\d{1,5})\s*[x×](?!\s*\d)(?=$|[\s,;:|/)\]])/i,
+  // Explicit labelled quantity (single-letter `n` strictly requires `:` or `=` so N101 / S355J2 N never match; bare `st` excluded as prefix so St 37 / St. 52 steel grades never match)
+  /(?<=^|[\s,;:|/(\[（·])(?:(?:antal|antall|aantal|qty|quantity|menge|anzahl|cantidad|cant\.?|quantit[éèe]|qt[éèe]\.?|quantit[àa]|qt[àa]\.?|ilo[śs][ćc]|quantidade|qtde?\.?|adet|miktar|数量|數量|st[ck]\.?|pcs\.?|count|num)\s*[:=#：]?\s*|n\s*[:=：]\s*)(\d{1,5})(?:\s*(?:stk\.?|st\.?|pcs\.?|pc\.?|ea\.?|stck\.?|stück|stueck|stuks?|uds?\.?|pzas?\.?|piezas?|pi[èe]ces?|pces?\.?|pzi?\.?|pezzi?|szt\.?|sztuk[ai]?|pçs?\.?|peças?|pecas?|unid\.?|adet|ad\.?|件|个|個|片|块|塊|套|张|張|x|×|off))?(?=$|[\s,;:|/)\]）·])/iu,
+  // Suffix unit quantity ("4 stk", "2 st", "12 pcs", "2 pièces", "2 uds", "2 pz", "2 stuks", "2 szt.", "2 pçs", "2 adet", "2件", "6 off")
+  /(?<=^|[\s,;:|/(\[（·])(\d{1,5})\s*(?:stk\.?|st\.?|pcs\.?|pc\.?|pieces?|piece|ea\.?|each|stck\.?|stück|stueck|stuks?|stykker?|stycken?|styck|uds?\.?|unidades?|unidad|pzas?\.?|piezas?|pieza|pi[èe]ces?|pces?\.?|pce\.?|pzi?\.?|pezzi|pezzo|szt\.?|sztuk[ai]?|sztuka|pçs?\.?|pç\.?|peças?|peça|pecas?|peca|unid\.?|adet|ad\.?|parça|parca|off|件|个|個|片|块|塊|套|张|張)(?=$|[\s,;:|/)\]）·])/iu,
+  // Compact "4x" / "4 x" NOT followed by another digit or hole callout (never matches "100 x 200" or "4x Ø8")
+  /(?<=^|[\s,;:|/(\[（·])(\d{1,5})\s*[x×](?!\s*(?:\d|[Øø⌀]|M\d|R\d))(?=$|[\s,;:|/)\]）·])/iu,
   // Compact "x4" / "x 4" NOT preceded by a digit (never matches "100 x 200")
-  /(?:^|[\s,;:|/(\[])[x×]\s*(\d{1,5})(?=$|[\s,;:|/)\]])/i,
+  /(?<=^|[\s,;:|/(\[（·])[x×]\s*(\d{1,5})(?=$|[\s,;:|/)\]）·])/iu,
 ];
 
 const THICKNESS_PATTERNS: readonly RegExp[] = [
-  // Explicit labelled thickness (`t=`/`s=` require separator; keywords `thk`/`tykkelse`/`pl.`/`pl` accept space/separator)
-  /(?:^|[\s,;:|/(\[])(?:(?:t|s)\s*[:=]\s*|(?:thk\.?|thickness|tykkelse|gods(?:tykkelse)?|pl\.?)\s*[:=]?\s*)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?(?=$|[\s,;:|/)\]])/i,
+  // Explicit labelled thickness (`t=`/`s=` require separator; keywords across 13 languages accept space/separator)
+  /(?<=^|[\s,;:|/(\[（·])(?:(?:t|s)\s*[:=：]\s*|(?:thk\.?|thickness|tykkelse|gods(?:tykkelse)?|pl\.?|dicke|st[äa]rke|[ée]paisseur|espesor|spessore|dikte|grubo[śs][ćc]|espessura|tjocklek|kal[ıi]nl[ıi]k|厚度)\s*[:=：]?\s*)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?(?=$|[\s,;:|/)\]）·])/iu,
   // Compact t5mm / s3mm (unit required so steel grades S235/S355 and tempers T6 never match)
-  /(?:^|[\s,;:|/(\[])(?:t|s)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]])/i,
+  /(?<=^|[\s,;:|/(\[（·])(?:t|s)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]）·])/iu,
   // Fractional inch thickness FIRST so "3/16\"" matches "3/16in" instead of "16in"!
-  /(?:^|[\s,;:|/(\[])(\d+\/\d+)\s*(in|")(?=$|[\s,;:|/)\]])/i,
+  /(?<=^|[\s,;:|/(\[（·])(\d+\/\d+)\s*(in|")(?=$|[\s,;:|/)\]）·])/iu,
   // Direct numeric thickness with unit (e.g. 5mm, 3.0 mm, 2,5mm, 0.25")
-  /(?:^|[\s,;:|/(\[])(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]])/i,
+  /(?<=^|[\s,;:|/(\[（·])(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]）·])/iu,
 ];
 
 const MATERIAL_PATTERNS: readonly RegExp[] = [
-  // Explicit labelled material: "Mat: S235", "Materiale: Rustfrit stål" (stops at comma too!)
-  /(?:^|[\s,;:|/])(?:mat(?:eriale?|erial)?|werkstoff)\s*[:=]\s*([^\n,;:|/]+)/i,
-  // Compound family + grade (e.g. "Rustfri 1.4301", "Rustfrit stål AISI 304L", "Stål S235JR", "Alu EN AW-5754")
-  /\b(?:rustfrit?\s*stål|rustfri|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|stål|steel|stahl)\s+(?:(?:EN\s*)?1\.\d{4}|(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)|S(?:235|275|355|420|460|500|690|700)[A-Z0-9+]*|St\.?\s*(?:37|52)|DC0[1-6]|DD1[1-4]|DX5[1-4]D(?:\+Z\d*)?|Hardox\s*\d*|Domex\s*\d*|Corten(?:\s*[AB])?)\b/i,
+  // Explicit labelled material across 13 languages: "Mat: S235", "Materiale: Rustfrit stål", "Matériau : Acier", "材料：不锈钢"
+  /(?<=^|[\s,;:|/·])(?:mat(?:eriale?|erial|[ée]riau|eriaal|eria[łl])?|werkstoff|malzeme|材料|材质)\s*[:=：]\s*([^\n,;:|/·]+)/iu,
+  // Compound family + grade (e.g. "Rustfri 1.4301", "Rustfrit stål AISI 304L", "Stål S235JR", "Acier S355", "Alu EN AW-5754")
+  /(?<![\p{L}\p{N}])(?:rustfrit?\s*stål|rustfri|rostfritt?\s*stål|rostfritt?|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|acier\s+inoxydable|acier|acero\s+inoxidable|acero|acciaio\s+inox(?:idabile)?|acciaio|roestvrij\s*staal|stal\s+nierdzewna|a[çc]o\s+inox(?:id[áa]vel)?|paslanmaz\s+[çc]elik|sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|stål|steel|stahl|staal|stal|a[çc]o|[çc]elik)\s+(?:(?:EN\s*)?1\.\d{4}|(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)|S(?:235|275|355|420|460|500|690|700)[A-Z0-9+]*|St\.?\s*(?:37|52)|DC0[1-6]|DD1[1-4]|DX5[1-4]D(?:\+Z\d*)?|Hardox\s*\d*|Domex\s*\d*|Corten(?:\s*[AB])?)(?![\p{L}\p{N}])/iu,
   // EN/DIN numeric stainless & alloy steels (e.g. 1.4301, 1.4404, EN 1.4301)
   /\b(?:EN\s*)?1\.\d{4}\b/i,
   // Structural / sheet steels
   /\b(?:S(?:235|275|355|420|460|500|690|700)[A-Z0-9+]*|St\.?\s*(?:37|52)|DC0[1-6]|DD1[1-4]|DX5[1-4]D(?:\+Z\d*)?|Hardox\s*\d*|Domex\s*\d*|Corten(?:\s*[AB])?)\b/i,
-  // Stainless steel
-  /\b(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)\b|\b(?:rustfrit?\s*stål|rustfri|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|V2A|V4A)\b/i,
+  // Stainless steel (13 languages)
+  /(?<![\p{L}\p{N}])(?:(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)|rustfrit?\s*stål|rustfri|rostfritt?\s*stål|rostfritt?|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|rostfrei|acier\s+inoxydable|acero\s+inoxidable|acciaio\s+inox(?:idabile)?|a[çc]o\s+inox(?:id[áa]vel)?|inox(?:ydable|id[áa]vel|idable)?|roestvrij\s*staal|rvs|stal\s+nierdzewna|nierdzewka|paslanmaz(?:\s+[çc]elik)?|V2A|V4A)(?![\p{L}\p{N}])/iu,
   // Aluminum alloys (keeps optional space/dash temper suffixes like H111, T6, T651, O attached to alloy)
-  /\b(?:EN\s*AW[-\s]?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*|Alu(?:minium|minum)?(?:\s*(?:EN\s*)?(?:AW[-\s]?)?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*)?|AlMg\d(?:\.\d)?(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?|AlSi\d[A-Za-z0-9]*|(?:5754|5083|6060|6061|6082|1050|7075)(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?)\b/i,
-  // Common metals & trade names
-  /\b(?:sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|galvanized(?:\s*steel)?|mild\s*steel|carbon\s*steel|stål|steel|stahl|kobber|copper|kupfer|messing|brass|bronze)\b/i,
+  /(?<![\p{L}\p{N}])(?:EN\s*AW[-\s]?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*|Alu(?:minium|minum|minio|m[íi]nio)?(?:\s*(?:EN\s*)?(?:AW[-\s]?)?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*)?|Alluminio|Al[üu]minyum|AlMg\d(?:\.\d)?(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?|AlSi\d[A-Za-z0-9]*|(?:5754|5083|6060|6061|6082|1050|7075)(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?)(?![\p{L}\p{N}])/iu,
+  // Common metals & trade names (13 languages)
+  /(?<![\p{L}\p{N}])(?:sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|galvanized(?:\s*steel)?|galvanis[ée](?:\s*acier)?|galvanizado|verzinkt(?:er\s+stahl)?|zincato|ocynk(?:owana)?|galvaniz(?:li)?|mild\s*steel|carbon\s*steel|stål|steel|stahl|acier|acero|acciaio|staal|stal|a[çc]o|[çc]elik|kobber|copper|kupfer|cuivre|cobre|rame|koper|mied[źz]|bak[ıi]r|messing|brass|laiton|lat[óo]n|ottone|mosi[ąa]dz|lat[ãa]o|pirin[çc]|bronze)(?![\p{L}\p{N}])/iu,
+  // CJK metals (no word boundary needed around Han characters)
+  /(?:不锈钢|碳钢|镀锌钢?|铝合金|铝|黄铜|红铜|铜|钢)/u,
   // Plastics & wood (`PC` guarded against part codes like `PC-01`)
   /\b(?:POM(?:-C)?|PEHD|HDPE|PTFE|PE1000|PVC|PP|ABS|PMMA|acryl(?:ic)?|akryl|plexiglas|polycarbonat(?:e)?|PC(?!\s*[-#]?\d)|MDF|HDF|krydsfiner|plywood|birk(?:efin[eé]r)?|birch|eg|oak|fyr|pine|spånplade|melamin)\b/i,
 ];
 
-// Word-bounded explicit part-name keywords with Nordic/German character support
+// Word-bounded explicit part-name keywords with Nordic/European character support
 const PART_NAME_PATTERNS: readonly RegExp[] = [
-  /(?:^|[\s,;:|/])(?:(?:part|item)\s+(?:no|number)|pos\.?\s*nr|pos|item|part|emne|del|nr|no|id|dwg|tegning)\b(?:\.?\s*[:=#]\s*|\.\s*|\s+)([A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._-]{0,36})/i,
+  /(?<=^|[\s,;:|/·])(?:(?:part|item)\s+(?:no|number)|pos\.?\s*nr|pos|item|part|emne|del|nr|no|id|dwg|tegning)\b(?:\.?\s*[:=#：]\s*|\.\s*|\s+)([\p{L}\p{N}][\p{L}\p{N}._-]{0,36})/iu,
 ];
 const PART_METADATA_PATTERNS = [...MATERIAL_PATTERNS, ...THICKNESS_PATTERNS, ...QTY_PATTERNS];
 
 // Process/finish/material keywords that must NEVER be auto-promoted to fallback partName
 const NON_PARTNAME_WORD_RE =
-  /^(?:galvaniseret|elgalv(?:aniseret)?|varmgalv(?:aniseret)?|galvanized|bukket|buk|bent|bend|malet|pulverlakeret|lakeret|painted|coated|anodiseret|anodized|laserskåret|laser|plasma|vandskåret|deburr|afgrat(?:et)?|svejset|welded|rustfri|rustfrit|syrefast|stål|steel|alu|aluminium|aluminum|materiale?|werkstoff|finish|note|bemærk|obs|rev\.?\s*[a-z0-9]*)$/i;
+  /^(?:galvaniseret|elgalv(?:aniseret)?|varmgalv(?:aniseret)?|galvanized|bukket|buk|bent|bend|malet|pulverlakeret|lakeret|painted|coated|anodiseret|anodized|laserskåret|laser|plasma|vandskåret|deburr|afgrat(?:et)?|svejset|welded|rustfri|rustfrit|rostfri|rostfritt|syrefast|stål|steel|stahl|acier|acero|acciaio|staal|stal|aço|çelik|alu|aluminium|aluminum|materiale?|werkstoff|matériau|malzeme|finish|note|bemærk|obs|rev\.?\s*[a-z0-9]*)$/iu;
 const PART_PROCESS_RE = /^(?:bukkes|afgrates|afrundes|bores|sænkbores|skæres|svejses|deburr|entgraten|lasersk(?:æ|ae)res|laser[ -]cut|skal\s+(?:bukkes|afgrates|svejses)|bemærk|note)\b/i;
 const POSITION_RANGE_RE = /^(?:pos|item|part|emne|del)\.?\s*[:=#]?\s*\d+(?:\s*(?:[-–—/,&]|(?:til|to|og|and)\b)\s*\d+)+(?=$|[\s:;,])/i;
 
@@ -1443,6 +1499,21 @@ function stripMatchedSpan(source: string, match: RegExpExecArray): string {
   const start = match.index;
   const end = start + match[0].length;
   return `${source.slice(0, start)} ${source.slice(end)}`.replace(/\s+/g, ' ').trim();
+}
+
+function stripEmptyBrackets(text: string): string {
+  let prev = text;
+  for (let i = 0; i < 3; i++) {
+    const next = prev
+      .replace(/\(\s*[-–—:,;|/·]*\s*\)/g, ' ')
+      .replace(/\[\s*[-–—:,;|/·]*\s*\]/g, ' ')
+      .replace(/（\s*[-–—:,;|/·]*\s*）/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (next === prev) break;
+    prev = next;
+  }
+  return prev;
 }
 
 export function parsePartMetadataFromTexts(
@@ -1636,69 +1707,165 @@ export function parsePartMetadataFromTexts(
     }
   }
 
-  // 3c. Extract quantity
-  for (const re of QTY_PATTERNS) {
-    const m = re.exec(work);
-    if (m && m[1]) {
-      const q = parseInt(m[1], 10);
-      if (Number.isFinite(q) && q >= 1 && q <= 99999) {
-        quantity = q;
-        quantityMatched = true;
-        work = stripMatchedSpan(work, m);
+  // 3c. Extract quantity (scan all matches to detect conflicting quantities instead of silently guessing)
+  const ambiguities: SplitMetadataAmbiguity[] = [];
+  const matchedQuantities: number[] = [];
+  for (let pass = 0; pass < 4; pass++) {
+    let foundThisPass = false;
+    for (const re of QTY_PATTERNS) {
+      const m = re.exec(work);
+      if (m && m[1]) {
+        const q = parseInt(m[1], 10);
+        if (Number.isFinite(q) && q >= 1 && q <= 99999) {
+          if (!quantityMatched) {
+            quantity = q;
+            quantityMatched = true;
+          }
+          if (!matchedQuantities.includes(q)) matchedQuantities.push(q);
+          work = stripEmptyBrackets(stripMatchedSpan(work, m));
+          foundThisPass = true;
+          break;
+        }
+      }
+    }
+    if (!foundThisPass) break;
+  }
+  if (matchedQuantities.length >= 2) {
+    ambiguities.push({
+      field: 'quantity',
+      rawText: rawCombined,
+      options: matchedQuantities.map((q) => ({ label: `${q}x`, quantity: q })),
+    });
+  }
+
+  // 3d. Extract thickness (scan all matches to detect conflicting thicknesses)
+  const matchedThicknesses: string[] = [];
+  for (let pass = 0; pass < 4; pass++) {
+    let foundThisPass = false;
+    for (const re of THICKNESS_PATTERNS) {
+      const m = re.exec(work);
+      if (m && m[1]) {
+        const rawNum = m[1].replace(',', '.');
+        const unit = m[2] ? m[2] : 'mm';
+        const val = `${rawNum}${unit === '"' ? 'in' : unit}`;
+        if (!thickness) thickness = val;
+        if (!matchedThicknesses.some((t) => t.toLowerCase() === val.toLowerCase())) {
+          matchedThicknesses.push(val);
+        }
+        work = stripEmptyBrackets(stripMatchedSpan(work, m));
+        foundThisPass = true;
         break;
       }
     }
-  }
-
-  // 3d. Extract thickness
-  for (const re of THICKNESS_PATTERNS) {
-    const m = re.exec(work);
-    if (m && m[1]) {
-      const rawNum = m[1].replace(',', '.');
-      const unit = m[2] ? m[2] : 'mm';
-      thickness = `${rawNum}${unit === '"' ? 'in' : unit}`;
-      work = stripMatchedSpan(work, m);
-      break;
-    }
+    if (!foundThisPass) break;
   }
   if (!thickness && dimFallbackThickness) {
     thickness = dimFallbackThickness;
   }
+  if (matchedThicknesses.length >= 2) {
+    ambiguities.push({
+      field: 'thickness',
+      rawText: rawCombined,
+      options: matchedThicknesses.map((t) => ({ label: t, thickness: t })),
+    });
+  }
 
-  // 3e. Extract material (compound patterns first so "Rustfri 1.4301" stays together!)
-  for (const re of MATERIAL_PATTERNS) {
-    const m = re.exec(work);
-    if (m) {
-      const val = (m[1] ?? m[0] ?? '').trim();
-      if (val) {
-        material = val
-          .replace(/\b(?:antal|qty)\s*[:=#]?\s*\d+.*$/i, '')
-          .replace(/\s+\d+(?:[.,]\d+)?\s*(?:mm|cm|in|")\b/i, '')
-          .replace(/[,;:\s]+$/g, '')
-          .trim();
-        work = stripMatchedSpan(work, m);
-        break;
+  // 3e. Extract material (compound patterns first so "Rustfri 1.4301" stays together; scan all to detect conflicts)
+  const matchedMaterials: string[] = [];
+  for (let pass = 0; pass < 4; pass++) {
+    let foundThisPass = false;
+    for (const re of MATERIAL_PATTERNS) {
+      const m = re.exec(work);
+      if (m) {
+        const val = (m[1] ?? m[0] ?? '').trim();
+        if (val) {
+          const cleanedMat = val
+            .replace(/\b(?:antal|antall|aantal|qty|quantity|menge|cantidad|quantit[éèe]|quantit[àa]|ilo[śs][ćc]|quantidade|adet|miktar)\s*[:=#：]?\s*\d+.*$/iu, '')
+            .replace(/\s+\d+(?:[.,]\d+)?\s*(?:mm|cm|in|")\b/i, '')
+            .replace(/[,;:\s]+$/g, '')
+            .trim();
+          if (cleanedMat) {
+            if (!material) material = cleanedMat;
+            if (!matchedMaterials.some((x) => x.toLowerCase() === cleanedMat.toLowerCase())) {
+              matchedMaterials.push(cleanedMat);
+            }
+          }
+          work = stripEmptyBrackets(stripMatchedSpan(work, m));
+          foundThisPass = true;
+          break;
+        }
+      }
+    }
+    if (!foundThisPass) break;
+  }
+  if (matchedMaterials.length >= 2) {
+    ambiguities.push({
+      field: 'material',
+      rawText: rawCombined,
+      options: matchedMaterials.map((mat) => ({ label: mat, material: mat })),
+    });
+  }
+
+  // Clean leftover separators and empty brackets
+  work = stripEmptyBrackets(work);
+  const remainderPieces = work
+    .split(/[|;,\n·]+/)
+    .map((s) => s.replace(/^[-–—:/\s]+|[-–—:/\s]+$/g, '').trim())
+    .filter((s) => s.length > 0 && !HOLE_CALLOUT_RE.test(s));
+
+  // 3e-2. Check for ambiguous bare parenthesized number without unit: e.g. "D-104 (2)" (is "(2)" quantity 2 or part of the name?)
+  if (!partName && !quantityMatched && remainderPieces.length > 0) {
+    const bareParenRe = /^([\p{L}\p{N}][\p{L}\p{N}._\s-]{0,30}?)\s*[(（]\s*(\d{1,4})\s*[)）]$/u;
+    const bpIdx = remainderPieces.findIndex((p) => bareParenRe.test(p));
+    if (bpIdx >= 0) {
+      const fullPiece = remainderPieces[bpIdx];
+      const bpm = bareParenRe.exec(fullPiece)!;
+      const baseName = bpm[1].trim();
+      const num = parseInt(bpm[2], 10);
+      if (baseName && !NON_PARTNAME_WORD_RE.test(baseName) && !PART_PROCESS_RE.test(baseName) && Number.isFinite(num) && num >= 1 && num <= 9999) {
+        partName = fullPiece;
+        remainderPieces.splice(bpIdx, 1);
+        ambiguities.push({
+          field: 'quantity',
+          rawText: fullPiece,
+          options: [
+            { label: `${baseName} · ${num}x`, partName: baseName, quantity: num },
+            { label: `${fullPiece} · 1x`, partName: fullPiece, quantity: 1 },
+          ],
+        });
       }
     }
   }
 
-  // Clean leftover separators
-  const remainderPieces = work
-    .split(/[|;,\n]+/)
-    .map((s) => s.replace(/^[-–—:/\s]+|[-–—:/\s]+$/g, '').trim())
-    .filter((s) => s.length > 0);
-
-  // 3f. Promote fallback part name ONLY if it is a clean identifier from the first line (not a finish/material word!)
+  // 3f. Promote fallback part name if it is a clean identifier (from first line, or first line that had non-metadata content)
   if (!partName && remainderPieces.length > 0) {
+    // Find the first label line that actually contributes a non-metadata, non-callout remainder piece
     const first = remainderPieces[0];
     const onFirstLine = firstLineRaw.toLowerCase().includes(first.toLowerCase());
+    const firstLineWasMetadataOnly =
+      !onFirstLine &&
+      (HOLE_CALLOUT_RE.test(firstLineRaw) ||
+        PART_METADATA_PATTERNS.some((p) => p.test(firstLineRaw)));
     if (
-      onFirstLine &&
+      (onFirstLine || firstLineWasMetadataOnly) &&
       first.length <= 36 &&
       !NON_PARTNAME_WORD_RE.test(first) &&
       !PART_PROCESS_RE.test(first) &&
-      /^[A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._\s-]*$/.test(first)
+      !HOLE_CALLOUT_RE.test(first) &&
+      /^[\p{L}\p{N}][\p{L}\p{N}._\s-]*$/u.test(first)
     ) {
+      // Standalone bare integer (e.g. "4" with no Pos/Part prefix and no qty unit): ambiguous between qty and name
+      if (!quantityMatched && /^\d{1,4}$/.test(first) && parseInt(first, 10) >= 2 && labelLines.length === 1) {
+        const num = parseInt(first, 10);
+        ambiguities.push({
+          field: 'quantity',
+          rawText: first,
+          options: [
+            { label: `${defaultName} · ${num}x`, partName: defaultName, quantity: num },
+            { label: `${first} · 1x`, partName: first, quantity: 1 },
+          ],
+        });
+      }
       partName = first;
       remainderPieces.shift();
     }
@@ -1713,6 +1880,7 @@ export function parsePartMetadataFromTexts(
     remainder: [...remainderPieces, ...noteLines].join(' | '),
     rawCombined,
     warnings: [],
+    ...(ambiguities.length > 0 ? { ambiguities } : {}),
   };
 }
 
@@ -1973,6 +2141,7 @@ function collectCandidateTexts(
 }
 
 interface WorkingPartCluster {
+  stockName?: string;
   id: string;
   entityIds: string[];
   entities: CadEntity[];
@@ -1982,6 +2151,7 @@ interface WorkingPartCluster {
   area: number;
   holeCount: number;
   outerPolygon?: Point2D[];
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -2411,7 +2581,9 @@ export function analyzeSplitParts(
   },
 ): SplitAnalysisResult {
   // A PDF underlay or a picture is never a part (underlag-i-dxf-01, billede-i-dxf-01), also inside an XREF or block.
-  const doc = withoutImages(withoutPdfUnderlays(sourceDoc));
+  // Exclude illustrations before proximity clustering. Filtering only closed contours
+  // would still let nearby view strokes change the part's bounds and DXF.
+  const doc = withoutIsoIllustrations(withoutImages(withoutPdfUnderlays(sourceDoc)));
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
   // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
@@ -2428,6 +2600,7 @@ export function analyzeSplitParts(
       : null;
   const mergedIdByMemberId = new Map<string, string>();
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
   const effectiveGap =
     profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
 
@@ -2459,9 +2632,20 @@ export function analyzeSplitParts(
     profile.resolveBlocks && profile.detectionMode !== 'by-block';
 
   const geoEntities: CadEntity[] = [];
+  const bendGeoEntityIds = new Set<string>();
   const explodedBlockTexts: DetectedTextItem[] = [];
   const insertOriginByEntityId = new Map<string, string>();
   const workingEntById = new Map<string, CadEntity>();
+  const frames: DetectedFrameCandidate[] = [];
+  const ignoredTitleBlockBBoxes: BBox[] = [];
+  const filteredBuckets = new Map<SplitFilteredCategory, { count: number; layers: Set<string> }>();
+  const noteFiltered = (cat: SplitFilteredCategory, layer: string, count = 1) => {
+    if (count <= 0) return;
+    let b = filteredBuckets.get(cat);
+    if (!b) filteredBuckets.set(cat, (b = { count: 0, layers: new Set() }));
+    b.count += count;
+    if (layer) b.layers.add(layer);
+  };
 
   // Shallow document with block attDefs stripped AND hidden/excluded block children marked `visible: false` IN PLACE
   // (preserving array indices so dynamic block `visibilityStates` indices NEVER shift or select the wrong variant!).
@@ -2475,6 +2659,7 @@ export function analyzeSplitParts(
     filteredBlocksForExplode[bKey] = {
       ...bDef,
       attDefs: [],
+      suppressAttributes: true,
       entities: maskedEnts,
     };
   }
@@ -2482,6 +2667,22 @@ export function analyzeSplitParts(
     Object.keys(doc.blocks).length > 0 ? { ...doc, blocks: filteredBlocksForExplode } : doc;
 
   const pushWorkingGeo = (ent: CadEntity, originInsertId?: string) => {
+    // Reuse Laser Clean's layer/linetype classification so loose dimension lines, construction/centre/hatch/hidden
+    // layers never become phantom parts, and bend lines never split closed contours in two (opdel-emner-ramme-03).
+    const laserCat = classifyEntityForSplit(ent, doc);
+    if (
+      laserCat === 'dimension' ||
+      laserCat === 'construction' ||
+      laserCat === 'centerline' ||
+      laserCat === 'hatch' ||
+      laserCat === 'hidden'
+    ) {
+      noteFiltered(laserCat, ent.layer);
+      return;
+    }
+    if (laserCat === 'bend') {
+      bendGeoEntityIds.add(ent.id);
+    }
     geoEntities.push(ent);
     workingEntById.set(ent.id, ent);
     if (originInsertId) insertOriginByEntityId.set(ent.id, originInsertId);
@@ -2497,10 +2698,33 @@ export function analyzeSplitParts(
     if (excludedSet.has(ent.layer.toUpperCase())) continue;
 
     if (scopeIds && !scopeIds.has(ent.id)) {
-      if (!NON_GEO_TYPES.has(ent.type) && !TEXT_ENTITY_TYPES.has(ent.type) && !FRAME_LAYER_RE.test(ent.layer)) {
+      if (!NON_GEO_TYPES.has(ent.type) && !TEXT_ENTITY_TYPES.has(ent.type) && !isFrameOrTitleLayer(ent.layer)) {
         outOfScopeGeoEntities.push(ent);
       }
       continue;
+    }
+
+    // Unmistakable title-block INSERT (TEGNINGSHOVED, TITLEBLOCK, SCHRIFTFELD, …) — same check as Laser Clean.
+    if (ent.type === 'insert' && profile.ignoreEnclosingFrames && isStrongTitleBlockName(ent.blockName)) {
+      const blkBb = entityBBox(ent, doc);
+      const frameId = `frame-blk-${ent.id}`;
+      const ignored = overrides.frameIgnoreOverrides?.[frameId] ?? true;
+      if (isBBoxValid(blkBb)) {
+        frames.push({
+          id: frameId,
+          entityIds: [ent.id],
+          bbox: blkBb,
+          enclosedPartCount: 0,
+          ignored,
+          reasonCode: 'title-block',
+          reason: `Title block (${ent.blockName})`,
+        });
+      }
+      if (ignored) {
+        noteFiltered('titleblock', ent.layer);
+        if (isBBoxValid(blkBb)) ignoredTitleBlockBBoxes.push(blkBb);
+        continue;
+      }
     }
 
     if (ent.type === 'insert' && shouldPreExplodeBlocks) {
@@ -2516,6 +2740,12 @@ export function analyzeSplitParts(
           if (TEXT_ENTITY_TYPES.has(childWithId.type)) {
             const txtItem = makeTextItemFromEntity(childWithId, doc, syntheticId, ent.id);
             if (txtItem) explodedBlockTexts.push(txtItem);
+          } else if (childWithId.type === 'dimension' && !profile.keepDimensions) {
+            noteFiltered('dimension', childWithId.layer);
+          } else if (childWithId.type === 'xline' || childWithId.type === 'ray') {
+            noteFiltered('construction', childWithId.layer);
+          } else if (childWithId.type === 'hatch' || childWithId.type === 'gradient') {
+            noteFiltered('hatch', childWithId.layer);
           } else if (!NON_GEO_TYPES.has(childWithId.type)) {
             pushWorkingGeo(childWithId, ent.id);
           }
@@ -2541,12 +2771,22 @@ export function analyzeSplitParts(
       }
     }
 
+    if (ent.type === 'dimension' && !profile.keepDimensions) {
+      noteFiltered('dimension', ent.layer);
+    } else if (ent.type === 'xline' || ent.type === 'ray') {
+      noteFiltered('construction', ent.layer);
+    } else if (ent.type === 'hatch' || ent.type === 'gradient') {
+      noteFiltered('hatch', ent.layer);
+    }
     if (NON_GEO_TYPES.has(ent.type)) continue;
     pushWorkingGeo(ent);
   }
 
   // Collect candidate texts (respecting excludedLayers, noun-first geometry selection, and block-internal texts)
   let texts = collectCandidateTexts(doc, scopeIds, excludedSet, profile, explodedBlockTexts);
+  if (ignoredTitleBlockBBoxes.length > 0) {
+    texts = texts.filter((t) => !ignoredTitleBlockBBoxes.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
+  }
 
   // Build flat working document for contour extraction when blocks were exploded
   const workingDoc: CadDocument = shouldPreExplodeBlocks
@@ -2564,10 +2804,10 @@ export function analyzeSplitParts(
   ).parts;
 
   let workingClusters: WorkingPartCluster[] = [];
-  const frames: DetectedFrameCandidate[] = [];
   const hiddenSheetTextBounds: BBox[] = [];
   const splitArchives = readSplitArchives(doc);
-  const storedFreeField = doc.customProperties?.[profile.freeFieldName.trim()];
+  const hasUnselectedGeometry = outOfScopeGeoEntities.length > 0;
+  const storedFreeField = hasUnselectedGeometry ? undefined : doc.customProperties?.[profile.freeFieldName.trim()];
   const freeFieldCaption = storedFreeField?.split('\n').some((line) => {
     const trimmed = line.trim();
     return PLATE_POSITION_RE.test(trimmed) && PART_NAME_PATTERNS[0].test(trimmed);
@@ -2649,9 +2889,11 @@ export function analyzeSplitParts(
     );
   } else {
     // Smart Default: 'contours-and-proximity'
+    // Withhold bend lines from contour chaining so a bend line spanning edge-to-edge can NEVER split a part into two!
+    const contourEntities = geoEntities.filter((e) => !bendGeoEntityIds.has(e.id));
     const extraction = extractNestableParts(
       workingDoc,
-      geoEntities.map((e) => e.id),
+      contourEntities.map((e) => e.id),
       {
         groupHoles: false,
         autoChainOpenContours: profile.autoChainOpenContours,
@@ -2659,6 +2901,23 @@ export function analyzeSplitParts(
         excludeNonCuttingLayers: false,
       },
     );
+
+    // Reuse Laser Clean's geometric frame + title-grid detector (`detectFrame`) for unnamed/mixed-layer sheets
+    const frameTextEntities: CadEntity[] = [
+      ...doc.entities.filter((e) => (e.type === 'text' || e.type === 'mtext') && isEntityVisible(e, doc)),
+      ...explodedBlockTexts
+        .map((t) => t.entity)
+        .filter((e): e is CadEntity => Boolean(e && (e.type === 'text' || e.type === 'mtext'))),
+    ];
+    const laserFrame = profile.ignoreEnclosingFrames
+      ? detectLaserDrawingFrame(workingDoc, contourEntities, frameTextEntities)
+      : {
+          outerIds: new Set<string>(),
+          titleIds: new Set<string>(),
+          allIds: new Set<string>(),
+          outerBBox: null,
+          titleBBox: null,
+        };
 
     const loops = extraction.parts.map((p) => {
       const bb = bboxFromPoints(p.outerPolygon);
@@ -2733,12 +2992,12 @@ export function analyzeSplitParts(
       childWrapperIdx?: number;
     } => {
       const node = loops[loopIdx];
-      const isFrameLayer = FRAME_LAYER_RE.test(node.loop.layer);
+      const isFrameLayer = isFrameOrTitleLayer(node.loop.layer);
       const outer = node.loop.outerPolygon;
       const { width, height } = bboxSize(node.bbox);
       const parent = loops[node.parentIdx];
       if (isFrameLayer && (findContourArchive(node) ||
-        (!parent && hasStoredPartSize(doc, width, height)))) {
+        (!parent && !hasUnselectedGeometry && hasStoredPartSize(doc, width, height)))) {
         return { isFrame: false, reasonCode: 'border-layer', reason: '' };
       }
 
@@ -2748,7 +3007,7 @@ export function analyzeSplitParts(
       if (allowDoubleWrapper && node.children.length === 1) {
         const onlyChild = node.children[0];
         const innerNode = loops[onlyChild];
-        const innerIsFrameLayer = FRAME_LAYER_RE.test(innerNode.loop.layer);
+        const innerIsFrameLayer = isFrameOrTitleLayer(innerNode.loop.layer);
         const ratio = node.area > 1e-9 ? innerNode.area / node.area : 0;
         if (ratio >= DOUBLE_BORDER_AREA_RATIO && !(isFrameLayer && !innerIsFrameLayer)) {
           const innerEval = evaluateFrameCandidate(onlyChild, true);
@@ -2756,7 +3015,7 @@ export function analyzeSplitParts(
             const unambiguousDouble =
               isFrameLayer ||
               innerEval.reasonCode === 'border-layer' ||
-              (innerEval.reasonCode === 'double-border' && !innerEval.autoSuggested);
+              !innerEval.autoSuggested;
             return {
               isFrame: true,
               autoSuggested: !unambiguousDouble,
@@ -2873,28 +3132,27 @@ export function analyzeSplitParts(
 
       // Separate real multi-contour part children from simple holes & concentric countersinks/tapped holes
       const nonHoleChildren = node.children.filter((ci) => !isConcentricHoleFeature(ci, outerSpan));
-
-      // Single-line geometry-only frame candidates on non-border layers are ALWAYS opt-in (`autoSuggested: true`)
-      // because the exact same geometry can be either a sheet border OR a real plate with cutouts holding nested blanks!
       const nestedPartCount = nonHoleChildren.filter((ci) => loops[ci].children.length > 0).length;
-      if (nestedPartCount >= 1 && nonHoleChildren.length >= 2) {
-        return {
-          isFrame: true,
-          autoSuggested: true,
-          reasonCode: 'nested-parts',
-          reason: `Possible frame enclosing ${nonHoleChildren.length} shapes (${nestedPartCount} nested)`,
-          enclosedCount: nonHoleChildren.length,
-        };
-      }
 
-      // Ambiguous case: outer loop on normal layer enclosing >= 2 shapes (including small blanks or circular flanges
-      // on an A3 sheet!) that each have their own distinct nearby/interior label.
-      // NEVER auto-ignore (protects plates with cutouts/holes + notes); surface as an opt-in suggestion (`autoSuggested: true`)!
+      // Check whether this rectangular outline clearly frames multiple individually labelled parts
+      // (order sheet / multi-part drawing) vs a single plate with cutouts/holes + feature callouts (e.g. VENT A / Ø10).
       const labelCandidates = nonHoleChildren.length >= 2 ? nonHoleChildren : node.children;
       if (labelCandidates.length >= 2 && sparseRatio < 0.75) {
         const distinctLabelledChildren = new Set<number>();
+        const distinctPartLabelledChildren = new Set<number>();
+        const distinctPartNameKeys = new Set<string>();
+        let productionLabelCount = 0;
+        let hasSheetNoteInside = false;
+
         for (const t of texts) {
           if (!pointInPolygon(t.anchor, node.loop.outerPolygon)) continue;
+          const cleanTrimmed = t.cleanText.trim();
+          if (SHEET_NOTE_RE.test(cleanTrimmed) || ORDER_SHEET_HEADER_RE.test(cleanTrimmed)) {
+            hasSheetNoteInside = true;
+            continue;
+          }
+          if (EDGE_NOTE_RE.test(cleanTrimmed) || HOLE_CALLOUT_RE.test(cleanTrimmed)) continue;
+
           let matchedChild = -1;
           let bestDist = Infinity;
           for (const ci of labelCandidates) {
@@ -2913,10 +3171,43 @@ export function analyzeSplitParts(
           }
           if (matchedChild >= 0) {
             distinctLabelledChildren.add(matchedChild);
+            const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+            const hasExplicitPos = PART_NAME_PATTERNS.some((re) => re.test(cleanTrimmed));
+            const hasQty = parsed.quantityMatched;
+            const hasMatThk = Boolean(parsed.material && parsed.thickness);
+            const hasCleanName = !parsed.partName.startsWith('\u0000');
+            const hasProduction = hasQty || hasMatThk || hasExplicitPos;
+            const isPartIdentity =
+              hasProduction ||
+              (hasCleanName && /\d/.test(parsed.partName) && !NON_PARTNAME_WORD_RE.test(parsed.partName));
+            if (isPartIdentity) {
+              distinctPartLabelledChildren.add(matchedChild);
+              distinctPartNameKeys.add(hasCleanName ? parsed.partName.toLowerCase() : `__qty_${t.id}`);
+              if (hasProduction) productionLabelCount += 1;
+            }
           }
         }
 
-        if (distinctLabelledChildren.size >= 2) {
+        // Unambiguous multi-part order sheet: rectangular border enclosing >= 2 distinct part-labelled shapes
+        // with production metadata (qty/material+thickness/Pos), nested holes, or an order-sheet note -> hold out by default!
+        if (
+          isRectangular(node) &&
+          distinctPartLabelledChildren.size >= 2 &&
+          distinctPartNameKeys.size >= 2 &&
+          (productionLabelCount >= 1 || nestedPartCount >= 1 || hasSheetNoteInside)
+        ) {
+          return {
+            isFrame: true,
+            autoSuggested: false,
+            reasonCode: 'labelled-parts',
+            reason: `Sheet border enclosing ${labelCandidates.length} labelled parts`,
+            enclosedCount: labelCandidates.length,
+          };
+        }
+
+        // Ambiguous non-production labels (e.g. a plate with cutouts labelled "VENT A" / "VENT B"):
+        // keep as plate by default and surface an optional toggle!
+        if (distinctLabelledChildren.size >= 2 && nestedPartCount === 0) {
           return {
             isFrame: true,
             autoSuggested: true,
@@ -2925,6 +3216,18 @@ export function analyzeSplitParts(
             enclosedCount: labelCandidates.length,
           };
         }
+      }
+
+      // Single-line unlabelled geometry-only frame candidates on non-border layers stay opt-in (`autoSuggested: true`)
+      // because the exact same geometry can be either a sheet border OR a real plate with cutouts holding nested blanks!
+      if (nestedPartCount >= 1 && nonHoleChildren.length >= 2) {
+        return {
+          isFrame: true,
+          autoSuggested: true,
+          reasonCode: 'nested-parts',
+          reason: `Possible frame enclosing ${nonHoleChildren.length} shapes (${nestedPartCount} nested)`,
+          enclosedCount: nonHoleChildren.length,
+        };
       }
 
       // Sparse unlabelled sheet fallback: also check non-circle children so an A3 frame around small plain blanks (e.g. 45x45)
@@ -2947,7 +3250,7 @@ export function analyzeSplitParts(
 
     };
 
-    const ignoredTitleBlocks: BBox[] = [];
+    const ignoredTitleBlocks: BBox[] = [...ignoredTitleBlockBBoxes];
     const ignoredOpenPartsLists: { bbox: BBox; layer: string; gridIds: Set<string> }[] = [];
     const ignoredPartsListDividers = new Set<string>();
     const ignoredTitleDividers = new Set<string>();
@@ -2997,7 +3300,7 @@ export function analyzeSplitParts(
           const item = makeTextItemFromEntity(entity, doc);
           if (item) titleEvidence.push(item);
         }
-      } else if (FRAME_LAYER_RE.test(entity.layer) && !NON_GEO_TYPES.has(entity.type)) {
+      } else if (isFrameOrTitleLayer(entity.layer) && !NON_GEO_TYPES.has(entity.type)) {
         hiddenFrameEntityIds.push(entity.id);
       } else if ((excluded || invisible) && (entity.type === 'line' || entity.type === 'polyline')) {
         hiddenAnnotationEntityIds.push(entity.id);
@@ -3031,7 +3334,6 @@ export function analyzeSplitParts(
     const contourShapes = new Map<BBox, string>();
     if (archivedByShape.size > 0) {
       for (const contour of [...loops, ...hiddenContours]) {
-        if (!FRAME_LAYER_RE.test(contour.loop.layer)) continue;
         const shape = splitArchiveShape(contour.loop.layer, contour.bbox, contour.loop.outerPolygon, doc.settings.units);
         contourShapes.set(contour.bbox, shape);
         currentShapeCounts.set(shape, (currentShapeCounts.get(shape) ?? 0) + 1);
@@ -3043,7 +3345,7 @@ export function analyzeSplitParts(
       if (atPosition && (!atPosition.shape || atPosition.shape === shape)) return atPosition;
       // Reuse a translated contour only when both the archived shape and its current
       // occurrence are unique. Identical copies must not inherit another part's data.
-      if (shape && currentShapeCounts.get(shape) === 1) return archivedByShape.get(shape) ?? undefined;
+      if (!hasUnselectedGeometry && shape && currentShapeCounts.get(shape) === 1) return archivedByShape.get(shape) ?? undefined;
       return undefined;
     }
     const productionCaptions = titleEvidence.filter((text) =>
@@ -3148,7 +3450,7 @@ export function analyzeSplitParts(
       const { titleFieldCount, hasPartLabel } = getTitleTextEvidence(bbox);
       if (titleFieldCount >= 2) return true;
       const isNamedTitle = TITLE_LAYER_RE.test(layer) || (/^TITLE$/i.test(layer) && titleFieldCount > 0);
-      if (!isNamedTitle && !FRAME_LAYER_RE.test(layer)) return false;
+      if (!isNamedTitle && !isFrameOrTitleLayer(layer)) return false;
       const size = bboxSize(bbox);
       const { width, height } = bboxSize(sheet);
       const nearHorizontalEdge = Math.min(bbox.minY - sheet.minY, sheet.maxY - bbox.maxY) <= height * 0.15;
@@ -3323,7 +3625,7 @@ export function analyzeSplitParts(
         }
       }
     };
-    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
+    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string; sourceEntityIds?: readonly string[] } }>(
       sheet: BBox, contours: readonly T[],
     ) => {
       const open = findOpenCornerBoxes(sheet, horizontalDividers, verticalDividers)
@@ -3332,7 +3634,36 @@ export function analyzeSplitParts(
           return isSmallSheetRectangle(bbox, width * height, sheet) && isTitleBlock(bbox, layer, sheet, true);
         });
       const candidates = contours.filter(({ bbox, area }) => isSmallSheetRectangle(bbox, area, sheet));
-      const closed = candidates.filter(({ bbox, loop }) => isTitleBlock(bbox, loop.layer, sheet, false));
+      const closed = candidates.filter(({ bbox, loop }) =>
+        isTitleBlock(bbox, loop.layer, sheet, false) ||
+        (laserFrame.titleIds.size > 0 &&
+          (loop.sourceEntityIds?.length ?? 0) > 0 &&
+          (loop.sourceEntityIds ?? []).every((id) => laserFrame.titleIds.has(id))),
+      );
+      // Group adjoining title-block cells (e.g. a cell with only "A3" or blank next to the main title box)
+      // so individual cells in a subdivided title block never become phantom parts.
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        for (const candidate of candidates) {
+          if (closed.includes(candidate)) continue;
+          const { bbox, loop } = candidate;
+          if (!isFrameOrTitleLayer(loop.layer) && !(laserFrame.titleBBox && bboxContainsBBox(laserFrame.titleBBox, bbox, SHEET_EDGE_TOLERANCE))) {
+            continue;
+          }
+          if (getTitleTextEvidence(bbox).hasPartLabel) continue;
+          const touchesTitle = closed.some((tb) =>
+            bbox.minX <= tb.bbox.maxX + SHEET_EDGE_TOLERANCE &&
+            tb.bbox.minX <= bbox.maxX + SHEET_EDGE_TOLERANCE &&
+            bbox.minY <= tb.bbox.maxY + SHEET_EDGE_TOLERANCE &&
+            tb.bbox.minY <= bbox.maxY + SHEET_EDGE_TOLERANCE,
+          );
+          if (touchesTitle) {
+            closed.push(candidate);
+            expanded = true;
+          }
+        }
+      }
       const titleBounds = [...open.map(({ bbox }) => bbox), ...closed.map(({ bbox }) => bbox)];
       const { width, height } = bboxSize(sheet);
       for (const candidate of candidates) {
@@ -3405,9 +3736,13 @@ export function analyzeSplitParts(
         ? findSheetTitleRegions(node.bbox, [...childLoops, ...hiddenAnnotationContours]) : { open: [], closed: [] };
       const titleBlocks = node.children.filter((idx) => annotations.closed.includes(loops[idx]));
       const ev = evaluateFrameCandidate(loopIdx, true);
-      // On an unlabelled layer, a title block with distinct drawing fields identifies a sheet.
+      const isLaserOuterFrame =
+        laserFrame.outerIds.size > 0 &&
+        node.loop.sourceEntityIds.length > 0 &&
+        node.loop.sourceEntityIds.every((id) => laserFrame.outerIds.has(id));
+      // On an unlabelled layer, a title block with distinct drawing fields (or Laser Clean's detectFrame) identifies a sheet.
       // Geometry alone still requires the user's opt-in before peeling a possible plate.
-      if ((annotations.closed.length > 0 || annotations.open.length > 0) && node.children.length > titleBlocks.length) {
+      if (((annotations.closed.length > 0 || annotations.open.length > 0) && node.children.length > titleBlocks.length) || isLaserOuterFrame) {
         ev.isFrame = true;
         ev.autoSuggested = false;
         if (ev.reasonCode !== 'border-layer' || !ev.reason) {
@@ -3465,6 +3800,7 @@ export function analyzeSplitParts(
         ignoreOpenTitleCorners(annotations.open);
         ignoredTitleBlocks.push(...annotations.closed
           .filter((region) => !('parentIdx' in region)).map(({ bbox }) => bbox));
+        if (isLaserOuterFrame && laserFrame.titleBBox) ignoredTitleBlocks.push(laserFrame.titleBBox);
         for (const titleIdx of titleBlocks) registerTitleBlock(titleIdx, true);
         if (ev.childWrapperIdx !== undefined) {
           // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
@@ -3632,7 +3968,8 @@ export function analyzeSplitParts(
       const exactBb = computeExactEntitiesBBox(partEntities, workingDoc);
       if (!isBBoxValid(exactBb)) continue;
       const outer = loops[rIdx];
-      const isArchiveContour = FRAME_LAYER_RE.test(outer.loop.layer);
+      // Any cut layer can lose its labels during cleanup. The part index alone
+      // cannot identify the same plate after a selection or a new analysis.
       workingClusters.push({
         id: `part-${outer.loop.id}`,
         entityIds: partEntityIds,
@@ -3641,22 +3978,28 @@ export function analyzeSplitParts(
         bbox: exactBb,
         area: outer.area,
         holeCount: Math.max(0, memberIdxs.length - 1),
+        stockName: outer.loop.sourceEntityIds.length === 1
+          ? workingEntById.get(outer.loop.sourceEntityIds[0])?.cutListMeta?.partName?.trim() : undefined,
         outerPolygon: outer.loop.outerPolygon,
-        contourKey: isArchiveContour
-          ? splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units) : undefined,
-        contourShape: isArchiveContour
-          ? contourShapes.get(outer.bbox) ??
-            splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units) : undefined,
-        restoredContourKey: isArchiveContour ? findContourArchive(outer)?.contour : undefined,
+        isFrameContour: isFrameOrTitleLayer(outer.loop.layer),
+        contourKey: splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units),
+        contourShape: contourShapes.get(outer.bbox) ??
+          splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units),
+        restoredContourKey: splitArchives.size ? findContourArchive(outer)?.contour : undefined,
         holePolygons,
       });
     }
 
     // Attach remaining unconsumed geometric entities (bend lines, etch marks, centerlines, hatches)
     // Prefer exact polygon containment, then highest overlap fraction (never attaching giant frame lines to tiny parts!)
+    const ignoredLaserIds = new Set<string>();
+    if (laserFrame.allIds.size > 0 && frames.some((fr) => fr.ignored && fr.entityIds.some((id) => laserFrame.outerIds.has(id)))) {
+      for (const id of laserFrame.allIds) ignoredLaserIds.add(id);
+    }
     const leftover: CadEntity[] = [];
     for (const ent of geoEntities) {
       if (consumedWorkingEntityIds.has(ent.id)) continue;
+      if (ignoredLaserIds.has(ent.id)) continue;
       const bb = entityBBox(ent, workingDoc);
       if (!isBBoxValid(bb)) continue;
       if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
@@ -3702,6 +4045,9 @@ export function analyzeSplitParts(
         const srcIns = insertOriginByEntityId.get(ent.id);
         if (srcIns) cl.sourceInsertIds.add(srcIns);
         mergeBBox(cl.bbox, bb);
+      } else if (bendGeoEntityIds.has(ent.id)) {
+        // A stray bend line outside any part never becomes a phantom part (opdel-emner-ramme-03).
+        noteFiltered('bend', ent.layer);
       } else {
         leftover.push(ent);
       }
@@ -3932,13 +4278,8 @@ export function analyzeSplitParts(
     distToTarget: number,
   ): boolean => {
     if (!scopeIds || outOfScopeGeoShapes.length === 0) return false;
-    // Texts explicitly in the selection (or exploded from a selected INSERT block) are never rejected as unselected
-    if (
-      scopeIds.has(textItem.sourceEntityId) ||
-      Boolean(textItem.sourceInsertId && scopeIds.has(textItem.sourceInsertId))
-    ) {
-      return false;
-    }
+    // A window can catch a neighbour's label without its part. Only an INSERT owns its text directly.
+    if (textItem.sourceInsertId && scopeIds.has(textItem.sourceInsertId)) return false;
     const targetCenter = bboxCenter(targetCluster.bbox);
     const targetSamplePt = targetCluster.outerPolygon?.[0];
     const originPt = textItem.origin ?? textItem.anchor;
@@ -4045,7 +4386,14 @@ export function analyzeSplitParts(
     const hasDrawingField = lines.some((line) => TITLE_FIELD_RE.test(line) || TITLE_DRAWING_FIELD_RE.test(line));
     const anchor = t.origin ?? t.anchor;
     if (isOnPart(anchor)) return false;
-    if (hasDrawingField && profile.ignoreEnclosingFrames && FRAME_LAYER_RE.test(t.layer)) return true;
+    if (
+      (t.kind === 'text' || t.kind === 'mtext') &&
+      ORDER_SHEET_HEADER_RE.test(t.cleanText.trim()) &&
+      !QTY_PATTERNS.some((re) => re.test(t.cleanText))
+    ) {
+      return true;
+    }
+    if (hasDrawingField && profile.ignoreEnclosingFrames && isFrameOrTitleLayer(t.layer)) return true;
     const positionLine = lines.find((line) => PLATE_POSITION_RE.test(line));
     const position = positionLine ? PART_NAME_PATTERNS[0].exec(positionLine) : null;
     const isProcess = Boolean(positionLine && position && isPositionProcessNote(positionLine, position));
@@ -4223,11 +4571,9 @@ export function analyzeSplitParts(
     // an outer plate across a cutout barrier, OR an unselected nested blank sitting inside a selected plate's cutout!
     if (bestPartId) {
       const bestCl = partClusterById.get(bestPartId);
-      const isExplicitlySelectedText =
-        Boolean(scopeIds?.has(textItem.sourceEntityId)) ||
-        Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
+      const fromSelectedInsert = Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
       let stolenFromNestedBlankInHole = false;
-      if (bestContainingHolePoly && scopeIds && !isExplicitlySelectedText && outOfScopeGeoShapes.length > 0) {
+      if (bestContainingHolePoly && scopeIds && !fromSelectedInsert && outOfScopeGeoShapes.length > 0) {
         const holeBBox = bboxFromPoints(bestContainingHolePoly);
         stolenFromNestedBlankInHole = outOfScopeGeoShapes.some((shape) => {
           if (!bboxContainsBBox(holeBBox, shape.bbox, 1e-3)) return false;
@@ -4264,6 +4610,7 @@ export function analyzeSplitParts(
     }
   }
 
+  const sheetDefaultCandidateIds = new Set<string>(sheetNoteIds);
   const partsWithDetachedHeadings = new Set(detachedHeadings.map(({ partId }) => partId));
   const isLoneHeadingOnMultiPartSheet = workingClusters.length > 1 && partsWithDetachedHeadings.size === 1;
   for (const { text, partId, distance } of detachedHeadings) {
@@ -4273,6 +4620,7 @@ export function analyzeSplitParts(
         PART_METADATA_PATTERNS.some((re) => re.test(label.cleanText))));
     if (hasCloserPartLabel || isLoneHeadingOnMultiPartSheet) {
       noStackTextIds.add(text.id);
+      sheetDefaultCandidateIds.add(text.id);
       continue;
     }
     text.assignedPartId = partId;
@@ -4478,6 +4826,12 @@ export function analyzeSplitParts(
     }
   }
 
+  // Look outside the selection for nearby labels, but never turn rejected candidates into
+  // sheet notes, material defaults or map bounds. A label detached by hand stays available.
+  if (scopeIds) {
+    texts = texts.filter(t => t.assignedPartId !== null || overrides.textAssignments?.[t.id] === null);
+  }
+
   // Pre-compile custom regexes ONCE before parsing all parts
   const precompiledRegex =
     profile.parseMode === 'custom-regex' ? compileProfileCustomRegexes(profile.customRegex) : undefined;
@@ -4493,10 +4847,10 @@ export function analyzeSplitParts(
 
     const sz = bboxSize(cl.bbox);
     const standaloneCaption = associated.length === 0 && texts.length === 0 && workingClusters.length === 1 &&
-      cl.contourKey && freeFieldCaption;
+      cl.isFrameContour && freeFieldCaption;
     const parsed = parsePartMetadataFromTexts(standaloneCaption
       ? [{ rawText: standaloneCaption, cleanText: standaloneCaption }] : associated, profile, idx + 1, 'Part', precompiledRegex);
-    const stored = doc.customProperties;
+    const stored = hasUnselectedGeometry ? undefined : doc.customProperties;
     const archive = cl.restoredContourKey ? splitArchives.get(cl.restoredContourKey) : undefined;
     if (associated.length === 0 && archive) {
       parsed.partName = archive.name;
@@ -4511,6 +4865,8 @@ export function analyzeSplitParts(
       const quantity = Number(stored.Quantity);
       if (Number.isSafeInteger(quantity) && quantity > 0) parsed.quantity = quantity;
     }
+    // An explicit name on the outer panel wins over a nearby label, never a name on a hole.
+    if (cl.stockName) parsed.partName = cl.stockName;
     for (const w of parsed.warnings) regexWarningsSet.add(w);
 
     const layerSet = new Set<string>();
@@ -4536,6 +4892,7 @@ export function analyzeSplitParts(
       layers: Array.from(layerSet),
       previewPolylines,
       parsed,
+      isFrameContour: cl.isFrameContour,
       contourKey: cl.contourKey,
       contourShape: cl.contourShape,
       restoredContourKey: cl.restoredContourKey,
@@ -4552,6 +4909,56 @@ export function analyzeSplitParts(
     };
   });
 
+  // Apply sheet-wide material & thickness defaults discovered from genuine sheet notes (per-part material/thickness ALWAYS wins!).
+  // Never inherit from leaders, parts-list/position rows, position-range notes, or title-block part-number fields.
+  let sheetDefaults: SplitSheetDefaults | undefined;
+  if (profile.parseMode === 'smart-auto' && parts.length > 0) {
+    const hasIgnoredSheetFrame = frames.some((f) => f.ignored && f.reasonCode !== 'title-block' && f.reasonCode !== 'parts-list');
+    const namedPartCount = parts.filter((p) => p.textIds.length > 0).length;
+    const sheetMatValues: string[] = [];
+    const sheetThkValues: string[] = [];
+    const sourceTextIds: string[] = [];
+    const sourceTexts: string[] = [];
+    for (const t of texts) {
+      if (t.assignedPartId !== null) continue;
+      if (t.kind !== 'text' && t.kind !== 'mtext') continue;
+      if (overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, t.id)) continue;
+      const cleanTrimmed = t.cleanText.trim();
+      const lines = cleanTrimmed.split('\n').map((l) => l.trim());
+      if (lines.some((l) => PLATE_POSITION_RE.test(l) || TITLE_PART_NUMBER_RE.test(l) || isPositionRangeNote(l))) continue;
+      if (QTY_PATTERNS.some((re) => re.test(cleanTrimmed))) continue;
+
+      const isExplicitSheetNote = SHEET_NOTE_RE.test(cleanTrimmed) || ORDER_SHEET_HEADER_RE.test(cleanTrimmed);
+      const isFramedSheetMaterialNote =
+        hasIgnoredSheetFrame &&
+        parts.length >= 2 &&
+        namedPartCount >= 2 &&
+        (sheetDefaultCandidateIds.has(t.id) || MATERIAL_HEADING_RE.test(cleanTrimmed)) &&
+        !PART_NAME_PATTERNS.some((re) => re.test(cleanTrimmed));
+
+      if (!isExplicitSheetNote && !isFramedSheetMaterialNote) continue;
+      const parsedNote = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+      if (!parsedNote.material && !parsedNote.thickness) continue;
+      sourceTextIds.push(t.id);
+      sourceTexts.push(t.cleanText);
+      if (parsedNote.material && !sheetMatValues.some((v) => v.toLowerCase() === parsedNote.material.toLowerCase())) {
+        sheetMatValues.push(parsedNote.material);
+      }
+      if (parsedNote.thickness && !sheetThkValues.some((v) => v.toLowerCase() === parsedNote.thickness.toLowerCase())) {
+        sheetThkValues.push(parsedNote.thickness);
+      }
+    }
+    const defaultMaterial = sheetMatValues.length === 1 ? sheetMatValues[0] : '';
+    const defaultThickness = sheetThkValues.length === 1 ? sheetThkValues[0] : '';
+    if (defaultMaterial || defaultThickness) {
+      sheetDefaults = { material: defaultMaterial, thickness: defaultThickness, sourceTextIds, sourceTexts };
+      for (const p of parts) {
+        if (!p.parsed.material && defaultMaterial) p.parsed.material = defaultMaterial;
+        if (!p.parsed.thickness && defaultThickness) p.parsed.thickness = defaultThickness;
+      }
+    }
+  }
+
   const worldBBox = emptyBBox();
   for (const p of parts) mergeBBox(worldBBox, p.bbox);
   for (const f of frames) mergeBBox(worldBBox, f.bbox);
@@ -4563,10 +4970,38 @@ export function analyzeSplitParts(
     worldBBox.maxY = 100;
   }
 
+  // Summarize ignored drawing frames and title blocks so no geometry is ever hidden without notice.
+  const docEntById = new Map(doc.entities.map((e) => [e.id, e]));
+  for (const fr of frames) {
+    if (!fr.ignored || fr.id.startsWith('frame-blk-')) continue;
+    const cat: SplitFilteredCategory =
+      fr.reasonCode === 'title-block' || fr.reasonCode === 'parts-list' ? 'titleblock' : 'frame';
+    let recorded = false;
+    for (const id of fr.entityIds) {
+      const e = workingEntById.get(id) ?? docEntById.get(id);
+      if (e) {
+        noteFiltered(cat, e.layer, 1);
+        recorded = true;
+      }
+    }
+    if (!recorded) noteFiltered(cat, '', Math.max(1, fr.entityIds.length));
+  }
+  const FILTERED_ORDER: readonly SplitFilteredCategory[] = [
+    'frame', 'titleblock', 'dimension', 'bend', 'centerline', 'hatch', 'construction', 'hidden',
+  ];
+  const filteredOut: SplitFilteredOutItem[] = FILTERED_ORDER
+    .filter((cat) => (filteredBuckets.get(cat)?.count ?? 0) > 0)
+    .map((cat) => {
+      const b = filteredBuckets.get(cat)!;
+      return { category: cat, entityCount: b.count, layers: [...b.layers].sort((a, c) => a.localeCompare(c)) };
+    });
+
   return {
     parts,
     texts,
     frames,
+    filteredOut,
+    ...(sheetDefaults ? { sheetDefaults } : {}),
     unassignedTextIds: texts.filter((t) => !t.assignedPartId).map((t) => t.id),
     layerStats,
     worldBBox,
@@ -4575,6 +5010,7 @@ export function analyzeSplitParts(
     effectiveProximityGap: effectiveGap,
     skippedLooseGeoCount,
     scopedSelection: Boolean(scopeIds),
+    hasUnselectedGeometry,
   };
 }
 
@@ -4641,7 +5077,7 @@ export function resolveSplitPartsForExport(
       const archive = part.restoredContourKey ? splitArchives.get(part.restoredContourKey) : undefined;
       const freeField = profile.freeFieldName.trim();
       if (archive?.freeField === freeField) storedFree = archive.info;
-      else if (analysis.parts.length === 1 && hasStoredPartSize(doc, part.width, part.height)) {
+      else if (!analysis.hasUnselectedGeometry && analysis.parts.length === 1 && hasStoredPartSize(doc, part.width, part.height)) {
         storedFree = doc.customProperties?.[freeField];
       }
     }
@@ -4752,6 +5188,7 @@ export function buildSplitPartDocument(
   const stripBlockText = resolved.textAction === 'delete-only' || resolved.textAction === 'move-to-property';
   const moveBlockText = resolved.textAction === 'move-to-layer';
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
 
   const collectReferencedBlocks = (ent: CadEntity) => {
     if (ent.type === 'insert' && sourceDoc.blocks[ent.blockName] && !usedBlocks.has(ent.blockName)) {
@@ -4822,6 +5259,7 @@ export function buildSplitPartDocument(
       ...def,
       dynamicParams: remapDynamicParams(def.dynamicParams, filteredIdxMap),
       attDefs: stripBlockText ? [] : def.attDefs ? def.attDefs.map((a) => ({ ...a })) : undefined,
+      ...(stripBlockText ? { suppressAttributes: true } : {}),
       entities: filteredEntities,
     };
     const useGeoOnly = geoOnlyEntities.length > 0;
@@ -4829,6 +5267,7 @@ export function buildSplitPartDocument(
       ...def,
       dynamicParams: remapDynamicParams(def.dynamicParams, useGeoOnly ? geoIdxMap : filteredIdxMap),
       attDefs: [],
+      suppressAttributes: true,
       entities: useGeoOnly ? geoOnlyEntities : filteredEntities,
     };
   }
@@ -4930,7 +5369,9 @@ export function buildSplitPartDocument(
 
   return {
     ...blank,
-    name: resolved.partName,
+    name: resolved.fileName.replace(/\.[^.]+$/, ''),
+    // A cut part contains model geometry only. Blank drawing templates add two paper viewports.
+    layouts: [],
     entities: outEntities,
     layers,
     currentLayer: layers[0]?.name ?? '0',
@@ -5123,6 +5564,7 @@ function buildCleanupPlan(
   deleteIds: Set<string>;
   moveIds: Set<string>;
   affectedTextCount: number;
+  deletedTextCount: number;
   skippedLockedCount: number;
   movedAny: boolean;
   blockedByPropertyLimit: boolean;
@@ -5198,6 +5640,7 @@ function buildCleanupPlan(
         deleteIds,
         moveIds,
         affectedTextCount: 0,
+        deletedTextCount: 0,
         skippedLockedCount,
         movedAny: false,
         blockedByPropertyLimit: true,
@@ -5221,7 +5664,9 @@ function buildCleanupPlan(
   if (!useIndexedSplitKeys && movePropParts.length === 1) {
     Object.assign(extraProps, movePropParts[0].customProperties);
   }
-  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.contourKey);
+  // A standalone part already has drawing-level properties. Only a frame-layer
+  // cut also needs an archive to distinguish it from a frame after cleanup.
+  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.isFrameContour);
   if (archivedParts.length > 0) {
     const claimedKeys = new Set<string>([...Object.keys(baseProps), ...Object.keys(extraProps)]);
     for (const item of archivedParts) {
@@ -5304,6 +5749,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount: 0,
+      deletedTextCount: 0,
       skippedLockedCount,
       movedAny: false,
       blockedByPropertyLimit: true,
@@ -5317,6 +5763,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount,
+      deletedTextCount: actuallyDeletedIds.size,
       skippedLockedCount,
       movedAny,
       blockedByPropertyLimit: false,
@@ -5332,6 +5779,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount: 0,
+      deletedTextCount: 0,
       skippedLockedCount,
       movedAny: false,
       blockedByPropertyLimit: true,
@@ -5348,10 +5796,59 @@ function buildCleanupPlan(
     deleteIds,
     moveIds,
     affectedTextCount,
+    deletedTextCount: actuallyDeletedIds.size,
     skippedLockedCount,
     movedAny,
     blockedByPropertyLimit: false,
     mergedProps: Object.keys(mergedProps).length > 0 ? mergedProps : sourceDoc.customProperties,
+  };
+}
+
+/** Only remove whole parts. A scoped analysis alone cannot tell whether a hole or caption was left out.
+ * Compare both directions against the original sheet, and reject the entire operation on a mismatch. */
+export function planSplitPartRemoval(
+  source: CadDocument,
+  parts: readonly ResolvedSplitPartForExport[],
+  sheet: SplitAnalysisResult,
+) {
+  const enabled = parts.filter(item => item.enabled);
+  const geometry = new Set(enabled.flatMap(item => item.part.entityIds));
+  const labels = new Set(enabled.flatMap(item => item.matchedTexts.map(t => t.sourceEntityId)));
+  const ids = new Set([...geometry, ...labels]);
+  const covered = new Set<string>();
+  const labelOwners = new Set<string>();
+  let blocked = geometry.size === 0;
+  for (const part of sheet.parts) {
+    if (!part.entityIds.some(id => geometry.has(id))) continue;
+    for (const id of part.entityIds) {
+      if (!geometry.has(id)) blocked = true;
+      covered.add(id);
+    }
+    for (const id of part.textIds) labelOwners.add(id);
+  }
+  if (covered.size !== geometry.size || labelOwners.size !== labels.size ||
+      [...labelOwners].some(id => !labels.has(id))) blocked = true;
+  for (const item of parts) {
+    if (!item.enabled && (item.part.entityIds.some(id => ids.has(id)) ||
+        item.matchedTexts.some(t => ids.has(t.sourceEntityId)))) blocked = true;
+  }
+  // Exploded block members are not individually editable in the source. Never erase the parent INSERT instead.
+  let found = 0;
+  for (const entity of source.entities) {
+    if (!ids.has(entity.id)) continue;
+    found++;
+    if (isEntityLocked(entity, source) || entity.type === 'dimension' || entity.type === 'insert') blocked = true;
+  }
+  if (found !== ids.size || source.constraints?.some(rule => rule.entityIds.some(id => ids.has(id)))) blocked = true;
+  return {
+    blocked,
+    geometryCount: geometry.size,
+    textCount: labels.size,
+    apply: (current: CadDocument): CadDocument => {
+      if (blocked || current.entities !== source.entities || current.layers !== source.layers ||
+          current.constraints !== source.constraints) return current;
+      return { ...current, entities: current.entities.filter(e => !ids.has(e.id)), modifiedAt: new Date().toISOString() };
+    },
   };
 }
 
@@ -5362,6 +5859,7 @@ export function countSplitCleanupTargets(
   isScopedSelection = false,
 ): {
   affectedTextCount: number;
+  deletedTextCount: number;
   skippedLockedCount: number;
   blockedByPropertyLimit: boolean;
   propertyLimitReason?: 'count' | 'length';
@@ -5370,6 +5868,7 @@ export function countSplitCleanupTargets(
   const plan = buildCleanupPlan(sourceDoc, enabled, resolvedParts.length, isScopedSelection);
   return {
     affectedTextCount: plan.affectedTextCount,
+    deletedTextCount: plan.deletedTextCount,
     skippedLockedCount: plan.skippedLockedCount,
     blockedByPropertyLimit: plan.blockedByPropertyLimit,
     propertyLimitReason: plan.propertyLimitReason,

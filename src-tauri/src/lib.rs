@@ -14,6 +14,9 @@ mod pending_dxf;
 mod dwg_convert;
 mod save_target;
 mod video_window;
+mod close_guard;
+#[cfg(target_os = "macos")]
+mod mac_quit;
 use save_target::{SavedDrawings, Target as SaveTarget};
 use std::hash::Hasher as _;
 
@@ -929,7 +932,11 @@ fn is_supported_cad_file(path: &std::path::Path) -> bool {
         Some(s) => s.to_ascii_lowercase(),
         None => return false,
     };
-    matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg")
+    // Picture files too (billednavn-dxf-01): a DXF and its picture opened together show the picture in the drawing.
+    matches!(
+        ext.as_str(),
+        "f2d" | "f2dt" | "dwt" | "dxf" | "dwg" | "pdf" | "svg" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
+    )
 }
 
 /// Returns true if a Windows NTFS ACCESS_MASK grants any write, create, append, delete,
@@ -3889,11 +3896,27 @@ fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String>
     commit_save_sink(sink)
 }
 
-fn enqueue_opened_cad_paths(state: &PendingFilesState, paths: Vec<PathBuf>) -> usize {
-    let valid: Vec<PathBuf> = paths
+fn supported_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    paths
         .into_iter()
         .filter(|p| is_supported_cad_file(p) && p.is_file())
-        .collect();
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+fn enqueue_opened_urls(state: &PendingFilesState, urls: Vec<tauri::Url>) -> usize {
+    enqueue_opened_cad_paths(
+        state,
+        urls.into_iter().filter_map(|u| u.to_file_path().ok()),
+    )
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+fn enqueue_opened_cad_paths(
+    state: &PendingFilesState,
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> usize {
+    let valid = supported_paths(paths);
     let count = valid.len();
     if count > 0 {
         if let Ok(mut guard) = state.0.lock() {
@@ -4935,11 +4958,7 @@ pub fn run() {
         }
     }
 
-    let initial_files: Vec<PathBuf> = std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|p| is_supported_cad_file(p) && p.is_file())
-        .collect();
+    let initial_files = supported_paths(std::env::args_os().skip(1).map(PathBuf::from));
 
     // `desk2d --mcp-worker`: this window is driven by an AI app through stdin/stdout (see `mcp.rs`).
     let mcp_mode = mcp::parse_mcp_cli(std::env::args_os().skip(1));
@@ -4955,6 +4974,20 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                mac_quit::install(move || {
+                    let Some(main) = handle.get_webview_window("main") else {
+                        return false;
+                    };
+                    // This queues CloseRequested. Never authorize a native quit if dispatch fails.
+                    if let Err(err) = main.close() {
+                        eprintln!("[desk2d] could not request window close: {err}");
+                    }
+                    true
+                })?;
+            }
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
@@ -5002,12 +5035,16 @@ pub fn run() {
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .manage(pending_dxf::Reads::default())
         .manage(StreamedSavesState::default())
+        .manage(close_guard::WindowCloseGuardState::new(cfg!(target_os = "macos")))
         // A reloaded page cannot finish its predecessor's transfers. Release handles and temporary files.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 if webview.label() == "main" {
                     if let Some(reads) = webview.try_state::<pending_dxf::Reads>() {
                         reads.clear();
+                    }
+                    if let Some(guard) = webview.try_state::<close_guard::WindowCloseGuardState>() {
+                        guard.reset_on_page_reload();
                     }
                 }
                 if let Some(state) = webview.try_state::<StreamedSavesState>() {
@@ -5076,23 +5113,156 @@ pub fn run() {
             download_desktop_update,
             install_desktop_update,
             set_desktop_update_install_on_exit,
-            set_window_title
+            set_window_title,
+            close_guard::set_window_close_dirty,
+            close_guard::ack_window_close_prompt,
+            close_guard::cancel_window_close_prompt,
+            close_guard::confirm_window_close
         ])
         .build(tauri::generate_context!())
         .expect("error while building Desk2D desktop application");
 
-    app.run(|app_handle, event| {
+    let disarm_updates_on_exit = |handle: &tauri::AppHandle| {
+        #[cfg(desktop)]
+        if let Some(updater) = handle.try_state::<DesktopUpdaterState>() {
+            if let Ok(mut guard) = updater.install_on_exit_version.lock() {
+                *guard = None;
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = store_update::take_close_request();
+        }
+    };
+
+    let focus_if_visible = |window: &tauri::WebviewWindow| {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        } else if window.is_visible().unwrap_or(false) {
+            let _ = window.set_focus();
+        }
+    };
+
+    app.run(move |app_handle, event| {
         // Saves a closing window (or the exiting app) can no longer finish: remove their temporary files.
         match &event {
-            #[cfg(windows)]
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Focused(false),
+                ..
+            } if label == "main" => {
+                if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                    if guard.has_unsaved() {
+                        if let Some(window) = app_handle.get_webview_window(label) {
+                            let _ = window.eval("window.dispatchEvent(new Event('desk2d:flush-autosave'))");
+                        }
+                    }
+                }
+            }
             tauri::RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
-            } if label == "main" && store_update::take_close_request() => {
-                if let Some(window) = app_handle.get_webview_window(label) {
-                    if window.eval("window.dispatchEvent(new Event('desk2d-store-close'))").is_ok() {
-                        api.prevent_close();
+            } if label == "main" => {
+                #[cfg(windows)]
+                let store_armed = store_update::is_close_request_armed();
+                #[cfg(not(windows))]
+                let store_armed = false;
+
+                if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                    match guard.evaluate_close_request(std::time::Instant::now(), store_armed) {
+                        close_guard::CloseDecision::AllowClose { unresponsive_bypass } => {
+                            if unresponsive_bypass {
+                                disarm_updates_on_exit(app_handle);
+                            }
+                        }
+                        close_guard::CloseDecision::StoreCloseOnly => {
+                            #[cfg(windows)]
+                            if store_update::take_close_request() {
+                                if let Some(window) = app_handle.get_webview_window(label) {
+                                    if window
+                                        .eval("window.dispatchEvent(new Event('desk2d-store-close'))")
+                                        .is_ok()
+                                    {
+                                        api.prevent_close();
+                                    }
+                                }
+                            }
+                        }
+                        close_guard::CloseDecision::FocusExisting { seq } => {
+                            api.prevent_close();
+                            if let Some(window) = app_handle.get_webview_window(label) {
+                                focus_if_visible(&window);
+                                let _ = window.eval(&format!(
+                                    "window.dispatchEvent(new CustomEvent('desk2d:close-requested', {{ detail: {{ seq: {seq}, focusOnly: true }} }}))"
+                                ));
+                            }
+                        }
+                        close_guard::CloseDecision::WaitPending { .. } => {
+                            api.prevent_close();
+                        }
+                        close_guard::CloseDecision::RequestPrompt { seq } => {
+                            let dispatched = app_handle
+                                .get_webview_window(label)
+                                .map(|window| {
+                                    let ok = window
+                                        .eval(&format!(
+                                            "window.dispatchEvent(new CustomEvent('desk2d:close-requested', {{ detail: {{ seq: {seq} }} }}))"
+                                        ))
+                                        .is_ok();
+                                    if ok {
+                                        focus_if_visible(&window);
+                                    }
+                                    ok
+                                })
+                                .unwrap_or(false);
+
+                            if dispatched {
+                                api.prevent_close();
+                                if cfg!(target_os = "macos") {
+                                    return; // A missing acknowledgement is never consent to quit.
+                                }
+                                let handle = app_handle.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(close_guard::CLOSE_PROMPT_WATCHDOG_TIMEOUT);
+                                    let expired = handle
+                                        .try_state::<close_guard::WindowCloseGuardState>()
+                                        .is_some_and(|g| g.on_watchdog_expired(seq));
+                                    if expired {
+                                        #[cfg(desktop)]
+                                        if let Some(updater) = handle.try_state::<DesktopUpdaterState>() {
+                                            if let Ok(mut g) = updater.install_on_exit_version.lock() {
+                                                *g = None;
+                                            }
+                                        }
+                                        #[cfg(windows)]
+                                        {
+                                            let _ = store_update::take_close_request();
+                                        }
+                                        if let Some(win) = handle.get_webview_window("main") {
+                                            if win.close().is_err() {
+                                                let _ = win.destroy();
+                                            }
+                                        }
+                                    }
+                                });
+                            } else if guard.on_eval_failed(seq) {
+                                disarm_updates_on_exit(app_handle);
+                            } else {
+                                api.prevent_close();
+                            }
+                        }
+                    }
+                }
+            }
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if let Some(guard) = app_handle.try_state::<close_guard::WindowCloseGuardState>() {
+                    if guard.exit_needs_prompt(*code) {
+                        if let Some(window) = app_handle.get_webview_window("main") {
+                            api.prevent_exit();
+                            let _ = window.close();
+                        }
                     }
                 }
             }
@@ -5109,12 +5279,17 @@ pub fn run() {
                 if let Some(state) = app_handle.try_state::<StreamedSavesState>() {
                     state.abort_unfinished(None);
                 }
+                let skip_update = app_handle
+                    .try_state::<close_guard::WindowCloseGuardState>()
+                    .is_some_and(|g| g.should_skip_update_on_exit());
                 // Automatic updates: install a downloaded update now that the user has closed Desk2D.
                 #[cfg(desktop)]
-                if let Some(state) = app_handle.try_state::<DesktopUpdaterState>() {
-                    if let Err(err) = install_staged_update_on_exit(&state) {
-                        if err != "not armed" {
-                            eprintln!("[desk2d] update not installed on exit: {err}");
+                if !skip_update {
+                    if let Some(state) = app_handle.try_state::<DesktopUpdaterState>() {
+                        if let Err(err) = install_staged_update_on_exit(&state) {
+                            if err != "not armed" {
+                                eprintln!("[desk2d] update not installed on exit: {err}");
+                            }
                         }
                     }
                 }
@@ -5123,13 +5298,9 @@ pub fn run() {
         }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = event {
-            let paths: Vec<PathBuf> = urls
-                .into_iter()
-                .filter_map(|u| u.to_file_path().ok())
-                .collect();
             let added = app_handle
                 .try_state::<PendingFilesState>()
-                .map(|state| enqueue_opened_cad_paths(&state, paths))
+                .map(|state| enqueue_opened_urls(&state, urls))
                 .unwrap_or(0);
             if added > 0 {
                 if let Some(win) = app_handle.get_webview_window("main") {
@@ -5146,6 +5317,74 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn mac_open_with_is_alternate_and_does_not_change_windows() {
+        use tauri::utils::{config, platform::Target};
+        let associations = |target| {
+            let (value, _) =
+                config::parse::read_from(target, Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let cfg: config::Config = serde_json::from_value(value).unwrap();
+            cfg.bundle.file_associations.unwrap()
+        };
+        let windows = associations(Target::Windows);
+        assert_eq!(
+            windows
+                .iter()
+                .flat_map(|a| &a.ext)
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>(),
+            ["f2d", "dwt"]
+        );
+        let mac = associations(Target::MacOS);
+        assert_eq!(&mac[..2], &windows);
+        let plist = config::file_associations_plist(&mac).unwrap();
+        let types = plist.as_dictionary().unwrap()["CFBundleDocumentTypes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(types.len(), 5);
+        for ext in ["f2dt", "dxf", "dwg"] {
+            let entry = types
+                .iter()
+                .map(|t| t.as_dictionary().unwrap())
+                .find(|t| {
+                    t["CFBundleTypeExtensions"].as_array().unwrap()[0].as_string() == Some(ext)
+                })
+                .unwrap();
+            assert_eq!(entry["LSHandlerRank"].as_string(), Some("Alternate"));
+        }
+    }
+
+    #[test]
+    fn mac_open_cli_and_finder_deliver_the_same_bytes() {
+        let dir = std::env::temp_dir().join(format!("desk2d-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = ["A B.DXF", "B #.dwg", "C %.F2dt"].map(|name| dir.join(name));
+        for path in &paths {
+            std::fs::write(path, b"drawing").unwrap();
+        }
+        let urls = paths
+            .iter()
+            .map(|p| tauri::Url::from_file_path(p).unwrap())
+            .chain([tauri::Url::parse("https://example.invalid/a.dxf").unwrap()]);
+        let queue = PendingFilesState(Mutex::new(Vec::new()));
+        assert_eq!(enqueue_opened_urls(&queue, urls.collect()), 3);
+        let cli = supported_paths(paths.clone());
+        assert_eq!(cli, paths);
+        assert_eq!(*queue.0.lock().unwrap(), paths);
+        let reads = pending_dxf::Reads::default();
+        for path in paths {
+            let item = serde_json::to_value(OpenedDrawing {
+                entry: reads.register(&path),
+                origin_id: "test".into(),
+            })
+            .unwrap();
+            assert_eq!(item["name"], path.file_name().unwrap().to_str().unwrap());
+            assert_eq!(item["bytes"], serde_json::json!(b"drawing"));
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn msix_manifest_file_type_scan_matches_declared_extensions_only() {
@@ -5335,7 +5574,7 @@ mod tests {
 
     #[test]
     fn supported_cad_extensions_match_allowlist() {
-        for ok in ["plan.f2d", "tpl.DWT", "floor.dxf", "site.DWG", "sheet.pdf", "cut.svg"] {
+        for ok in ["plan.f2d", "tpl.DWT", "floor.dxf", "site.DWG", "sheet.pdf", "cut.svg", "scan.png", "Foto.JPG", "kort.jpeg"] {
             assert!(is_supported_cad_file(Path::new(ok)), "expected allowed: {ok}");
         }
         for bad in ["script.ps1", "app.exe", "notes.txt", "noext", ".hidden"] {
@@ -5814,6 +6053,21 @@ mod tests {
         assert_eq!(sanitize_export_filename("folder\\sub\\a:b*c?.pdf"), "a_b_c_.pdf");
         assert_eq!(sanitize_export_filename("...hidden"), "hidden");
         assert_eq!(sanitize_export_filename("   "), "drawing.f2d");
+        // pdf-ark-filnavn-01: the save dialog suggests the very name the browser downloads (pdfFileName.ts).
+        let long = format!("{}_Ark_A4.pdf", "长".repeat(169));
+        for name in [
+            "Beslag_Flange_A4.pdf",
+            "Beslag_udsnit_1-2_A4.pdf",
+            "Desenho1_A4_mono.pdf",
+            "图纸1_局部_1-5_A3.pdf",
+            "Çizim ğüşİı_Öğe_A4.pdf",
+            "Tegning æøå_Ærø_A4_mono.pdf",
+            "Snit A-B- 1-2_x-y_A4.pdf",
+            long.as_str(),
+        ] {
+            assert_eq!(sanitize_export_filename(name), name);
+        }
+        assert_eq!(long.chars().count(), 180);
         assert_eq!(export_filter_for_filename("plan.DXF"), Some(("AutoCAD DXF", &["dxf"][..])));
         assert_eq!(export_filter_for_filename("sheet.pdf"), Some(("PDF Document", &["pdf"][..])));
         assert_eq!(export_filter_for_filename("pack.zip"), Some(("ZIP Archive", &["zip"][..])));

@@ -1,6 +1,7 @@
+import { AiPaths } from './AiPaths';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { trBi, trFmt, type AppLanguage } from '@core/i18n';
+import { trBi, trFmt, trUi, type AppLanguage } from '@core/i18n';
 import {
   AI_PROVIDER_PRESETS,
   hasStoredAiSettings,
@@ -34,8 +35,8 @@ export interface ScriptAiAssistProps {
   buffer: ScriptBuffer;
   doc: CadDocument;
   selectedIds: ReadonlySet<string>;
-  /** Increases each time AISCRIPT is started: expands the section and focuses the description. */
-  openSignal: number;
+  /** Changes on each explicit console command, independently of tab changes. */
+  openSignal?: { withAi: boolean };
   /** A macro is running: Run waits for it. */
   busy: boolean;
   /** Error of the last run of AI code in this language, for "Send error to AI". */
@@ -43,6 +44,7 @@ export interface ScriptAiAssistProps {
   onProposal: (lang: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => void;
   onRun: () => void;
   onEdit: () => void;
+  onFocusEditor: () => void;
   onDiscard: () => void;
   onOpenHelp: (articleId: string) => void;
 }
@@ -99,13 +101,13 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     js: t('e.g. Number the selected circles from left to right with text height 5', 'fx Nummerér de valgte cirkler fra venstre mod højre med teksthøjde 5'),
   };
   const { lang, buffer } = props;
-  const [expanded, setExpanded] = useState(props.openSignal > 0);
+  const [expanded, setExpanded] = useState(Boolean(props.openSignal?.withAi));
   const [settings, setSettings] = useState<AiAssistantSettings>(() => {
     const s = loadAiSettings();
     return LOCAL_PRESETS.includes(s.preset) ? s : switchAiPreset(s, 'ollama');
   });
   const [ready, setReady] = useState(() => isReady(loadAiSettings()));
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(!ready);
   const [request, setRequestState] = useState(rememberedRequest);
   const setRequest = (v: string) => {
     rememberedRequest = v;
@@ -119,6 +121,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const abortRef = useRef<AbortController | null>(null);
   const jobRef = useRef(0);
   const requestRef = useRef<HTMLTextAreaElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const setupRef = useRef<HTMLSelectElement>(null);
   const proposalRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -134,12 +137,21 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (probe) probeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [probe]);
+
   // AISCRIPT: open the section and put the cursor where the user starts.
   useEffect(() => {
-    if (props.openSignal <= 0) return;
+    if (!props.openSignal) return;
+    if (!props.openSignal.withAi) {
+      // Keep Stop available during generation. Collapsing preserves the request and settings.
+      if (!busyAi) setExpanded(false);
+      return;
+    }
     setExpanded(true);
-    requestAnimationFrame(() => (isReady(settings) && !setupOpen ? requestRef.current : setupRef.current)?.focus({ preventScroll: true }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const frame = requestAnimationFrame(() => requestRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [props.openSignal]);
 
   const cancel = () => {
@@ -207,7 +219,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const generate = (retry?: ScriptAssistRetry) => {
     setNote(null);
     setError(null);
-    if (!ready) {
+    if (!ready || setupOpen) {
       setExpanded(true);
       setSetupOpen(true);
       setNote(t('Connect a local AI app first (below), then click Write script again.', 'Forbind først en lokal AI-app (herunder), og klik så på Skriv script igen.'));
@@ -355,16 +367,16 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       {!expanded ? (
         <button type="button" className="mini-btn script-ai-open" data-testid="script-ai-open" onClick={() => {
           setExpanded(true);
-          requestAnimationFrame(() => (ready ? requestRef.current : setupRef.current)?.focus({ preventScroll: true }));
+          requestAnimationFrame(() => requestRef.current?.focus({ preventScroll: true }));
         }}>
-          {t('✨ Write with AI…', '✨ Skriv med AI…')}
+          {trUi('✦ Write with AI…', ui, 'aiStart')}
         </button>
       ) : (
         <div className="script-ai-box">
           <div className="script-ai-head">
             <strong>{t('Write a script with AI', 'Skriv et script med AI')}</strong>
             <span className="script-ai-actions">
-              <button type="button" className="mini-btn" data-testid="script-ai-settings" aria-expanded={setupOpen || !ready}
+              <button type="button" className="mini-btn" data-testid="script-ai-settings" aria-expanded={setupOpen}
                 onClick={() => setSetupOpen((v) => !v)}>
                 {t('AI settings', 'AI-indstillinger')}
               </button>
@@ -372,8 +384,28 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
               <button type="button" className="mini-btn" aria-label={t('Hide AI script help', 'Skjul AI-hjælp til scripts')} disabled={busyAi} onClick={() => setExpanded(false)}>×</button>
             </span>
           </div>
-          {(setupOpen || !ready) && (
+          <label className="script-ai-label" htmlFor="script-ai-request">
+            {describeLabel[lang]}
+            {ready && !setupOpen && <span className="prop-hint script-ai-chip" title={settings.baseUrl}>{chip}</span>}
+          </label>
+          <textarea
+            id="script-ai-request"
+            ref={requestRef}
+            data-testid="script-ai-request"
+            rows={3}
+            value={request}
+            placeholder={placeholder[lang]}
+            onChange={(e) => setRequest(e.target.value)}
+            onKeyDown={(e) => {
+              if (ready && !setupOpen && e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!busyAi) generate();
+              }
+            }}
+          />
+          {setupOpen && (
             <div className="script-ai-setup" data-testid="script-ai-setup">
+              {!ready && <AiPaths lang={ui} />}
               {!ready && (
                 <p className="script-ai-guide">
                   {t('AI script help uses an AI app on this PC, so your drawing stays here. 1. Install Ollama (ollama.com) or LM Studio (lmstudio.ai). 2. Download a model, e.g. run "ollama pull qwen2.5-coder:7b". 3. Choose it here, click Test connection and then Save.',
@@ -406,31 +438,16 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
               <div className="mini-row script-ai-buttons">
                 <button type="button" className="mini-btn" data-testid="script-ai-test" onClick={testConnection}>{t('Test connection', 'Test forbindelse')}</button>
                 <button type="button" className="btn-primary" data-testid="script-ai-save" onClick={saveSetup}>{t('Save', 'Gem')}</button>
+                <button type="button" className="mini-btn" data-testid="script-ai-editor" disabled={busyAi} onClick={() => {
+                  setExpanded(false);
+                  requestAnimationFrame(props.onFocusEditor);
+                }}>{trUi('Show editor', ui, 'aiStart')}</button>
               </div>
-              {probe && <div role="status" className={`prop-hint ${probe.ok ? '' : 'script-ai-bad'}`} data-testid="script-ai-probe">{probe.text}</div>}
+              {probe && <div ref={probeRef} role="status" className={`prop-hint ${probe.ok ? '' : 'script-ai-bad'}`} data-testid="script-ai-probe">{probe.text}</div>}
             </div>
           )}
           {ready && !setupOpen && (
             <>
-              <label className="script-ai-label" htmlFor="script-ai-request">
-                {describeLabel[lang]}
-                <span className="prop-hint script-ai-chip" title={settings.baseUrl}>{chip}</span>
-              </label>
-              <textarea
-                id="script-ai-request"
-                ref={requestRef}
-                data-testid="script-ai-request"
-                rows={3}
-                value={request}
-                placeholder={placeholder[lang]}
-                onChange={(e) => setRequest(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (!busyAi) generate();
-                  }
-                }}
-              />
               <div className="mini-row script-ai-buttons">
                 <button type="button" className="btn-primary" data-testid="script-ai-generate" disabled={busyAi} onClick={() => generate()}>
                   {busyAi ? t('Writing…', 'Skriver…') : t('Write script', 'Skriv script')}

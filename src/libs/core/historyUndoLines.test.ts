@@ -31,7 +31,7 @@ const sample = (template: string): string[] => {
     return [ternary[1], ternary[2]].flatMap((pick) => sample(template.replace(ternary[0], pick)));
   }
   return [template.replace(/\$\{([^{}]*)\}/g, (_, expr: string) =>
-    /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
+    expr === 'fileName' ? '2_5-1_A4.pdf' : /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
 };
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
@@ -102,7 +102,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_A4.pdf" (A4 landscape).']));
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
   });
 
@@ -205,18 +205,19 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the JOIN and edit command results in the source', () => {
     const covered = resultLines().filter(({ line }) => COVERED.test(line)).map(({ line }) => line);
     expect(covered).toEqual(expect.arrayContaining([
-      'JOIN: Merged 2 objects into 2 polylines.', 'ERASE: Deleted 2 objects. (Type OOPS to restore.)',
+      'JOIN: 2', 'ERASE: Deleted 2 objects. (Type OOPS to restore.)',
       'UNGROUP: Ungrouped 2 group(s).', 'DRAWORDER: Select objects first.',
     ]));
     expect(covered.length).toBeGreaterThanOrEqual(11);
-    expect(joinSummaries()).toEqual(expect.arrayContaining([
-      'No touching endpoints found among selected objects.', 'Merged 2 objects into 2 polylines (2 had a gap).',
-    ]));
   });
 
   it('has a translation for every JOIN and edit command result in the source', () => {
-    const lines = [...resultLines().filter(({ line }) => COVERED.test(line)),
-      ...joinSummaries().map((line) => ({ file: 'engine/commandRunner.ts', line }))];
+    const lines = [
+      ...resultLines()
+        .filter(({ line }) => COVERED.test(line))
+        .flatMap(({ file, line }) => (DYNAMIC[line] ?? [line]).map((expanded) => ({ file, line: expanded }))),
+      ...joinSummaries().map((line) => ({ file: 'engine/commandRunner.ts', line })),
+    ];
     for (const lang of OTHER_LANGS) {
       for (const { file, line } of lines) {
         expect(commandHistoryLine(line, lang), `${lang}: ${file}: ${line}`).not.toBe(line);
@@ -248,6 +249,20 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     // PURGE result built by purgeRemovedText (#298); integration beta.37 (oversaet-cam-s-rest-01 RAPPORT §5).
     'PURGE: 2': ['PURGE: Removed 1 unused layer and 1 unused block.', 'PURGE: Removed 1 unused layer and 3 unused blocks.',
       'PURGE: Removed 2 unused layers and 1 unused block.', 'PURGE: Removed 4 unused layers and 2 unused blocks.'],
+    // JOIN results built modularly with open/closed status, real gaps, and separate non-joinable counts (smartdim-join-02).
+    'JOIN: 2': [
+      'JOIN: Merged 4 objects into 1 closed polyline.',
+      'JOIN: Merged 4 objects into 1 closed polyline (2 circles cannot be joined).',
+      'JOIN: Merged 4 objects into 1 open polyline (0.4 mm gap prevents closing; 1 circle cannot be joined).',
+      'JOIN: Merged 6 objects into 2 polylines (1 closed, 1 open).',
+      'JOIN: Merged 2 objects into 1 open polyline (1 not joined (0.4 mm gap); 1 circle cannot be joined).',
+      'JOIN: Circles cannot be joined — select open lines, arcs, or open polylines.',
+      'JOIN: Selected objects cannot be joined — select open lines, arcs, or open polylines.',
+      'JOIN: Open contour has a 0.35 mm gap (1 circle cannot be joined).',
+      'JOIN: Closed 1 polyline (0.4 mm gap).',
+      'JOIN: Joined 2 objects into 1 closed polyline using 0.5 mm gap tolerance.',
+      'JOIN: No touching endpoints found (nearest gap: 0.3 mm; 1 circle cannot be joined).',
+    ],
   };
   const NEUTRAL = /^ID(?: \(UCS\))?: X = /;
   const runnerResults = () => resultLines().filter(({ file }) => file === 'engine/commandRunner.ts')
@@ -288,8 +303,8 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the select step and the lines without a command prefix in the command runner', () => {
     expect(runnerSentences()).toEqual(expect.arrayContaining([
       'MOVE: Selected all 2 unlocked visible object(s). Press Enter to continue.', 'MOVE: 2 object(s) in previous selection.',
-      'MOVE: Placed 2 point node(s).', 'MOVE: Locked layer "2".', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
-      // SELECTALL's "Selected {count} objects." is written with historyLineCount now (historyCommandFiles guard).
+      'MOVE: Placed 2 point node(s).', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
+      // SELECTALL's "Selected {count} objects." and LAYLCK/LAYULK are written with historyLine now (historyCommandFiles guard).
       'LINE closed.', '-LAYER finished.', 'CIRCLE created (R=2).', 'PLINE created (2 vertices).',
       'DIMLINEAR created.', 'TEXT created: "Room 1" [Standard].',
     ]));

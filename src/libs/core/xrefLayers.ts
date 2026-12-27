@@ -11,7 +11,7 @@
  */
 
 import { tableNameKey } from './tableNames';
-import type { CadDocument, CadEntity, Layer, LayerSymbologyOverride, XrefEntity } from './types';
+import type { CadDocument, CadEntity, Layer, LayerSymbologyOverride, LinetypeDefinition, XrefEntity } from './types';
 
 /** Between a nested Xref's name and its layer in the outer Xref's table (`x|A`), as other programs name them. */
 export const NESTED_XREF_LAYER_SEPARATOR = '|';
@@ -27,14 +27,31 @@ export function isHostSharedLayer(name: string | undefined): boolean {
 
 /** A layer with an Xref's per-layer override (Xref Manager) applied. */
 export function applyLayerSymbologyOverride(layer: Layer, overrides?: Record<string, LayerSymbologyOverride>): Layer {
-  const ov = overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name) ? overrides[layer.name] : undefined;
+  if (!overrides) return layer;
+  let ov: LayerSymbologyOverride | undefined = Object.prototype.hasOwnProperty.call(overrides, layer.name)
+    ? overrides[layer.name]
+    : undefined;
+  if (!ov) {
+    const key = tableNameKey(layer.name);
+    for (const k in overrides) {
+      if (Object.prototype.hasOwnProperty.call(overrides, k) && tableNameKey(k) === key) {
+        ov = overrides[k];
+        break;
+      }
+    }
+  }
   if (!ov) return layer;
   return {
     ...layer,
     color: ov.color ?? layer.color,
+    ...(ov.color ? { colorAci: undefined, sourceTrueColor: undefined } : {}),
     linetype: ov.linetype ?? layer.linetype,
+    ...(ov.linetype ? { linetypeName: undefined } : {}),
     lineweight: ov.lineweight ?? layer.lineweight,
+    ...(ov.lineweight !== undefined ? { lineweightDefault: undefined } : {}),
+    ...(ov.transparency !== undefined ? { transparency: ov.transparency } : {}),
     visible: ov.visible ?? layer.visible,
+    frozen: ov.frozen ?? layer.frozen,
   };
 }
 
@@ -101,15 +118,24 @@ export function boundXrefLinetypeName(xrefName: string, linetype: string): strin
 export function withOwnXrefLinetypes(
   xref: XrefEntity,
   conflicts: Readonly<Record<string, number[]>> | undefined,
-): { xref: XrefEntity; patterns: Record<string, number[]> } {
+  /** The attached drawing's `linetypeDefinitions` in this drawing's unit: a renamed one keeps its own (linjetyper-bevares-01). */
+  definitions?: Readonly<Record<string, LinetypeDefinition>>,
+): { xref: XrefEntity; patterns: Record<string, number[]>; definitions: Record<string, LinetypeDefinition> } {
   const patterns: Record<string, number[]> = {};
-  if (!conflicts || Object.keys(conflicts).length === 0) return { xref, patterns };
+  const defs: Record<string, LinetypeDefinition> = {};
+  if (!conflicts || Object.keys(conflicts).length === 0) return { xref, patterns, definitions: defs };
   const rename = new Map<string, string>();
   for (const [name, pattern] of Object.entries(conflicts)) {
     const to = boundXrefLinetypeName(xref.name, name);
     if (to === name.toUpperCase()) continue;
     rename.set(name, to);
     patterns[to] = [...pattern];
+    const def = definitions && Object.prototype.hasOwnProperty.call(definitions, name) ? definitions[name] : undefined;
+    // The new name is the drawing's own spelling now; the description and text or shapes come along.
+    if (def) {
+      const { name: _spelling, ...rest } = def;
+      if (Object.keys(rest).length > 0) defs[to] = rest;
+    }
   }
   const fix = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
     if (o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK') return o;
@@ -119,6 +145,7 @@ export function withOwnXrefLinetypes(
   return {
     xref: { ...xref, ...(xref.layers ? { layers: xref.layers.map(fix) } : {}), entities: xref.entities.map(fix) },
     patterns,
+    definitions: defs,
   };
 }
 
@@ -127,7 +154,16 @@ export function xrefHasOwnLayers(xref: Pick<XrefEntity, 'layers'>): boolean {
   return Array.isArray(xref.layers) && xref.layers.length > 0;
 }
 
-const childDocCache = new WeakMap<XrefEntity, { doc: CadDocument; out: CadDocument }>();
+interface ChildDocCacheEntry {
+  doc: CadDocument;
+  layers: CadDocument['layers'];
+  blocks: CadDocument['blocks'];
+  entities: CadDocument['entities'];
+  xrefLayers: XrefEntity['layers'];
+  xrefOv: XrefEntity['layerOverrides'];
+  out: CadDocument;
+}
+const childDocCache = new WeakMap<XrefEntity, ChildDocCacheEntry>();
 
 /**
  * The drawing an Xref's objects are drawn, plotted, snapped and picked in: the host drawing with the Xref's own layers
@@ -141,7 +177,17 @@ export function xrefChildDoc(doc: CadDocument, xref: XrefEntity): CadDocument {
   const hasOv = !!ov && Object.keys(ov).length > 0;
   if (!hasOwn && !hasOv) return doc;
   const hit = childDocCache.get(xref);
-  if (hit && hit.doc === doc) return hit.out;
+  if (
+    hit &&
+    hit.doc === doc &&
+    hit.layers === doc.layers &&
+    hit.blocks === doc.blocks &&
+    hit.entities === doc.entities &&
+    hit.xrefLayers === own &&
+    hit.xrefOv === ov
+  ) {
+    return hit.out;
+  }
   let layers: Layer[] = doc.layers;
   if (hasOwn) {
     const byKey = new Map<string, Layer>();
@@ -158,6 +204,6 @@ export function xrefChildDoc(doc: CadDocument, xref: XrefEntity): CadDocument {
   }
   if (hasOv) layers = layers.map((l) => applyLayerSymbologyOverride(l, ov));
   const out: CadDocument = { ...doc, layers };
-  childDocCache.set(xref, { doc, out });
+  childDocCache.set(xref, { doc, layers: doc.layers, blocks: doc.blocks, entities: doc.entities, xrefLayers: own, xrefOv: ov, out });
   return out;
 }

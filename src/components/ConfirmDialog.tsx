@@ -5,6 +5,7 @@ export interface ConfirmDialogRequest {
   title: string;
   message: string;
   detail?: string;
+  checkbox?: { label: string; onChange: (checked: boolean) => void };
   confirmLabel: string;
   confirmTone?: 'danger' | 'primary';
   defaultFocus?: 'cancel' | 'confirm';
@@ -26,6 +27,7 @@ interface ConfirmDialogProps {
  */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss }) => {
   const { tr } = useUiI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -44,6 +46,31 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
         e.stopPropagation();
         request.onCancel?.();
         onDismiss();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusables = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) {
+          const prev = idx <= 0 ? focusables[focusables.length - 1] : focusables[idx - 1];
+          prev.focus();
+        } else {
+          const next = idx < 0 || idx >= focusables.length - 1 ? focusables[0] : focusables[idx + 1];
+          next.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -78,6 +105,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-card confirm-dialog-card"
         role="alertdialog"
         aria-modal="true"
@@ -96,6 +124,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             {request.message}
           </p>
           {request.detail && <p className="confirm-dialog-detail">{request.detail}</p>}
+          {request.checkbox && (
+            <label>
+              <input type="checkbox" onChange={event => request.checkbox?.onChange(event.target.checked)} />
+              {' '}{request.checkbox.label}
+            </label>
+          )}
         </div>
         <div className="modal-footer confirm-dialog-footer">
           <button

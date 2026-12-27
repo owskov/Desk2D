@@ -99,7 +99,13 @@ describe('comma on the command line in real commands (#252)', () => {
   it('TEXT height and RECTANG Dimensions read 2,5 / 12,5 as numbers with decimal comma', () => {
     const t = runCmd('TEXT', [{ text: 'H' }, { text: '2,5' }], 'decimal');
     expect(promptExpectsNumber(t.lastPrompt)).toBe(true);
-    expect(t.doc.settings.textHeight).toBeCloseTo(2.5, 9);
+    expect(t.st?.numbers?.[0]).toBeCloseTo(2.5, 9);
+    // A proposed height is local until placement, so Undo and Escape cannot leak it to the next label.
+    expect(t.doc.settings.textHeight).toBe(createBlankDocument().settings.textHeight);
+    const start = apply(t.doc, handleCommandPoint(t.st!, { x: 10, y: 10 }, t.doc, 0));
+    const placed = apply(start.doc, handleCommandInput(start.st!, 'Label', start.doc, null, 0));
+    expect(placed.doc.settings.textHeight).toBeCloseTo(2.5, 9);
+    expect(placed.doc.entities[0]).toMatchObject({ type: 'text', height: 2.5 });
     const rect = runCmd('RECTANG', [{ pt: { x: 0, y: 0 } }, { text: 'D' }, { text: '12,5' }], 'decimal');
     expect(promptExpectsNumber(rect.lastPrompt)).toBe(true);
     expect(rect.st?.prompt).toMatch(/Width=12\.5/);

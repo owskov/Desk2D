@@ -15,11 +15,11 @@
 import type { Point2D } from '@geom/index';
 import {
   ARRAY_DEFAULTS,
-  buildArrayCreation,
   defaultArraySpacing,
   type ArrayCreateSpec,
 } from '@core/arrayCreate';
-import { CadDocument, CadEntity, isEntityLocked, isEntityVisible, parseAngleExpr, parseCadInput, pickBestEntity } from '@core/index';
+import { buildArrayCreationWithLinks } from './copySelection';
+import { CadDocument, CadEntity, isEntityLocked, isEntityVisible, parseCadInput, parseCommandNumber, pickBestEntity } from '@core/index';
 import { historyLine } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult, CommandOptionChip } from './commandRunner';
 
@@ -101,9 +101,9 @@ const pathState = (sources: readonly string[]) =>
 /** A count typed at a prompt: Enter = the default; else a whole number in [min, max], or null. */
 function readCount(text: string, fallback: number, min: number, max: number): number | null {
   if (!text) return fallback;
-  if (!/^[+]?\d+$/.test(text)) return null;
-  const n = Number(text);
-  return n >= min && n <= max ? n : null;
+  const parsed = parseCommandNumber(text);
+  if (parsed === null || !Number.isInteger(parsed)) return null;
+  return parsed >= min && parsed <= max ? parsed : null;
 }
 
 /** A distance typed at a prompt, in the drawing units (6-3/4 in inches): Enter = the default; 0 is refused. */
@@ -126,7 +126,7 @@ const wholeNumber = (min: number, max: number) =>
 function commit(state: ActiveCommandState, doc: CadDocument, spec: ArrayCreateSpec): CommandActionResult {
   const ids = new Set(state.entityIds ?? []);
   if (spec.kind === 'path') ids.add(spec.pathEntityId);
-  const made = buildArrayCreation(doc, ids, spec);
+  const made = buildArrayCreationWithLinks(doc, ids, spec);
   if ('error' in made) return { nextState: null, logs: [made.error] };
   if (made.copies === 0) {
     return { nextState: null, logs: [historyLine('-ARRAY: No copies fit with these values, so nothing was made.')] };
@@ -200,7 +200,7 @@ export function handleArrayPromptInput(
       };
     }
     case 'PO_FILL': {
-      const fill = text ? parseAngleExpr(text) : ARRAY_DEFAULTS.fillDeg;
+      const fill = text ? parseCommandNumber(text, true) : ARRAY_DEFAULTS.fillDeg;
       if (fill === null || !Number.isFinite(fill) || fill === 0 || Math.abs(fill) > 360) {
         return { nextState: state, logs: [`Invalid input "${text}" for -ARRAY.`, historyLine('-ARRAY: Enter an angle from -360 to 360 that is not 0.')] };
       }

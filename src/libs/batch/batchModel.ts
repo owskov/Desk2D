@@ -17,7 +17,7 @@ export type BatchSource =
    * `label` is shown in the list (»Current drawing — Tegning1«); `outputName` names the saved file (`Tegning1.dxf`),
    * so a file on disk never carries the list's wording. Without it the label names the file.
    */
-  | { kind: 'custom'; label: string; data: unknown; outputName?: string };
+  | { kind: 'custom'; label: string; data: unknown; outputName?: string; initialFields?: Record<string, string> };
 
 /** Per-item override of one operation rule: `undefined` = follow the global profile. */
 export type BatchOverrides = Record<string, boolean>;
@@ -77,7 +77,7 @@ export function createBatchItem<R = unknown>(source: BatchSource): BatchItem<R> 
     status: 'queued',
     warnings: [],
     note: '',
-    fields: {},
+    fields: source.kind === 'custom' ? { ...source.initialFields } : {},
     overrides: {},
     include: true,
     reviewed: false,
@@ -288,6 +288,47 @@ export function countUnsavedOutput<R>(items: readonly BatchItem<R>[], canSave?: 
 export function isBatchItemSaveable<R>(item: BatchItem<R>, canSave?: (item: BatchItem<R>) => boolean): boolean {
   if (!item.include || (item.status !== 'ready' && item.status !== 'warning')) return false;
   return canSave ? canSave(item) : true;
+}
+
+export interface BatchSkippedEntry {
+  id: string;
+  fileName: string;
+  reason: string;
+}
+
+/**
+ * Ticked (`include === true`) processed or errored rows that Save will leave out, with their reason:
+ * error rows, operation `saveBlocker` rows (e.g. "text does not fit"), and rows with `!canSave` (no output).
+ */
+export function collectUnsaveableIncludedItems<R>(
+  items: readonly BatchItem<R>[],
+  opts: {
+    saveCustomSources?: boolean;
+    saveBlocker?: (item: BatchItem<R>) => string | null;
+    canSave?: (item: BatchItem<R>) => boolean;
+    formatError?: (error: string) => string;
+    noOutputReason: string;
+  },
+): BatchSkippedEntry[] {
+  const skipped: BatchSkippedEntry[] = [];
+  for (const it of items) {
+    if (!it.include || it.status === 'queued' || it.status === 'processing') continue;
+    if (opts.saveCustomSources === false && it.source.kind === 'custom') continue;
+    if (it.status === 'error') {
+      const reason = (opts.formatError ? opts.formatError(it.error ?? '') : (it.error ?? '')).trim() || opts.noOutputReason;
+      skipped.push({ id: it.id, fileName: it.fileName, reason });
+      continue;
+    }
+    const blocker = opts.saveBlocker?.(it);
+    if (blocker) {
+      skipped.push({ id: it.id, fileName: it.fileName, reason: blocker });
+      continue;
+    }
+    if (opts.canSave && !opts.canSave(it)) {
+      skipped.push({ id: it.id, fileName: it.fileName, reason: opts.noOutputReason });
+    }
+  }
+  return skipped;
 }
 
 function csvCell(v: unknown): string {

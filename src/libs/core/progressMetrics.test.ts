@@ -103,6 +103,28 @@ describe('optional progress counters', () => {
   const main = 'desk2d_usage_counter_enabled_v1';
 
   it.each([
+    ['tauri', 'macos', 'dmg'],
+    ['tauri', 'dmg', 'dmg'],
+    ['tauri', 'nsis', 'nsis'],
+    ['tauri', 'msi', 'msi'],
+    ['tauri', 'msix', 'msix'],
+    ['tauri', 'appimage', 'appimage'],
+    ['tauri', 'deb', 'deb'],
+    ['tauri', 'pwa', 'pwa'],
+    ['tauri', 'unrecognized', 'unknown'],
+    ['web', 'macos', 'web'],
+  ])('reports one daily active profile for %s bundle %s under %s', async (runtime, bundle, channel) => {
+    const { store } = fixture();
+    startProgress(runtime, false, bundle);
+    await vi.advanceTimersByTimeAsync(1);
+    const { queue } = JSON.parse(store.get(key)!) as ReturnType<typeof initialProgress>;
+    expect(queue.filter(b => b.channel)).toEqual([
+      expect.objectContaining({ channel, counts: { active: 1 } }),
+    ]);
+    expect(queue.filter(b => !b.channel)).toMatchObject([{ counts: { start: 1, active: 1 } }]);
+  });
+
+  it.each([
     [null, null, null],
     ['1', null, null],
     ['0', null, false],

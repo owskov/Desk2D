@@ -2,6 +2,7 @@ import { COMMAND_CATALOG, resolveCommandName, searchCommands } from '../core/com
 import { documentBBox, type CadDocument } from '@core/index';
 import { startCommand } from '../../engine/commandRunner';
 import { nestParts2D } from '../cam/nestingEngine';
+import { isKerfToolpath } from '../cam/kerfSources';
 import { analyzeSplitParts, buildSplitPartsExportBatch, createDefaultSplitProfile, resolveSplitPartsForExport } from '../export/partSplitter';
 import type { AgentHostIO, AgentToolResult } from './types';
 
@@ -70,10 +71,16 @@ export async function runWorkshopTool(name: string, args: Record<string, unknown
     });
     if (!result.placedCount) throw new Error('No parts fit. Check closed contours, sheet size and cutting layers.');
     const apply = args.apply === true;
-    const { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut } = result;
+    const { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers } = result;
+    // Layers whose name says neither cut nor engrave are cut here (no one to ask); name them so the user can check.
+    const doubtful = doubtfulLayers.filter((d) => d.closed > 0).map((d) => d.layer);
     return { doc: apply ? result.doc : undefined, reply: { ok: true, mutated: apply,
-      summary: (apply ? 'Added beside original: ' : 'Preview only: ') + placedCount + ' placed on ' + sheetsUsed + ' sheets, ' + unplacedIds.length + ' unplaced, ' + skippedEntities.length + ' skipped.',
-      data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut } } };
+      summary: (apply ? 'Added beside original: ' : 'Preview only: ') + placedCount + ' placed on ' + sheetsUsed + ' sheets, ' + unplacedIds.length + ' unplaced, ' + skippedEntities.length + ' skipped.'
+        + (doc.entities.some(isKerfToolpath) ? ' Run KERFCOMP on the packed parts before GCODEOUT.' : '')
+        + (doubtful.length ? ' Closed shapes on layer ' + doubtful.join(', ') + ' are cut as holes; if they are engraving, choose Keep as marking in 2D Nesting.' : '')
+        + (result.grainLockedPartIds?.length ? ' ' + result.grainLockedPartIds.length + ' parts have a fixed grain and lie with it along the sheet width (turned 180° at most).' : ''),
+      data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers,
+        ...(result.grainLockedPartIds?.length ? { grainLockedParts: result.grainLockedPartIds.length } : {}) } } };
   }
   const profile = createDefaultSplitProfile();
   profile.exportFormat = 'dxf';

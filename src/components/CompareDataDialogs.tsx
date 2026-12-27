@@ -1,4 +1,4 @@
-import { planExportCleanup } from '@core/exportCleanup';
+import { ExportCleanupError, planExportCleanup } from '@core/exportCleanup';
 /**
  * Dialogs for the `compare_data_qa` preview group: DWG Compare, Count, BOM / parts list (DATAEXTRACTION),
  * Review Trace and the pre-export drawing check (PREEXPORTAUDIT).
@@ -20,6 +20,7 @@ import {
   buildBom,
   BomGroupBy,
   CadDocument,
+  compareDocInUnits,
   compareDrawings,
   countDrawingObjects,
   createCountTableEntity,
@@ -58,6 +59,8 @@ export interface CompareDataDialogProps {
   previousCompare?: CompareSession;
   /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  /** DWG Compare: the drawing just opened with "Open drawing to compare →" (compared with right away). */
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   /** True when rendered inside the modeless right ToolDock (no modal header/backdrop, stays open on Select & zoom). */
   modeless?: boolean;
@@ -104,7 +107,7 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, compareFacts, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, compareFacts, compareOpened, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
   const { tr, lang } = useUiI18n();
   const [selection, setSelection] = useState(() => {
@@ -144,9 +147,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
   const currentDate = compareSideDate(currentFacts), targetDate = compareSideDate(targetFacts);
   const basis = newerChoice !== null ? orderBasisText({ chosen: true }, tr) : suggestion ? orderBasisText(suggestion, tr) : '';
 
+  // A drawing in another unit is compared at its real size, in this drawing's unit (sammenlign-panel-01).
+  const compared = target ? compareDocInUnits(target, doc.settings) : null;
+  const unitsDiffer = Boolean(target && compared && compared !== target);
   const run = () => {
-    if (!target || currentIsNewer === null) return;
-    const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true, detectChanges: true });
+    if (!target || !compared || currentIsNewer === null) return;
+    const raw = compareDrawings(doc, compared, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true, detectChanges: true });
     const session: CompareSession = {
       raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
       comparedTabId: otherTabIds?.[targetIdx], currentIsNewer, runId: Date.now() + Math.random(),
@@ -161,14 +167,39 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     const outcome = raw.moveMatchingIncomplete
       ? 'Move matching incomplete. Run Compare again with fewer objects.'
       : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.changed?.length ?? 0} changed, ${raw.unchanged.length} unchanged.`;
+    if (unitsDiffer) onLog([`DWGCOMPARE: "${target.name}" is drawn in ${target.settings.units}: compared at real size in ${doc.settings.units}.`]);
     onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}" (${currentIsNewer ? 'older' : 'newer'}): ${outcome}`]);
     // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
     // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
     if (!onSetCompareSession) {
-      const win = compareChangeWindow(raw, doc, target);
+      const win = compareChangeWindow(raw, doc, compared);
       if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
     }
     onClose();
+  };
+  // The drawing opened with "Open drawing to compare →" becomes the drawing to compare with, and when the order is
+  // known the result is shown right away; otherwise the dialog asks which one is newer first.
+  const [autoRunId, setAutoRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!compareOpened) return;
+    const index = otherTabIds?.indexOf(compareOpened.tabId) ?? -1;
+    if (index < 0) return;
+    setSelection({ index, id: compareOpened.tabId });
+    setNewerChoice(null);
+    setAutoRunId(compareOpened.tabId);
+    onLog([`DWGCOMPARE: Opened "${otherDocs[index]?.name ?? ''}" to compare with "${doc.name}".`]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareOpened?.n]);
+  useEffect(() => {
+    if (!autoRunId || selection.id !== autoRunId || !target) return;
+    setAutoRunId(null);
+    if (known) run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRunId, selection.id, target, known]);
+  const openToCompare = () => {
+    if (!onRunHostAction) return;
+    // Compare stays open; a cancelled file picker leaves everything as it was.
+    onRunHostAction('open-compare');
   };
 
   const side = (label: string, date: ReturnType<typeof compareSideDate>, d: CadDocument, older: boolean, testId: string) => (
@@ -190,7 +221,7 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
           <>
             <p className="prop-hint">{tr("Compare needs two drawings. Open the other revision (.dwg, .dxf or .f2d) in a second tab, then run DWG Compare again.")}</p>
             {onRunHostAction && (
-              <button type="button" className="btn-primary" onClick={() => { onClose(); onRunHostAction('open'); }}>
+              <button type="button" className="btn-primary" data-testid="compare-open-first-btn" onClick={openToCompare}>
                 {tr("Open drawing to compare →")}
               </button>
             )}
@@ -236,6 +267,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
               </div>
             )}
             {target && known && basis && <p className="prop-hint" data-testid="compare-order-basis">{basis}</p>}
+            {unitsDiffer && target && (
+              <p className="prop-hint" data-testid="compare-units-note">
+                {trFmt('"{v0}" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.',
+                  { v0: targetLabel, v1: target.settings.units, v2: doc.settings.units }, lang)}
+              </p>
+            )}
             {target && !known && (
               <div className="warning-box" role="status" data-testid="compare-order-question">
                 <strong>{tr("Which drawing is newer?")}</strong>{' '}
@@ -264,6 +301,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+        {/* §7.1: always a way forward, also while Compare waits for the direction (e.g. a blank drawing and one other). */}
+        {otherDocs.length > 0 && onRunHostAction && (
+          <button type="button" className="btn-secondary" data-testid="compare-open-other-btn" onClick={openToCompare}>
+            {tr("Open drawing to compare →")}
+          </button>
+        )}
         {otherDocs.length > 0 && (
           <button type="button" className="btn-primary" data-testid="compare-run-btn" disabled={!target || !known}
             title={target && !known ? tr("Choose first whether this drawing is the older or the newer revision.") : undefined} onClick={run}>{tr("Compare")}</button>
@@ -542,7 +585,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             {__tr("Rows:")}
             <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as BomGroupBy)}>
               <option value="blockAndAttributes">{__tr("One row per block + attribute values (with Qty)")}</option>
-              <option value="block">{__tr("One row per block name (with Qty)")}</option>
+              <option value="block">{__tr("Group by variant (with Qty)")}</option>
               <option value="none">{__tr("One row per object")}</option>
             </select>
           </label>
@@ -560,6 +603,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             <input type="checkbox" checked={includeHidden} onChange={(e) => setIncludeHidden(e.target.checked)} /> {__tr("Include objects on hidden layers")}
           </label>
         </div>
+        {groupBy === 'block' && bom.hasBlocks && <p className="prop-hint">{__tr("Within each block name, a field with a different non-empty value on every copy is listed together. Other differences create separate rows. The placed table follows block edits.")}</p>}
         {bom.hasBlocks && countNested && bom.nestedQty > 0 && (
           <p className="prop-hint" data-testid="bom-nested-note">
             {__tr("A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.")}
@@ -618,7 +662,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             </div>
           </div>
         )}
-        {bom.rows.length > BOM_TABLE_MAX_ROWS && (
+        {!bom.source && bom.rows.length > BOM_TABLE_MAX_ROWS && (
           <p className="warning-box" role="status">
             {__tr("The table placed on the drawing holds the first")} {BOM_TABLE_MAX_ROWS} {__tr("of")} {bom.rows.length} {__tr("rows. Download CSV for the complete list.")}
           </p>
@@ -645,7 +689,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
                     if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
                   }}
                 >
-                  {chosenCols.map((c) => <td key={c.key}>{String(r.values[c.key] ?? '')}</td>)}
+                  {chosenCols.map((c) => <td key={c.key} style={bom.source ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : undefined}>{String(r.values[c.key] ?? '')}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -684,7 +728,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           disabled={bom.rows.length === 0 || chosenCols.length === 0 || !(Number(tableHeight) > 0 && Number(tableHeight) <= 1e9)}
           onClick={() => {
             const tbl = bomToTable(bom, chosen, { ...doc, settings: { ...doc.settings, textHeight: Number(tableHeight) } }, { x: 0, y: 0 });
-            if (bom.rows.length > BOM_TABLE_MAX_ROWS) {
+            if (!bom.source && bom.rows.length > BOM_TABLE_MAX_ROWS) {
               onLog([`DATAEXTRACTION: The table holds the first ${BOM_TABLE_MAX_ROWS} of ${bom.rows.length} rows — the CSV has all of them.`]);
             }
             if (onStartPlaceTable) onStartPlaceTable(tbl, 'Parts list table');
@@ -852,11 +896,28 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const { tr } = useUiI18n();
   const [cleaning, setCleaning] = useState(false);
   const [join, setJoin] = useState(false);
+  const cancelPreview = () => { setCleaning(false); setJoin(false); };
+  useEffect(() => {
+    if (!cleaning) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]') && modeless) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelPreview();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [cleaning, modeless]);
+  // A trace stays active throughout preview. Only an explicit confirmation may leave it.
+  const base = useMemo(() => doc.activeTraceId ? { ...doc, activeTraceId: null } : doc, [doc]);
   const cleanup = useMemo(() => {
     if (!cleaning) return null;
-    try { return planExportCleanup(doc, join); }
-    catch (err) { return {error: (err as Error).message}; }
-  }, [cleaning, doc, join]);
+    try { return planExportCleanup(base, join); }
+    catch (err) {
+      return {error: err instanceof ExportCleanupError ? err.message : 'Cleanup failed. Run AUDIT and try again.'};
+    }
+  }, [cleaning, base, join]);
   const proposal = cleanup && 'doc' in cleanup ? cleanup : null;
   useEffect(() => {
     if (!proposal || !onUxOverlayChange) return;
@@ -865,12 +926,13 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   }, [proposal, onUxOverlayChange]);
   const applyCleanup = () => {
     if (!proposal?.changed) return;
-    onCommitDoc(live => live === doc && !live.activeTraceId ? proposal.doc : live, true, {
+    // Queue the normal view-only trace exit before the undoable edit. Both require the exact preview revision.
+    if (doc.activeTraceId) onCommitDoc(live => live === doc ? base : live, false);
+    onCommitDoc(live => live === base && !live.activeTraceId ? proposal.doc : live, true, {
       undoLabel: 'Clean & prepare',
       onOutcome: applied => {
         if (!applied) { onLog(['Drawing changed. Check the cleanup preview again.']); return; }
-        setCleaning(false);
-        setJoin(false);
+        cancelPreview();
         onSelectIds(new Set());
         const summary = trFmt("Cleaned {v0} → {v1} objects. {v2} checks need review.", { v0: proposal.before, v1: proposal.after, v2: proposal.remaining.length }, uiLang);
         onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
@@ -886,18 +948,16 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
   const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
   const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
-  const plotItemRef = useRef<HTMLLIElement | null>(null);
   const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
   const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : fromPlot || null);
   useEffect(() => {
     if (!fromPlot) return;
     setActiveCatKey(fromPlot);
-    plotItemRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [fromPlot]);
   const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
-  const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
+  const audit = useMemo(() => (confirmAudit ? planAudit(doc, uiLang) : null), [confirmAudit, doc, uiLang]);
   const confirmRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (confirmAudit) confirmRef.current?.scrollIntoView({ block: 'nearest' }); }, [confirmAudit]);
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
@@ -916,6 +976,10 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const problems = cats.filter(isPreExportIssue);
   // A plan or diagram (not cut work): its open ends and double paths are one short note, not a list of items (K4).
   const laserNotes = cats.filter((c) => c.laser && c.informational && c.count > 0);
+  const findings = cats.filter((c) => !laserNotes.includes(c));
+  // Keep the PDF return button in view and put the requested finding first without scrolling past other titles.
+  const requested = plotItem ? findings.indexOf(plotItem) : -1;
+  if (requested > 0) findings.unshift(...findings.splice(requested, 1));
   const laserNoteCat: PreflightCategory | null = laserNotes.length > 0
     ? {
       key: laserNotes[0].key,
@@ -991,7 +1055,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   };
 
   const traceMessage = 'A review trace is active. Exit it first to change the drawing.';
-  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan, category?: PreflightCategory) => {
+  const commitFix = (action: PreflightFix, category?: PreflightCategory, plan?: AuditPlan) => {
     const affectedIds = category?.entityIds ?? [];
     const removedBefore = affectedIds.length > 0 ? doc.entities.filter((e) => affectedIds.includes(e.id)) : [];
     let result: ReturnType<typeof applyPreflightFix> | undefined;
@@ -1006,19 +1070,22 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
       undoLabel: `Pre-Export: ${category?.title ?? action}`,
       onOutcome: (applied) => {
         if (applied && result) {
-          onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
+          const summary = !uiLang || uiLang === 'en' ? result.log
+            : `${category ? shown(category).title : tr('Drawing errors')} · ${trFmt('Changes made: {count}.', { count: result.changed }, uiLang)}`;
+          onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
           onUxOverlayChange?.(null);
           onPublishOutcome?.({
             cmd: 'PREEXPORT',
-            summary: result.log,
+            summary,
             tone: 'success',
             removedEntities: action === 'deleteZeroLength' || action === 'deleteStackedCopies' || action === 'audit' ? removedBefore : undefined,
             changedIds: action === 'flattenZ' ? affectedIds : undefined,
           });
         } else if (blockedReason) {
-          onLog([`PREEXPORTAUDIT: ${blockedReason}`]);
+          onLog([blockedReason === traceMessage ? `PREEXPORTAUDIT: ${traceMessage}` : 'Drawing changed. Check the cleanup preview again.']);
         } else if (result?.changed === 0) {
-          onLog([`PREEXPORTAUDIT: Nothing changed. ${explanation}`]);
+          const explanation = category ? shown(category).explanation : '';
+          onLog([`PREEXPORTAUDIT: ${!uiLang || uiLang === 'en' ? 'Nothing changed.' : tr('Nothing to change.')} ${explanation}`]);
         }
       },
     });
@@ -1031,7 +1098,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     }
     setCleaning(false);
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
-    commitFix(c.fix, c.explanation, undefined, c);
+    commitFix(c.fix, c);
   };
 
   return (
@@ -1085,11 +1152,12 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             </span>
           </div>
         )}
-        {!traceActive && !confirmAudit && <div className="export-cleanup">
+        {!confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
           {cleanup && <>
             <strong>{tr("Cleanup preview")}</strong>
-            {'error' in cleanup ? <p role="alert">{cleanup.error}</p> : <>
+            {'error' in cleanup ? <p role="alert">{tr(cleanup.error)}</p> : <>
+              {(traceActive || doc.activeSpace !== 'model') && <p>{tr('Cleanup affects only the model. Sheets and review comments stay unchanged.')}</p>}
               <div role="status">{tr("Objects")} {cleanup.before} → {cleanup.after}
                 <ul>
                   <li>{cleanup.counts.repaired} {tr("repairs")}</li>
@@ -1101,28 +1169,27 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                 </ul>
               </div>
               <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {tr("Join matching lines on the same layer (0.001 mm)")}</label>
-              {cleanup.skipped.map(note => <div key={note}>{note}</div>)}
+              {cleanup.skipped.map(note => <div key={note}>{tr(note)}</div>)}
               <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
-              {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
+              {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{traceActive ? tr('Exit trace and apply cleanup') : tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
             </>}
-            <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{tr("Cancel preview")}</button>
+            <button className="mini-btn" onClick={cancelPreview}>{tr("Cancel preview")}</button>
           </>}
-          {!problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
+          {!traceActive && !problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
         </div>}
-        {traceActive && (
+        {traceActive && !cleaning && (
           <p className="warning-box" data-testid="preflight-trace-active">
             {tr("A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).")}
           </p>
         )}
         <ul className="preflight-list">
-          {cats.filter((c) => !laserNotes.includes(c)).map((c) => {
+          {findings.map((c) => {
             const stepTotal = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
             return (
               <li
                 key={c.key}
-                ref={c.key === fromPlot ? plotItemRef : undefined}
                 className={`${isPreExportIssue(c) ? 'has-issue' : ''}${c.key === fromPlot ? ' is-focused' : ''}`}
                 data-testid={`preflight-${c.key}`}
                 aria-current={c.key === fromPlot ? 'true' : undefined}
@@ -1169,7 +1236,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                 className="btn-primary"
                 disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
-                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit, cats.find((x) => x.key === 'database'));
+                  commitFix('audit', cats.find((x) => x.key === 'database'), audit);
                   setConfirmAudit(false);
                 }}
               >

@@ -39,6 +39,7 @@ function extents(entities) {
   const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
   for (const e of entities) {
     if (e.type === 'circle') { add(e.center.x - e.radius, e.center.y - e.radius); add(e.center.x + e.radius, e.center.y + e.radius); }
+    else if (e.type === 'hatch') for (const loop of e.loops) for (const p of loop) add(p.x, p.y);
     else if (e.type === 'polyline') for (const v of e.vertices) add(v.x, v.y);
     else if (e.type === 'line') { add(e.p1.x, e.p1.y); add(e.p2.x, e.p2.y); }
   }
@@ -116,16 +117,16 @@ export default {
         assert(await page.locator('.modal-card').count() === 0, 'No modal may cover the result');
         const ents = (await doc()).entities;
         const types = ents.map((e) => e.type).sort().join(',');
-        assert(types === 'circle,polyline,polyline', `Unexpected object types ${types}`);
+        assert(types === 'circle,hatch,polyline', `Unexpected object types ${types}`);
         const curved = ents.filter((e) => e.type === 'polyline');
         assert(curved.every((e) => e.closed && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)),
-          'Drop and rounded rectangle must be closed contours with arcs');
+          'Rounded rectangle must be a closed contour with arcs');
         const ext = extents(ents);
         assert(Math.abs(ext.width - 120) < 0.02, `Imported width must be 120 mm, got ${ext.width}`);
         await notice.waitFor({ state: 'visible', timeout: 4000 });
         const said = await notice.innerText();
-        assert(/Not imported:.*Fills \(outline kept\): 1.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
-        return `"${sized.split('\n')[0]}" before placing; 3 objects (closed bulged drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
+        assert(/Solid fills imported: 1.*Not imported:.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
+        return `"${sized.split('\n')[0]}" before placing; 3 objects (solid drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
       });
 
       await recordStep('SVG import undo', 'Ctrl+Z', 'One Undo removes the whole import', async () => {
@@ -226,6 +227,7 @@ export default {
         const tabsBefore = (await summary()).tabCount;
         await page.setInputFiles('[data-testid="file-open-input"]', platePath);
         await dialog.waitFor({ state: 'visible', timeout: 5000 });
+        assert(await dialog.getByRole('radio').count() === 0, 'Stroke-only files need no fill choice');
         const text = await dialog.innerText();
         assert(/states its own size/i.test(text), `A sized file must say it uses its own size, got "${text}"`);
         assert(await page.getByTestId('svg-import-dpi').count() === 0, 'No dpi choice for a file with its own size');
@@ -240,6 +242,113 @@ export default {
         assert(Math.abs(ext.width - 40) < 0.02, `Plate width must be 40 mm, got ${ext.width}`);
         return `opened at ${ext.width.toFixed(3)} mm as one closed contour`;
       });
+
+      await recordStep('SVG relative lengths', 'Open a transformed symbol', 'Compare both endpoints to native SVG bounds', async () => {
+        const source = `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+          <defs><symbol id="segment" viewBox="0 0 100 50">
+            <line x1="25%" x2="1in" y1="10%" y2="80%" stroke="black"/>
+          </symbol></defs>
+          <g transform="translate(7 3) scale(1.25)">
+            <use href="#segment" x="10%" y="5%" width="50%" height="50%"/>
+          </g>
+        </svg>`;
+        const ref = await page.evaluate((xml) => {
+          const svg = document.importNode(new DOMParser().parseFromString(xml, 'image/svg+xml').documentElement, true);
+          svg.style.position = 'absolute';
+          svg.style.visibility = 'hidden';
+          document.body.appendChild(svg);
+          try {
+            const { x, y, width, height } = svg.getBBox();
+            return [x, 100 - y, x + width, 100 - y - height];
+          } finally {
+            svg.remove();
+          }
+        }, source);
+        const file = path.join(tmp, 'Relative coordinates.svg');
+        fs.writeFileSync(file, source);
+        await page.setInputFiles('[data-testid="file-open-input"]', file);
+        await dialog.waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const entities = (await doc()).entities;
+        assert(entities.length === 1 && entities[0].type === 'line', 'Expected one transformed line');
+        const { p1, p2 } = entities[0];
+        const actual = [p1.x, p1.y, p2.x, p2.y];
+        assert(ref[2] > ref[0] && ref[1] > ref[3] && actual.every((v, i) => Math.abs(v - ref[i]) < 0.001),
+          `SVG endpoints ${actual} differ from native getBBox ${ref}`);
+        return `Native getBBox ${ref}, imported ${actual} mm`;
+      });
+
+      await recordStep('SVG physical units without viewBox', 'Insert > SVG Import a 60×30 mm SVG without viewBox and a mixed SVG', 'Physical SVG states its own size without dpi picker; mixed SVG updates size per dpi while keeping physical shapes fixed', async () => {
+        const physNoVb = path.join(tmp, 'Physical no viewBox.svg');
+        fs.writeFileSync(physNoVb, `<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm"><rect x="10mm" y="5mm" width="60mm" height="30mm" fill="none" stroke="black"/></svg>`);
+        const before1 = await ids();
+        await startSvgImport(physNoVb);
+        const text1 = await dialog.innerText();
+        assert(/states its own size/i.test(text1), `Physical SVG without viewBox must state its own size, got "${text1}"`);
+        assert(await page.getByTestId('svg-import-dpi').count() === 0, 'Physical SVG without viewBox must not show dpi picker');
+        assert(Math.abs(Number((await width.inputValue()).replace(',', '.')) - 60) < 0.01, 'Width field must show 60 mm');
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const ext1 = extents(await added(before1));
+        assert(Math.abs(ext1.width - 60) < 0.01 && Math.abs(ext1.height - 30) < 0.01, `Expected 60×30 mm, got ${ext1.width}×${ext1.height}`);
+
+        const mixedNoVb = path.join(tmp, 'Mixed physical and unitless.svg');
+        fs.writeFileSync(mixedNoVb, `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm"><rect x="0" y="0" width="60mm" height="30mm" fill="none" stroke="black"/><line x1="0" y1="0" x2="300" y2="0" stroke="black"/></svg>`);
+        const before2 = await ids();
+        await startSvgImport(mixedNoVb);
+        assert(await page.getByTestId('svg-import-dpi').count() === 1, 'Mixed SVG with unitless geometry must show dpi picker');
+        await page.getByTestId('svg-import-dpi').selectOption('300');
+        const shown300 = Number((await width.inputValue()).replace(',', '.'));
+        assert(Math.abs(shown300 - 60) < 0.01, `At 300 dpi mixed width must stay 60 mm (from 60mm rect), got ${shown300}`);
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const added2 = await added(before2);
+        const rectExt = extents([added2[0]]);
+        const lineExt = extents([added2[1]]);
+        assert(Math.abs(rectExt.width - 60) < 0.01 && Math.abs(rectExt.height - 30) < 0.01, `Physical rect must stay 60×30 mm at 300 dpi, got ${rectExt.width}×${rectExt.height}`);
+        assert(Math.abs(lineExt.width - (300 * 25.4) / 300) < 0.01, `Unitless 300 line must be 25.4 mm at 300 dpi, got ${lineExt.width}`);
+        return `physical no-viewBox ${ext1.width.toFixed(2)}×${ext1.height.toFixed(2)} mm; mixed @300 dpi rect ${rectExt.width.toFixed(2)}×${rectExt.height.toFixed(2)} mm + line ${lineExt.width.toFixed(2)} mm`;
+      });
+
+      await recordStep('Unreadable SVG lengths', 'Insert > SVG Import', 'Count skipped objects even if none can be placed', async () => {
+        const file = path.join(tmp, 'Unreadable lengths.svg');
+        const bad = '<line x2="unknown"/><circle r="calc(5% + 2px)"/>';
+        fs.writeFileSync(file, `<svg viewBox="0 0 20 10">${bad}</svg>`);
+        await startSvgImport(file);
+        assert((await dialog.innerText()).includes('Objects with unreadable lengths: 2'), 'Missing count for empty import');
+        await page.getByTestId('svg-import-cancel').click();
+        fs.writeFileSync(file, `<svg viewBox="0 0 20 10">${bad}<line x2="50%" stroke="black"/></svg>`);
+        await startSvgImport(file);
+        await page.keyboard.press('Enter');
+        await notice.waitFor({ state: 'visible', timeout: 5000 });
+        assert((await notice.innerText()).includes('Objects with unreadable lengths: 2'), 'Missing count in SVG notice');
+        await closeNotice();
+        return 'Both messages counted two unreadable lengths';
+      });
+      await recordStep('Filled parts', 'Import a filled plate with a hole, choose both, repeat and cancel',
+        'One hatch and two cutting contours, with the last drawing choice retained', async () => {
+          const file = path.join(tmp, 'Filled.svg');
+          fs.writeFileSync(file, '<svg width="40mm" height="30mm" viewBox="0 0 40 30"><path fill-rule="evenodd" d="M0 0H40V30H0Z M25 15A5 5 0 1 0 15 15A5 5 0 1 0 25 15Z"/></svg>');
+          const before = await ids();
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="fills"]').isChecked(), 'Default drawing import should retain fills');
+          await dialog.getByRole('radio', { name: 'Both', exact: true }).check();
+          await page.getByTestId('svg-import-ok').click();
+          await waitRaf(page, 3);
+          const parts = await added(before);
+          assert(parts.length === 3 && parts.some(e => e.type === 'hatch' && e.loops.length === 2)
+            && parts.some(e => e.type === 'circle') && parts.some(e => e.type === 'polyline' && e.closed), 'One of each, no duplicate stroke');
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="both"]').isChecked(), 'Remember the confirmed mode');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert((await added(before)).length === 3, 'Cancel must not append more geometry');
+          return 'One filled plate, one closed outline and a circular hole';
+        });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

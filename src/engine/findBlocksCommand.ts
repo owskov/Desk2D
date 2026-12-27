@@ -1,5 +1,5 @@
 /**
- * FINDBLOCKS (Insert › Find Blocks, Preview): select one copy of repeated geometry, Desk2D finds every exact copy
+ * FINDBLOCKS (Insert › Find Blocks): select one copy of repeated geometry, Desk2D finds every exact copy
  * (moved and/or rotated, never mirrored or scaled) and turns them all into insertions of one new block.
  *
  * Steps: pick objects (verb-first) → search → "Block name <Block_n> or [Tolerance]" with the copies highlighted → one
@@ -13,6 +13,7 @@ import {
   findIdenticalGroups,
   isValidFindBlocksName,
   nextFindBlocksName,
+  parseCommandNumber,
   type CadDocument,
   type FindBlocksResult,
 } from '@core/index';
@@ -178,7 +179,7 @@ export function tryHandleFindBlocksInput(
   const ids = new Set(state.entityIds ?? []);
 
   if (state.mode === TOL_MODE) {
-    const value = trimmed === '' ? state.numbers?.[1] : Number(trimmed.replace(',', '.'));
+    const value = trimmed === '' ? state.numbers?.[1] : (parseCommandNumber(trimmed) ?? NaN);
     if (value === undefined || !Number.isFinite(value) || value <= 0) {
       return { nextState: state, logs: ['FINDBLOCKS: Type a positive number, for example 0.001.'] };
     }

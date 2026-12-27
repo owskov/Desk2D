@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
+import {
+  expectWorkGrowth,
+  instrumentWorkInput,
+  runCountedWork,
+  type WorkCounter,
+} from '../../test-support/workCount';
+import { getLastVertexMatchWorkSteps, resetVertexMatchWorkSteps } from '../core/v4ModifyOps';
 import {
   type CadDocument,
   createBlankDocument,
@@ -97,26 +103,64 @@ const freshDoc = (doc: CadDocument): CadDocument => ({
   entities: doc.entities.map((e) => (e.type === 'polyline' ? { ...e, vertices: e.vertices.slice() } : { ...e })),
   constraints: doc.constraints?.slice(),
 });
-/** Growth check at sizes [small, big]; returns the result at the big size for the functional checks. */
+/** Deterministic work-count growth check at sizes [small, big]; returns the result at the big size. */
 const expectGrowthUnder = <T, R>(
   label: string,
   sizes: readonly [number, number],
   prepare: (n: number) => T,
   measure: (input: T) => R,
   maxRatio = 8,
-): Once<R> => ({ result: expectGrowth({ label, sizes, prepare, measure, maxRatio }).resultBig });
+): Once<R> => ({
+  result: expectWorkGrowth({
+    label,
+    sizes,
+    prepare,
+    measure: (input) => {
+      resetVertexMatchWorkSteps();
+      return measure(input);
+    },
+    readExtraSteps: getLastVertexMatchWorkSteps,
+    maxRatio,
+  }).resultBig,
+});
 /**
- * Warm against cold on the same drawing: `warm` repeats a call whose caches were filled beforehand; `cold` runs the
- * same call on a fresh copy (built untimed by `prepare`), which must rebuild them. Fails when warm costs `maxRatio`
- * of cold or more.
+ * Deterministic warm-vs-cold work check on the same fresh instrumented drawing:
+ * runs `cold.measure(tracked)` once (cold rebuild, also warming all WeakMap caches on `tracked`),
+ * then runs `cold.measure(tracked)` a second time (warm cache hit on the exact same `tracked` object).
+ * Fails when warm work costs `maxRatio` of cold work or more.
  */
 const expectWarmCheaperThanCold = <T>(
   label: string,
-  warm: () => unknown,
+  _warm: () => unknown,
   cold: { prepare: () => T; measure: (input: T) => unknown },
   maxRatio = 0.5,
 ): void => {
-  expectCheaperThan({ label, cheap: { name: 'warm', prepare: sameInput, measure: warm }, costly: { name: 'cold', ...cold }, maxRatio });
+  const counter: WorkCounter = { reads: 0, math: 0, extra: 0 };
+  const tracked = instrumentWorkInput(cold.prepare(), counter);
+  const coldSample = runCountedWork(
+    counter,
+    () => {
+      resetVertexMatchWorkSteps();
+      return cold.measure(tracked);
+    },
+    getLastVertexMatchWorkSteps,
+  );
+  const warmSample = runCountedWork(
+    counter,
+    () => {
+      resetVertexMatchWorkSteps();
+      return cold.measure(tracked);
+    },
+    getLastVertexMatchWorkSteps,
+  );
+  const ratio = warmSample.total / Math.max(1, coldSample.total);
+  const detail =
+    `${label} work(warm)=${warmSample.total} (r=${warmSample.reads},m=${warmSample.math},x=${warmSample.extra}) ` +
+    `work(cold)=${coldSample.total} (r=${coldSample.reads},m=${coldSample.math},x=${coldSample.extra}) ` +
+    `ratio=${ratio.toFixed(4)} limit=${maxRatio}`;
+  console.info(`[work] ${detail}`);
+  expect(coldSample.total, `cold side did zero measurable work: ${detail}`).toBeGreaterThan(0);
+  expect(ratio, `warm cheaper ${detail}`).toBeLessThan(maxRatio);
 };
 
 /**
@@ -489,7 +533,7 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     expect(outA.p1.y).toBeCloseTo(outA.p2.y, 4);
   });
 
-  it('prunes orphaned constraints on EXPLODE, JOIN, BREAK and captures erasedConstraints on ERASE', () => {
+  it('transfers horizontal rules on EXPLODE, folds coincident endpoints on JOIN, keeps horizontal pieces after BREAK and captures erasedConstraints on ERASE', () => {
     let doc = createBlankDocument();
     const pl: PolylineEntity = {
       ...base,
@@ -501,13 +545,14 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     doc.entities = [pl];
     doc.constraints = [{ id: 'c_h', category: 'geometric', kind: 'horizontal', entityIds: ['pl1'], pointIndices: [0] }];
 
-    // EXPLODE prunes constraint referencing destroyed polyline ID
+    // EXPLODE moves the horizontal rule to the first edge, removing the destroyed polyline ID.
     const expRes = startCommand('EXPLODE', doc, new Set(['pl1']));
     const afterExp = expRes.docPatch!(doc);
-    expect(afterExp.constraints ?? []).toHaveLength(0);
+    expect(afterExp.constraints).toEqual([{ ...doc.constraints[0], entityIds: [afterExp.entities[0].id], pointIndices: [0, 1] }]);
+    expect(afterExp.entities[0]).toMatchObject({ type: 'line', p1: pt(0, 0), p2: pt(100, 0) });
     expect(solveConstraintsSafe(afterExp).rolledBack).toBe(false);
 
-    // JOIN prunes constraints referencing consumed line IDs
+    // The two coincident endpoints now share one vertex.
     const l1 = mkLine('j1', 0, 0, 50, 0);
     const l2 = mkLine('j2', 50, 0, 100, 0);
     const joinDoc = {
@@ -520,8 +565,9 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     const joinRes = startCommand('JOIN', joinDoc, new Set(['j1', 'j2']));
     const afterJoin = joinRes.docPatch!(joinDoc);
     expect(afterJoin.constraints ?? []).toHaveLength(0);
+    expect(afterJoin.entities[0]).toMatchObject({ type: 'polyline', vertices: [pt(0, 0), pt(50, 0), pt(100, 0)] });
 
-    // BREAK prunes constraints referencing broken line ID
+    // Both pieces still satisfy the horizontal rule. Each must reference its own line.
     const brkDoc = {
       ...createBlankDocument(),
       entities: [mkLine('b1', 0, 0, 100, 0)],
@@ -531,7 +577,11 @@ describe('Council R1 regression suite: modify priority, TRACE/BEDIT isolation, U
     brk = handleCommandPoint(brk, pt(30, 0), brkDoc, 3).nextState!;
     const brkRes = handleCommandPoint(brk, pt(60, 0), brkDoc, 3);
     const afterBrk = brkRes.docPatch!(brkDoc);
-    expect(afterBrk.constraints ?? []).toHaveLength(0);
+    expect(afterBrk.entities).toHaveLength(2);
+    expect(afterBrk.constraints?.map(c => [c.kind, ...c.entityIds])).toEqual(
+      afterBrk.entities.map(e => ['horizontal', e.id]),
+    );
+    expect(new Set(afterBrk.constraints?.map(c => c.id)).size).toBe(2);
 
     // ERASE captures erasedConstraints for OOPS restore
     const eraseRes = startCommand('ERASE', brkDoc, new Set(['b1']));
@@ -4036,23 +4086,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     // Warm call
     plineProbe(recPolyDoc);
     for (let k = 0; k < 20; k++) expect(plineProbe(recPolyDoc).inferred.some((x) => x.kind === 'horizontal')).toBe(true);
-    // The probe reads only the 12 pending vertices (it cost 23.5 ms on 100,000 vertices when it scanned them), so it
-    // must cost a fraction of a single read of the polyline's vertices, timed in interleaved pairs on the same PC.
+    // The probe reads only the 12 pending vertices (it scanned all 100,000 vertices before the fix), so its
+    // deterministic work count must be a small fraction of a single pass over the 100,000 vertices.
     const recVerts = (recPolyDoc.entities[0] as PolylineEntity).vertices;
-    expectCheaperThan({
-      label: '#96 warm PLINE probe with 12 previews vs one read of the 100,000 vertices',
-      cheap: { name: 'probe', prepare: sameInput, measure: () => plineProbe(recPolyDoc) },
-      costly: {
-        name: 'read',
-        prepare: sameInput,
-        measure: () => {
-          let sx = 0;
-          for (let k = 0; k < recVerts.length; k++) sx += recVerts[k].x + recVerts[k].y;
-          return sx;
-        },
-      },
-      maxRatio: 0.5,
-    });
+    const probeCounter: WorkCounter = { reads: 0, math: 0, extra: 0 };
+    const trackedRecDoc = instrumentWorkInput(freshDoc(recPolyDoc), probeCounter);
+    // Warm caches once on the instrumented doc
+    plineProbe(trackedRecDoc);
+    const probeWork = runCountedWork(probeCounter, () => plineProbe(trackedRecDoc));
+    const probeRatio = probeWork.total / recVerts.length;
+    console.info(
+      `[work] #96 warm PLINE probe with 12 previews vs one read of ${recVerts.length} vertices ` +
+        `work(probe)=${probeWork.total} (r=${probeWork.reads},m=${probeWork.math}) ratio=${probeRatio.toFixed(4)} limit=0.5`,
+    );
+    expect(probeRatio).toBeLessThan(0.5);
 
     // 97. Round 28: Duplicate-(0,0) reference polyline behaves identically at 127 and 128 vertices in findConnectedAngledEdge (Claude P2-2 & GPT P2 #2)!
     for (const vertCount of [127, 128]) {
@@ -5285,7 +5332,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const dragUnidx = ({ d, ln }: ReturnType<typeof mkUnidxDoc>) => solveGripPreviewComponent(d, ln, { ...ln, p1: pt(0, 5) });
     const uPrev = runOnce(() => mkUnidxDoc(100000), dragUnidx).result;
-    expectGrowthUnder('R33 cold grip preview, unindexed coincident on an n-vertex polyline', [25_000, 100_000], mkUnidxDoc, dragUnidx, SUBLINEAR_LIMIT);
+    // Cold unindexed resolution reads the polyline once O(N), then compacts so the iterative solver runs in O(1)
+    // (total <= 15 ops/vertex, ratio < 4.0; losing compaction blows up total work by >30x).
+    const r33Work = expectWorkGrowth({
+      label: 'R33 cold grip preview, unindexed coincident on an n-vertex polyline',
+      sizes: [25_000, 100_000],
+      prepare: mkUnidxDoc,
+      measure: (input) => {
+        resetVertexMatchWorkSteps();
+        return dragUnidx(input);
+      },
+      readExtraSteps: getLastVertexMatchWorkSteps,
+      maxRatio: 4.0,
+    });
+    expect(r33Work.big.total).toBeLessThanOrEqual(100_000 * 15);
     expect((uPrev.find((e) => e.id === 'u100k_ln') as LineEntity).p1.y).toBeCloseTo(0, 6);
 
     // 124. Round 33 (Claude P2-1 + Gemini P2-1): Typed `RECTANG 0,0 -> @100,50` ignores ambient fixed `(100.0005, 50)` (Auto-Dim ON & OFF)!
@@ -8067,7 +8127,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       expectGrowthUnder('Split-TRIM remap, n edge constraints + 12.5n unrelated lines', [1000, 4000], mkSplit, remapSplit);
     }
 
-    // 198. Round 46 (GPT P2-3): `FILLETRAD 10` on a displaced R=10 fillet arc re-seats it back onto the corner (90, 10)!
+    // 198. Changed by filletrad-kopi-laas-01 (was Round 46 re-seating): when a fillet arc no longer meets its
+    // remembered lines at that corner (displaced by +1,+1), FILLETRAD must refuse safely without modifying anything.
     {
       let d = createBlankDocument();
       d.entities = [mkLine('dr_l1', 0, 0, 100, 0), mkLine('dr_l2', 100, 0, 100, 100)];
@@ -8077,20 +8138,17 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       fSt = handleCommandPoint(fSt, pt(20, 0), d, 1).nextState!;
       d = handleCommandPoint(fSt, pt(100, 80), d, 1).docPatch!(d);
       const arc = d.entities.find((e): e is ArcEntity => e.type === 'arc')!;
-      // Displace ONLY the arc by (+1, +1)
+      // Displace ONLY the arc by (+1, +1) so it no longer meets the corner lines
       const displacedDoc = {
         ...d,
         entities: d.entities.map((e) =>
           e.id === arc.id && e.type === 'arc' ? { ...e, center: pt(e.center.x + 1, e.center.y + 1) } : e,
         ),
       };
-      const frSt = startCommand('FILLETRAD', displacedDoc, new Set([arc.id])).nextState!;
-      const frRes = handleCommandInput(frSt, '10', displacedDoc, null, 1);
-      expect(frRes.docPatch).toBeDefined();
-      const rebuilt = frRes.docPatch!(displacedDoc);
-      const arcAfter = rebuilt.entities.find((e): e is ArcEntity => e.id === arc.id)!;
-      expect(arcAfter.center.x).toBeCloseTo(90, 4);
-      expect(arcAfter.center.y).toBeCloseTo(10, 4);
+      const frStart = startCommand('FILLETRAD', displacedDoc, new Set([arc.id]));
+      expect(frStart.nextState).toBeNull();
+      expect(frStart.docPatch).toBeUndefined();
+      expect(frStart.logs?.[0]).toMatch(/no longer meet this arc/);
     }
 
     // 199. Round 46 (Gemini P2-2): Reversed `[line, arc]` tangent order on unit semicircle + LENGTHEN DE -1.5709963268

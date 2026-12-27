@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { paperPoint } from './mview_position.mjs';
+import { waitForPageCondition } from '../../harness/browser.mjs';
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const FOREIGN = /Some DWG-specific data is not included, such as named views and styles\./;
@@ -169,7 +170,9 @@ export default {
           assert(/\.dwg$/.test(saved.name), `Ctrl+S saved "${saved.name}"`);
           assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Nothing is lost, so no question');
           const notice = await h.noticesSince(before);
-          assert(notice.includes(`“${saved.name}” is in your browser’s downloads folder. This browser cannot choose where to save a file.`),
+          // A second download under the same name may be numbered by the browser, and the note then says so (seneste-filer-web).
+          const numbered = `Your browser already has a “${saved.name}” in Downloads, so it may save this one with a number, such as “${saved.name.replace(/(\.[^.]+)$/, ' (1)$1')}”.`;
+          assert(notice.includes(`“${saved.name}” is in your browser’s downloads folder. This browser cannot choose where to save a file.`) || notice.includes(numbered),
             `A plain download must say where the file went, got "${notice.slice(0, 300)}"`);
           return `Ctrl+S downloaded ${saved.name} and said: "${notice.split('\n')[0].slice(0, 160)}"`;
         });
@@ -247,7 +250,7 @@ export default {
           return `Cancel saved nothing and asked again; Also save a .f2d downloaded ${names.join(' and ')}, the tab went on as Bracket.f2d without *, and the .f2d kept the arc length dimension`;
         });
 
-        await recordStep('Viewports on the sheets are named in the question and come back', 'Output > + Viewport ×2 > Ctrl+Shift+S > DWG > reopen', 'Synthetic sheet with 2 viewports', async () => {
+        await recordStep('Native sheet viewports save without a loss question and come back', 'Output > + Viewport ×2 > Ctrl+Shift+S > DWG > reopen', 'Synthetic sheet with 2 viewports', async () => {
           await page.getByTestId('ribbon-new').click();
           await h.drawLinearDimension();
           // Two viewports on the A3 sheet, placed with the mouse (same paper mapping as Suite 08 mview_position).
@@ -268,17 +271,13 @@ export default {
           await page.getByTestId('save-as-fmt-dwg').click();
           const from = h.downloads.length;
           await page.getByTestId('save-as-confirm-btn').click();
-          await h.question.waitFor({ timeout: 8000 });
-          const text = await h.question.innerText();
-          assert(/2 viewports on the sheets/.test(text) && /other CAD programs/i.test(text),
-            `The question must name the 2 sheet viewports that other programs will not show, got "${text.slice(0, 500)}"`);
-          await page.getByTestId('confirm-dialog-secondary').click();
           const [saved] = await h.takeDownloads(from, 1);
+          assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Native viewports must not trigger a loss question');
           assert(saved.name === 'Sheets.dwg', `Save As downloaded "${saved.name}"`);
           await h.openFile(saved.file);
           const after = await viewports();
           assert(after === 2, `Reopened in Desk2D the DWG must give the 2 viewports back, found ${after}`);
-          return `The question named the 2 sheet viewports: "${text.split('\n').find((l) => /viewports/.test(l))?.slice(0, 200)}"; reopening ${saved.name} gave ${after} viewports back`;
+          return `No loss question. Reopening ${saved.name} gave ${after} viewports back`;
         });
 
         await recordStep('The command line never asks', 'SAVE', 'Lossy DWG tab', async () => {
@@ -370,7 +369,7 @@ export default {
           await h.ctrlS();
           await h.question.waitFor({ timeout: 6000 });
           await page.getByTestId('confirm-dialog-secondary').click();
-          await page.waitForFunction(async ([n, s]) => {
+          await waitForPageCondition(page, async ([n, s]) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle(n)).getFile()).size !== s;
           }, [name, size], { timeout: 8000 });
@@ -383,7 +382,7 @@ export default {
           // The question is not asked again, and the next Ctrl+S updates the same file again.
           await h.drawLinearDimension(-60);
           await h.ctrlS();
-          await page.waitForFunction(async ([n, s]) => {
+          await waitForPageCondition(page, async ([n, s]) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle(n)).getFile()).size !== s;
           }, [name, lossy], { timeout: 8000 });
@@ -432,7 +431,7 @@ export default {
           seen = await h.noticeCount();
           await h.addDimensionToOpened(-60);
           await h.ctrlS();
-          await page.waitForFunction(async (s) => {
+          await waitForPageCondition(page, async (s) => {
             const root = await navigator.storage.getDirectory();
             return (await (await root.getFileHandle('Bracket-new.dwg')).getFile()).size !== s;
           }, first, { timeout: 8000 });

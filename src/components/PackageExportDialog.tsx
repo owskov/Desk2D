@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { type AppLanguage, type CadDocument, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
+import { type AppLanguage, type CadDocument, type CadEntity, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
 import { historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
-import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
   exportMultiLayoutPdf,
@@ -16,7 +16,7 @@ import { serializeDrawingDwg } from '@export/drawingDwg';
 import { dwgLossQuestion, dxfLossQuestion } from '@export/saveNotice';
 import { tUi } from '@core/i18n';
 import { dxfLosses, inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc, nestSheetsStaleKerf, staleKerfFileText, staleKerfRefreshLabel } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { PdfExportButton } from './PdfExportButton';
@@ -42,6 +42,20 @@ export function packageDxfArrayNotice(
   return mode === 'dwg' && includeDxf ? inspectDxfExport(doc, uiLang).arrayNotice : undefined;
 }
 
+function allImagesHaveEmbeddedData(doc: CadDocument): boolean {
+  let ok = true;
+  const visit = (list: readonly CadEntity[]) => {
+    for (const e of list) {
+      if (e.type === 'image' && !/^data:/i.test(e.dataUrl)) ok = false;
+      else if (e.type === 'xref') visit(e.entities);
+    }
+  };
+  visit(doc.entities);
+  for (const block of Object.values(doc.blocks)) visit(block.entities);
+  for (const layout of doc.layouts) visit(layout.paperEntities ?? []);
+  return ok;
+}
+
 /**
  * What the files in the package cannot keep, said before it is saved (dwg-xref-tab-01): the DWG question's text, and
  * for the DXF in the package what it does not keep (dxf-xref-tab-01). The XREF sentence is said once: both files keep
@@ -51,7 +65,13 @@ export function packageLossNotice(doc: CadDocument, mode: PackageMode, includeDx
   if (mode !== 'etransmit' && mode !== 'dwg') return '';
   const withDxf = mode === 'etransmit' || includeDxf;
   try {
-    const dwg = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
+    const dwg = dwgLossQuestion(
+      serializeDrawingDwg(doc).notices,
+      uiLang,
+      mode === 'etransmit'
+        ? { imageNoticeMode: allImagesHaveEmbeddedData(doc) ? 'etransmit' : 'etransmitUnembedded' }
+        : undefined,
+    );
     const losses = withDxf ? dxfLosses(doc) : undefined;
     const dxf = losses && (dwg ? dxfLossQuestion({ ...losses, xrefs: 0 }, uiLang) : dxfLossQuestion(losses, uiLang));
     const text = [dwg?.message, dxf?.message].filter(Boolean).join(' ');
@@ -74,6 +94,8 @@ export interface PackageExportDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onConfirmArrayCopy?: (message: string) => Promise<boolean>;
+  /** The one click when the sheets-only files would carry out-of-date kerf toolpaths: make them again in the drawing. */
+  onRefreshKerf?: () => void;
 }
 
 function sanitizeBase(name: string): string {
@@ -99,11 +121,11 @@ function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, lang: AppLanguage,
   const { kept, trimmed, dropped } = report.layoutViewports;
   const notes: string[] = [];
   if (kept) notes.push(trFmt(
-    'Desk2D reopens {v0} saved viewports from the {v1} file. Other CAD programs show the sheets from this file without these viewports.',
+    'Native paper-space viewports in {v1} — {v0}',
     { v0: kept, v1: extension }, lang,
   ));
   if (trimmed || dropped) notes.push(trFmt(
-    'Viewport export limits: {v0} omitted, {v1} saved without layer settings.', { v0: dropped, v1: trimmed }, lang,
+    'Some Desk2D settings were too large to save for {v0} viewports.', { v0: dropped + trimmed }, lang,
   ));
   const simplified = Object.entries(report.simplified).map(([type, count]) => `${type} (${count})`).join(', ');
   const skipped = Object.entries(report.skippedByType).map(([type, count]) => `${type} (${count})`).join(', ');
@@ -124,7 +146,7 @@ type SaveFilePicker = (options: {
   createWritable(): Promise<{ write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
 }>;
 
-export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy }) => {
+export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy, onRefreshKerf }) => {
   const da = uiLang === 'da';
   const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [mode, setMode] = useState<PackageMode>(resolvePackageMode(initialTab));
@@ -143,6 +165,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  /** kerf-foraeldet-skaerefil-01: the sheets-only files were not written because of out-of-date kerf toolpaths. */
+  const [staleKerf, setStaleKerf] = useState(false);
+  useEffect(() => setStaleKerf(false), [doc]);
   const saveFilePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
 
   useEffect(() => {
@@ -171,6 +196,16 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
 
   const run = async (chooseFile = false) => {
     setError(null);
+    setStaleKerf(false);
+    // A sheet file never carries an out-of-date kerf toolpath: nothing is written (the same rule as the G-code).
+    const staleSheets = (mode === 'etransmit' || mode === 'dwg') && nestInfo.ask && nestSheetsOnly ? nestSheetsStaleKerf(doc).length : 0;
+    if (staleSheets > 0) {
+      const text = staleKerfFileText(staleSheets, uiLang);
+      setError(text);
+      setStaleKerf(true);
+      onLog([text]);
+      return;
+    }
     setRunning(true);
     try {
       if (mode === 'etransmit') {
@@ -182,23 +217,28 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         // The sheets would print as empty pages (all objects on Plot-off, hidden or frozen layers): no PDF, and say why.
         let pdfLeftOut = false;
         if (includePdf) {
-          // Choose the sheets first (same default as Publish), then give them real titles.
-          const layouts = paperLayoutsForPublishing(namedDoc);
+          // Use the drawing for the PDF, even if the package has a custom file name.
+          const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(doc, '', { forPlot: true }) : doc;
+          const layouts = paperLayoutsForPublishing(plotDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
-          const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
+          const forPdf = { ...plotDoc, layouts };
           // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
           // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
           const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
-          pdfLeftOut = ids.length > 0 && titled.layouts.filter((l) => ids.includes(l.id)).every((l) => sheetPrintsNothing(titled, l));
-          if (ids.length > 0 && !pdfLeftOut) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
+          pdfLeftOut = ids.length > 0 && forPdf.layouts.filter((l) => ids.includes(l.id)).every((l) => sheetPrintsNothing(forPdf, l));
+          if (ids.length > 0 && !pdfLeftOut) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(forPdf, ids, { includeLayers: true, lang: uiLang }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
         const zipName = `${pkgBase}_eTransmit.zip`;
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
+        const fileCountLabel = pkg.files.length === 1
+          ? tUi('package.fileCount.one', uiLang)
+          : tUi('package.fileCount.many', uiLang).replace('{n}', String(pkg.files.length));
+        const hasPackagedImages = pkg.files.some((f) => f.name.startsWith('images/'));
         setResult({
           mode,
           rows: [
-            { name: zipName, detail: formatBytes(pkg.zip.length) },
+            { name: zipName, detail: `${fileCountLabel} · ${formatBytes(pkg.zip.length)}` },
             ...pkg.files.map((f) => ({
               name: `  ${f.name}`,
               detail: f.name === pkg.dwgName ? `${formatBytes(f.bytes)} · ${describeDwgVersion(pkg.dwgVersion)}` : formatBytes(f.bytes),
@@ -207,7 +247,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             sheetsOnly && nestText
               ? nestText.detail
-              : t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+              : t('The .f2d file contains the complete Desk2D drawing.', '.f2d-filen indeholder hele Desk2D-tegningen.'),
+            ...(hasPackagedImages ? [tUi('package.etransmitImagesNote', uiLang)] : []),
             ...dwgNotes(pkg.dwgReport, uiLang),
             ...(pdfLeftOut ? [`${noPackagePdfText(uiLang)} ${nothingToPrintText(uiLang)}`] : []),
           ],
@@ -393,8 +434,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             )}
           {mode === 'dwg' &&
             t(
-              'Export a DWG in R2000 format (AC1015). Include a DXF for native paper-space viewports in other CAD programs.',
-              'Eksportér en DWG i R2000-format (AC1015). Medtag en DXF for at få viewports på arkene i andre CAD-programmer.',
+              'Export a DWG in R2000 format (AC1015) with native paper-space viewports.',
+              'Eksportér en DWG i R2000-format (AC1015) med visningsvinduer på arkene.',
             )}
         </p>
         <label>
@@ -442,6 +483,14 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           </div>
         )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
+        {error && staleKerf && onRefreshKerf && (
+          <button type="button" className="mini-btn accent" data-testid="package-refresh-kerf"
+            onClick={() => {
+              setError(null);
+              setStaleKerf(false);
+              onRefreshKerf();
+            }}>{staleKerfRefreshLabel(uiLang)}</button>
+        )}
         {result && result.mode === mode && (
           <div role="status" data-testid="package-result" className="layer-card" style={{ marginTop: 8, fontSize: 12 }}>
             <strong style={{ color: 'var(--green)' }}>✓ {result.savedToFile ? t('Saved file', 'Fil gemt') : t('Files ready to download', 'Filer klar til download')}</strong>

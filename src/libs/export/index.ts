@@ -56,7 +56,7 @@ export {
   type TiledPdfGrid,
 } from './multiPagePdf';
 export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
-export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
+export { checkSheetFit, sheetFreeAreaMm, suggestInchPaper, windowSheetViewport, type SheetFitIssue } from './sheetFit';
 export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
@@ -80,9 +80,11 @@ export {
   filterCompareResult,
   compareResultToCsv,
   resolvePlotColorSafe,
+  type CompareCsvFormat,
   type CompareFilterKind,
   type ImageTraceOptions,
 } from './v4Export';
+export { compareChangeText, formatCompareLength, type CompareChangeFormat, type CompareChangeText } from './compareChangeText';
 export {
   buildFeedbackZipBundle,
   dataUrlToPngBytes,
@@ -190,6 +192,7 @@ export {
   countSplitCleanupTargets,
   previewSplitCleanupTexts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   type SplitDetectionMode,
   type SplitTextAssociationDirection,
   type SplitTextParseMode,
@@ -201,12 +204,17 @@ export {
   type SplitCustomRegexRules,
   type SplitCustomerProfile,
   type SplitManualOverrides,
+  type SplitMetadataAmbiguity,
+  type SplitMetadataAmbiguityOption,
+  type SplitSheetDefaults,
   type SplitPartUserEdit,
   type ParsedPartMetadata,
   type DetectedTextItem,
   type DetectedFrameCandidate,
   type DetectedSplitPart,
   type SplitLayerStat,
+  type SplitFilteredCategory,
+  type SplitFilteredOutItem,
   type SplitAnalysisResult,
   type ResolvedSplitPartForExport,
   type SplitExportArtifact,

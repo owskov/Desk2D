@@ -1,4 +1,5 @@
 import type { AppLanguage } from './i18n';
+import { LINETYPE_EVERYDAY_WORDS } from './linetypeWords';
 
 /**
  * Everyday words for F1 Help search: what people type when they do not know the CAD name.
@@ -55,8 +56,11 @@ const DA: EverydayWordList = [
   ['parallel kopi', ['OFFSET']],
   ['slet', ['ERASE']],
   ['viskelæder', ['ERASE']],
-  ['fortryd', ['U']],
+  ['fortryd', ['UNDO']],
   ['skravér', ['HATCH']],
+  ['skraver', ['HATCH']],
+  ['skravering', ['HATCH']],
+  ['skraveringsgab', ['HATCHLEAKS']],
   ['udfyld', ['HATCH', 'GRADIENT']],
   ['fyld', ['HATCH', 'GRADIENT']],
   ['skriv tekst', ['TEXT', 'MTEXT']],
@@ -78,6 +82,13 @@ const DA: EverydayWordList = [
   ['vægge', ['MLINE', 'WALLOPENING']],
   ['eksportér', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['billede', ['PNG', 'IMAGEATTACH']],
+  ['opdel', ['SPLITPARTS']],
+  ['opdel emner', ['SPLITPARTS']],
+  ['del op i emner', ['SPLITPARTS']],
+  ['del op', ['SPLITPARTS']],
+  ['ordreblad', ['SPLITPARTS']],
+  ['flere emner', ['SPLITPARTS']],
+  ['emner til filer', ['SPLITPARTS']],
 ];
 
 const EN: EverydayWordList = [
@@ -116,7 +127,7 @@ const EN: EverydayWordList = [
   ['parallel copy', ['OFFSET']],
   ['delete', ['ERASE']],
   ['remove', ['ERASE']],
-  ['undo', ['U']],
+  ['undo', ['UNDO']],
   ['fill', ['HATCH', 'GRADIENT']],
   ['write text', ['TEXT', 'MTEXT']],
   ['flip', ['MIRROR']],
@@ -139,20 +150,98 @@ const EN: EverydayWordList = [
   ['walls', ['MLINE', 'WALLOPENING']],
   ['export', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['picture', ['PNG', 'IMAGEATTACH']],
+  ['split parts', ['SPLITPARTS']],
+  ['separate parts', ['SPLITPARTS']],
+  ['split into parts', ['SPLITPARTS']],
+  ['order sheet', ['SPLITPARTS']],
+  ['parts to files', ['SPLITPARTS']],
 ];
 
 export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>> = {
   en: EN,
   da: DA,
-  de: [],
-  es: [],
-  fr: [],
-  it: [],
-  nl: [],
-  pl: [],
-  pt: [],
-  sv: [],
-  no: [],
-  tr: [],
-  zh: [],
+  de: [
+    ['teile trennen', ['SPLITPARTS']],
+    ['in teile aufteilen', ['SPLITPARTS']],
+    ['teile aufteilen', ['SPLITPARTS']],
+    ['aufteilen', ['SPLITPARTS']],
+    ['einzelteile', ['SPLITPARTS']],
+    ['bestellblatt', ['SPLITPARTS']],
+  ],
+  es: [
+    ['dividir piezas', ['SPLITPARTS']],
+    ['separar piezas', ['SPLITPARTS']],
+    ['dividir en piezas', ['SPLITPARTS']],
+    ['hoja de pedido', ['SPLITPARTS']],
+  ],
+  fr: [
+    ['séparer les pièces', ['SPLITPARTS']],
+    ['séparer pièces', ['SPLITPARTS']],
+    ['diviser en pièces', ['SPLITPARTS']],
+    ['séparer en pièces', ['SPLITPARTS']],
+    ['découper en pièces', ['SPLITPARTS']],
+    ['feuille de commande', ['SPLITPARTS']],
+  ],
+  it: [
+    ['dividi parti', ['SPLITPARTS']],
+    ['separa parti', ['SPLITPARTS']],
+    ['dividi in parti', ['SPLITPARTS']],
+    ['separa pezzi', ['SPLITPARTS']],
+    ['dividi pezzi', ['SPLITPARTS']],
+    ['foglio ordine', ['SPLITPARTS']],
+  ],
+  nl: [
+    ['onderdelen splitsen', ['SPLITPARTS']],
+    ['in onderdelen splitsen', ['SPLITPARTS']],
+    ['onderdelen scheiden', ['SPLITPARTS']],
+    ['splitsen', ['SPLITPARTS']],
+    ['orderblad', ['SPLITPARTS']],
+  ],
+  pl: [
+    ['podziel części', ['SPLITPARTS']],
+    ['podziel na części', ['SPLITPARTS']],
+    ['rozdziel części', ['SPLITPARTS']],
+    ['podziel', ['SPLITPARTS']],
+    ['arkusz zlecenia', ['SPLITPARTS']],
+  ],
+  pt: [
+    ['dividir peças', ['SPLITPARTS']],
+    ['separar peças', ['SPLITPARTS']],
+    ['dividir em peças', ['SPLITPARTS']],
+    ['folha de pedido', ['SPLITPARTS']],
+  ],
+  sv: [
+    ['dela upp detaljer', ['SPLITPARTS']],
+    ['dela upp i delar', ['SPLITPARTS']],
+    ['dela upp delar', ['SPLITPARTS']],
+    ['dela upp', ['SPLITPARTS']],
+    ['separera delar', ['SPLITPARTS']],
+    ['orderblad', ['SPLITPARTS']],
+  ],
+  no: [
+    ['del opp deler', ['SPLITPARTS']],
+    ['del opp i deler', ['SPLITPARTS']],
+    ['del opp', ['SPLITPARTS']],
+    ['ordreblad', ['SPLITPARTS']],
+  ],
+  tr: [
+    ['parçaları ayır', ['SPLITPARTS']],
+    ['parçalara ayır', ['SPLITPARTS']],
+    ['parçaları böl', ['SPLITPARTS']],
+    ['parça ayır', ['SPLITPARTS']],
+    ['sipariş sayfası', ['SPLITPARTS']],
+  ],
+  zh: [
+    ['拆分零件', ['SPLITPARTS']],
+    ['拆分为零件', ['SPLITPARTS']],
+    ['分开零件', ['SPLITPARTS']],
+    ['分割零件', ['SPLITPARTS']],
+    ['订单图', ['SPLITPARTS']],
+  ],
 };
+
+// stregtype-indgang-01: dashed, dotted, hidden edge, centerline and linetype lead to the Linetype choice in every language.
+// Added after each list (the general words keep their order) and kept in linetypeWords.ts, which the Command Line also uses.
+for (const lang of Object.keys(HELP_EVERYDAY_WORDS) as AppLanguage[]) {
+  (HELP_EVERYDAY_WORDS as Record<AppLanguage, EverydayWordList>)[lang] = [...HELP_EVERYDAY_WORDS[lang], ...(LINETYPE_EVERYDAY_WORDS[lang] ?? [])];
+}

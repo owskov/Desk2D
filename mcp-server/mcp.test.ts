@@ -43,14 +43,13 @@ function sendRawHttp(port: number, rawRequest: string): Promise<string> {
       sock.write(rawRequest);
     });
     let out = '';
-    sock.setTimeout(3000, () => {
-      sock.destroy();
-      resolve(out);
-    });
+    // Every caller sends `Connection: close`, so the answer is complete when the server closes the socket. No idle
+    // limit: a busy PC can take more than a few seconds to answer, and a cut-off answer would fail the test.
     sock.on('data', (d) => {
       out += d.toString('utf8');
     });
     sock.on('end', () => resolve(out));
+    sock.on('close', () => resolve(out));
     sock.on('error', reject);
   });
 }
@@ -1237,7 +1236,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
 
         // Abruptly close tab A's SSE socket without calling /retire-client (simulates closed browser tab!)
         acBlockerA.abort();
-        for (let i = 0; i < 40 && bridge.getUiContext().mutationBlockReason !== null; i++) {
+        while (bridge.getUiContext().mutationBlockReason !== null) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().mutationBlockReason).toBeNull();
@@ -2004,7 +2003,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
           acPeerB.abort();
         }
         // Once both peer A and peer B close SSE while ui_sse_model_b has no bound tab open, live context clears back to closed-tab state!
-        for (let i = 0; i < 40 && bridge.getUiContext().documentName !== undefined; i++) {
+        while (bridge.getUiContext().documentName !== undefined) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().documentName).toBeUndefined();
@@ -2030,7 +2029,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         } finally {
           acAnon.abort();
         }
-        for (let i = 0; i < 40 && bridge.getUiContext().mutationBlockReason !== null; i++) {
+        while (bridge.getUiContext().mutationBlockReason !== null) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().mutationBlockReason).toBeNull();
@@ -2059,7 +2058,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         } finally {
           acAnonReconnect.abort();
         }
-        for (let i = 0; i < 40 && bridge.getUiContext().mutationBlockReason !== null; i++) {
+        while (bridge.getUiContext().mutationBlockReason !== null) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().mutationBlockReason).toBeNull();
@@ -2087,7 +2086,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         } finally {
           acBlockerAReconnect.abort();
         }
-        for (let i = 0; i < 40 && bridge.getUiContext().mutationBlockReason !== null; i++) {
+        while (bridge.getUiContext().mutationBlockReason !== null) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().mutationBlockReason).toBeNull();
@@ -2104,7 +2103,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         });
         expect(bridge.getUiContext().mutationBlockReason).toBe('Paper Space active on tab B');
         acModelB.abort();
-        for (let i = 0; i < 40 && bridge.getUiContext().connected; i++) {
+        while (bridge.getUiContext().connected) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().connected).toBe(false);
@@ -2177,7 +2176,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         } finally {
           acCrashC.abort();
         }
-        for (let i = 0; i < 40 && bridge.getUiContext().connected; i++) {
+        while (bridge.getUiContext().connected) {
           await new Promise((r) => setTimeout(r, 25));
         }
         expect(bridge.getUiContext().connected).toBe(false);
@@ -2217,7 +2216,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
         } finally {
           acFreshD.abort();
         }
-        for (let i = 0; i < 40 && bridge.getUiContext().connected; i++) {
+        while (bridge.getUiContext().connected) {
           await new Promise((r) => setTimeout(r, 25));
         }
 
@@ -2500,13 +2499,14 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
           bridgeToken: string;
         }>((resolve, reject) => {
           let errBuf = '';
-          const timer = setTimeout(() => reject(new Error(`Timeout waiting for HTTP MCP: ${errBuf}`)), 8000);
+          // Wait for the announcement or the child's exit, never for a fixed time: a loaded PC can need longer
+          // than any guess to start Node and the server.
+          httpChild.on('exit', (code, signal) => reject(new Error(`HTTP MCP exited (${code ?? signal}) before listening: ${errBuf}`)));
           httpChild.stderr.on('data', (d) => {
             errBuf += d.toString('utf8');
             const mMcp = /http:\/\/127\.0\.0\.1:(\d+)\/mcp \(token: ([a-f0-9]+)\)/.exec(errBuf);
             const mBridge = /Live Co-pilot Bridge listening at http:\/\/127\.0\.0\.1:(\d+) \(token: ([a-f0-9]+)\)/.exec(errBuf);
             if (mMcp && mBridge) {
-              clearTimeout(timer);
               resolve({
                 port: Number(mMcp[1]),
                 token: mMcp[2],
@@ -2515,10 +2515,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
               });
             }
           });
-          httpChild.on('error', (e) => {
-            clearTimeout(timer);
-            reject(e);
-          });
+          httpChild.on('error', reject);
         });
 
         const base = `http://127.0.0.1:${port}`;
@@ -2765,7 +2762,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
       // The PNG preview starts Edge/Chrome with TEMP in png-tmp, where a browser helper can still hold a file.
       await removeTempDir(tmpDir);
     }
-  }, 90_000);
+  });
 
   it('keeps user-facing UI, metadata, manifests, licenses, checklist, and docs free of third-party CAD product branding', () => {
     expect(fs.existsSync(path.join(REPO_ROOT, 'AUTOCAD_2D_CHECKLIST.md'))).toBe(false);
@@ -2986,5 +2983,5 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });

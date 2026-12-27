@@ -168,7 +168,11 @@ export default {
         assert(JSON.stringify(after.position) === JSON.stringify(tb.position), 'The title block moved');
         assert(JSON.stringify((await getActiveDoc(page)).entities) === modelBefore, 'Model objects changed');
         assert((await summary()).undoDepth === depth + 1, 'Expected one undo step');
-        await page.mouse.click(at.x + 400, at.y - 300);
+        // The dock can occupy the space to the right of the title block. Return focus to the drawing.
+        const view = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(view.x + view.width * 0.5, view.y + view.height * 0.4);
+        await waitRaf(page);
+        assert(!await page.locator('[data-side-panel] :focus').count(), 'Focus stayed in a field');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const undone = (await activeLayout()).paperEntities.find((e) => e.id === tb.id);
@@ -192,12 +196,36 @@ export default {
           assert(await modal.getByText('Name already used.', { exact: true }).isVisible().catch(() => false), `No note for "${taken}"`);
           assert((await modal.getByRole('textbox', { name: 'Sheet name', exact: true }).inputValue()) === b.name, 'The name field must show the kept name');
         }
+        const depth = (await summary()).undoDepth;
         await renameTo(b.id, 'Snit A-A');
+        await modal.locator('h3').first().click();
+        const renamed = await summary();
+        assert(renamed.undoDepth === depth + 1, 'Enter and blur must commit a rename exactly once');
+        assert(renamed.lastLogs.filter((line) => line.includes('Renamed sheet') && line.includes('Snit A-A')).length === 1,
+          'Expected one rename in the command log');
         assert((await names()).includes('Snit A-A'), 'A free name must still be accepted');
         assert(!(await modal.getByText('Name already used.', { exact: true }).isVisible().catch(() => false)), 'The note must go away after a valid rename');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
-        return `"${a.name}", upper case, "Model" and "model" refused with a note; "Snit A-A" accepted`;
+        const input = modal.getByRole('textbox', { name: 'Sheet name', exact: true });
+        assert(await input.inputValue() === b.name && (await names()).includes(b.name), 'Undo must restore the sheet in the dialog');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(await input.inputValue() === 'Snit A-A', 'Redo must restore the new name in the dialog');
+        await closeSheets();
+        await page.getByTestId('space-tab-Snit A-A').dblclick();
+        await input.waitFor();
+        assert(await input.inputValue() === 'Snit A-A', 'Double-click should open the clicked sheet');
+        await input.fill('Detail');
+        await modal.locator('h3').first().click();
+        await closeSheets();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(await page.getByTestId('space-tab-Snit A-A').isVisible(), 'Undo must restore the tab after blur');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(await page.getByTestId('space-tab-Detail').isVisible(), 'Redo must restore the tab');
+        return 'Taken names refused. Enter and blur each rename once, undo and redo work in Sheets and on the tab.';
       });
 
       // 3. New sheets: the automatic name is never taken (also after a delete); a typed name that is taken is refused.
@@ -315,7 +343,8 @@ export default {
         await page.getByTestId('sheets-section-publish').click();
         const sheetsBox = page.getByTestId('sheets-publish');
         for (const l of (await getActiveDoc(page)).layouts) {
-          const box = sheetsBox.locator('label.check-inline', { hasText: `${l.name} (` }).locator('input[type="checkbox"]');
+          const escapedName = l.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const box = sheetsBox.locator('label.check-inline', { hasText: new RegExp(`^\\s*${escapedName}(?:\\s+\\(|\\s+—|$)`) }).locator('input[type="checkbox"]');
           if (l.id === layout.id) await box.check();
           else await box.uncheck();
         }
@@ -475,6 +504,42 @@ export default {
         await closeSheets();
         assert(await page.locator(`[data-testid="space-tab-${auto.name}"]`).isVisible(), 'The tab must show the sheet name');
         return `"${auto.name}" → "${auto.name.replace('(A3)', '(A4)')}" on A4 and back; "Snit B" stays on A2`;
+      });
+
+      await step('Copy and reorder sheets', 'Sheet tab and Sheets', 'Mouse, keyboard and Undo', async () => {
+        const tabs = page.locator('.space-tab').filter({ hasNotText: /^Model$/ });
+        const before = await tabs.allTextContents();
+        const depth = (await summary()).undoDepth;
+        await tabs.first().focus();
+        await tabs.first().click({ button: 'right' });
+        assert(await page.getByTestId('sheet-left').isDisabled(), 'The first sheet cannot move left');
+        await page.getByTestId('sheet-copy').click();
+        await waitRaf(page);
+        const copied = await tabs.allTextContents();
+        assert(copied.length === before.length + 1 && !before.includes(copied[1]), 'Copy must follow its source');
+        assert((await summary()).undoDepth === depth + 1, 'One undo step per copy');
+        await tabs.nth(1).press('Control+Shift+ArrowLeft');
+        await waitRaf(page);
+        assert(await tabs.first().textContent() === copied[1], 'Keyboard move did not reach the first position');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(await tabs.first().textContent() === before[0], 'Undo must restore the order');
+        await openSheets();
+        await page.getByTestId('sheet-left').click();
+        await waitRaf(page);
+        assert((await modal.locator('.sheet-overview-name').first().textContent()).startsWith(copied[1]), 'Sheet cards out of order');
+        await page.getByTestId('sheet-right').click();
+        await waitRaf(page);
+        const selected = modal.locator('.sheet-overview-card.active .sheet-overview-name');
+        await page.getByTestId('sheet-copy').click();
+        await waitRaf(page);
+        assert(!(await selected.textContent()).startsWith(copied[1] + ' ·'), 'Copy must be selected');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await selected.textContent()).startsWith(copied[1] + ' ·'), 'Undo copy must select the source card');
+        await closeSheets();
+        assert(JSON.stringify(await tabs.allTextContents()) === JSON.stringify(copied), 'Dialog and tabs must agree');
+        return 'Copy beside original, keyboard move, one-step undo and both directions in Sheets';
       });
 
       assert(failures.length === 0, `${failures.length} step(s) failed: ${failures.join(' | ')}`);

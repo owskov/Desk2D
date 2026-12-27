@@ -1,8 +1,10 @@
 ﻿import { matBlockTransform, pointInPolygon, type Point2D } from '@geom/index';
 import { arctextGlyphs, createId, explodeEntity, transformEntityByMatrix } from './entityOps';
+import { stripFilletMemory } from './filletMemory';
 import { auditAndRecoverDocument } from './analysisOps';
 import { hasRichMTextCodes, parseRichMText } from './richMtext';
 import type { ArcTextEntity, CadDocument, CadEntity, InsertEntity, MTextEntity, PolylineEntity, TextEntity, XrefEntity } from './types';
+import { TEXT_DISPLAY_FONT_SCALE, mtextLinePitch } from './textMetrics';
 
 // TXTEXP single-line engraving font (Desk2D's own design, GPL-3.0-or-later).
 // Grid: x 0..6 is 0.6 x text height wide, y 0 is the capital height, 6 the baseline, 2 the x-height of small
@@ -100,9 +102,6 @@ export function missingStrokeGlyphs(text: string): string[] {
   return [...new Set(letters(text).filter((ch) => !/^\s+$/u.test(ch) && !strokeGlyph(ch)))];
 }
 
-/** On-screen font size of TEXT and MTEXT as a multiple of the text height (canvas renderer and TXTEXP). */
-export const TEXT_DISPLAY_FONT_SCALE = 1.15;
-
 // Advance widths in em of the sans-serif font TEXT is shown in on Windows, rounded to 0.01 em. Accented letters
 // take the width of their base letter. TXTEXP puts each engraved letter in the cell the shown letter takes.
 const SHOWN_EM_GROUPS: Record<string, string> = {
@@ -118,8 +117,6 @@ function shownEm(letter: string): number {
   const nfc = letter.normalize('NFC');
   return SHOWN_EM.get(aliases[nfc] ?? nfc) ?? SHOWN_EM.get([...letter.normalize('NFD')][0]) ?? 0.55;
 }
-/** Top of a shown MTEXT line to its baseline, in em (the normalised ascent the canvas uses for a top baseline). */
-const SHOWN_ASCENT_EM = 0.776;
 /** Smallest space kept between engraved letters, in text heights. */
 const MIN_GAP = 0.12;
 
@@ -147,7 +144,8 @@ export function shownEngravingLines(entity: TextEntity | MTextEntity): { lines: 
       stackedFractions: rich.some((l) => l.spans.some((s) => s.stack)),
       lines: rich.map((l) => ({
         indentEm: (l.indentEm ?? 0) + (l.isBullet ? 0.25 : 0),
-        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.color, underline: s.underline, overline: s.overline })),
+        // A `\C256;` / `\C0;` run becomes ByLayer / ByBlock strokes (mtext-lagfarve-01).
+        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.colorBy === 'layer' ? 'BYLAYER' : s.colorBy === 'block' ? 'BYBLOCK' : s.color, underline: s.underline, overline: s.overline })),
       })),
     };
   }
@@ -174,7 +172,7 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
   const oblique = isText ? Math.max(-85, Math.min(85, entity.obliqueDeg ?? style?.obliqueDeg ?? 0)) : 0;
   const shear = Math.tan((oblique * Math.PI) / 180);
   const em = TEXT_DISPLAY_FONT_SCALE * height;
-  const pitch = isText ? 1.2 * height : em * (entity.lineSpacing || 1.35);
+  const pitch = isText ? 1.2 * height : mtextLinePitch(height, entity.lineSpacing);
   const align = isText ? entity.align : undefined;
   const cs = Math.cos(rotation);
   const sn = Math.sin(rotation);
@@ -193,8 +191,8 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
     const lineTop = -row * pitch;
     for (const { span, chars, cells } of runs) {
       const h = height * span.scale;
-      // On the shown baseline. MTEXT runs of another height are centred on the line like on screen.
-      const baseline = isText ? lineTop : lineTop - (em - em * span.scale) / 2 - SHOWN_ASCENT_EM * em * span.scale;
+      // On the shown baseline. MTEXT lines hang from the insertion corner by their capital height; runs of another height share the line's baseline.
+      const baseline = isText ? lineTop : lineTop - height;
       const start = cursor;
       chars.forEach((ch, i) => {
         const glyph = /^\s+$/u.test(ch) ? undefined : strokeGlyph(ch);
@@ -284,6 +282,12 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
       if (typeof zv === 'number' && Math.abs(zv) > 1e-9) mutated = true;
       else if (zv !== undefined && zv !== 0) mutated = true;
     }
+    if ('importedZ' in rec) {
+      const izv = rec.importedZ;
+      delete rec.importedZ;
+      if (typeof izv === 'number' && Math.abs(izv) > 1e-9) mutated = true;
+      else if (izv !== undefined && izv !== 0) mutated = true;
+    }
     for (const [k, v] of Object.entries(rec)) {
       if (typeof v === 'number' && !Number.isFinite(v)) {
         rec[k] = 0;
@@ -312,4 +316,4 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
 export function flattenDocument2D(doc: CadDocument): CadDocument {
   return flattenDocument2DWithStats(doc).doc;
 }
-export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return {...transformEntityByMatrix(child,m),id:createId()}; }
+export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return stripFilletMemory({...transformEntityByMatrix(child,m),id:createId()}); }

@@ -44,6 +44,7 @@ import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
 import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
+import { cpuNow } from '../test-support/cpuTime';
 
 const sym = (id: string) => {
   const s = getAllBuiltInSymbols().find((x) => x.id === id);
@@ -537,7 +538,7 @@ describe('Symbol library & smart domain tools', () => {
     expect((d2.entities[1] as InsertEntity).rotation).toBeCloseTo(Math.PI / 2, 6);
   });
 
-  it('ROOMTAG text height follows the room size and drawing units; name + area on layer A-ROOM; Danish comma', () => {
+  it('ROOMTAG text height follows the drawing scale and units consistently across large and small rooms; name + area on layer A-ROOM; Danish comma', () => {
     for (const [unit, f] of [['mm', 1], ['cm', 0.1], ['m', 0.001]] as Array<[CadUnit, number]>) {
       const doc = createBlankDocument('Room', unit);
       doc.entities.push({
@@ -554,11 +555,11 @@ describe('Symbol library & smart domain tools', () => {
       const res = createRoomAreaTag(doc, { x: 1000 * f, y: 1000 * f }, 'Stue', { decimalComma: true });
       expect(res.tagEntity?.text).toBe('Stue');
       expect(res.areaEntity?.text).toBe('23,64 m²');
-      // ~220 mm high in a 4.85 m room: readable at normal zoom (was a fixed 12 units)
-      expect(res.tagEntity!.height / f).toBeCloseTo(4850 / 22, 3);
+      // 3.5 mm on paper at the default 1:50 scale = 175 mm in model units (consistent across units and rooms)
+      expect(res.tagEntity!.height / f).toBeCloseTo(175, 3);
       expect(res.tagEntity!.layer).toBe('A-ROOM');
     }
-    // small room stays inside: min 100 mm unless the room is tiny
+    // Small room keeps the exact same readable paper height (175 mm at 1:50) instead of shrinking
     const small = createBlankDocument('Small', 'mm');
     small.entities.push({
       ...makeBaseProps(small),
@@ -571,7 +572,7 @@ describe('Symbol library & smart domain tools', () => {
         { x: 0, y: 900 },
       ],
     } as CadEntity);
-    expect(createRoomAreaTag(small, { x: 600, y: 450 }).tagEntity!.height).toBeCloseTo(100, 6);
+    expect(createRoomAreaTag(small, { x: 600, y: 450 }).tagEntity!.height).toBeCloseTo(175, 6);
   });
 
   it('PLACEBLOCK never stacks an identical copy on the same point (OSNAP pulled the click onto the previous stamp)', () => {
@@ -1686,9 +1687,9 @@ describe('Symbol library & smart domain tools', () => {
     const f = createBlankDocument('Dense', 'mm');
     const of = rect(f, 0, 0, 10000, 10000);
     for (let i = 0; i < 2000; i++) lineAt(f, 200 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210, 300 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const rf = tag(f, of.id);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(cpuNow() - t0).toBeLessThan(3000);
     expect(rf.logs?.[0]).toContain('100.00 m²');
   });
 
@@ -1712,9 +1713,9 @@ describe('Symbol library & smart domain tools', () => {
       lineAt(d, x, y + 200, x + 200, y);
       lineAt(d, x + 100, y - 20, x + 100, y + 220);
     }
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const rd = tag(d, od.id);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(cpuNow() - t0).toBeLessThan(3000);
     expect(rd.logs?.[0]).toContain('100.00 m²');
     // a door selected first, then two lamps: the lamps are wired
     const e = createBlankDocument('Elec', 'mm');
@@ -1724,12 +1725,14 @@ describe('Symbol library & smart domain tools', () => {
     const st = startCommand('WIRECONNECT', e, new Set([door.id, h1.id, h2.id])).nextState!;
     expect(st.mode).toBe('PAIR');
     expect(handleCommandInput(st, '', e, null, 2).docPatch).toBeDefined();
-    // a wide-glyph name in a 500 mm wing is sized so its rendered width fits
+    // a wide-glyph name clicked in a 500 mm vertical wing moves to the wide horizontal wing at full readable height (never shrunk)
     const l = createBlankDocument('L', 'mm');
     const v = [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 10000 }, { x: 0, y: 10000 }];
     for (let i = 0; i < v.length; i++) lineAt(l, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
     const res = createRoomAreaTag(l, { x: 250, y: 9000 }, 'WWW Workshop');
-    expect(res.tagEntity!.height).toBeLessThanOrEqual(50);
+    expect(res.tagEntity!.height).toBeCloseTo(175, 4);
+    expect(res.tagEntity!.position.x).toBeGreaterThan(500);
+    expect(res.tagEntity!.position.y).toBeLessThan(500);
     // Paper Space: a window of 8 units or less is refused (the canvas would ignore it)
     const p = createBlankDocument('Paper', 'mm');
     p.activeSpace = 'sheet-custom';

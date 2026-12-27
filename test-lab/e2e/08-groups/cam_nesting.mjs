@@ -73,6 +73,13 @@ export default {
   title: 'CNC / CAM: Geometry Doctor, Cut List, Dog-bones, Kerf Offset & CNC / CAM Studio (verb/noun-first, canvas table, G-code, Esc/Undo)',
   commands: ['GEOMDOCTOR', 'CUTLIST', 'DOGBONE', 'KERFCOMP', 'GCODEOUT'],
   async run(ctx) {
+    // Existing file comparisons intentionally keep drawing coordinates and release the waste.
+    const reviewTravelAndWaste = async () => {
+      const release = page.getByTestId('cam-release-inner');
+      if (await release.count() && await release.getAttribute('aria-pressed') !== 'true') await release.click();
+      const travel = page.getByTestId('cam-check-travel');
+      if (await travel.count()) await travel.check();
+    };
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
     const captureDir = process.env.CAM_WORKFLOW_SCREENSHOTS;
     const captureWidth = Number(process.env.CAM_WORKFLOW_WIDTH || 1440);
@@ -450,7 +457,8 @@ export default {
         await submitCli(page, '6');
         await waitNoCommand(page);
         const doc = await getActiveDoc(page);
-        const [outer, pocket] = [...doc.entities].sort((a, b) => bbox(b).w - bbox(a).w);
+        assert(doc.entities.length === 2, 'expected just the part and its pocket');
+        const [outer, pocket] = doc.entities.sort((a, b) => bbox(b).w - bbox(a).w);
         assert(outer.vertices.length === 4, 'outer outline corners were notched in auto mode');
         assert(pocket.vertices.length > 4 && pocket.vertices.some((v) => v.bulge), `pocket got no reliefs (${pocket.vertices.length} vertices)`);
         await waitLog(page, /4 dog-bone reliefs/);
@@ -561,9 +569,28 @@ export default {
         // Ø3 bit makes the parts the wrong size, so the export must be blocked with a 1-click fix
         const blocker = page.locator('[data-testid="cam-gcode-blocker"]');
         await blocker.waitFor({ state: 'visible', timeout: 3000 });
-        await page.locator('[data-testid="cam-export-gcode"]').click();
+        const kerfStep = page.locator('.cam-step-pill').nth(2);
+        assert(!/✓/.test(await kerfStep.innerText()) && await kerfStep.evaluate(e => e.classList.contains('warn')), 'wrong bit marked ready');
+        const save = page.getByTestId('cam-export-gcode');
+        for (const [width, height] of [[1366, 768], [1280, 720]]) {
+          await page.setViewportSize({ width, height });
+          await kerfStep.evaluate(e => e.scrollIntoView({ block: 'start' }));
+          if (width === 1366) await save.click();
+          else await save.press('Enter');
+          await waitRaf(page);
+          assert(await blocker.evaluate(e => {
+            const b = e.getBoundingClientRect();
+            const top = e.closest('.modal-body').getBoundingClientRect().top;
+            const bottom = e.closest('.modal-card').querySelector('.modal-footer').getBoundingClientRect().top;
+            return b.top >= top && b.bottom <= bottom && document.activeElement?.dataset.testid === 'cam-reapply-kerf-for-bit'
+              && [...e.querySelectorAll('button')].every(button => button.scrollHeight <= button.clientHeight + 1);
+          }), `blocked export: explanation or action out of view at ${width}`);
+        }
+        await page.setViewportSize(viewport);
         assert(/G-code export blocked/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'wrong-size kerf paths were exported');
         await page.locator('[data-testid="cam-reapply-kerf-for-bit"]').click();
+        await page.locator('[data-testid="cam-reapply-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="cam-reapply-confirm-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
         await page.locator('[data-testid="cam-spindle"]').fill('18000');
         await page.locator('label', { hasText: /^Feed F/ }).locator('input').fill('1234');
@@ -574,10 +601,66 @@ export default {
         const complete = await segments.count();
         await replay.press('Home');
         assert(await segments.count() < complete, 'replay did not hide later moves');
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        // A1/A3: sheet thickness comparison, cut direction notice, and inline bit/depth confirmation before first .nc export
+        const sheetInput = page.locator('[data-testid="cam-sheet-thickness"]');
+        const confirm = page.getByTestId('cam-confirm-tool-depth');
+        assert(!(await sheetInput.inputValue()) && !/\d/.test(await sheetInput.getAttribute('placeholder') ?? ''), 'empty thickness looks filled');
+        const summary = page.getByTestId('cam-depth-summary');
+        const blind = page.getByTestId('cam-same-depth-note');
+        assert(/enter sheet thickness/i.test(await summary.innerText()) && !await blind.count(), 'unknown thickness asserted a through cut');
+        assert(await page.getByTestId('cam-confirm-tab-stock').isVisible(), 'unverified tab height was not part of confirmation');
+        await confirm.check();
+        await sheetInput.fill('4');
+        assert(!await page.getByTestId('cam-confirm-tab-stock').count(), 'known thickness still asks to assume cut depth');
+        assert(!await confirm.isChecked() && /deeper/.test(await summary.innerText()) && await blind.count(), 'through cut not flagged');
+        await sheetInput.fill('6');
+        assert(/matches/.test(await summary.innerText()) && await blind.count(), 'equal depth did not reach underside');
+        await sheetInput.fill('5.7');
+        await page.locator('#cam-cut-depth').fill('3');
+        assert(/does not cut through/.test(await summary.innerText()) && !await blind.count(), 'contradictory 3 / 5.7 mm guidance');
+        await page.locator('#cam-cut-depth').fill('6');
+        await sheetInput.fill('18');
+        assert(!await blind.count(), 'spurious through-cut warning');
+        const depthSummary = await page.locator('[data-testid="cam-depth-summary"]').innerText();
+        assert(/6 mm/.test(depthSummary) && /12 mm less than the 18 mm sheet/.test(depthSummary), `sheet depth comparison unclear: ${depthSummary}`);
+        assert(await page.locator('[data-testid="cam-set-through-depth"]').isVisible(), '1-click through-cut button missing when depth < sheet');
+        const dirText = await page.locator('[data-testid="cam-cut-direction"]').innerText();
+        assert(/Climb milling/i.test(dirText) && /CW/.test(dirText) && /CCW/.test(dirText), `cut direction unclear: ${dirText}`);
+        await sheetInput.fill('');
+        let earlyDownload = false;
+        const onEarlyDownload = () => { earlyDownload = true; };
+        page.once('download', onEarlyDownload);
+        await page.locator('[data-testid="cam-export-gcode"]').click();
+        await waitRaf(page);
+        page.off('download', onEarlyDownload);
+        assert(!earlyDownload, 'first G-code export downloaded before bit and depth were confirmed');
+        assert(/confirm/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'missing confirmation guidance before first G-code export');
+        await confirm.check();
+        assert(!await page.getByTestId('cam-status').count(), 'confirmation request stayed after confirmation');
+        const zero = page.getByTestId('cam-work-zero');
+        await zero.selectOption('bottomLeft');
+        assert(!await confirm.isChecked(), 'work zero kept old confirmation');
+        await confirm.check();
+        await save.click();
+        await waitRaf(page);
+        assert(await page.getByTestId('cam-hold-inner').evaluate(e => e === document.activeElement), 'large cutout was not gated');
+        await page.getByTestId('cam-hold-inner').click();
+        assert(!await confirm.isChecked(), 'adding tabs kept old confirmation');
+        await page.getByTestId('cam-tab-width').fill('4');
+        await page.getByTestId('cam-tab-height').fill('1.5');
+        await confirm.check();
+        await save.click();
+        await waitRaf(page);
+        assert(await page.getByTestId('cam-check-travel').evaluate(e => e === document.activeElement), 'off-part cut did not require a travel check');
+        await page.getByTestId('cam-check-travel').check();
+        assert(!await page.getByTestId('cam-status').count(), 'resolved travel prompt still visible');
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), save.click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G21\b/m.test(gcode) && !/^G20\b/m.test(gcode), 'mm drawing must export G21');
+        assert(/^; Tool: .*diameter 3 mm, depth 6 mm, passes 4, units mm$/m.test(gcode), `G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
+        assert(/^; Z0: top surface of material/m.test(gcode), `G-code Z0 header missing: ${gcode.slice(0, 300)}`);
+        assert(/M3 S18000\r?\nG4 P3 ; /.test(gcode), `GRBL G4 P3 spin-up dwell missing after M3 S18000: ${gcode.slice(0, 500)}`);
         assert(/S18000/.test(gcode) && /F1234\b/.test(gcode), 'typed spindle S18000 / feed F1234 missing from the file');
         // The file cuts the Ø3 kerf toolpaths: outer 200×100 → X −1.5 … 201.5, hole 50…110 → X 51.5 … 108.5
         const xs = gcode
@@ -588,7 +671,12 @@ export default {
           .map((m) => Number(m[1]));
         for (const want of [-1.5, 201.5, 51.5, 108.5]) assert(xs.some((x) => near(x, want, 0.01)), `G-code never reaches kerf X=${want} (got ${[...new Set(xs)].slice(0, 12).join(', ')})`);
         assert(/Outer Profile/.test(gcode) && /Inner Cutout/.test(gcode), 'part / hole classification missing');
-        assert(/Holding tab/.test(gcode), 'holding tabs missing');
+        assert(/XY zero: lower left/.test(gcode) && /Holding tab/.test(gcode.split('Outer Profile')[0]), 'missing datum or inner bridges');
+        for (const panel of ['cam-overview', 'cam-toolpath-preview']) {
+          const preview = page.getByTestId(panel);
+          assert(await preview.getByTestId('cam-axes').count() && await preview.locator('[data-tab]').count() >= 4, 'missing axes or tabs');
+          assert((await preview.locator('[data-path]').evaluateAll(els => els.map(e => e.dataset.path))).join() === '1,2', 'missing path order');
+        }
         const status = await page.locator('[data-testid="cam-status"]').innerText();
         assert(/Exported GRBL G-code \(G21 mm\)/.test(status), `no visible outcome: ${status}`);
         await page.waitForFunction(() => {
@@ -620,10 +708,22 @@ export default {
         });
         assert(drawn >= 2, `toolpath preview shows ${drawn} visible shapes (expected the part + the hole)`);
         assert(/Estimated machine time ≈ .*[0-9]/.test(await page.locator('[data-testid="cam-time-estimate"]').innerText()), 'no machine time estimate');
+        const zoom = page.getByTestId('cam-toolpath-preview').getByRole('button', { name: /^Zoom (in|out)$/ });
+        assert((await zoom.allTextContents()).join('') === '+-', 'zoom controls depend on full-width glyphs');
+        assert(!(await page.getByTestId('cam-origin-note').innerText()).includes('⌖'), 'missing target glyph in datum note');
         const vb0 = await page.locator('[data-testid="cam-toolpath-preview"] svg').getAttribute('viewBox');
         await page.locator('[data-testid="cam-toolpath-preview"] button[aria-label="Zoom in"]').click();
         await waitRaf(page);
         const vb1 = await page.locator('[data-testid="cam-toolpath-preview"] svg').getAttribute('viewBox');
+        assert(await confirm.isChecked(), 'preview zoom invalidated confirmation');
+        for (const input of [page.locator('#cam-cut-depth'), page.getByTestId('cam-step-down')]) {
+          const previous = await input.inputValue();
+          await confirm.check();
+          await input.fill('2.25');
+          await input.fill(previous);
+          assert(!await confirm.isChecked(), 'depth round trip revived confirmation');
+        }
+        await confirm.check();
         assert(Number(vb1.split(' ')[2]) < Number(vb0.split(' ')[2]) * 0.8, `preview zoom did nothing (${vb0} → ${vb1})`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
@@ -640,7 +740,13 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
         assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selection is not the Studio scope');
+        assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'reopening kept confirmation');
+        const origin = page.getByTestId('cam-work-zero');
+        assert(await origin.inputValue() === 'bottomLeft', 'work zero not remembered');
+        await origin.selectOption(''); // Existing selection assertions below use absolute drawing coordinates.
         assert(/Selection \(1 outline/.test(await page.locator('[data-testid="cam-scope-status"]').innerText()), 'scope line does not name the 1 selected outline');
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
@@ -655,8 +761,14 @@ export default {
         assert(xs.some((x) => near(x, 300, 0.01)) && xs.some((x) => near(x, 350, 0.01)), 'selected part (no kerf path) not cut on its outline');
         // …and the user is told the part comes out undersized, with a 1-click fix that makes the Ø3 kerf toolpath
         assert(/cut ON the line/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'on-the-line export not flagged as undersized');
-        await page.locator('[data-testid="cam-make-kerf-for-bit"]').click();
+        const makeKerf = page.getByTestId('cam-make-kerf-for-bit');
+        assert(await makeKerf.evaluate(b => b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth),
+          'kerf button clips its label');
+        await makeKerf.click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="cam-online-warning"]'), null, { timeout: 4000 });
+        assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'new toolpaths kept confirmation');
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const xs2 = fs
           .readFileSync(await dl2.path(), 'utf8')
@@ -776,7 +888,7 @@ export default {
         await drill.selectOption('G83');
         await simulate.click();
         const preview = page.locator('[data-testid="cam-toolpath-preview"]');
-        const boreMarker = preview.locator('svg circle');
+        const boreMarker = preview.locator('svg > circle'); // Exclude the zero and path-label groups.
         await boreMarker.waitFor({ timeout: 4000 });
         assert(await boreMarker.count() === 1, 'One GRBL G83 hole must have one bore marker');
         if (captureDir) await boreMarker.scrollIntoViewIfNeeded();
@@ -790,6 +902,8 @@ export default {
         await compNote.waitFor({ timeout: 4000 });
         assert(/programmed contour.*G41.*tool table/i.test(await compNote.innerText()), 'G41 preview must identify the programmed contour and controller tool table');
         await capture('g41-programmed-contour');
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 6000 }),
           page.locator('[data-testid="cam-export-gcode"]').click(),
@@ -818,6 +932,7 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
         const depthBox = page.getByRole('textbox', { name: /Cut depth/ });
+        await page.getByTestId('cam-sheet-thickness').fill('18');
         await depthBox.fill('18.3');
         const note = page.locator('[data-testid="cam-same-depth-note"]');
         await note.waitFor({ state: 'visible', timeout: 4000 });
@@ -825,8 +940,12 @@ export default {
         if (captureDir) await note.scrollIntoViewIfNeeded();
         await capture('same-depth-note');
         const zOf = (text) => text.split(String.fromCharCode(10)).map((l) => /^G[01] .*Z(-[0-9.]+)/.exec(l)).filter(Boolean).map((m) => Number(m[1]));
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const allText = await readFile(await all.path(), 'utf8');
+        const tabTops = [...allText.matchAll(/G1 Z(-?[\d.]+).*Holding tab/g)].map(m => Number(m[1]));
+        assert(tabTops.length >= 2 && tabTops.every(z => z === -16.5), 'default tabs measured from cut depth instead of stock');
         const cupBlock = allText.split('(Inner Cutout)')[1]?.split('; Path')[0] ?? '';
         assert(Math.min(...zOf(cupBlock)) === -18.3, `the cup is not cut at the job depth (Z ${zOf(cupBlock).join(', ')})`);
         await page.keyboard.press('Escape');
@@ -838,7 +957,9 @@ export default {
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
         assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selected cup is not the scope');
         await depthBox.fill('13');
-        assert(/same depth as the parts: 13 mm/.test(await note.innerText()), 'warning does not follow the new depth');
+        assert(!await note.count(), 'blind hole incorrectly marked as through cut');
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [cup] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const cupText = await readFile(await cup.path(), 'utf8');
         assert(Math.min(...zOf(cupText)) === -13 && !/Outer Profile/.test(cupText), `cup file is not the cup alone at Z-13 (Z ${[...new Set(zOf(cupText))].join(', ')})`);
@@ -892,16 +1013,221 @@ export default {
         await submitCli(page, '5,5');
         await submitCli(page, '3');
         await waitNoCommand(page);
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '5,5');
+        await submitCli(page, '1');
+        await waitNoCommand(page);
+        await clearSelection();
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        const thick = page.getByTestId('cam-sheet-thickness');
+        for (const [stock, note] of [['0.5', false], ['0.25', true], ['', false], ['0.24', true]]) {
+          await thick.fill(stock);
+          assert((await page.getByTestId('cam-same-depth-note').count() > 0) === note, 'wrong inch depth guidance at ' + stock);
+        }
+        await page.getByTestId('cam-work-zero').selectOption('bottomLeft');
+        await page.getByTestId('cam-hold-inner').click();
+        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G20\b/m.test(gcode) && !/^G21\b/m.test(gcode), `inch drawing did not export G20 only: ${gcode.split(String.fromCharCode(10)).filter((l) => /^G2[01]/.test(l)).join(' / ')}`);
+        assert(/^; Tool: .*diameter 0\.125 in, depth 0\.25 in, passes \d+, units in$/m.test(gcode), `inch G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
+        const inner = gcode.split('Outer Profile')[0];
+        assert(/XY zero: lower left/.test(gcode) && /G1 Z-0\.18 F\d+ ; Holding tab/.test(inner), 'through-cut bridge not 0.06 in above bottom');
+        assert(/G0 X4 Y3\b/.test(inner) && /G0 X6 Y3\b/.test(gcode), 'inch circles not referenced to lower left');
+        await page.getByTestId('cam-work-zero').selectOption('');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'inch drawing → 1/8" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
+      });
+
+      await recordStep('Dog-bones', 'CNC / CAM → Dog-bones → CNC / CAM', 'Loose pocket, return, confirmation and Undo', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await line('50,30', '110,30');
+        await line('110,30', '110,70');
+        await line('110,70', '50,70');
+        await line('50,70', '50,30');
+        await zoomExtents();
+        await clearSelection();
+        const originals = (await getActiveDoc(page)).entities;
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.getByTestId('cam-scope-all').check();
+        await page.locator('#cam-cut-depth').fill('7');
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        await page.getByTestId('cam-run-dogbone').click();
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await page.getByTestId('cam-run-dogbone').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('cam-scope-all').isChecked(), 'scope changed after Dog-bones');
+        assert(Number(await page.locator('#cam-cut-depth').inputValue()) === 7, 'cut depth changed');
+        assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'confirmation survived geometry change');
+        const after = (await getActiveDoc(page)).entities;
+        assert(after.length === 2 && after.find(e => e.camDogbone)?.vertices.filter(v => v.bulge).length === 4, 'expected one relieved pocket');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length === 5, null, { timeout: 4000 });
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(originals), 'one Undo must restore all loose pieces');
+        await clearSelection();
+        await clickWorld(80, 30);
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.getByTestId('cam-scope-selection').check();
+        await page.getByTestId('cam-run-dogbone').click();
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await page.getByTestId('cam-run-dogbone').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('cam-scope-selection').isChecked(), 'selection scope lost');
+        const joined = (await getActiveDoc(page)).entities.find(e => e.camDogbone);
+        const selected = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+        assert(joined && selected.length === 1 && selected[0] === joined.id, 'selection must follow the joined pocket');
+        await page.keyboard.press('Escape');
+        return '4 loose pieces replaced by one pocket, 4 reliefs, depth and scope restored, verification cleared, one Undo, picked edge follows pocket';
+      });
+
+      await recordStep('Dog-bones', 'Output > Dog-bones > T-bone', 'Acute corner, cancel, accept diagonal, undo', async () => {
+        await startBlankViaRibbon(page);
+        const points = ['0,0', '80,0', '80,30', '40,30', '60,60', '0,60'];
+        for (let i = 0; i < points.length; i++) await line(points[i], points[(i + 1) % points.length]);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Output');
+        const before = (await getActiveDoc(page)).entities;
+        const chooseT = async () => {
+          await clearSelection();
+          await clickWorld(20, 0);
+          await clickRibbonTool(page, /^Dog-bones$/i);
+          await clickChip(page, /^T-bone style/);
+          await submitCli(page, '6');
+          await waitPrompt(page, /T-bone cannot reach/);
+          await assertCommandFits();
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'T-bone changed an acute corner before confirmation');
+        };
+        await chooseT();
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        await chooseT();
+        await clickChip(page, /^Dog-bone style/);
+        await waitNoCommand(page);
+        const after = (await getActiveDoc(page)).entities;
+        assert(after.length === 1 && after[0].camDogbone?.style === 'dogbone', 'expected a single diagonal relief');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'one Undo must restore all six edges');
+        return 'T-bone declined, Esc unchanged, dog-bone applied only on request, restored with one Undo';
+      });
+
+      // 11. fokus-cnc-01 (K1, K2, K3): custom 4 mm bit remembered across DOGBONE/KERFCOMP/Studio, safe Re-apply step 3
+      //     with selection kept + 1x Ctrl+Z, skipped dog-bone cutout reason + 1-click bit fix, Z0 + per-controller G4 dwell.
+      await recordStep('CNC / CAM fokus-cnc-01', 'Custom Ø4 mm + Re-apply + Dog-bone Ø6 vs Ø6.35 + Z0/G4', 'K1 custom bit & undo, K2 skipped cutout fix, K3 Z0 & 5-controller G4', async () => {
+        const fs = await import('node:fs');
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await rect(50, 35, 150, 85);
+        await zoomExtents();
+
+        // K1: DOGBONE 4 mm → KERFCOMP Enter (remembers 4 mm, leaves CAM_KERF selected) → Studio opens with Custom 4 mm!
+        await clickRibbonTab(page, 'Output');
+        await clickWorld(100, 35); // select 100×50 cutout
+        await clickRibbonTool(page, /^Dog-bones$/i);
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '4');
+        await waitNoCommand(page);
+        await clearSelection();
+        await clickRibbonTool(page, /^Kerf Offset$/i);
+        await waitPrompt(page, /<4>/);
+        await submitCli(page, ''); // Enter accepts remembered 4 mm
+        await waitNoCommand(page);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 2, null, { timeout: 4000 });
+        // Open Studio with ONLY the 2 CAM_KERF entities selected (exact K1 bug trigger!)
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-bit"]', { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'custom', 'Studio did not remember custom 4 mm bit');
+        assert((await page.getByTestId('cam-custom-bit-diameter').inputValue()) === '4', 'Custom bit field not pre-filled with 4');
+        assert(/Z0 is the top surface/i.test(await page.getByTestId('cam-z0-note').innerText()), 'Z0 note missing in Studio');
+
+        // Switch Step 4 to Ø3 mm → Re-apply step 3 asks for confirmation, keeps selection (2 outlines), and 1× Ctrl+Z restores 4 mm!
+        const confirm = page.getByTestId('cam-confirm-tool-depth');
+        await confirm.check();
+        await page.getByTestId('cam-bit').selectOption('em-3mm');
+        assert(!await confirm.isChecked(), 'bit change kept confirmation');
+        await page.getByTestId('cam-gcode-blocker').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await page.getByTestId('cam-use-kerf-bit').isVisible(), 'Use Ø4 mm in step 4 button missing');
+        await page.getByTestId('cam-reapply-kerf-for-bit').click();
+        await page.getByTestId('cam-reapply-confirm').waitFor({ state: 'visible', timeout: 3000 });
+        await page.getByTestId('cam-reapply-confirm-btn').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
+        const scopeAfterReapply = await page.getByTestId('cam-scope-status').innerText();
+        assert(/Selection \(2 outlines\)/.test(scopeAfterReapply) && !/0 outlines/.test(scopeAfterReapply), `Selection emptied after Re-apply step 3: "${scopeAfterReapply}"`);
+        await confirm.check();
+        // One Ctrl+Z restores the 4 mm kerf toolpaths cleanly!
+        await page.keyboard.press('Control+z');
+        await page.getByTestId('cam-gcode-blocker').waitFor({ state: 'visible', timeout: 4000 });
+        assert(!await confirm.isChecked(), 'Undo kept confirmation');
+        assert(/4 mm/.test(await page.getByTestId('cam-gcode-blocker').innerText()), 'Ctrl+Z did not restore 4 mm kerf paths');
+        // Click "Use Ø4 mm in step 4" → matches back to Custom 4 mm without changing the drawing
+        await page.getByTestId('cam-use-kerf-bit').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'custom', 'Use Ø4 mm button did not select custom bit');
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        const [dl4] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+        const nc4 = fs.readFileSync(await dl4.path(), 'utf8');
+        assert(/diameter 4 mm/.test(nc4) && /Z0: top surface/.test(nc4) && /M3 S\d+\r?\nG4 P3 ; /.test(nc4), `Custom 4 mm G-code header/dwell invalid: ${nc4.slice(0, 450)}`);
+
+        // K3: verify controller-exact G4 dwell on Marlin (G4 S3), Mach3 (G4 P3.0), and Fanuc (G4 P3000)
+        const postSelect = page.locator('label', { hasText: /Machine \(post-processor\)/i }).locator('select');
+        for (const [post, re] of [['marlin', /M3 S\d+\r?\nG4 S3 ; /], ['mach3', /M3 S\d+\r?\nG4 P3\.0 \(/], ['fanuc', /M3 S\d+\r?\nG4 P3000 \(/]]) {
+          await postSelect.selectOption(post);
+          await reviewTravelAndWaste();
+          await page.getByTestId('cam-confirm-tool-depth').check();
+          const [dlp] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+          const ncp = fs.readFileSync(await dlp.path(), 'utf8');
+          assert(re.test(ncp), `${post} dwell mismatch: ${ncp.slice(0, 500)}`);
+        }
+        await postSelect.selectOption('grbl');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        // K2: 100×50 cutout with Ø6 mm dog-bones + Ø6.35 mm bit → real reason, pause before partial export, 1-click switch to Ø6 mm fixes it!
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await rect(50, 35, 150, 85);
+        await zoomExtents();
+        await clickWorld(100, 35);
+        await clickRibbonTool(page, /^Dog-bones$/i);
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await waitNoCommand(page);
+        await clearSelection();
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-bit"]', { timeout: 4000 });
+        await page.getByTestId('cam-bit').selectOption('em-1-4in'); // Ø6.35 mm
+        const smallText = await page.getByTestId('cam-small-holes').innerText();
+        assert(/100\s*×\s*50\s*mm/i.test(smallText) && /dog-bone/i.test(smallText) && /6 mm/.test(smallText) && /6\.35 mm/.test(smallText), `K2 real dog-bone reason missing: "${smallText}"`);
+        let blockedPartial = false;
+        const onBlockedPartial = () => { blockedPartial = true; };
+        page.once('download', onBlockedPartial);
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        await page.getByTestId('cam-export-gcode').click();
+        await waitRaf(page);
+        page.off('download', onBlockedPartial);
+        assert(!blockedPartial, 'K2 partial G-code exported without deliberate opt-in');
+        await page.getByTestId('cam-switch-fitting-bit').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-small-holes"]'), null, { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'em-6mm', '1-click switch did not pick Ø6 mm bit');
+        await page.getByTestId('cam-apply-kerf').click();
+        await page.waitForFunction(() => /CAM_KERF/.test(document.querySelector('[data-testid="cam-status"]')?.textContent || ''), null, { timeout: 6000 });
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        const [dl6] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+        const nc6 = fs.readFileSync(await dl6.path(), 'utf8');
+        assert(/2 paths.*skipped=0/.test(nc6) && /Outer Profile/.test(nc6) && /Inner Cutout/.test(nc6), `K2 fixed Ø6 G-code missing cutout: ${nc6.slice(0, 400)}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'K1 custom Ø4 mm + safe Re-apply + Ctrl+Z; K2 100×50 dog-bone reason + 1-click Ø6 switch; K3 Z0 + GRBL/Marlin/Mach3/Fanuc G4 dwell';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 300)}`);

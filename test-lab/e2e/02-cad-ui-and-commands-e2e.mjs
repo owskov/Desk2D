@@ -219,18 +219,30 @@ export const tier1CadChecks = {
   async checkPaperSpacePickNoOp(page, { canvasBox }) {
     await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
-    const revBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     const countBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
+    const sheetCount = () => page.evaluate(() => {
+      const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+      return d.layouts.find((l) => l.id === d.activeSpace)?.paperEntities?.length ?? 0;
+    });
+    const sheetBefore = await sheetCount();
+    // papirrum-skriv: LINE draws on the sheet itself (paper mm); the model must never change from a sheet.
     await submitCli(page, 'LINE');
     await page.mouse.click(canvasBox.x + 250, canvasBox.y + 200);
     await page.mouse.click(canvasBox.x + 350, canvasBox.y + 260);
-    // Causal two-RAF settle before verifying negative no-op invariant
+    await page.keyboard.press('Escape');
+    // Causal two-RAF settle before verifying the model invariant
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const revAfterPaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     const countAfterPaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
     assert(countAfterPaper === countBeforePaper, `Paper Space click mutated model entities (${countBeforePaper} -> ${countAfterPaper})`);
-    assert(revAfterPaper === revBeforePaper, `Paper Space click incremented docRevision (${revBeforePaper} -> ${revAfterPaper})`);
-    await page.keyboard.press('Escape');
+    const sheetAfter = await sheetCount();
+    assert(sheetAfter === sheetBefore + 1, `LINE on the sheet must add one sheet object (${sheetBefore} -> ${sheetAfter})`);
+    // The line goes again with one Ctrl+Z, so the checks after this one start from the same drawing.
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction((n) => {
+      const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+      return (d.layouts.find((l) => l.id === d.activeSpace)?.paperEntities?.length ?? 0) === n;
+    }, sheetBefore, { timeout: 3000 });
+    const revBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     await page.click('[data-testid="space-tab-model"]');
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
     return { revBeforePaper };

@@ -12,11 +12,12 @@
  *
  * Same inputs as Laser Studio: blocks are read through (nested too), hidden/frozen layers and hidden objects are left
  * out, text/dimensions are no paths, and layers Laser Studio treats as marking or help (SCORE, BEND, DIM, CENTER…) are
- * not cut. Non-printing layers count: DXF export writes them and a laser cuts them. Everything is O(n) with grids.
+ * not cut, nor is marking that 2D Nesting carries with a part. Non-printing layers count: DXF export writes them and a
+ * laser cuts them. Everything is O(n) with grids.
  */
 import type { Point2D, CurvePrimitive } from '@geom/index';
 import type { CadDocument, CadEntity } from '@core/types';
-import { entityToPrimitives, resolveInsertEntities } from '@core/entityOps';
+import { clipEntitiesToPolygon, entityToPrimitives, resolveInsertEntities } from '@core/entityOps';
 import { getLayer, isEntityVisible } from '@core/colors';
 import { hasCenterPattern } from '@core/partCenters';
 import { mmPerUnit } from '@core/v4SymbolLibrary';
@@ -143,6 +144,8 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
   };
   const out: CutPath[] = [];
   const add = (e: CadEntity, ownerId: string) => {
+    // Marking packed by 2D Nesting (engraving, bend lines on their own layer) is never cut.
+    if (e.nestCopy?.mark) return;
     if (!PATH_TYPES.has(e.type) || !isEntityVisible(e, doc) || !isCutLayer(e.layer) || hasCenterPattern(e, doc)) return;
     const prims = entityToPrimitives(e, doc).filter((p) => p.kind === 'segment' || p.kind === 'arc' || p.kind === 'circle');
     if (prims.length === 0) return;
@@ -161,10 +164,13 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
     out.push({ ownerId, prims, closed, start, end, length, exactPieces: e.type !== 'ellipse' && e.type !== 'spline', entity: e });
   };
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'insert') {
-      for (const c of resolveInsertEntities(e, doc)) if (c.type !== 'insert') add(c, e.id);
+      // A clipped copy is cut where its clip leaves it visible (blok-beskaering-01).
+      const children = resolveInsertEntities(e, doc);
+      const shown = e.clipPolygon && e.clipPolygon.length >= 3 ? clipEntitiesToPolygon(children, e.clipPolygon, doc) : children;
+      for (const c of shown) if (c.type !== 'insert') add(c, e.id);
     } else add(e, e.id);
   }
   return out;
@@ -542,7 +548,7 @@ export function sheetThicknessMm(doc: CadDocument, scopeIds?: ReadonlySet<string
   let best: number | null = null;
   const u = mmPerUnit(doc.settings.units);
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     const t = e.cutListMeta?.thickness;
     if (typeof t === 'number' && t > 0 && Number.isFinite(t)) best = Math.max(best ?? 0, t * u);
   }

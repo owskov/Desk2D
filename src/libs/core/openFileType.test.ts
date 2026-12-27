@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileOpenNotice, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
+import { FileOpenNotice, refusedFileHint, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
 import { commandHistoryLine, drawingCounts } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
 import { classifyOpenFile, refusedFileKind, withOpenProblem } from './openFileType';
@@ -122,6 +122,14 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     expect(text(html({ refused: [{ name: 'housing.step', zip: false }] }, 'da'))).toContain('Eksportér en 2D-tegning som DXF eller DWG');
   });
 
+  it('tells a user who opens a script file where scripts run, and that opening never runs it', () => {
+    for (const name of ['holes.lsp', 'frame.scr', 'macro.js', 'tools.fas', 'tools.vlx']) expect(refusedFileKind(name)).toBe('script');
+    const hint = 'This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.';
+    expect(text(html({ refused: [{ name: 'holes.lsp', zip: false }] }))).toContain(hint);
+    expect(unsupportedOpenLog({ name: 'frame.scr', zip: false }, 'en')).toContain('Opening a file never runs a script.');
+    expect(text(html({ refused: [{ name: 'holes.lsp', zip: false }] }, 'da'))).toContain('Værktøjer › Kør script');
+  });
+
   it('names the ZIP file when several files are refused', () => {
     const markup = html({ refused: [{ name: 'housing.step', zip: false }, { name: 'Batch Export.zip', zip: true }] });
     const zipLine = /data-testid="unsupported-file-zip"[^>]*>(.*?)<\/li>/.exec(markup)?.[1] ?? '';
@@ -211,4 +219,16 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
     expect(markup).not.toMatch(/overflow/);
     expect(markup).toContain('tabindex="-1"');
   });
+});
+
+it('gives DGN a short conversion step in the notice and history', () => {
+  const file = { name: 'plan.DgN', zip: false };
+  for (const lang of SUPPORTED_APP_LANGUAGES) {
+    const hint = refusedFileHint(file, lang);
+    expect(hint, lang).toMatch(/DXF.*DWG/);
+    expect(hint, lang).not.toMatch(/PDF|SVG/);
+    expect(unsupportedOpenLog(file, lang)).toContain(hint);
+    if (lang !== 'en') expect(hint).not.toBe(refusedFileHint(file, 'en'));
+  }
+  expect(refusedFileHint({ ...file, zip: true }, 'da')).toContain('ZIP');
 });

@@ -105,11 +105,11 @@ export interface SeenButton {
 
 const noop = () => undefined;
 
-function ribbonProps(lang: AppLanguage, preview: boolean): Record<string, unknown> {
+function ribbonProps(lang: AppLanguage, preview: boolean, aiEnabled: boolean): Record<string, unknown> {
   const base: Record<string, unknown> = {
     doc: createBlankDocument(), activeCommand: null, canUndo: true, canRedo: true, theme: 'dark', uiLang: lang,
     defaultDrawingFormat: 'dwg', activeSaveFormat: 'dwg', showPropsPanel: false, showLayersPanel: false, showAiPanel: false,
-    showPreviewFeatures: preview, aiEnabled: false, quickMeasureActive: false, welcomeConfirmed: true,
+    showPreviewFeatures: preview, aiEnabled, onOpenAgentConnect: aiEnabled ? noop : undefined, quickMeasureActive: false, welcomeConfirmed: true,
     tabCount: 1, dirtyTabCount: 0, closableSavedTabCount: 0, hiddenRibbonTabs: [],
   };
   return new Proxy(base, {
@@ -214,13 +214,13 @@ function statusButtons(lang: AppLanguage, preview: boolean): SeenButton[] {
 }
 
 /** Every button a user can see in `lang`, with Preview features off (`core`) or on; `narrow` = below 1400 px. */
-export function collectButtons(lang: AppLanguage, preview: boolean, narrow = false): SeenButton[] {
+export function collectButtons(lang: AppLanguage, preview: boolean, narrow = false, aiEnabled = false): SeenButton[] {
   const out: SeenButton[] = [];
   const tabs = getVisibleRibbonTabs(preview);
   try {
     tabs.forEach((tab, i) => {
       setRibbonInventoryMode(true, tab, narrow);
-      const root = parseMarkup(wrap(lang, createElement(Ribbon, ribbonProps(lang, preview) as never)));
+      const root = parseMarkup(wrap(lang, createElement(Ribbon, ribbonProps(lang, preview, aiEnabled) as never)));
       if (i === 0) out.push(...topbarButtons(root));
       out.push(...ribbonButtons(root, tab));
     });

@@ -5,7 +5,7 @@
    "Modify": "Redigér",
    "Blocks & Symbols": "Blokke og symboler",
    "Fills & Regions": "Fyld og regioner",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, sporing og emner",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, sporing og emner",
    "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
    "Styles & QA": "Stile og kontrol",
    "Join points": "Saml punkter",
@@ -49,12 +49,10 @@
    "Burst Block": "Opløs m. tekst",
    "Copy Nested": "Kopiér indlejret",
    "Cleanup & Scale": "Oprydning & skala",
-   "PowerScale": "Kalibrér skala",
    "Simplify Curves": "Forenkl kurver",
    "Flatten Z": "Flad ud (Z=0)",
    "Keep 2D": "Behold 2D",
    "Save (.dwg)": "Gem (.dwg)",
-   "Save All": "Gem alle",
    "GRID": "GITTER",
    "ORTHO": "ORTO",
    "Text & Leaders": "Tekst og henvisninger"
@@ -63,7 +61,7 @@
    "Modify": "Ändern",
    "Blocks & Symbols": "Blöcke & Symbole",
    "Fills & Regions": "Füllungen & Regionen",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, Nachzeichnen & Teile",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, Nachzeichnen & Teile",
    "Text, Tables & GD&T": "Text, Tabellen & GD&T",
    "Styles & QA": "Stile & Prüfung",
    "Join points": "Koinzident (Punkte verbinden)",
@@ -111,7 +109,6 @@
    "Flatten Z": "Z abflachen",
    "Keep 2D": "2D erzwingen",
    "Save (.dwg)": "Speichern (.dwg)",
-   "Save All": "Alle speichern",
    "GRID": "RASTER",
    "SNAP": "FANG",
    "LWT": "LST",
@@ -121,7 +118,7 @@
    "Modify": "Modificar",
    "Blocks & Symbols": "Bloques y símbolos",
    "Fills & Regions": "Rellenos y regiones",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, vectorizar y piezas",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, vectorizar y piezas",
    "Text, Tables & GD&T": "Texto, tablas y GD&T",
    "Styles & QA": "Estilos y revisión",
    "Join points": "Unir puntos",
@@ -169,7 +166,6 @@
    "Flatten Z": "Aplanar Z",
    "Keep 2D": "Mantener 2D",
    "Save (.dwg)": "Guardar (.dwg)",
-   "Save All": "Guardar todo",
    "GRID": "REJILLA",
    "SNAP": "FORZAR",
    "ORTHO": "ORTO",
@@ -181,7 +177,7 @@
    "Modify": "Modifier",
    "Blocks & Symbols": "Blocs et symboles",
    "Fills & Regions": "Remplissages et régions",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vectorisation et pièces",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vectorisation et pièces",
    "Text, Tables & GD&T": "Texte, tableaux et GD&T",
    "Styles & QA": "Styles et contrôle",
    "Join points": "Points coïncidents",
@@ -229,7 +225,6 @@
    "Flatten Z": "Aplatir Z",
    "Keep 2D": "Maintenir en 2D",
    "Save (.dwg)": "Enregistrer (.dwg)",
-   "Save All": "Tout enregistrer",
    "GRID": "GRILLE",
    "SNAP": "RÉSOL",
    "POLAR 45°": "POLAIRE 45°",
@@ -240,7 +235,7 @@
    "Modify": "Modifica",
    "Blocks & Symbols": "Blocchi e simboli",
    "Fills & Regions": "Riempimenti e regioni",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traccia e parti",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traccia e parti",
    "Text, Tables & GD&T": "Testo, tabelle e GD&T",
    "Styles & QA": "Stili e controllo",
    "Join points": "Unisci punti",
@@ -292,7 +287,6 @@
    "Flatten Z": "Appiattisci Z",
    "Keep 2D": "Mantieni 2D",
    "Save (.dwg)": "Salva (.dwg)",
-   "Save All": "Salva tutto",
    "GRID": "GRIGLIA",
    "ORTHO": "ORTO",
    "POLAR 45°": "POLARE 45°",
@@ -303,7 +297,7 @@
    "Modify": "Bewerken",
    "Blocks & Symbols": "Blokken & symbolen",
    "Fills & Regions": "Vullingen & regio's",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traceren & onderdelen",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traceren & onderdelen",
    "Text, Tables & GD&T": "Tekst, tabellen & GD&T",
    "Styles & QA": "Stijlen & controle",
    "Join points": "Punten samenvoegen",
@@ -353,7 +347,6 @@
    "Flatten Z": "Z afvlakken",
    "Keep 2D": "2D behouden",
    "Save (.dwg)": "Opslaan (.dwg)",
-   "Save All": "Alles opslaan",
    "GRID": "RASTER",
    "POLAR 45°": "POLAIR 45°",
    "Text & Leaders": "Tekst & verwijslijnen"
@@ -362,7 +355,7 @@
    "Modify": "Modyfikuj",
    "Blocks & Symbols": "Bloki i symbole",
    "Fills & Regions": "Wypełnienia i regiony",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, wektoryzacja i części",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, wektoryzacja i części",
    "Text, Tables & GD&T": "Tekst, tabele i GD&T",
    "Styles & QA": "Style i kontrola",
    "Join points": "Wspólny punkt",
@@ -412,7 +405,6 @@
    "Flatten Z": "Spłaszcz Z",
    "Keep 2D": "Wymuś 2D",
    "Save (.dwg)": "Zapisz (.dwg)",
-   "Save All": "Zapisz wszystko",
    "GRID": "SIATKA",
    "SNAP": "SKOK",
    "ORTHO": "ORTO",
@@ -423,7 +415,7 @@
    "Modify": "Modificar",
    "Blocks & Symbols": "Blocos e símbolos",
    "Fills & Regions": "Preenchimentos e regiões",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vetorização e peças",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vetorização e peças",
    "Text, Tables & GD&T": "Texto, tabelas e GD&T",
    "Styles & QA": "Estilos e revisão",
    "Join points": "Unir pontos",
@@ -471,7 +463,6 @@
    "Flatten Z": "Achatar Z",
    "Keep 2D": "Manter 2D",
    "Save (.dwg)": "Salvar (.dwg)",
-   "Save All": "Salvar tudo",
    "GRID": "GRADE",
    "ORTHO": "ORTO",
    "Text & Leaders": "Texto e linhas de chamada"
@@ -480,7 +471,7 @@
    "Modify": "Ändra",
    "Blocks & Symbols": "Block och symboler",
    "Fills & Regions": "Fyllningar och regioner",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, spårning och detaljer",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, spårning och detaljer",
    "Text, Tables & GD&T": "Text, tabeller och GD&T",
    "Styles & QA": "Stilar och kontroll",
    "Join points": "Sammanfallande punkter",
@@ -529,7 +520,6 @@
    "Flatten Z": "Platta ut Z",
    "Keep 2D": "Behåll 2D",
    "Save (.dwg)": "Spara (.dwg)",
-   "Save All": "Spara alla",
    "GRID": "RUTNÄT",
    "ORTHO": "ORTO",
    "POLAR 45°": "POLÄR 45°",
@@ -539,7 +529,7 @@
    "Modify": "Endre",
    "Blocks & Symbols": "Blokker og symboler",
    "Fills & Regions": "Fyll og regioner",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, sporing og deler",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, sporing og deler",
    "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
    "Styles & QA": "Stiler og kontroll",
    "Join points": "Koble punkter",
@@ -588,7 +578,6 @@
    "Flatten Z": "Flat ut Z",
    "Keep 2D": "Behold 2D",
    "Save (.dwg)": "Lagre (.dwg)",
-   "Save All": "Lagre alle",
    "GRID": "RUTENETT",
    "ORTHO": "ORTO",
    "Text & Leaders": "Tekst og henvisningslinjer"
@@ -597,7 +586,7 @@
    "Modify": "Düzenle",
    "Blocks & Symbols": "Bloklar ve semboller",
    "Fills & Regions": "Dolgular ve bölgeler",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, izleme ve parçalar",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, izleme ve parçalar",
    "Text, Tables & GD&T": "Metin, tablolar ve GD&T",
    "Styles & QA": "Stiller ve denetim",
    "Join points": "Noktaları birleştir",
@@ -649,7 +638,6 @@
    "Flatten Z": "Z'yi düzle",
    "Keep 2D": "2B'de tut",
    "Save (.dwg)": "Kaydet (.dwg)",
-   "Save All": "Tümünü kaydet",
    "GRID": "IZGARA",
    "SNAP": "KENETLE",
    "Text & Leaders": "Metin ve kılavuz çizgiler"
@@ -658,7 +646,7 @@
    "Modify": "修改",
    "Blocks & Symbols": "块和符号",
    "Fills & Regions": "填充和面域",
-   "Xref, PDF/AI, Trace & Parts": "外部参照、PDF/AI、描摹和零件",
+   "Xref, PDF/Illustrator, Trace & Parts": "外部参照、PDF/Illustrator、描摹和零件",
    "Text, Tables & GD&T": "文字、表格和 GD&T",
    "Styles & QA": "样式和检查",
    "Join points": "重合（连接点）",
@@ -1336,10 +1324,10 @@
   {
    "cmd": "CALIBRATE",
    "at": "ribbon",
-   "label": "PowerScale",
+   "label": "Calibrate Scale",
    "tab": "home",
    "group": "Modify",
-   "slide": "Modify · PowerScale",
+   "slide": "Modify · Calibrate Scale",
    "slideId": "ribbon-powerscale",
    "icon": "SCALE",
    "mode": "both",
@@ -1391,7 +1379,7 @@
   {
    "cmd": "ROOMTAG",
    "at": "ribbon",
-   "label": "Room Tag",
+   "label": "Room Area Tag",
    "tab": "home",
    "group": "Floor Plan",
    "icon": "ROOMTAG",
@@ -1507,6 +1495,18 @@
    ]
   },
   {
+   "cmd": "LINETYPE",
+   "at": "ribbon",
+   "label": "Linetype",
+   "tab": "home",
+   "group": "Layers & Blocks",
+   "mode": "both",
+   "order": [
+    60,
+    61
+   ]
+  },
+  {
    "cmd": "DIST",
    "at": "ribbon",
    "label": "Dist",
@@ -1515,8 +1515,8 @@
    "icon": "DIST",
    "mode": "both",
    "order": [
-    60,
-    61
+    61,
+    62
    ]
   },
   {
@@ -1528,8 +1528,8 @@
    "icon": "AREA",
    "mode": "both",
    "order": [
-    61,
-    62
+    62,
+    63
    ]
   },
   {
@@ -1541,8 +1541,8 @@
    "icon": "DIST",
    "mode": "both",
    "order": [
-    62,
-    63
+    63,
+    64
    ]
   },
   {
@@ -1554,8 +1554,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    63,
-    64
+    64,
+    65
    ]
   },
   {
@@ -1567,8 +1567,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    64,
-    65
+    65,
+    66
    ]
   },
   {
@@ -1580,8 +1580,8 @@
    "icon": "QSELECT",
    "mode": "both",
    "order": [
-    65,
-    66
+    66,
+    67
    ]
   },
   {
@@ -1594,8 +1594,34 @@
    "large": true,
    "mode": "both",
    "order": [
-    66,
-    67
+    67,
+    68
+   ]
+  },
+  {
+   "cmd": "SCALEBAR",
+   "at": "ribbon",
+   "label": "Scale bar",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "SCALEBAR",
+   "mode": "both",
+   "order": [
+    68,
+    69
+   ]
+  },
+  {
+   "cmd": "NORTHARROW",
+   "at": "ribbon",
+   "label": "North arrow",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "NORTHARROW",
+   "mode": "both",
+   "order": [
+    69,
+    70
    ]
   },
   {
@@ -1607,8 +1633,8 @@
    "icon": "INSERT",
    "mode": "both",
    "order": [
-    67,
-    68
+    70,
+    71
    ]
   },
   {
@@ -1620,8 +1646,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    68,
-    69
+    71,
+    72
    ]
   },
   {
@@ -1633,8 +1659,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    69,
-    70
+    72,
+    73
    ]
   },
   {
@@ -1646,8 +1672,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    70,
-    71
+    73,
+    74
    ]
   },
   {
@@ -1659,8 +1685,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    71,
-    72
+    74,
+    75
    ]
   },
   {
@@ -1672,21 +1698,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    72,
-    73
-   ]
-  },
-  {
-   "cmd": "RENAME",
-   "at": "ribbon",
-   "label": "Rename",
-   "tab": "insert",
-   "group": "Blocks & Symbols",
-   "icon": "BLOCK",
-   "mode": "both",
-   "order": [
-    73,
-    74
+    75,
+    76
    ]
   },
   {
@@ -1698,8 +1711,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    74,
-    75
+    76,
+    77
    ]
   },
   {
@@ -1711,8 +1724,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    75,
-    76
+    77,
+    78
    ]
   },
   {
@@ -1724,8 +1737,21 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    76,
-    77
+    78,
+    79
+   ]
+  },
+  {
+   "cmd": "RENAME",
+   "at": "ribbon",
+   "label": "Rename",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    79,
+    80
    ]
   },
   {
@@ -1735,10 +1761,10 @@
    "tab": "insert",
    "group": "Blocks & Symbols",
    "icon": "BLOCK",
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    78
+    80,
+    81
    ]
   },
   {
@@ -1751,8 +1777,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    77,
-    79
+    81,
+    82
    ]
   },
   {
@@ -1765,8 +1791,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    78,
-    80
+    82,
+    83
    ]
   },
   {
@@ -1779,8 +1805,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    79,
-    81
+    83,
+    84
    ]
   },
   {
@@ -1793,8 +1819,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    80,
-    82
+    84,
+    85
    ]
   },
   {
@@ -1806,8 +1832,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    81,
-    83
+    85,
+    86
    ]
   },
   {
@@ -1819,8 +1845,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    82,
-    84
+    86,
+    87
    ]
   },
   {
@@ -1832,8 +1858,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    83,
-    85
+    87,
+    88
    ]
   },
   {
@@ -1845,8 +1871,21 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    84,
-    86
+    88,
+    89
+   ]
+  },
+  {
+   "cmd": "HATCHLEAKS",
+   "at": "ribbon",
+   "label": "Hatch Leaks",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "HATCH",
+   "mode": "both",
+   "order": [
+    89,
+    90
    ]
   },
   {
@@ -1858,8 +1897,8 @@
    "icon": "REVCLOUD",
    "mode": "both",
    "order": [
-    85,
-    87
+    90,
+    91
    ]
   },
   {
@@ -1867,12 +1906,12 @@
    "at": "ribbon",
    "label": "Xrefs",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    86,
-    88
+    91,
+    92
    ]
   },
   {
@@ -1880,25 +1919,25 @@
    "at": "ribbon",
    "label": "Attach Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    87,
-    89
+    92,
+    93
    ]
   },
   {
    "cmd": "XCLIP",
    "at": "ribbon",
-   "label": "Clip Xref",
+   "label": "Clip Block / Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    88,
-    90
+    93,
+    94
    ]
   },
   {
@@ -1906,12 +1945,12 @@
    "at": "ribbon",
    "label": "Bind Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    89,
-    91
+    94,
+    95
    ]
   },
   {
@@ -1919,12 +1958,12 @@
    "at": "ribbon",
    "label": "PDF Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    90,
-    92
+    95,
+    96
    ]
   },
   {
@@ -1932,12 +1971,12 @@
    "at": "ribbon",
    "label": "Image",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    91,
-    93
+    96,
+    97
    ]
   },
   {
@@ -1945,12 +1984,12 @@
    "at": "ribbon",
    "label": "PDF Attach",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    92,
-    94
+    97,
+    98
    ]
   },
   {
@@ -1958,12 +1997,12 @@
    "at": "ribbon",
    "label": "PDF Clip",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    93,
-    95
+    98,
+    99
    ]
   },
   {
@@ -1971,12 +2010,12 @@
    "at": "ribbon",
    "label": "Img Trace",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    94,
-    96
+    99,
+    100
    ]
   },
   {
@@ -1984,25 +2023,25 @@
    "at": "ribbon",
    "label": "SVG Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    95,
-    97
+    100,
+    101
    ]
   },
   {
    "cmd": "AIIMPORT",
    "at": "ribbon",
-   "label": "AI Import",
+   "label": "Illustrator Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    96,
-    98
+    101,
+    102
    ]
   },
   {
@@ -2010,25 +2049,25 @@
    "at": "ribbon",
    "label": "ASCII Pts",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "POINT",
    "mode": "both",
    "order": [
-    97,
-    99
+    102,
+    103
    ]
   },
   {
    "cmd": "STDPART",
    "at": "ribbon",
-   "label": "ISO Parts",
+   "label": "Parts & Steel",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "INSERT",
    "mode": "both",
    "order": [
-    98,
-    100
+    103,
+    104
    ]
   },
   {
@@ -2036,12 +2075,12 @@
    "at": "ribbon",
    "label": "Spur Gear",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    99,
-    101
+    104,
+    105
    ]
   },
   {
@@ -2049,12 +2088,12 @@
    "at": "ribbon",
    "label": "XLine",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "XLINE",
    "mode": "both",
    "order": [
-    100,
-    102
+    105,
+    106
    ]
   },
   {
@@ -2062,12 +2101,12 @@
    "at": "ribbon",
    "label": "Img Clip",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    101,
-    103
+    106,
+    107
    ]
   },
   {
@@ -2075,12 +2114,12 @@
    "at": "ribbon",
    "label": "Ray",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "RAY",
    "mode": "both",
    "order": [
-    102,
-    104
+    107,
+    108
    ]
   },
   {
@@ -2088,12 +2127,12 @@
    "at": "ribbon",
    "label": "Donut",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    103,
-    105
+    108,
+    109
    ]
   },
   {
@@ -2107,7 +2146,7 @@
    "mode": "preview",
    "order": [
     -1,
-    106
+    110
    ]
   },
   {
@@ -2121,7 +2160,7 @@
    "mode": "preview",
    "order": [
     -1,
-    107
+    111
    ]
   },
   {
@@ -2135,7 +2174,7 @@
    "mode": "preview",
    "order": [
     -1,
-    108
+    112
    ]
   },
   {
@@ -2149,7 +2188,7 @@
    "mode": "preview",
    "order": [
     -1,
-    109
+    113
    ]
   },
   {
@@ -2162,7 +2201,7 @@
    "mode": "preview",
    "order": [
     -1,
-    110
+    114
    ]
   },
   {
@@ -2175,7 +2214,7 @@
    "mode": "preview",
    "order": [
     -1,
-    111
+    115
    ]
   },
   {
@@ -2188,7 +2227,7 @@
    "mode": "preview",
    "order": [
     -1,
-    112
+    116
    ]
   },
   {
@@ -2201,7 +2240,7 @@
    "mode": "preview",
    "order": [
     -1,
-    113
+    117
    ]
   },
   {
@@ -2213,8 +2252,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    107,
-    114
+    112,
+    118
    ]
   },
   {
@@ -2226,8 +2265,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    108,
-    115
+    113,
+    119
    ]
   },
   {
@@ -2237,10 +2276,23 @@
    "tab": "annotate",
    "group": "Dimensions & Centerlines",
    "icon": "DIMALIGNED",
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    116
+    114,
+    120
+   ]
+  },
+  {
+   "cmd": "DIMEDIT",
+   "at": "ribbon",
+   "label": "Oblique",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMALIGNED",
+   "mode": "both",
+   "order": [
+    115,
+    121
    ]
   },
   {
@@ -2253,7 +2305,7 @@
    "mode": "preview",
    "order": [
     -1,
-    117
+    122
    ]
   },
   {
@@ -2265,8 +2317,8 @@
    "icon": "DIMANGULAR",
    "mode": "both",
    "order": [
-    110,
-    118
+    116,
+    123
    ]
   },
   {
@@ -2278,8 +2330,8 @@
    "icon": "DIMRADIUS",
    "mode": "both",
    "order": [
-    111,
-    119
+    117,
+    124
    ]
   },
   {
@@ -2291,8 +2343,8 @@
    "icon": "DIMDIAMETER",
    "mode": "both",
    "order": [
-    112,
-    120
+    118,
+    125
    ]
   },
   {
@@ -2305,7 +2357,7 @@
    "mode": "preview",
    "order": [
     -1,
-    121
+    126
    ]
   },
   {
@@ -2317,8 +2369,8 @@
    "icon": "ARC",
    "mode": "both",
    "order": [
-    113,
-    122
+    119,
+    127
    ]
   },
   {
@@ -2330,8 +2382,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    114,
-    123
+    120,
+    128
    ]
   },
   {
@@ -2343,8 +2395,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    115,
-    124
+    121,
+    129
    ]
   },
   {
@@ -2356,8 +2408,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    116,
-    125
+    122,
+    130
    ]
   },
   {
@@ -2370,7 +2422,7 @@
    "mode": "preview",
    "order": [
     -1,
-    126
+    131
    ]
   },
   {
@@ -2382,8 +2434,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    117,
-    127
+    123,
+    132
    ]
   },
   {
@@ -2395,8 +2447,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    118,
-    128
+    124,
+    133
    ]
   },
   {
@@ -2408,8 +2460,8 @@
    "icon": "BOLTHOLES",
    "mode": "both",
    "order": [
-    119,
-    129
+    125,
+    134
    ]
   },
   {
@@ -2422,7 +2474,7 @@
    "mode": "preview",
    "order": [
     -1,
-    130
+    135
    ]
   },
   {
@@ -2435,7 +2487,7 @@
    "mode": "preview",
    "order": [
     -1,
-    131
+    136
    ]
   },
   {
@@ -2448,7 +2500,7 @@
    "mode": "preview",
    "order": [
     -1,
-    132
+    137
    ]
   },
   {
@@ -2461,7 +2513,7 @@
    "mode": "preview",
    "order": [
     -1,
-    133
+    138
    ]
   },
   {
@@ -2474,7 +2526,7 @@
    "mode": "preview",
    "order": [
     -1,
-    134
+    139
    ]
   },
   {
@@ -2487,7 +2539,7 @@
    "mode": "preview",
    "order": [
     -1,
-    135
+    140
    ]
   },
   {
@@ -2500,8 +2552,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    120,
-    136
+    126,
+    141
    ]
   },
   {
@@ -2513,8 +2565,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    121,
-    137
+    127,
+    142
    ]
   },
   {
@@ -2527,7 +2579,7 @@
    "mode": "preview",
    "order": [
     -1,
-    138
+    143
    ]
   },
   {
@@ -2540,7 +2592,7 @@
    "mode": "preview",
    "order": [
     -1,
-    139
+    144
    ]
   },
   {
@@ -2552,8 +2604,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    122,
-    140
+    128,
+    145
    ]
   },
   {
@@ -2565,8 +2617,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    123,
-    141
+    129,
+    146
    ]
   },
   {
@@ -2579,7 +2631,7 @@
    "mode": "preview",
    "order": [
     -1,
-    142
+    147
    ]
   },
   {
@@ -2593,8 +2645,8 @@
    "icon": "WIRECONNECT",
    "mode": "both",
    "order": [
-    124,
-    143
+    130,
+    148
    ]
   },
   {
@@ -2608,8 +2660,8 @@
    "icon": "WIREREPORT",
    "mode": "both",
    "order": [
-    125,
-    144
+    131,
+    149
    ]
   },
   {
@@ -2623,8 +2675,8 @@
    "icon": "AUTOWIRENUM",
    "mode": "both",
    "order": [
-    126,
-    145
+    132,
+    150
    ]
   },
   {
@@ -2637,8 +2689,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    127,
-    146
+    133,
+    151
    ]
   },
   {
@@ -2650,8 +2702,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    128,
-    147
+    134,
+    152
    ]
   },
   {
@@ -2663,8 +2715,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    129,
-    148
+    135,
+    153
    ]
   },
   {
@@ -2676,8 +2728,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    130,
-    149
+    136,
+    154
    ]
   },
   {
@@ -2689,8 +2741,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    131,
-    150
+    137,
+    155
    ]
   },
   {
@@ -2702,8 +2754,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    132,
-    151
+    138,
+    156
    ]
   },
   {
@@ -2715,8 +2767,8 @@
    "icon": "OFFSET",
    "mode": "both",
    "order": [
-    133,
-    152
+    139,
+    157
    ]
   },
   {
@@ -2728,8 +2780,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    134,
-    153
+    140,
+    158
    ]
   },
   {
@@ -2741,8 +2793,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    135,
-    154
+    141,
+    159
    ]
   },
   {
@@ -2754,8 +2806,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    136,
-    155
+    142,
+    160
    ]
   },
   {
@@ -2767,8 +2819,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    137,
-    156
+    143,
+    161
    ]
   },
   {
@@ -2780,8 +2832,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    138,
-    157
+    144,
+    162
    ]
   },
   {
@@ -2793,8 +2845,8 @@
    "icon": "MIRROR",
    "mode": "both",
    "order": [
-    139,
-    158
+    145,
+    163
    ]
   },
   {
@@ -2806,8 +2858,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    140,
-    159
+    146,
+    164
    ]
   },
   {
@@ -2821,7 +2873,7 @@
    "mode": "preview",
    "order": [
     -1,
-    160
+    165
    ]
   },
   {
@@ -2833,8 +2885,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    141,
-    161
+    147,
+    166
    ]
   },
   {
@@ -2846,8 +2898,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    142,
-    162
+    148,
+    167
    ]
   },
   {
@@ -2859,8 +2911,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    143,
-    163
+    149,
+    168
    ]
   },
   {
@@ -2872,8 +2924,8 @@
    "icon": "DIMRADIUS",
    "mode": "both",
    "order": [
-    144,
-    164
+    150,
+    169
    ]
   },
   {
@@ -2885,8 +2937,8 @@
    "icon": "DIMDIAMETER",
    "mode": "both",
    "order": [
-    145,
-    165
+    151,
+    170
    ]
   },
   {
@@ -2898,8 +2950,8 @@
    "icon": "DIMANGULAR",
    "mode": "both",
    "order": [
-    146,
-    166
+    152,
+    171
    ]
   },
   {
@@ -2912,8 +2964,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    147,
-    167
+    153,
+    172
    ]
   },
   {
@@ -2926,8 +2978,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    148,
-    168
+    154,
+    173
    ]
   },
   {
@@ -2939,8 +2991,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    149,
-    169
+    155,
+    174
    ]
   },
   {
@@ -2952,8 +3004,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    150,
-    170
+    156,
+    175
    ]
   },
   {
@@ -2965,8 +3017,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    151,
-    171
+    157,
+    176
    ]
   },
   {
@@ -2979,8 +3031,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    152,
-    172
+    158,
+    177
    ]
   },
   {
@@ -2993,8 +3045,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    153,
-    173
+    159,
+    178
    ]
   },
   {
@@ -3007,8 +3059,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    154,
-    174
+    160,
+    179
    ]
   },
   {
@@ -3021,8 +3073,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    155,
-    175
+    161,
+    180
    ]
   },
   {
@@ -3034,8 +3086,8 @@
    "icon": "GRID",
    "mode": "both",
    "order": [
-    156,
-    176
+    162,
+    181
    ]
   },
   {
@@ -3047,8 +3099,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    157,
-    177
+    163,
+    182
    ]
   },
   {
@@ -3060,8 +3112,8 @@
    "icon": "REGEN",
    "mode": "both",
    "order": [
-    158,
-    178
+    164,
+    183
    ]
   },
   {
@@ -3074,8 +3126,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    159,
-    179
+    165,
+    184
    ]
   },
   {
@@ -3088,8 +3140,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    160,
-    180
+    166,
+    185
    ]
   },
   {
@@ -3102,8 +3154,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    161,
-    181
+    167,
+    186
    ]
   },
   {
@@ -3114,10 +3166,24 @@
    "group": "Palettes, Trace & Visibility",
    "icon": "ACADEMY",
    "large": true,
+   "mode": "both",
+   "order": [
+    168,
+    187
+   ]
+  },
+  {
+   "cmd": "QUICKBAR",
+   "at": "ribbon",
+   "label": "Quick Bar",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "QUICKBAR",
+   "large": true,
    "mode": "preview",
    "order": [
     -1,
-    182
+    188
    ]
   },
   {
@@ -3129,8 +3195,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    162,
-    183
+    169,
+    189
    ]
   },
   {
@@ -3142,8 +3208,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    163,
-    184
+    170,
+    190
    ]
   },
   {
@@ -3155,8 +3221,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    164,
-    185
+    171,
+    191
    ]
   },
   {
@@ -3169,8 +3235,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    165,
-    186
+    172,
+    192
    ]
   },
   {
@@ -3183,8 +3249,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    166,
-    187
+    173,
+    193
    ]
   },
   {
@@ -3197,8 +3263,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    167,
-    188
+    174,
+    194
    ]
   },
   {
@@ -3211,8 +3277,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    168,
-    189
+    175,
+    195
    ]
   },
   {
@@ -3224,8 +3290,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    169,
-    190
+    176,
+    196
    ]
   },
   {
@@ -3237,8 +3303,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    170,
-    191
+    177,
+    197
    ]
   },
   {
@@ -3250,8 +3316,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    171,
-    192
+    178,
+    198
    ]
   },
   {
@@ -3262,10 +3328,10 @@
    "group": "Automation, Compare & Data",
    "icon": "SCRIPT",
    "large": true,
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    193
+    179,
+    199
    ]
   },
   {
@@ -3276,10 +3342,10 @@
    "group": "Automation, Compare & Data",
    "icon": "APPLOAD",
    "large": true,
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    194
+    180,
+    200
    ]
   },
   {
@@ -3290,10 +3356,10 @@
    "group": "Automation, Compare & Data",
    "icon": "JSRUN",
    "large": true,
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    195
+    181,
+    201
    ]
   },
   {
@@ -3306,8 +3372,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    172,
-    196
+    182,
+    202
    ]
   },
   {
@@ -3320,8 +3386,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    173,
-    197
+    183,
+    203
    ]
   },
   {
@@ -3334,8 +3400,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    174,
-    198
+    184,
+    204
    ]
   },
   {
@@ -3348,8 +3414,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    175,
-    199
+    185,
+    205
    ]
   },
   {
@@ -3360,10 +3426,10 @@
    "group": "Automation, Compare & Data",
    "icon": "NEST",
    "large": true,
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    200
+    186,
+    206
    ]
   },
   {
@@ -3377,21 +3443,21 @@
    "mode": "preview",
    "order": [
     -1,
-    201
+    207
    ]
   },
   {
    "cmd": "AILASER",
    "at": "ribbon",
-   "label": "AI → Laser",
+   "label": "Laser Studio",
    "tab": "tools",
    "group": "Automation, Compare & Data",
-   "icon": "TRIM",
+   "icon": "AILASER",
    "large": true,
    "mode": "both",
    "order": [
-    176,
-    202
+    187,
+    208
    ]
   },
   {
@@ -3404,8 +3470,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    177,
-    203
+    188,
+    209
    ]
   },
   {
@@ -3417,8 +3483,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    178,
-    204
+    189,
+    210
    ]
   },
   {
@@ -3430,8 +3496,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    179,
-    205
+    190,
+    211
    ]
   },
   {
@@ -3443,8 +3509,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    180,
-    206
+    191,
+    212
    ]
   },
   {
@@ -3455,10 +3521,10 @@
    "group": "Power Tools & Aliases",
    "icon": "UNITS",
    "large": true,
-   "mode": "preview",
+   "mode": "both",
    "order": [
-    -1,
-    207
+    192,
+    213
    ]
   },
   {
@@ -3470,8 +3536,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    181,
-    208
+    193,
+    214
    ]
   },
   {
@@ -3483,8 +3549,8 @@
    "icon": "PLINE",
    "mode": "both",
    "order": [
-    182,
-    209
+    194,
+    215
    ]
   },
   {
@@ -3496,8 +3562,8 @@
    "icon": "MATCHPROP",
    "mode": "both",
    "order": [
-    183,
-    210
+    195,
+    216
    ]
   },
   {
@@ -3509,8 +3575,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    184,
-    211
+    196,
+    217
    ]
   },
   {
@@ -3522,8 +3588,8 @@
    "icon": "PLINE",
    "mode": "both",
    "order": [
-    185,
-    212
+    197,
+    218
    ]
   },
   {
@@ -3535,8 +3601,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    186,
-    213
+    198,
+    219
    ]
   },
   {
@@ -3548,8 +3614,8 @@
    "icon": "COPY",
    "mode": "both",
    "order": [
-    187,
-    214
+    199,
+    220
    ]
   },
   {
@@ -3561,8 +3627,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    188,
-    215
+    200,
+    221
    ]
   },
   {
@@ -3574,8 +3640,8 @@
    "icon": "BREAK",
    "mode": "both",
    "order": [
-    189,
-    216
+    201,
+    222
    ]
   },
   {
@@ -3587,8 +3653,8 @@
    "icon": "MIRROR",
    "mode": "both",
    "order": [
-    190,
-    217
+    202,
+    223
    ]
   },
   {
@@ -3600,8 +3666,8 @@
    "icon": "UNDO",
    "mode": "both",
    "order": [
-    191,
-    218
+    203,
+    224
    ]
   },
   {
@@ -3613,8 +3679,8 @@
    "icon": "STRETCH",
    "mode": "both",
    "order": [
-    192,
-    219
+    204,
+    225
    ]
   },
   {
@@ -3626,8 +3692,8 @@
    "icon": "ARRAY",
    "mode": "both",
    "order": [
-    193,
-    220
+    205,
+    226
    ]
   },
   {
@@ -3639,8 +3705,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    194,
-    221
+    206,
+    227
    ]
   },
   {
@@ -3652,8 +3718,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    195,
-    222
+    207,
+    228
    ]
   },
   {
@@ -3665,8 +3731,8 @@
    "icon": "CHAMFER",
    "mode": "both",
    "order": [
-    196,
-    223
+    208,
+    229
    ]
   },
   {
@@ -3678,8 +3744,8 @@
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    197,
-    224
+    209,
+    230
    ]
   },
   {
@@ -3691,8 +3757,8 @@
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    198,
-    225
+    210,
+    231
    ]
   },
   {
@@ -3704,8 +3770,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    199,
-    226
+    211,
+    232
    ]
   },
   {
@@ -3717,8 +3783,8 @@
    "icon": "OFFSET",
    "mode": "both",
    "order": [
-    200,
-    227
+    212,
+    233
    ]
   },
   {
@@ -3730,8 +3796,21 @@
    "icon": "XLINE",
    "mode": "both",
    "order": [
-    201,
-    228
+    213,
+    234
+   ]
+  },
+  {
+   "cmd": "ISOLINK",
+   "at": "ribbon",
+   "label": "Linked Iso View",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "ISOLINK",
+   "mode": "preview",
+   "order": [
+    -1,
+    235
    ]
   },
   {
@@ -3743,8 +3822,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    202,
-    229
+    214,
+    236
    ]
   },
   {
@@ -3756,8 +3835,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    203,
-    230
+    215,
+    237
    ]
   },
   {
@@ -3769,8 +3848,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    204,
-    231
+    216,
+    238
    ]
   },
   {
@@ -3782,8 +3861,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    205,
-    232
+    217,
+    239
    ]
   },
   {
@@ -3795,21 +3874,21 @@
    "icon": "COPY",
    "mode": "both",
    "order": [
-    206,
-    233
+    218,
+    240
    ]
   },
   {
    "cmd": "CALIBRATE",
    "at": "ribbon",
-   "label": "PowerScale",
+   "label": "Calibrate Scale",
    "tab": "poweredit",
    "group": "Cleanup & Scale",
    "icon": "SCALE",
    "mode": "both",
    "order": [
-    207,
-    234
+    219,
+    241
    ]
   },
   {
@@ -3821,8 +3900,8 @@
    "icon": "ARC",
    "mode": "both",
    "order": [
-    208,
-    235
+    220,
+    242
    ]
   },
   {
@@ -3834,8 +3913,8 @@
    "icon": "MOVE",
    "mode": "both",
    "order": [
-    209,
-    236
+    221,
+    243
    ]
   },
   {
@@ -3847,8 +3926,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    210,
-    237
+    222,
+    244
    ]
   },
   {
@@ -3860,8 +3939,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    211,
-    238
+    223,
+    245
    ]
   },
   {
@@ -3873,8 +3952,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    212,
-    239
+    224,
+    246
    ]
   },
   {
@@ -3886,8 +3965,8 @@
    "icon": "GRID",
    "mode": "both",
    "order": [
-    213,
-    240
+    225,
+    247
    ]
   },
   {
@@ -3899,8 +3978,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    214,
-    241
+    226,
+    248
    ]
   },
   {
@@ -3913,8 +3992,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    215,
-    242
+    227,
+    249
    ]
   },
   {
@@ -3926,8 +4005,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    216,
-    243
+    228,
+    250
    ]
   },
   {
@@ -3939,8 +4018,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    217,
-    244
+    229,
+    251
    ]
   },
   {
@@ -3952,8 +4031,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    218,
-    245
+    230,
+    252
    ]
   },
   {
@@ -3965,8 +4044,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    219,
-    246
+    231,
+    253
    ]
   },
   {
@@ -3978,8 +4057,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    220,
-    247
+    232,
+    254
    ]
   },
   {
@@ -3991,8 +4070,8 @@
    "icon": "HATCH",
    "mode": "both",
    "order": [
-    221,
-    248
+    233,
+    255
    ]
   },
   {
@@ -4005,8 +4084,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    222,
-    249
+    234,
+    256
    ]
   },
   {
@@ -4018,8 +4097,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    223,
-    250
+    235,
+    257
    ]
   },
   {
@@ -4031,8 +4110,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    224,
-    251
+    236,
+    258
    ]
   },
   {
@@ -4044,8 +4123,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    225,
-    252
+    237,
+    259
    ]
   },
   {
@@ -4057,8 +4136,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    226,
-    253
+    238,
+    260
    ]
   },
   {
@@ -4070,8 +4149,21 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    227,
-    254
+    239,
+    261
+   ]
+  },
+  {
+   "cmd": "LASERHEAL",
+   "at": "ribbon",
+   "label": "Laser-Heal",
+   "tab": "output",
+   "group": "CAD & Vector Export",
+   "icon": "TRIM",
+   "mode": "preview",
+   "order": [
+    -1,
+    262
    ]
   },
   {
@@ -4083,8 +4175,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    228,
-    255
+    240,
+    263
    ]
   },
   {
@@ -4097,7 +4189,7 @@
    "mode": "preview",
    "order": [
     -1,
-    256
+    264
    ]
   },
   {
@@ -4110,7 +4202,7 @@
    "mode": "preview",
    "order": [
     -1,
-    257
+    265
    ]
   },
   {
@@ -4123,7 +4215,7 @@
    "mode": "preview",
    "order": [
     -1,
-    258
+    266
    ]
   },
   {
@@ -4136,7 +4228,7 @@
    "mode": "preview",
    "order": [
     -1,
-    259
+    267
    ]
   },
   {
@@ -4149,7 +4241,33 @@
    "mode": "preview",
    "order": [
     -1,
-    260
+    268
+   ]
+  },
+  {
+   "cmd": "UNFOLD",
+   "at": "ribbon",
+   "label": "Unfold sheet",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "NEST",
+   "mode": "preview",
+   "order": [
+    -1,
+    269
+   ]
+  },
+  {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "preview",
+   "order": [
+    -1,
+    270
    ]
   },
   {
@@ -4162,7 +4280,7 @@
    "mode": "preview",
    "order": [
     -1,
-    261
+    271
    ]
   },
   {
@@ -4175,7 +4293,7 @@
    "mode": "preview",
    "order": [
     -1,
-    262
+    272
    ]
   },
   {
@@ -4188,7 +4306,7 @@
    "mode": "preview",
    "order": [
     -1,
-    263
+    273
    ]
   },
   {
@@ -4201,7 +4319,7 @@
    "mode": "preview",
    "order": [
     -1,
-    264
+    274
    ]
   },
   {
@@ -4214,7 +4332,7 @@
    "mode": "preview",
    "order": [
     -1,
-    265
+    275
    ]
   },
   {
@@ -4223,11 +4341,11 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "CNC, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "preview",
    "order": [
     -1,
-    266
+    276
    ]
   },
   {
@@ -4239,8 +4357,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    231,
-    267
+    247,
+    277
    ]
   },
   {
@@ -4252,8 +4370,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    232,
-    268
+    248,
+    278
    ]
   },
   {
@@ -4264,8 +4382,8 @@
    "group": "Cleanup & Setup",
    "mode": "both",
    "order": [
-    233,
-    269
+    249,
+    279
    ]
   },
   {
@@ -4275,8 +4393,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    234,
-    270
+    250,
+    280
    ]
   },
   {
@@ -4286,8 +4404,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    235,
-    271
+    251,
+    281
    ]
   },
   {
@@ -4297,8 +4415,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    236,
-    272
+    252,
+    282
    ]
   },
   {
@@ -4308,8 +4426,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    237,
-    273
+    253,
+    283
    ]
   },
   {
@@ -4319,8 +4437,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    238,
-    274
+    254,
+    284
    ]
   },
   {
@@ -4330,8 +4448,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    239,
-    275
+    255,
+    285
    ]
   },
   {
@@ -4341,8 +4459,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    240,
-    276
+    256,
+    286
    ]
   },
   {
@@ -4352,8 +4470,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    241,
-    277
+    257,
+    287
    ]
   },
   {
@@ -4363,8 +4481,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    242,
-    278
+    258,
+    288
    ]
   },
   {
@@ -4374,8 +4492,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    243,
-    279
+    259,
+    289
    ]
   },
   {
@@ -4385,8 +4503,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    244,
-    280
+    260,
+    290
    ]
   },
   {
@@ -4397,7 +4515,7 @@
    "mode": "preview",
    "order": [
     -1,
-    281
+    291
    ]
   },
   {
@@ -4407,8 +4525,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    245,
-    282
+    261,
+    292
    ]
   },
   {
@@ -4418,8 +4536,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    246,
-    283
+    262,
+    293
    ]
   },
   {
@@ -4429,8 +4547,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    247,
-    284
+    263,
+    294
    ]
   },
   {
@@ -4440,8 +4558,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    248,
-    285
+    264,
+    295
    ]
   },
   {
@@ -4451,8 +4569,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    249,
-    286
+    265,
+    296
    ]
   },
   {
@@ -4462,8 +4580,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    250,
-    287
+    266,
+    297
    ]
   },
   {
@@ -4473,8 +4591,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    251,
-    288
+    267,
+    298
    ]
   },
   {
@@ -4484,8 +4602,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    252,
-    289
+    268,
+    299
    ]
   },
   {
@@ -4495,8 +4613,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    253,
-    290
+    269,
+    300
    ]
   },
   {
@@ -4506,8 +4624,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    254,
-    291
+    270,
+    301
    ]
   },
   {
@@ -4517,8 +4635,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    255,
-    292
+    271,
+    302
    ]
   },
   {
@@ -4527,8 +4645,8 @@
    "label": "GRID",
    "mode": "both",
    "order": [
-    256,
-    293
+    272,
+    303
    ]
   },
   {
@@ -4537,8 +4655,8 @@
    "label": "SNAP",
    "mode": "both",
    "order": [
-    257,
-    294
+    273,
+    304
    ]
   },
   {
@@ -4547,8 +4665,8 @@
    "label": "ORTHO",
    "mode": "both",
    "order": [
-    258,
-    295
+    274,
+    305
    ]
   },
   {
@@ -4557,8 +4675,8 @@
    "label": "POLAR 45°",
    "mode": "both",
    "order": [
-    259,
-    296
+    275,
+    306
    ]
   },
   {
@@ -4567,8 +4685,8 @@
    "label": "OSNAP",
    "mode": "both",
    "order": [
-    260,
-    297
+    276,
+    307
    ]
   },
   {
@@ -4577,8 +4695,8 @@
    "label": "OTRACK",
    "mode": "both",
    "order": [
-    261,
-    298
+    277,
+    308
    ]
   },
   {
@@ -4587,8 +4705,8 @@
    "label": "DYN",
    "mode": "both",
    "order": [
-    262,
-    299
+    278,
+    309
    ]
   },
   {
@@ -4597,8 +4715,8 @@
    "label": "CONSTR",
    "mode": "both",
    "order": [
-    263,
-    300
+    279,
+    310
    ]
   },
   {
@@ -4607,8 +4725,8 @@
    "label": "LWT",
    "mode": "both",
    "order": [
-    264,
-    301
+    280,
+    311
    ]
   },
   {
@@ -4617,8 +4735,8 @@
    "label": "ISO",
    "mode": "both",
    "order": [
-    265,
-    302
+    281,
+    312
    ]
   },
   {
@@ -4627,8 +4745,8 @@
    "label": "1:1",
    "mode": "both",
    "order": [
-    266,
-    303
+    282,
+    313
    ]
   },
   {
@@ -4637,8 +4755,8 @@
    "label": "WCS",
    "mode": "both",
    "order": [
-    267,
-    304
+    283,
+    314
    ]
   },
   {
@@ -4647,8 +4765,8 @@
    "label": "MM",
    "mode": "both",
    "order": [
-    268,
-    305
+    284,
+    315
    ]
   },
   {
@@ -4657,8 +4775,8 @@
    "label": "Repeat Last Command",
    "mode": "both",
    "order": [
-    269,
-    306
+    285,
+    316
    ]
   },
   {
@@ -4667,8 +4785,8 @@
    "label": "Zoom Extents",
    "mode": "both",
    "order": [
-    270,
-    307
+    286,
+    317
    ]
   },
   {
@@ -4677,8 +4795,8 @@
    "label": "Move",
    "mode": "both",
    "order": [
-    271,
-    308
+    287,
+    318
    ]
   },
   {
@@ -4687,8 +4805,8 @@
    "label": "Copy",
    "mode": "both",
    "order": [
-    272,
-    309
+    288,
+    319
    ]
   },
   {
@@ -4697,8 +4815,8 @@
    "label": "Rotate",
    "mode": "both",
    "order": [
-    273,
-    310
+    289,
+    320
    ]
   },
   {
@@ -4707,8 +4825,8 @@
    "label": "Mirror",
    "mode": "both",
    "order": [
-    274,
-    311
+    290,
+    321
    ]
   },
   {
@@ -4717,8 +4835,8 @@
    "label": "Copy to Clipboard",
    "mode": "both",
    "order": [
-    275,
-    312
+    291,
+    322
    ]
   },
   {
@@ -4727,8 +4845,8 @@
    "label": "Paste",
    "mode": "both",
    "order": [
-    276,
-    313
+    292,
+    323
    ]
   },
   {
@@ -4737,8 +4855,8 @@
    "label": "Erase Selected",
    "mode": "both",
    "order": [
-    277,
-    314
+    293,
+    324
    ]
   },
   {
@@ -4751,7 +4869,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    104,
+    109,
     -1
    ]
   },
@@ -4765,7 +4883,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    105,
+    110,
     -1
    ]
   },
@@ -4778,21 +4896,7 @@
    "icon": "LEADER",
    "mode": "core",
    "order": [
-    106,
-    -1
-   ]
-  },
-  {
-   "cmd": "DIMALIGNED",
-   "at": "ribbon",
-   "label": "Aligned",
-   "tab": "annotate",
-   "group": "Dimensions & Centerlines",
-   "icon": "DIMALIGNED",
-   "large": true,
-   "mode": "core",
-   "order": [
-    109,
+    111,
     -1
    ]
   },
@@ -4805,7 +4909,59 @@
    "icon": "NEST",
    "mode": "core",
    "order": [
-    229,
+    241,
+    -1
+   ]
+  },
+  {
+   "cmd": "LASERCLEAN",
+   "at": "ribbon",
+   "label": "Laser Clean",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "LASERCLEAN",
+   "mode": "core",
+   "order": [
+    242,
+    -1
+   ]
+  },
+  {
+   "cmd": "NESTREMNANT",
+   "at": "ribbon",
+   "label": "Nest on Remnant",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "NEST",
+   "mode": "core",
+   "order": [
+    243,
+    -1
+   ]
+  },
+  {
+   "cmd": "FINGERBOX",
+   "at": "ribbon",
+   "label": "Box Maker",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "FINGERBOX",
+   "mode": "core",
+   "order": [
+    244,
+    -1
+   ]
+  },
+  {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "core",
+   "order": [
+    245,
     -1
    ]
   },
@@ -4815,10 +4971,10 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "Parts, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
-    230,
+    246,
     -1
    ]
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type DimensionEntity } from '@core/index';
+import { ARIAL_CAP_EM, createBlankDocument, documentBBox, HELVETICA_CAP_EM, makeBaseProps, TEXT_LINE_PITCH, type CadDocument, type DimensionEntity } from '@core/index';
 import { polarPoint, arcSweepCCW, bboxExpand, bboxSize } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
@@ -16,6 +16,9 @@ const at = (angle: number, radius = 80) => polarPoint(center, radius, angle * ra
 
 function drawing(start: number, breaks: DimensionEntity['breaks'] = [], textOverride = 'TYP\n<>') {
   const doc = createBlankDocument();
+  // Explicit 10 mm / 6 mm fixture style matching the exact expected coordinates in this geometry test.
+  doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
+  doc.dimStyles = [{ ...doc.dimStyle }];
   doc.entities = [
     { ...makeBaseProps(doc), type: 'arc', center, radius: 60, startAngle: start * rad, endAngle: (start + 90) * rad },
     { ...makeBaseProps(doc), type: 'dimension', dimType: 'arcLength', p1: center, p2: at(start, 60),
@@ -67,9 +70,10 @@ describe('DIMARC SVG', () => {
     const doc = drawing(45, broken ? [at(65)] : []);
     const svg = exportDocumentToSvg(doc);
     const { top, width, height } = frame(svg);
-    expect(svg).toMatch(/<text x="-25" y="-88.5"[^>]*text-anchor="middle">TYP<\/text>/);
+    expect(svg).toMatch(/<text x="-25" y="-93.1667"[^>]*text-anchor="middle">TYP<\/text>/);
     expect(svg).toMatch(/<g aria-label="⌒94.25"><path d="M [-\d.]+ -7[\d.]+ Q [^"]+"[^>]*data-glyph="arc-length"\/><text x="[-\d.]+" y="-76.5"[^>]*>94\.25<\/text><\/g>/);
-    expect(top).toBeLessThan(-88.5 - 11);
+    // The frame holds the 10 mm capitals of the upper row (5/3 × height above the value row).
+    expect(top).toBeLessThan(-93.1667 - 10);
     expect(svg).toContain('width="' + width + 'mm" height="' + height + 'mm"');
     const fixed = exportDocumentToSvg(doc, { viewportBBox: { minX: -90, minY: -10, maxX: 40, maxY: 90 } });
     expect(frame(fixed)).toEqual({ left: -90, top: -90, width: 130, height: 100 });
@@ -83,7 +87,8 @@ describe('DIMARC SVG', () => {
     expect(row).not.toBeNull();
     const [x0, y0, , cy, x1, y1, stroke, textX, baseY, em] = row.slice(1).map(Number);
     const p = at(start + 45, 86.5);
-    expect(em).toBeCloseTo(11, 6);
+    // Font size whose capitals are the 10 mm text height in Arial, the first font of the SVG.
+    expect(em).toBeCloseTo(10 / ARIAL_CAP_EM, 3);
     expect(stroke).toBeCloseTo(0.085 * em, 3);
     expect(-baseY).toBeCloseTo(p.y, 3);
     expect(y0).toBeCloseTo(y1, 6);
@@ -114,7 +119,7 @@ describe('DIMARC SVG', () => {
     const svg = exportDocumentToSvg(doc);
     const rows = [...svg.matchAll(/<text x="[^"]+" y="([^"]+)"/g)];
     expect(rows.length).toBeGreaterThan(2);
-    expect(frame(svg).top).toBeLessThan(+rows[0][1] - 11);
+    expect(frame(svg).top).toBeLessThan(+rows[0][1] - 10);
     const wide = exportDocumentToSvg(drawing(45, [], 'W'.repeat(20) + '\n<>'));
     expect(frame(wide).width).toBeGreaterThan(20 * 11);
     const model = (s: string) => s.match(/<path [^>]+>/)![0];
@@ -185,7 +190,7 @@ for (const [format, roundTrip] of Object.entries(read)) {
       expect(pieces.at(-1)!.endAngle).toBeCloseTo((start + 90) * rad, 8);
       const rows = result.entities.filter(e => e.type === 'text');
       expect(rows.map(t => t.text)).toEqual(['TYP', label]);
-      expect(rows[0].position.y - rows[1].position.y).toBeCloseTo(12, 8);
+      expect(rows[0].position.y - rows[1].position.y).toBeCloseTo(10 * TEXT_LINE_PITCH, 8);
       expect(rows[1].position.x).toBeCloseTo(at(start + 45, 86.5).x, 8);
       expect(rows[1].position.y).toBeCloseTo(at(start + 45, 86.5).y, 8);
     });
@@ -242,7 +247,11 @@ for (const [format, roundTrip] of Object.entries(read)) {
       doc.entities = [{ ...makeBaseProps(doc), type: 'insert', blockName: 'A',
         position: { x: 0, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1,
         clipPolygon: [{ x: -90, y: -1 }, { x: 50, y: -1 }, { x: 50, y: 66 }, { x: -90, y: 66 }] }];
-      const parts = arcs(await roundTrip(doc));
+      const result = await roundTrip(doc);
+      // DWG keeps the copy with its clip (blok-beskaering-01): a cut file holds only what the clip leaves visible.
+      const kept = result.entities.find(e => e.type === 'insert');
+      if (kept?.type === 'insert') expect(kept.clipPolygon).toHaveLength(4);
+      const parts = arcs(kept ? parseDxf(writeDxf(result)) : result);
       expect(parts).toHaveLength(3);
       expect(parts[0].endAngle).toBeCloseTo(65 * rad - 2.25 / 80, 8);
       expect(parts[1].startAngle).toBeCloseTo(65 * rad + 2.25 / 80, 8);
@@ -262,7 +271,7 @@ for (const [format, roundTrip] of Object.entries(read)) {
       expect(pieces[1].startAngle).toBeCloseTo(66 * rad + 1.125 / 80, 8);
       const rows = result.entities.filter(e => e.type === 'text');
       expect(rows.map(t => t.text)).toEqual(['TYP', label]);
-      expect(rows[0].position.y - rows[1].position.y).toBeCloseTo(6, 8);
+      expect(rows[0].position.y - rows[1].position.y).toBeCloseTo(5 * TEXT_LINE_PITCH, 8);
     });
   });
 }
@@ -286,7 +295,8 @@ describe('DIMARC PDF sheet fit', () => {
     const [typ, value] = rows;
     expect(typ.em).toBe(one.rows[0].em);
     expect(value.x).toBe(one.rows[0].x);
-    expect(typ.y - value.y).toBeCloseTo(1.2 * typ.em / 1.15, 2);
+    // Rows 5/3 × the capital height apart (Helvetica capitals are 0.718 em).
+    expect(typ.y - value.y).toBeCloseTo(TEXT_LINE_PITCH * typ.em * HELVETICA_CAP_EM, 2);
     expect(typ.y + 0.8 * typ.em).toBeLessThan(top);
     expect(value.y - 0.25 * value.em).toBeGreaterThan(bottom);
   });

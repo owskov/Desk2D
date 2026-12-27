@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type AppLanguage,
   BUG_CATEGORIES,
@@ -40,6 +40,7 @@ import {
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
 import { registerFeedbackDismissGuard } from './feedbackDismissGuard';
+import { FEEDBACK_NO_EMAIL_KEYS, needsContactEmailQuestion } from './feedbackEmailQuestion';
 import { useUiI18n } from './UiLanguageContext';
 
 interface AttachedExtraFile extends FeedbackBundleExtraFile {
@@ -162,39 +163,88 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const headerRef = useRef<HTMLDivElement>(null);
   const successBackRef = useRef<HTMLButtonElement>(null);
   const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
+  // "Add your email?" (feedbackEmailQuestion.ts): Send with an empty contact field asks first, on the same layer as the
+  // discard question. Esc or a backdrop click go back to the form, "Add email" puts the cursor in the email field and
+  // "Send without email" sends anonymously as before. Nothing typed or attached is touched.
+  const [askEmail, setAskEmail] = useState(false);
+  const addEmailRef = useRef<HTMLButtonElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  // The field a stopped send asks the user to fix (empty description, or an email the server rejected).
+  const [invalidField, setInvalidField] = useState<'description' | 'email' | null>(null);
   const hasTypedInput =
     !submittedResult &&
     (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
-  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard, submitting });
+  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard, submitting, askEmail });
   useEffect(() => {
-    dismissStateRef.current = { hasTypedInput, confirmDiscard, submitting };
+    dismissStateRef.current = { hasTypedInput, confirmDiscard, submitting, askEmail };
   });
+  // After a question closes: back to `preferred`; if that control is gone or disabled, fall back to the description
+  // box or the first usable control (never a question's own buttons) so focus never drops to <body> behind the modal.
+  // Where focus goes once a question has closed. It is applied after React has committed the close, because until then
+  // the form is still inert and cannot take focus (User Test R4: "Add email" left focus on the card).
+  const pendingFocusRef = useRef<{ preferred: HTMLElement | null } | null>(null);
+  const applyPendingFocus = useCallback(() => {
+    const pending = pendingFocusRef.current;
+    // A question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
+    if (!pending || dismissStateRef.current.confirmDiscard || dismissStateRef.current.askEmail) return;
+    const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+    const usable = (el: Element | null | undefined): el is HTMLElement =>
+      el instanceof HTMLElement &&
+      document.contains(el) &&
+      !(el as HTMLButtonElement).disabled &&
+      el.offsetParent !== null &&
+      !el.closest('[inert], .feedback-discard-layer');
+    const fallback = card
+      ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
+      : undefined;
+    const target = usable(pending.preferred) ? pending.preferred : fallback;
+    if (!target) return; // still inert: the next commit or the frame after tries again
+    pendingFocusRef.current = null;
+    target.focus();
+  }, []);
+  const returnFocusToForm = useCallback(
+    (preferred: HTMLElement | null) => {
+      pendingFocusRef.current = { preferred };
+      // Normally the layout effect below applies it right after the commit; the frame is a backstop.
+      window.requestAnimationFrame(applyPendingFocus);
+    },
+    [applyPendingFocus],
+  );
+  useLayoutEffect(() => {
+    if (!askEmail && !confirmDiscard) applyPendingFocus();
+  }, [askEmail, confirmDiscard, applyPendingFocus]);
+  // A question's focused button is about to unmount and the form is inert until the next render: hold focus on the
+  // dialog card meanwhile, so it is never on <body> behind the modal, not even for one frame (User Test R3).
+  const holdFocusOnCard = useCallback(() => {
+    headerRef.current?.closest<HTMLElement>('.modal-card')?.focus({ preventScroll: true });
+  }, []);
   const keepEditing = useCallback(() => {
+    holdFocusOnCard();
     dismissStateRef.current = { ...dismissStateRef.current, confirmDiscard: false };
     setConfirmDiscard(false);
     const back = focusBeforeConfirmRef.current;
     focusBeforeConfirmRef.current = null;
-    window.requestAnimationFrame(() => {
-      // The question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
-      if (dismissStateRef.current.confirmDiscard) return;
-      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
-      // Back to where the user was; if that control is gone or disabled, fall back to the description box or the
-      // first usable control (never the question's own buttons) so focus never drops to <body> behind the modal.
-      const usable = (el: Element | null | undefined): el is HTMLElement =>
-        el instanceof HTMLElement &&
-        document.contains(el) &&
-        !(el as HTMLButtonElement).disabled &&
-        el.offsetParent !== null &&
-        !el.closest('[inert], .feedback-discard-layer');
-      const fallback = card
-        ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
-        : undefined;
-      const target = usable(back) ? back : fallback;
-      target?.focus();
-    });
-  }, []);
+    returnFocusToForm(back);
+  }, [returnFocusToForm, holdFocusOnCard]);
+  const closeEmailQuestion = useCallback(
+    (focus: 'back' | 'email') => {
+      holdFocusOnCard();
+      dismissStateRef.current = { ...dismissStateRef.current, askEmail: false };
+      setAskEmail(false);
+      const back = focusBeforeConfirmRef.current;
+      focusBeforeConfirmRef.current = null;
+      returnFocusToForm(focus === 'email' ? emailInputRef.current : back);
+    },
+    [returnFocusToForm, holdFocusOnCard],
+  );
   const guardDismiss = useCallback((): boolean => {
     const st = dismissStateRef.current;
+    if (st.askEmail) {
+      closeEmailQuestion('back'); // Esc / backdrop on "Add your email?" go back to the form
+      return true;
+    }
     if (st.confirmDiscard) {
       keepEditing(); // Esc on the confirmation keeps editing
       return true;
@@ -205,17 +255,29 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     dismissStateRef.current = { ...st, confirmDiscard: true };
     setConfirmDiscard(true);
     return true;
-  }, [keepEditing]);
+  }, [keepEditing, closeEmailQuestion]);
   useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
   const showDiscardConfirm = confirmDiscard && !submittedResult;
+  const showEmailQuestion = askEmail && !submittedResult;
+  const questionOpen = showDiscardConfirm || showEmailQuestion;
   useEffect(() => {
     if (showDiscardConfirm) keepEditingRef.current?.focus();
   }, [showDiscardConfirm]);
-  // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
   useEffect(() => {
+    if (showEmailQuestion) addEmailRef.current?.focus();
+  }, [showEmailQuestion]);
+  // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
+  // Focus moves right after the commit that shows it, so it never rests on the card or the page meanwhile (User Test
+  // R4); the frame is a backstop for a host that moves focus later.
+  useLayoutEffect(() => {
     if (!submittedResult) return;
+    pendingFocusRef.current = null;
     setConfirmDiscard(false);
-    const raf = window.requestAnimationFrame(() => successBackRef.current?.focus());
+    setAskEmail(false);
+    successBackRef.current?.focus();
+    const raf = window.requestAnimationFrame(() => {
+      if (document.activeElement !== successBackRef.current) successBackRef.current?.focus();
+    });
     return () => window.cancelAnimationFrame(raf);
   }, [submittedResult]);
   const requestDismiss = () => {
@@ -697,13 +759,21 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    void submitReport(false);
+  };
+
+  /** `withoutEmail`: the user chose "Send without email" in the question, so it is not asked again. */
+  const submitReport = async (withoutEmail: boolean) => {
     setErrorMsg(null);
     setFallbackState(null);
+    setInvalidField(null);
 
     if (!description.trim()) {
       setErrorMsg(tUi(kind === 'bug' ? 'feedback.error.bugEmpty' : 'feedback.error.featureEmpty', uiLang));
+      setInvalidField('description');
+      focusAfterSendStopped(descriptionRef.current);
       return;
     }
 
@@ -715,6 +785,23 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       return;
     }
 
+    // An empty contact field asks "Add your email?" first. A typed but invalid address is not empty: it is sent, and
+    // the server's answer is shown as before.
+    if (!withoutEmail && needsContactEmailQuestion(contactEmail)) {
+      focusBeforeConfirmRef.current = document.activeElement as HTMLElement | null;
+      dismissStateRef.current = { ...dismissStateRef.current, askEmail: true };
+      setAskEmail(true);
+      return;
+    }
+
+    // Send is disabled while sending and a question's button is about to go away: keep focus on the dialog card meanwhile
+    // so it never drops behind the dialog. Afterwards it moves to "Back to …", or to what needs fixing.
+    const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+    const active = document.activeElement;
+    if (card && (!active || active === document.body || active === submitRef.current || !card.contains(active) || active.closest('.feedback-discard-layer'))) {
+      card.focus();
+    }
+    let fixTarget: HTMLElement | null = null;
     setSubmitting(true);
     try {
       const res = await submitFeedbackMultipart({
@@ -750,11 +837,39 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           summaryMarkdown: bundle.summaryMarkdown,
         });
       } else {
-        setErrorMsg(res.error || 'Could not submit report.');
+        // The server rejected the contact email (as before): say so in the app language and put the cursor in that
+        // field so it can be corrected.
+        if (res.status === 400 && meta.contactEmail && /email/i.test(res.error || '')) {
+          setErrorMsg(tUi('resultFeedback.emailInvalid', uiLang));
+          setInvalidField('email');
+          fixTarget = emailInputRef.current;
+        } else {
+          setErrorMsg(res.error || 'Could not submit report.');
+        }
       }
     } finally {
       setSubmitting(false);
+      if (mountedRef.current) focusAfterSendStopped(fixTarget);
     }
+  };
+
+  /** After a send stopped: focus `target` (the field to fix), or Send if focus would otherwise be lost. */
+  const focusAfterSendStopped = (target: HTMLElement | null) => {
+    window.requestAnimationFrame(() => {
+      if (!mountedRef.current) return;
+      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+      const active = document.activeElement;
+      const lost = !active || active === document.body || active === card || !card?.contains(active);
+      const el = target ?? (lost ? submitRef.current : null);
+      if (el && !(el as HTMLButtonElement).disabled && document.contains(el)) el.focus();
+    });
+  };
+
+  const sendWithoutEmail = () => {
+    dismissStateRef.current = { ...dismissStateRef.current, askEmail: false };
+    setAskEmail(false);
+    focusBeforeConfirmRef.current = null;
+    void submitReport(true);
   };
 
   const recentErrCount = diagnostics.recentErrors.length;
@@ -762,7 +877,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   return (
     <>
-      <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
+      <div className="modal-header" ref={headerRef} inert={questionOpen || undefined}>
         <h3 id="feedback-dialog-title">{context
           ? formatUi(tUi('feedback.title.tool', uiLang), { tool: toolName || context.toolLabel })
           : __tr('Send Bug Report or Feature Request (FEEDBACK)')}</h3>
@@ -779,9 +894,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   {__tr("Reference ID:")} <code>{submittedResult.id}</code>
                 </div>
               )}
-              <p className="prop-hint" style={{ marginTop: 8 }}>
-                {__tr("Your")} {kind === 'bug' ? 'bug report' : 'feature request'} ({submittedResult.fileCount} {__tr("item")}
-                {submittedResult.fileCount === 1 ? '' : 's'} {__tr("packaged) has been sent.")}
+              <p className="prop-hint" style={{ marginTop: 8 }} data-testid="feedback-success-summary">
+                {formatUi(t(`feedback.sent.${kind}.${submittedResult.fileCount === 1 ? 'one' : 'other'}`), { count: submittedResult.fileCount })}
               </p>
             </div>
             {fallbackState && (
@@ -814,7 +928,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
         </>
       ) : (
-        <form onSubmit={handleSubmit} inert={showDiscardConfirm || undefined}>
+        <form onSubmit={handleSubmit} inert={questionOpen || undefined}>
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
@@ -870,10 +984,16 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               </span>
               <textarea
                 data-testid="feedback-description"
+                ref={descriptionRef}
                 rows={4}
                 autoFocus
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                aria-invalid={invalidField === 'description' || undefined}
+                aria-describedby={invalidField === 'description' ? 'feedback-error' : undefined}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  if (invalidField === 'description') setInvalidField(null);
+                }}
                 placeholder={
                   kind === 'bug'
                     ? __tr('Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.')
@@ -1162,10 +1282,15 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               <input
                 type="text"
                 inputMode="email"
+                ref={emailInputRef}
                 value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
+                onChange={(e) => {
+                  setContactEmail(e.target.value);
+                  if (invalidField === 'email') setInvalidField(null);
+                }}
                 placeholder={__tr("name@example.com (leave blank to stay anonymous)")}
-                aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}
+                aria-invalid={invalidField === 'email' || undefined}
+                aria-describedby={invalidField === 'email' ? 'feedback-error' : contactEmail.trim() ? undefined : 'feedback-email-reminder'}
               />
             </label>
             {/* Voluntary reminder while the contact field is empty: text + icon (not colour only), never blocks Send. */}
@@ -1177,8 +1302,6 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
 
             <p className="feedback-privacy-note">{t('feedback.privacyNote')}</p>
-
-            {errorMsg && <div className="feedback-error-banner" role="alert">{errorMsg}</div>}
 
             {fallbackState && (
               <div className="feedback-fallback-card" data-testid="feedback-fallback">
@@ -1214,6 +1337,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
 
+          {/* Between the scrolling body and the buttons, so a stopped send is always visible at any window size. */}
+          {errorMsg && (
+            <div className="feedback-error-banner feedback-error-banner--pinned" id="feedback-error" role="alert" data-testid="feedback-error">
+              {errorMsg}
+            </div>
+          )}
           <div className="modal-footer feedback-footer">
             <button
               type="button"
@@ -1229,6 +1358,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 {__tr("Cancel")}
               </button>
               <button
+                ref={submitRef}
                 type="submit"
                 className="btn-primary"
                 data-testid="feedback-submit"
@@ -1265,6 +1395,42 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               </button>
               <button ref={keepEditingRef} type="button" className="btn-primary" data-testid="feedback-discard-keep" onClick={keepEditing}>
                 {__tr("Keep editing")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showEmailQuestion && (
+        // Same layer as "Discard your feedback?": a click on the question's text must not pull focus off its buttons.
+        <div
+          className="feedback-discard-layer"
+          onMouseDown={(e) => {
+            if (!(e.target as Element).closest('button')) e.preventDefault();
+          }}
+        >
+          <div
+            className="feedback-discard-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="feedback-email-question-title"
+            aria-describedby="feedback-email-question-desc"
+            data-testid="feedback-email-question"
+          >
+            <h4 id="feedback-email-question-title">{t(FEEDBACK_NO_EMAIL_KEYS.title)}</h4>
+            <p id="feedback-email-question-desc">{t(FEEDBACK_NO_EMAIL_KEYS.text)}</p>
+            <div className="feedback-discard-actions">
+              <button type="button" className="btn-secondary" data-testid="feedback-email-send-anyway" onClick={sendWithoutEmail}>
+                {t(FEEDBACK_NO_EMAIL_KEYS.send)}
+              </button>
+              <button
+                ref={addEmailRef}
+                type="button"
+                className="btn-primary"
+                data-testid="feedback-email-add"
+                onClick={() => closeEmailQuestion('email')}
+              >
+                {t(FEEDBACK_NO_EMAIL_KEYS.add)}
               </button>
             </div>
           </div>

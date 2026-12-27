@@ -1,22 +1,30 @@
+import { analyzeSplitParts, createDefaultSplitProfile } from '@export/partSplitter';
+import { panelSize } from '@core/panelSize';
 import {
   angleBetweenPoints,
+  arcLength, ellipseArcSweep, ellipticalArcLength, polylineExactLength,
   BBox,
   bboxFromPoints,
   bboxIntersects,
   bboxSize,
   computeMLineOutlines,
   dist,
+  distPointToSegment,
   matApply,
   matBlockTransform,
   Point2D,
   pointInPolygon,
   polygonArea,
   pt,
-  rotatePoint,
   sampleEllipse,
   samplePolyline,
 } from '@geom/index';
 import {
+  BlockDefinition,
+  CUT_LIST_LAYER,
+  polylineGeometryKey,
+  getDocumentSceneIndex,
+  isLargeDocumentForIndex,
   CadDocument,
   CadEntity,
   computeBlockLocalBounds,
@@ -29,10 +37,15 @@ import {
   extractClosedLoop,
   exactLoopMeasure,
   getDesignatorPrefix,
+  isAuxiliaryContact,
+  relayReferences,
+  insertAttributeSlots,
+  relayRole,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
   Layer,
+  LeaderEntity,
   LineEntity,
   makeBaseProps,
   mmPerUnit,
@@ -46,10 +59,23 @@ import {
   WireNet,
   WirePinRef,
   type AppLanguage,
+  TEXT_DISPLAY_FONT_SCALE,
+  trFmt,
+  trUi,
+  TEXT_LINE_PITCH,
 } from '@core/index';
+import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
-import { getContourTree, isCamPartCandidate } from '@cam/index';
-import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
+import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
+import { jointOutlines } from '@core/wallJoints';
+import {
+  DEFAULT_ROOM_OPENING_MM,
+  findWallOpenings,
+  roomOpeningLimitInUnits,
+  type OpeningSearch,
+  type RoomOpeningBridge,
+} from './roomOpenings';
+import { BLANK_DRAWING_TEMPLATES, createTemplateDocument } from '@core/drawingTemplates';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -66,9 +92,25 @@ export interface CutListRow {
   partName: string;
   material: string;
   thicknessMm: number;
+  /** Measured outline along / across the grain: the cut size when the outline is a kerf-compensated cut path. */
   length: number; // along grain
   width: number;  // across grain
+  /**
+   * Only for a panel whose outline already includes the kerf (`cutListMeta.kerf`, e.g. a Box Maker plate): the finished
+   * size (outline minus the kerf) and that kerf, in mm. `length` / `width` are then the cut size.
+   */
+  finishedLength?: number;
+  finishedWidth?: number;
+  kerfMm?: number;
+  /**
+   * The same cut size and kerf unrounded (mm), so a drawing in inches shows 9.506 in and not 9.5059 from a size rounded
+   * to 0.01 mm first (User Test r3). Only for the table and the Excel CSV; `csv` keeps its own numbers.
+   */
+  exactMm?: { length: number; width: number; kerf: number };
+  /** Grain used to measure length / width (0 when the panel has none). */
   grainAngleDeg: number;
+  /** The panel has a fixed grain of its own (`cutListMeta.grainAngleDeg`); otherwise the cut list shows "—". */
+  grainFixed: boolean;
   quantity: number;
   areaM2: number;
   /** Closed contours (cut-outs) found inside this panel; they are listed here, never as separate panels. */
@@ -77,6 +119,7 @@ export interface CutListRow {
 
 export interface CutListReport {
   rows: CutListRow[];
+  panelCount: number;
   totalParts: number;
   totalAreaM2: number;
   csv: string;
@@ -84,8 +127,17 @@ export interface CutListReport {
   holeCount: number;
   /** Open outlines (open polylines, lines, arcs, open splines) that could not be measured as panels. */
   skippedOpenIds: string[];
+  /** Material and thickness for panels without their own (the prompt's default); `''` = material left open. */
   material: string;
   thicknessMm: number;
+  /** The same default thickness in drawing units. */
+  thickness: number;
+  /** Panels listed with their own thickness from the drawing (e.g. Box Maker plates). */
+  ownThicknessCount: number;
+  /** The different thicknesses of the listed panels in mm, thinnest first (a 3 mm and a 6 mm box give [3, 6]). */
+  thicknessesMm: number[];
+  /** Panels of another own thickness that did not get the chosen material (only when the panels' own thicknesses differ). */
+  otherThicknessCount: number;
 }
 
 export interface CutListOptions {
@@ -141,7 +193,7 @@ function contourOf(e: CadEntity): CutContour | null {
   else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 256);
   if (!ring || ring.length < 3 || !(Math.abs(polygonArea(ring)) > 0)) return null;
   const bb = bboxFromPoints(ring);
-  return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+  return { ent: e, ring, area: Math.abs(exactLoopMeasure(null, ring, e, true).signedArea), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
 }
 
 function isOpenOutline(e: CadEntity): boolean {
@@ -150,6 +202,38 @@ function isOpenOutline(e: CadEntity): boolean {
   if (e.type === 'polyline') return !e.closed && e.vertices.length >= 2;
   if (e.type === 'spline') return !e.closed;
   return false;
+}
+
+// Resolve the complete sheet once, before filtering the selection. This preserves order, adjacent
+// labels and archived names even if the user picks just one contour or changes the stock.
+const splitOrderCache = new WeakMap<CadDocument, Map<string, { index: number; name: string }>>();
+function splitOrder(doc: CadDocument) {
+  const cached = splitOrderCache.get(doc);
+  if (cached) return cached;
+  const order = new Map<string, { index: number; name: string }>();
+  const { parts } = analyzeSplitParts(doc, createDefaultSplitProfile());
+  for (const part of parts) {
+    const entry = { index: part.index, name: part.parsed.partName.trim() };
+    for (const id of part.entityIds) order.set(id, entry);
+  }
+  splitOrderCache.set(doc, order);
+  return order;
+}
+
+// Matching dimensions alone would combine mirror parts or panels drilled at different positions.
+function panelShapeKey(panel: CutContour, holes: CutContour[], toMm: number): string {
+  const local = (p: Point2D) => ({ x: (p.x - panel.minX) * toMm, y: (p.y - panel.minY) * toMm });
+  const key = ({ ent, ring }: CutContour) => {
+    if (ent.type === 'polyline') {
+      const vertices = ent.vertices.map(v => ({ ...local(v), bulge: v.bulge }));
+      return polylineGeometryKey({ ...ent, vertices }, 1e-6, true);
+    }
+    return ent.type + ':' + ring.map(p => {
+      const { x, y } = local(p);
+      return Math.round(x * 1e6) + ',' + Math.round(y * 1e6);
+    }).join('|');
+  };
+  return [key(panel), ...holes.map(key).sort()].join(';');
 }
 
 /**
@@ -163,16 +247,22 @@ export function generateWoodworkingCutList(
   entityIds?: readonly string[],
   opts: CutListOptions = {},
 ): CutListReport {
-  const idSet = entityIds ? new Set(entityIds) : null;
+  // The whole drawing after NEST › Apply: a packed copy of a plate that is still in the drawing is the same plate, so it
+  // is not listed twice (as the nesting window leaves the copies out). Sheet frames are never plates. Copies whose
+  // originals were deleted are the plates now and stay in the list.
+  const allIds = new Set(doc.entities.map((e) => e.id));
+  const isRepeat = (e: CadEntity) =>
+    !!e.nestCopy && (e.nestCopy.role === 'sheet' || (e.nestCopy.sourceIds ?? []).some((id) => allIds.has(id)));
+  const idSet = entityIds
+    ? new Set(entityIds)
+    : doc.entities.some(isRepeat) ? new Set(doc.entities.filter((e) => !isRepeat(e)).map((e) => e.id)) : null;
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
   const stock = getDefaultCutListStock(doc.settings.units);
-  const defaultMaterial = (opts.material ?? '').trim() || stock.material;
-  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
   // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
   // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
-  const tree = getContourTree(doc);
+  const tree = getSingleEntityContourTree(doc);
   const contours: CutContour[] = [];
   const metaOnly: CadEntity[] = [];
   const skippedOpenIds: string[] = [];
@@ -188,69 +278,70 @@ export function generateWoodworkingCutList(
     else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
   }
   const byEntId = new Map(contours.map((c) => [c.ent.id, c]));
-  const depth = new Map<CutContour, number>(contours.map((c) => [c, tree.get(c.ent.id)?.depth ?? 0]));
-  const parent = new Map<CutContour, CutContour | null>(
-    contours.map((c) => [c, byEntId.get(tree.get(c.ent.id)?.parent ?? '') ?? null]),
-  );
-  const holesByPanel = new Map<string, number>();
-  let holeCount = 0;
+  const holesByPanel = new Map<string, CutContour[]>();
+  const panelEntities = new Set<CadEntity>(metaOnly);
   for (const c of contours) {
-    // Holes stay holes even if they carry cut-list fields — naming a cut-out never turns it into a panel
-    if ((depth.get(c) ?? 0) % 2 === 1) {
-      // A hole counts for its panel when that panel is listed (selected or whole drawing)
-      if (idSet && !idSet.has(parent.get(c)?.ent.id ?? '')) continue;
-      const p = parent.get(c);
-      if (p) {
-        holesByPanel.set(p.ent.id, (holesByPanel.get(p.ent.id) ?? 0) + 1);
-        holeCount++;
-      }
+    const { depth, parent } = tree.get(c.ent.id)!;
+    if (depth % 2 === 0) {
+      if (!idSet || idSet.has(c.ent.id)) panelEntities.add(c.ent);
+    } else if (parent) {
+      const holes = holesByPanel.get(parent) ?? [];
+      holes.push(c);
+      holesByPanel.set(parent, holes);
     }
   }
-  const panelEntities = new Set<CadEntity>([
-    ...contours
-      .filter((c) => (!idSet || idSet.has(c.ent.id)) && (depth.get(c) ?? 0) % 2 === 0)
-      .map((c) => c.ent),
-    ...metaOnly,
-  ]);
+
+  // Panels that know their own thickness (Box Maker plates) never get the 18 mm stock silently: when every listed panel
+  // has one, the default is that thickness (the most common) and the material stays open unless the user names one.
+  const ownThickness = [...panelEntities].map((e) => e.cutListMeta?.thickness).filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+  const allOwn = panelEntities.size > 0 && ownThickness.length === panelEntities.size;
+  const commonThickness = (() => {
+    const n = new Map<number, number>();
+    for (const t of ownThickness) n.set(t, (n.get(t) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  })();
+  const defaultMaterial = opts.material !== undefined ? opts.material.trim() : allOwn && ![...panelEntities].some((e) => e.cutListMeta?.material?.trim()) ? '' : stock.material;
+  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0
+    ? opts.thickness
+    : allOwn && commonThickness !== undefined ? commonThickness : stock.thickness;
+  // When the panels' own thicknesses differ (a 6 mm birch box and a 3 mm MDF box), the chosen material belongs to the
+  // chosen thickness: "Birch 6" names the 6 mm panels, so the 3 mm panels keep their material open instead of "Birch".
+  const mixedOwn = new Set(ownThickness.map((t) => Number(t.toPrecision(6)))).size >= 2;
+  const otherThickness = (meta: NonNullable<CadEntity['cutListMeta']>) =>
+    mixedOwn && typeof meta.thickness === 'number' && Math.abs(meta.thickness - defaultThickness) > Math.max(1e-9, defaultThickness * 1e-6);
+  let otherThicknessCount = 0;
+  const rowMaterial = (meta: NonNullable<CadEntity['cutListMeta']>): string => {
+    if (!defaultMaterial || !otherThickness(meta)) return defaultMaterial;
+    otherThicknessCount++;
+    return '';
+  };
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
-  const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
+  const order = panelEntities.size ? splitOrder(doc) : new Map<string, { index: number; name: string }>();
+  const rank = (e: CadEntity) => order.get(e.id)?.index ?? Infinity;
   const rows: CutListRow[] = [];
+  const groups = new Map<string, CutListRow>();
+  let totalAreaM2 = 0;
+  let holeCount = 0;
   let idx = 1;
-  for (const e of doc.entities) {
-    if (!panelEntities.has(e)) continue;
+  for (const e of doc.entities.filter(e => panelEntities.has(e)).sort((a, b) => rank(a) - rank(b))) {
+    const panel = byEntId.get(e.id);
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
-    const grainRad = (grainDeg * Math.PI) / 180;
-
-    let lengthMm: number;
-    let widthMm: number;
-    const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
-    if (e.type === 'circle') {
-      // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
-      lengthMm = widthMm = 2 * e.radius * toMm;
-    } else if (e.type === 'ellipse' && ringByEnt.has(e)) {
-      // Exact extent of a (rotated) ellipse along / across the grain
-      const half = (dirRad: number) => {
-        const t = dirRad - (e.rotation ?? 0);
-        return Math.hypot(e.rx * Math.cos(t), e.ry * Math.sin(t));
-      };
-      lengthMm = 2 * half(grainRad) * toMm;
-      widthMm = 2 * half(grainRad + Math.PI / 2) * toMm;
-    } else if (ring) {
-      const pts = ring;
-      const origin = pt(0, 0);
-      // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain
-      const localPts = pts.map((p) => rotatePoint(p, origin, -grainRad));
-      const obb = bboxFromPoints(localPts);
-      const sz = bboxSize(obb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+    let lengthMm: number, widthMm: number;
+    if (!panel?.ring.length && (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'ellipse')) {
+      // Open stock has a path length, independent of its rotation. Each surviving
+      // piece is needed once per copy of the original. Never bill the removed gap.
+      const start = e.type === 'ellipse' ? e.startAngle ?? 0 : 0;
+      lengthMm = toMm * (e.type === 'line' ? dist(e.p1, e.p2)
+        : e.type === 'arc' ? arcLength(e)
+        : e.type === 'polyline' ? polylineExactLength(e.vertices, e.closed)
+        : ellipticalArcLength(e.rx, e.ry, start, start + ellipseArcSweep(start, e.endAngle ?? 2 * Math.PI)));
+      widthMm = 0;
     } else {
-      const bb = entityBBox(e, doc);
-      const sz = bboxSize(bb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+      const size = panelSize(e, panel?.ring) ?? bboxSize(entityBBox(e, doc));
+      lengthMm = size.width * toMm;
+      widthMm = size.height * toMm;
     }
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;
@@ -258,20 +349,43 @@ export function generateWoodworkingCutList(
     const thicknessMm = Number(((meta.thickness ?? defaultThickness) * toMm).toFixed(2));
     const length = Number(lengthMm.toFixed(2));
     const width = Number(widthMm.toFixed(2));
-    const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
-    rows.push({
+    const kerfMm = typeof meta.kerf === 'number' && Number.isFinite(meta.kerf) && meta.kerf > 0 ? meta.kerf * toMm : 0;
+    const finished = kerfMm > 0 && lengthMm > kerfMm && widthMm > kerfMm
+      ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)), exactMm: { length: lengthMm, width: widthMm, kerf: kerfMm } }
+      : {};
+    const holes = holesByPanel.get(e.id) ?? [];
+    const netMm2 = panel ? Math.max(0, panel.area - holes.reduce((sum, h) => sum + h.area, 0)) * toMm ** 2 : 0;
+    const areaM2 = netMm2 * qty / 1e6;
+    totalAreaM2 += areaM2;
+    holeCount += holes.length * qty;
+    const partName = meta.partName?.trim() || e.nestCopy?.partName || order.get(e.id)?.name || `Panel ${idx++}`;
+    const material = meta.material ?? e.nestCopy?.material ?? rowMaterial(meta);
+    const group = panel && JSON.stringify([partName, material, meta.thickness ?? defaultThickness,
+      meta.grainAngleDeg, kerfMm, panelShapeKey(panel, holes, toMm)]);
+    const previous = group && groups.get(group);
+    if (previous) {
+      previous.quantity += qty;
+      previous.areaM2 += areaM2;
+      continue;
+    }
+    const row: CutListRow = {
       entityId: e.id,
-      partName: meta.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? defaultMaterial,
+      partName,
+      material,
       thicknessMm,
       length,
       width,
+      ...finished,
       grainAngleDeg: grainDeg,
+      grainFixed: typeof meta.grainAngleDeg === 'number' && Number.isFinite(meta.grainAngleDeg),
       quantity: qty,
       areaM2,
-      holeCount: holesByPanel.get(e.id) ?? 0,
-    });
+      holeCount: holes.length,
+    };
+    if (group) groups.set(group, row);
+    rows.push(row);
   }
+  for (const row of rows) row.areaM2 = Number(row.areaM2.toFixed(4));
 
   const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Holes', 'Area (m2)'];
   const csvLines = [
@@ -285,58 +399,194 @@ export function generateWoodworkingCutList(
 
   return {
     rows,
+    panelCount: panelEntities.size,
     totalParts: rows.reduce((s, r) => s + r.quantity, 0),
-    totalAreaM2: Number(rows.reduce((s, r) => s + r.areaM2, 0).toFixed(4)),
+    totalAreaM2: Number(totalAreaM2.toFixed(4)),
     csv: csvLines.join('\r\n'),
     holeCount,
     skippedOpenIds,
     material: defaultMaterial,
     thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
+    thickness: defaultThickness,
+    ownThicknessCount: ownThickness.length,
+    thicknessesMm: [...new Set(rows.map((r) => r.thicknessMm))].sort((a, b) => a - b),
+    otherThicknessCount,
   };
+}
+
+/**
+ * The cut list as the user sees it (table and CSV), in the UI language: names, material ("" = left open), thickness,
+ * size along / across the grain, grain ("—" = none), quantity, holes and area. A panel whose outline already holds the
+ * kerf (Box Maker) shows its finished size and its cut size in separate columns, so the kerf is added only once.
+ */
+function cutListCells(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage,
+  decimalComma = decimalMarkForLang(language) === ',',
+): { header: string[]; rows: string[][]; title: string } {
+  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const lu = inch ? 'in' : 'mm';
+  const au = inch ? 'ft²' : 'm²';
+  const comma = decimalComma;
+  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
+  // Never round a kerf away: 252.15 stays 252.15 even at one decimal, so the cut size never reads like the finished one.
+  const kerfDec = inch ? 4 : 2;
+  const withKerf = report.rows.some((r) => r.kerfMm !== undefined);
+  const displayNumber = (n: number) => comma ? String(n).replace('.', ',') : String(n);
+  const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
+  const len = (mm: number, d = dec) => displayNumber(Number((inch ? mm / 25.4 : mm).toFixed(d)));
+  const t = (text: string) => trUi(text, language, 'cutListTable');
+  const tf = (text: string, vars: Record<string, string | number>) => trFmt(text, vars, language, 'cutListTable');
+  const header = [
+    t('Part'),
+    t('Material'),
+    tf('Thk ({unit})', { unit: lu }),
+    ...(withKerf
+      ? [tf('Finished length ({unit})', { unit: lu }), tf('Finished width ({unit})', { unit: lu }), tf('Cut length ({unit})', { unit: lu }), tf('Cut width ({unit})', { unit: lu })]
+      : [tf('Length ({unit})', { unit: lu }), tf('Width ({unit})', { unit: lu })]),
+    t('Grain'),
+    t('Qty'),
+    t('Holes'),
+    au,
+  ];
+  const rows = report.rows.map((r) => [
+    r.partName,
+    r.material,
+    len(r.thicknessMm),
+    ...(withKerf
+      ? r.exactMm
+        ? [len(r.exactMm.length - r.exactMm.kerf, kerfDec), len(r.exactMm.width - r.exactMm.kerf, kerfDec), len(r.exactMm.length, kerfDec), len(r.exactMm.width, kerfDec)]
+        : [len(r.finishedLength ?? r.length, kerfDec), len(r.finishedWidth ?? r.width, kerfDec), len(r.length, kerfDec), len(r.width, kerfDec)]
+      : [len(r.length), len(r.width)]),
+    r.grainFixed ? `${displayNumber(r.grainAngleDeg)}°` : '—',
+    String(r.quantity),
+    String(r.holeCount),
+    displayArea(r.areaM2),
+  ]);
+  const kerfs = [...new Set(report.rows.map((r) => r.exactMm?.kerf ?? r.kerfMm).filter((k): k is number => k !== undefined).map((k) => Number(k.toFixed(6))))];
+  // The title names what the rows hold: one material only when every row has it, and every thickness (3 / 6 mm).
+  const materials = [...new Set(report.rows.map((r) => r.material))];
+  const thicknesses = report.thicknessesMm.length > 0 ? report.thicknessesMm : [report.thicknessMm];
+  const stock = [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
+  const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
+  const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
+  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${t('Net area')} ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
   const h = doc.settings.textHeight || 10;
-  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
-  const lu = inch ? 'in' : 'mm';
-  const au = inch ? 'ft²' : 'm²';
-  const danish = language === 'da';
-  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
-  const displayNumber = (n: number) => danish ? String(n).replace('.', ',') : String(n);
-  const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
-  const len = (mm: number) => {
-    const v = inch ? mm / 25.4 : mm;
-    return displayNumber(Number(v.toFixed(dec)));
-  };
-  const cells: string[][] = [
-    danish
-      ? ['Emne', 'Materiale', `Tyk. (${lu})`, `Længde (${lu})`, `Bredde (${lu})`, 'Åreretning', 'Antal', 'Huller', au]
-      : ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', au],
-    ...report.rows.map((r) => [
-      r.partName,
-      r.material,
-      len(r.thicknessMm),
-      len(r.length),
-      len(r.width),
-      `${r.grainAngleDeg}°`,
-      String(r.quantity),
-      String(r.holeCount),
-      displayArea(r.areaM2),
-    ]),
-  ];
-  const part = danish ? (report.totalParts === 1 ? 'emne' : 'emner') : (report.totalParts === 1 ? 'part' : 'parts');
+  const { header, rows, title } = cutListCells(report, doc, language);
+  const cells = [header, ...rows];
+  const minWidths = header.length > 9 ? [12, 10, 6, 9, 9, 9, 9, 6, 5, 6, 7] : [12, 10, 6, 8, 8, 6, 5, 6, 7];
+  const colWidths = minWidths.map(w => w * h);
+  for (const row of cells) {
+    row.forEach((value, i) => {
+      colWidths[i] = Math.max(colWidths[i], labelTextWidth(value, h, row === header) + h);
+    });
+  }
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `${danish ? 'Skæreliste' : 'Cut list'} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
+    layer: resolveLayerName(doc.layers, CUT_LIST_LAYER),
+    title,
     position: { ...position },
     rows: cells.length,
-    cols: 9,
-    colWidths: [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
+    cols: header.length,
+    colWidths,
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,
   };
+}
+
+/**
+ * The cut list as a CSV file that opens right in Excel in the UI language: UTF-8 with BOM (so ø, ü, ° and m² survive),
+ * `;` between columns and decimal commas where the language writes decimals with a comma (da, de …), `,` and points
+ * otherwise. Same columns and numbers as the table. `report.csv` (scripts, MCP) keeps its own fixed format.
+ */
+export function cutListToExcelCsv(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage = 'en',
+  format: ExcelCsvFormat | 'semicolon-local' = excelCsvFormatOfLang(language),
+): string {
+  const local = format === 'semicolon-local';
+  const { header, rows, title } = cutListCells(report, doc, language, local ? undefined : format === 'semicolon');
+  return excelCsv([[title], header, ...rows], local ? 'semicolon' : format);
+}
+
+/**
+ * The placed cut-list table (as the user may have edited it) as the same Excel CSV, with the headers in the language
+ * it was made in. The numbers get the decimal mark of `format` (12.5 becomes 12,5 for ';').
+ */
+export function cutListTableToExcelCsv(table: TableEntity, format?: ExcelCsvFormat): string {
+  const lang = (table.cutList?.language ?? 'en') as AppLanguage;
+  const f = format ?? excelCsvFormatOfLang(lang);
+  const want = f === 'semicolon' ? ',' : '.';
+  const num = (c: string) => {
+    const m = /^(-?\d+)[.,](\d+)(°?)$/.exec(c.trim());
+    return m ? `${m[1]}${want}${m[2]}${m[3]}` : c;
+  };
+  // Convert the measurements in the title too, without touching part names or material codes.
+  const title = table.title?.replace(/(\d+)[.,](\d+)(?= (?:\/ |mm\b|in\b|m²|ft²))/g, `$1${want}$2`);
+  return excelCsv([...(title ? [[title]] : []), ...table.cells.map((row) => row.map((cell, i) => i < 2 ? cell : num(cell)))], f);
+}
+
+/**
+ * How a CSV opens right in Excel: ';' with decimal commas (Excel in Danish, German and other decimal-comma languages)
+ * or ',' with decimal points (Excel in English). Excel reads a file with the list separator and decimal mark of the
+ * PC, so "12.5" in a Danish Excel can become a date.
+ */
+export type ExcelCsvFormat = 'semicolon' | 'comma';
+
+const excelCsvFormatOfLang = (lang: AppLanguage): ExcelCsvFormat => (csvDelimiterForLang(lang) === ';' ? 'semicolon' : 'comma');
+
+function localeUsesDecimalComma(locale: string): boolean {
+  try {
+    return new Intl.NumberFormat(locale).format(1.5).includes(',');
+  } catch {
+    return false;
+  }
+}
+
+/** The languages of the browser and the PC that number formats follow (empty outside a browser). */
+export function browserNumberLocales(): string[] {
+  const out: string[] = [];
+  if (typeof navigator !== 'undefined') out.push(...(navigator.languages ?? []), navigator.language);
+  try {
+    out.push(Intl.DateTimeFormat().resolvedOptions().locale);
+  } catch {
+    /* no Intl locale */
+  }
+  return [...new Set(out.filter((l): l is string => typeof l === 'string' && l.length > 0))];
+}
+
+/**
+ * The format a saved cut list gets: ';' and decimal commas when the app's language or the browser's / PC's language
+ * writes a decimal comma (a Danish user with the app in English gets a file that opens right), else ',' and points.
+ */
+export function excelCsvFormatFor(language: AppLanguage, systemLocales: readonly string[] = browserNumberLocales()): ExcelCsvFormat {
+  return excelCsvFormatOfLang(language) === 'semicolon' || systemLocales.some(localeUsesDecimalComma) ? 'semicolon' : 'comma';
+}
+
+export const otherExcelCsvFormat = (f: ExcelCsvFormat): ExcelCsvFormat => (f === 'semicolon' ? 'comma' : 'semicolon');
+
+function excelCsv(lines: readonly (readonly string[])[], format: ExcelCsvFormat): string {
+  const sep = format === 'semicolon' ? ';' : ',';
+  const cell = (v: string) => {
+    let c = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(c) && !/^-?\d/.test(c)) c = `'${c}`;
+    return c.includes(sep) || /["\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c;
+  };
+  return '\uFEFF' + lines.map((r) => r.map(cell).join(sep)).join('\r\n') + '\r\n';
+}
+
+/** File name for the cut list CSV: plain letters, digits, spaces and dashes only. */
+export function cutListCsvFileName(doc: CadDocument, language: AppLanguage = 'en'): string {
+  const base = (doc.name || 'drawing').replace(/\.[a-z0-9]{2,4}$/i, '');
+  const word = trUi('Cut list', language, 'cutListTable');
+  return `${`${base} ${word}`.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'cut list'}.csv`;
 }
 
 // ============================================================================
@@ -358,6 +608,33 @@ export function ensureNamedLayer(layers: readonly Layer[], name: string, color: 
 
 function resolveLayerName(layers: readonly Layer[], name: string): string {
   return layers.find((l) => l.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+}
+
+let startLayerNames: ReadonlySet<string> | undefined;
+/** Layers a new drawing or a blank template starts with (0, TEXT, A-WALL …), upper-case: being current says nothing about wires. */
+function startLayers(): ReadonlySet<string> {
+  startLayerNames ??= new Set(BLANK_DRAWING_TEMPLATES.flatMap((t) => createTemplateDocument(t.id).layers.map((l) => l.name.toUpperCase())));
+  return startLayerNames;
+}
+
+/** Why new wires go where they go: on the current layer, or on E-WIRE and why not the current one. */
+export type WireLayerReason = 'current' | 'wireLayer' | 'startLayer' | 'hidden' | 'locked';
+
+/**
+ * el-numre-01 (fund 3): the layer new wires and their numbers go on. The current layer is the user's own choice for
+ * wires when the user made it (it is not one a new drawing or template starts with, such as 0 or A-WALL) and wires
+ * drawn on it can be seen and edited. Otherwise E-WIRE, so a wire never lands on 0 by accident.
+ */
+export function wireLayerFor(doc: Pick<CadDocument, 'layers' | 'currentLayer'>): { layer: string; why: WireLayerReason; current: string } {
+  const cur = doc.layers.find((l) => l.name.toLowerCase() === (doc.currentLayer || '0').toLowerCase());
+  const current = cur?.name ?? (doc.currentLayer || '0');
+  const eWire = { layer: resolveLayerName(doc.layers, WIRE_LAYER), current };
+  if (!cur) return { ...eWire, why: 'startLayer' };
+  if (cur.name.toUpperCase() === WIRE_LAYER) return { ...eWire, why: 'wireLayer' };
+  if (startLayers().has(cur.name.toUpperCase())) return { ...eWire, why: 'startLayer' };
+  if (!cur.visible || cur.frozen) return { ...eWire, why: 'hidden' };
+  if (cur.locked) return { ...eWire, why: 'locked' };
+  return { layer: cur.name, why: 'current', current };
 }
 
 interface OpeningSpan {
@@ -511,6 +788,7 @@ export function insertSmartWallOpening(
   insertId: string,
   openingWidth?: number,
   pickPt?: Point2D,
+  pickedSegment?: number,
 ): { doc: CadDocument; aligned: boolean; reason?: string } {
   const wall = doc.entities.find((e): e is MLineEntity => e.id === wallId && e.type === 'mline');
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
@@ -536,6 +814,7 @@ export function insertSmartWallOpening(
     return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
   };
   for (let i = 0; i < segCount; i++) {
+    if (pickedSegment !== undefined && i !== pickedSegment) continue;
     const c = centreOf(i);
     if (!c) continue;
     let d: number;
@@ -988,6 +1267,97 @@ export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
   return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
 }
 
+/** The cursor marks the opening centre on a wall, but keeps the symbol's own base point elsewhere. */
+export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: BlockDefinition) {
+  const name = raw.blockName;
+  if (block.connectionPins?.length || (block.wallCenterY === undefined && !OPENING_NAME_RE.test(name))) return;
+  const layer = resolveLayerName(doc.layers, /WINDOW|VINDUE/i.test(name) ? 'A-GLAZ' : 'A-DOOR');
+  const ins = doc.layers.some(l => l.name === layer) ? { ...raw, layer } : raw;
+  const p = raw.position;
+  const reach = 400 / mmPerUnit(doc.settings.units);
+  const candidates = isLargeDocumentForIndex(doc)
+    ? getDocumentSceneIndex(doc).topBvh.query(p.x-reach,p.y-reach,p.x+reach,p.y+reach).map(i => doc.entities[i])
+    : doc.entities;
+  let wall: MLineEntity | undefined;
+  let face: StraightSeg | undefined;
+  let nearest = Infinity;
+  let target = p;
+  for (const e of candidates) {
+    if (e.type !== 'mline' || !isEntityVisible(e,doc)) continue;
+    const shift = e.justification === 'top' ? -e.width/2 : e.justification === 'bottom' ? e.width/2 : 0;
+    for (let i=0; i<e.points.length-(e.closed ? 0 : 1); i++) {
+      const a = e.points[i], b = e.points[(i+1)%e.points.length];
+      const len = dist(a,b);
+      if (len < 1e-8) continue;
+      const ux = (b.x-a.x)/len, uy = (b.y-a.y)/len;
+      const along = (p.x-a.x)*ux+(p.y-a.y)*uy;
+      const offset = (p.y-a.y)*ux-(p.x-a.x)*uy-shift;
+      if (along < -1e-8 || along > len+1e-8 || Math.abs(offset) > e.width/2+1e-8 || Math.abs(offset) >= nearest) continue;
+      nearest = Math.abs(offset);
+      target = pt(p.x+uy*offset,p.y-ux*offset);
+      wall = e;
+      face = { a,b,index:i,entityId:e.id };
+    }
+  }
+  // Imported LINE/PLINE walls have no wall object. Require exactly two parallel,
+  // visible faces bracketing the pick, on the same layer. Never cut a lone line.
+  if (!wall) {
+    const nearby: StraightSeg[] = [];
+    for (const e of candidates) {
+      if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e,doc) || (e.type === 'line' && e.wallJamb)) continue;
+      const s = nearestStraightSeg(e,p);
+      if (s && distPointToSegment(p,s.a,s.b) <= reach) nearby.push(s);
+    }
+    if (nearby.length !== 2) return { ins, failed: nearby.length > 2 };
+    const [u,v] = nearby;
+    const a = u.a, b = u.b;
+    const length = dist(a,b);
+    const ux = (b.x-a.x)/length, uy = (b.y-a.y)/length;
+    const off = (q: Point2D) => (q.y-a.y)*ux-(q.x-a.x)*uy;
+    const width = off(v.a);
+    if (Math.abs(width) < 40/mmPerUnit(doc.settings.units) || Math.abs(width)>reach ||
+        Math.abs(width-off(v.b))>1e-6 || off(p)*(off(p)-width)>1e-8) return { ins };
+    const first = candidates.find(e => e.id === u.entityId), second = candidates.find(e => e.id === v.entityId);
+    if (!first || !second || first.layer !== second.layer) return { ins };
+    if (isEntityLocked(first,doc) || isEntityLocked(second,doc)) return { ins, failed:true };
+    target = pt(p.x-uy*(width/2-off(p)),p.y+ux*(width/2-off(p)));
+    face = u;
+  }
+  if (!face) return { ins };
+  if (wall && isEntityLocked(wall,doc)) return { ins, failed:true };
+  const ctx = doc.blocks[name] === block ? doc : { ...doc, blocks: { ...doc.blocks, [name]: block } };
+  const aligned = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  if (wall) {
+    const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
+    if (span && wall.joints?.length) {
+      const { outlines, cuts } = jointOutlines(wall,doc);
+      const clear = mlineClearRange(wall,outlines,face.index);
+      const start = span.center - span.width/2, end = span.center + span.width/2;
+      if (!clear || start < clear.from || end > clear.to) return { ins, failed:true };
+      const { a,b } = face;
+      const along = (q: Point2D) => ((q.x-a.x)*(b.x-a.x)+(q.y-a.y)*(b.y-a.y))/dist(a,b);
+      for (const [u,v] of cuts) {
+        if (distPointToSegment(u,a,b) > wall.width+1e-7) continue;
+        if (Math.max(along(u),along(v)) > start && Math.min(along(u),along(v)) < end) return { ins, failed:true };
+      }
+    }
+    if (!span || wall.openings?.some(o => o.segmentIndex === face!.index &&
+        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) return { ins, failed:true };
+  }
+  return { ins: aligned, wall, face };
+}
+
+export function cutPlacedOpening(doc: CadDocument, placement: NonNullable<ReturnType<typeof openingPlacement>>) {
+  const { wall, ins, face } = placement;
+  if (!face) return { doc, failed: placement.failed };
+  if (wall) {
+    const result = insertSmartWallOpening(doc,wall.id,ins.id,undefined,undefined,face.index);
+    return { doc: result.doc, failed: !result.aligned };
+  }
+  const result = cutOpeningInLineWall(doc,face.entityId,ins.id,currentOpeningCenter(ins,doc),undefined,true);
+  return result.aligned && result.partnerFound ? { doc: result.doc, failed:false } : { doc, failed:true };
+}
+
 function pointInLineWallOpening(p: Point2D, op: LineWallOpening): boolean {
   return pointInPolygon(p, [op.a1, op.b1, op.b2, op.a2]);
 }
@@ -1352,13 +1722,63 @@ export function cutOpeningInLineWall(
   return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityRunCount };
 }
 
-/** Text height for room tags: readable at normal zoom, scaled to the room and clamped to 10–30 cm. */
-export function computeRoomTagTextHeight(roomWidth: number, roomHeight: number, units: CadDocument['settings']['units']): number {
-  const perMm = mmPerUnit(units);
-  const minSide = Math.max(0, Math.min(roomWidth, roomHeight));
-  let h = Math.min(300 / perMm, Math.max(100 / perMm, minSide / 22));
-  if (minSide > 0) h = Math.min(h, minSide / 6);
-  return h;
+/** Fixed ISO 3098-1 paper text height for ROOMTAG room names (mm on paper). */
+export const ROOM_TAG_PAPER_HEIGHT_MM = 3.5;
+/** Area line height relative to the room name (0.75 × 3.5 = 2.625 mm on paper). */
+export const ROOM_TAG_AREA_RATIO = 0.75;
+/** Architectural fallback scale when a drawing has no explicit scale set (Fit = 0). */
+export const DEFAULT_ROOM_TAG_SCALE = 50;
+
+/**
+ * Drawing scale denominator (e.g. 50 for 1:50) used to keep ROOMTAG text at a single fixed paper height
+ * across every room in the drawing:
+ * 1. Explicit `doc.settings.annotativeScale` (when different from default 1).
+ * 2. Active sheet's (or first sheet's) fixed viewport scale or fixed layout scale (`> 0`).
+ * 3. Explicit `doc.dimStyle.scale` (when `> 0` and different from default 1).
+ * 4. Standard architectural fallback `1:50` when the drawing is still set to Fit (0) with no scale chosen.
+ */
+export function resolveRoomTagDrawingScale(doc: CadDocument): number {
+  const anno = doc.settings.annotativeScale;
+  if (typeof anno === 'number' && Number.isFinite(anno) && anno > 0 && Math.abs(anno - 1) > 1e-9) {
+    return anno;
+  }
+  const activeLayout =
+    doc.activeSpace && doc.activeSpace !== 'model'
+      ? doc.layouts.find((l) => l.id === doc.activeSpace)
+      : undefined;
+  const layoutsToCheck = activeLayout
+    ? [activeLayout, ...doc.layouts.filter((l) => l.id !== activeLayout.id)]
+    : doc.layouts;
+  for (const layout of layoutsToCheck) {
+    if (layout.viewports?.length) {
+      const fixedVp = layout.viewports.find((vp) => Number.isFinite(vp.scale) && vp.scale > 0);
+      if (fixedVp) return fixedVp.scale;
+    }
+    if (Number.isFinite(layout.scale) && layout.scale > 0) {
+      return layout.scale;
+    }
+  }
+  const dimScale = doc.dimStyle?.scale;
+  if (typeof dimScale === 'number' && Number.isFinite(dimScale) && dimScale > 0 && Math.abs(dimScale - 1) > 1e-9) {
+    return dimScale;
+  }
+  return DEFAULT_ROOM_TAG_SCALE;
+}
+
+/** Fixed-paper-height ROOMTAG text height in model units for `doc`. */
+export function computeRoomTagTextHeightForDoc(doc: CadDocument): number {
+  return (ROOM_TAG_PAPER_HEIGHT_MM * resolveRoomTagDrawingScale(doc)) / mmPerUnit(doc.settings.units);
+}
+
+/** Text height for room tags in model units: fixed 3.5 mm on paper at `scale` (default 1:50). */
+export function computeRoomTagTextHeight(
+  _roomWidth: number,
+  _roomHeight: number,
+  units: CadDocument['settings']['units'],
+  scale = DEFAULT_ROOM_TAG_SCALE,
+): number {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_ROOM_TAG_SCALE;
+  return (ROOM_TAG_PAPER_HEIGHT_MM * safeScale) / mmPerUnit(units);
 }
 
 /** Format a number with a fixed number of decimals and an optional Danish decimal comma. */
@@ -1994,6 +2414,7 @@ function interiorPointOf(poly: readonly Point2D[]): Point2D | null {
  * The tag is two centred TEXT lines (name, area) on layer `A-ROOM`, sized to the room so it is readable.
  */
 export interface RoomTagResult {
+  partIds?: string[];
   doc: CadDocument;
   area: number;
   formattedArea: string;
@@ -2014,12 +2435,22 @@ export interface RoomTagResult {
   inOpening?: boolean;
   /** No room: the closed area around the click is too narrow or too small for a room (inside a wall or a column) */
   inWall?: boolean;
+  /** True when at least one closed door opening separated this room from an enclosed neighboring room. */
+  hasNeighbor?: boolean;
+  /** The closed neighbor-facing openings (so one-click "Include next room" can open only these). */
+  neighborBridges?: RoomOpeningBridge[];
+  /** Openings left unclosed because splitting would be ambiguous (wide opening or multiple openings to the same neighbor). */
+  ambiguousOpenings?: RoomOpeningBridge[];
+  /** Why `ambiguousOpenings` were left unclosed ('wide' > limit or 'multiple' to the same neighbor). */
+  ambiguousReason?: 'wide' | 'multiple';
+  /** Number of already-placed neighbor room tags absorbed when replacing with the combined area. */
+  absorbedTags?: number;
 }
 
-/** Widest door/wall opening ROOMTAG closes by default: a single door incl. its frame (10M = 1010 mm). */
-export const DEFAULT_ROOM_OPENING_MM = 1200;
-/** Openings up to this width are looked for to point out why a room stays open. */
+/** Openings up to this width are looked for to point out why a room stays open or crosses a wide passage. */
 const ROOM_GAP_DIAGNOSIS_MM = 6000;
+/** Wall thickness upper bound used when stepping across a double-line wall pocket to inspect the next room. */
+const ROOM_WALL_MAX_THICK_MM = 700;
 
 export interface RoomDetection {
   loops: Point2D[][] | null;
@@ -2027,6 +2458,10 @@ export interface RoomDetection {
   gaps: RoomOpeningBridge[];
   openEnds: Point2D[];
   inOpening: boolean;
+  hasNeighbor?: boolean;
+  neighborBridges?: RoomOpeningBridge[];
+  ambiguousOpenings?: RoomOpeningBridge[];
+  ambiguousReason?: 'wide' | 'multiple';
 }
 
 const openingScanCache = new WeakMap<CadDocument, Map<string, ReturnType<typeof findWallOpenings>>>();
@@ -2069,20 +2504,162 @@ function bridgesOnLoop(loop: readonly Point2D[], bridges: readonly RoomOpeningBr
   return bridges.filter((b) => onLoop(pt((b.a.x + b.b.x) / 2, (b.a.y + b.b.y) / 2)) && onLoop(b.a) && onLoop(b.b));
 }
 
+function sameBridge(x: RoomOpeningBridge, y: RoomOpeningBridge, tol: number): boolean {
+  return (
+    (Math.hypot(x.a.x - y.a.x, x.a.y - y.a.y) <= tol && Math.hypot(x.b.x - y.b.x, x.b.y - y.b.y) <= tol) ||
+    (Math.hypot(x.a.x - y.b.x, x.a.y - y.b.y) <= tol && Math.hypot(x.b.x - y.a.x, x.b.y - y.a.y) <= tol)
+  );
+}
+
+/** True when `cand` matches an excluded opening bridge or its opposite-face partner on a double-line wall. */
+function isExcludedBridge(cand: RoomOpeningBridge, excluded: readonly RoomOpeningBridge[], maxThick: number, tol: number): boolean {
+  if (excluded.length === 0) return false;
+  const cmx = (cand.a.x + cand.b.x) / 2;
+  const cmy = (cand.a.y + cand.b.y) / 2;
+  const cdx = cand.b.x - cand.a.x;
+  const cdy = cand.b.y - cand.a.y;
+  const clen = Math.hypot(cdx, cdy);
+  for (const ex of excluded) {
+    if (sameBridge(cand, ex, tol)) return true;
+    const edx = ex.b.x - ex.a.x;
+    const edy = ex.b.y - ex.a.y;
+    const elen = Math.hypot(edx, edy);
+    if (!(clen > tol && elen > tol)) continue;
+    const ux = edx / elen;
+    const uy = edy / elen;
+    if (Math.abs((cdx / clen) * ux + (cdy / clen) * uy) < 0.95) continue;
+    const vx = cmx - ex.a.x;
+    const vy = cmy - ex.a.y;
+    const along = vx * ux + vy * uy;
+    const perp = Math.abs(vx * -uy + vy * ux);
+    if (along >= -tol && along <= elen + tol && perp <= maxThick + tol && Math.abs(clen - elen) <= Math.max(maxThick, elen * 0.35)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function loopsNetArea(loops: readonly Point2D[][]): number {
+  return Math.max(0, Math.abs(polygonArea(loops[0] as Point2D[])) - loops.slice(1).reduce((s, l) => s + Math.abs(polygonArea(l as Point2D[])), 0));
+}
+
+function isRoomSized(loops: readonly Point2D[][], refPt: Point2D, perMm: number): boolean {
+  return roomLabelPoint(loops, refPt).clearance > 200 * perMm && loopsNetArea(loops) >= 0.5e6 * perMm * perMm;
+}
+
 /**
- * The room around `seedPt` for ROOMTAG (click inside a room): measured to the wall faces, with door/wall
- * openings up to `maxOpening` (drawing units) closed along the wall face. Walls drawn with one line are only
- * continued when the double-line walls alone do not close the room. When there is no room, `gaps` / `openEnds`
- * say where it is open.
+ * Stricter neighbor check for a one-sided single-line bridge (e.g. a partition stopping short of a cross wall):
+ * requires a real room (> 700 mm wide and >= 0.8 m²) on the other side so a 600 mm kitchen counter or alcove never
+ * splits a closed room.
  */
-export function detectRoomAt(doc: CadDocument, seedPt: Point2D, maxOpening: number): RoomDetection {
+function isSubstantialNeighbor(loops: readonly Point2D[][], refPt: Point2D, perMm: number): boolean {
+  return roomLabelPoint(loops, refPt).clearance > 350 * perMm && loopsNetArea(loops) >= 0.8e6 * perMm * perMm;
+}
+
+/** First ray-boundary crossing along `origin + t * dir` across outer + island loops (within `maxT`, or 0 if none). */
+function rayExitDistance(origin: Point2D, dir: Point2D, loops: readonly Point2D[][], maxT: number, tol: number): number {
+  let exitT = Infinity;
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      const sx = b.x - a.x;
+      const sy = b.y - a.y;
+      const den = dir.x * sy - dir.y * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const ax = a.x - origin.x;
+      const ay = a.y - origin.y;
+      const t = (ax * sy - ay * sx) / den;
+      const u = (ax * dir.y - ay * dir.x) / den;
+      if (t > tol && t <= maxT && u >= -1e-6 && u <= 1 + 1e-6 && t < exitT) exitT = t;
+    }
+  }
+  return Number.isFinite(exitT) ? exitT : 0;
+}
+
+interface NeighborRoomInfo {
+  loops: Point2D[][];
+  probe: Point2D;
+  substantial: boolean;
+}
+
+/**
+ * Inspect what lies on the far side of a closed opening `bridge` on `roomLoops[0]`.
+ * Steps across a double-line wall pocket (up to 700 mm) when present, and returns the neighboring enclosed room
+ * (or null when the opening leads outside / into an outer drawing frame).
+ */
+function findNeighborAcrossBridge(
+  bridgedDoc: CadDocument,
+  roomLoops: readonly Point2D[][],
+  bridge: RoomOpeningBridge,
+  outerBoundary: readonly Point2D[] | null,
+  outerFrame: readonly Point2D[] | null,
+  perMm: number,
+): NeighborRoomInfo | null {
+  const isOuterFrameLoop = (cand: readonly Point2D[]) => {
+    if (!outerFrame) return false;
+    const fa = Math.abs(polygonArea(outerFrame as Point2D[]));
+    const ca = Math.abs(polygonArea(cand as Point2D[]));
+    return fa > 0 && Math.abs(ca - fa) <= fa * 0.02;
+  };
+  const dx = bridge.b.x - bridge.a.x;
+  const dy = bridge.b.y - bridge.a.y;
+  const len = Math.hypot(dx, dy);
+  if (!(len > 1e-9)) return null;
+  const mid = pt((bridge.a.x + bridge.b.x) / 2, (bridge.a.y + bridge.b.y) / 2);
+  let nx = -dy / len;
+  let ny = dx / len;
+  const step0 = 5 * perMm;
+  const inRoom = (q: Point2D) => pointInPolygon(q, roomLoops[0] as Point2D[]) && !roomLoops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  if (inRoom(pt(mid.x + nx * step0, mid.y + ny * step0))) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const probeAt = (d: number) => pt(mid.x + nx * d, mid.y + ny * d);
+  const p1 = probeAt(15 * perMm);
+  if (inRoom(p1)) return null;
+  if (outerBoundary && !pointInPolygon(p1, outerBoundary as Point2D[])) return null;
+  const loops1 = detectEnclosedLoops(bridgedDoc, p1);
+  if (!loops1 || loops1.length === 0) return null;
+  if (isRoomSized(loops1, p1, perMm) && !isOuterFrameLoop(loops1[0])) {
+    return { loops: loops1, probe: p1, substantial: isSubstantialNeighbor(loops1, p1, perMm) };
+  }
+  // Thin door pocket or wall cavity between the two faces of a double-line wall: step past the opposite bridge into the next room.
+  const exitT = rayExitDistance(mid, pt(nx, ny), loops1, (ROOM_WALL_MAX_THICK_MM + 50) * perMm, 2 * perMm);
+  if (!(exitT > 0)) return null;
+  const p2 = probeAt(exitT + 20 * perMm);
+  if (inRoom(p2)) return null;
+  if (outerBoundary && !pointInPolygon(p2, outerBoundary as Point2D[])) return null;
+  const loops2 = detectEnclosedLoops(bridgedDoc, p2);
+  if (!loops2 || loops2.length === 0) return null;
+  if (!isRoomSized(loops2, p2, perMm) || isOuterFrameLoop(loops2[0])) return null;
+  return { loops: loops2, probe: p2, substantial: isSubstantialNeighbor(loops2, p2, perMm) };
+}
+
+/**
+ * The room around `seedPt` for ROOMTAG (click inside a room): measured to the wall faces, with narrow door
+ * openings up to `maxOpening` (drawing units) closed along the wall face. Both double-line and single-line
+ * partition walls between two rooms are detected without adding lines to the drawing. When an opening is
+ * ambiguous (wider than `maxOpening`, or multiple openings into the same neighboring room), the whole area
+ * is kept and the openings are reported instead of silently guessing.
+ */
+export function detectRoomAt(
+  doc: CadDocument,
+  seedPt: Point2D,
+  maxOpening: number,
+  options?: { excludeBridges?: readonly RoomOpeningBridge[]; skipAmbiguousCheck?: boolean },
+): RoomDetection {
   const base = roomDetectionDoc(doc);
   const perMm = 1 / mmPerUnit(doc.settings.units);
   const tol = 1 * perMm;
+  const maxThick = ROOM_WALL_MAX_THICK_MM * perMm;
+  const excluded = options?.excludeBridges ?? [];
+  const filterBridges = (list: readonly RoomOpeningBridge[]) =>
+    excluded.length === 0 ? list : list.filter((b) => !isExcludedBridge(b, excluded, maxThick, tol));
   const thin = (loops: Point2D[][]) => roomLabelPoint(loops, seedPt).clearance <= 250 * perMm;
-  // A closed outline (drawing frame, site boundary) found around the click is only the room when no walls inside
-  // it, standing free of it, enclose the click: a room with a door inside a frame is that room (or open), never
-  // the whole frame.
+
+  // A closed outline (drawing frame, site boundary) found around the click is only a frame when walls standing
+  // free inside it enclose the click without touching the frame.
   const frame = (loops: Point2D[][]): Point2D[] | null => {
     const L = loops[0];
     const area = polygonArea(L);
@@ -2102,37 +2679,251 @@ export function detectRoomAt(doc: CadDocument, seedPt: Point2D, maxOpening: numb
   const freeInside = (inner: Point2D[][], outerFrame: Point2D[] | null) =>
     Boolean(outerFrame) && polygonArea(inner[0]) < polygonArea(outerFrame!) * 0.98 && !touches(inner[0], outerFrame!);
 
-  let fallback: { loops: Point2D[][]; openings: RoomOpeningBridge[] } | null = null;
-  let fallbackFrame: Point2D[] | null = null;
+  /**
+   * Inspect closed openings on `roomLoops` against `bridgedDoc` and find:
+   * - which openings separate this room from an enclosed neighbor room (`neighborBridges`),
+   * - whether 2+ openings connect to the SAME neighboring room (`multiBridges` -> ambiguous).
+   */
+  const classifyNeighbors = (
+    bridgedDoc: CadDocument,
+    roomLoops: Point2D[][],
+    roomOpenings: readonly RoomOpeningBridge[],
+    outerBoundary: readonly Point2D[] | null,
+    outerFrame: readonly Point2D[] | null,
+  ): { neighborBridges: RoomOpeningBridge[]; multiBridges: RoomOpeningBridge[]; hasUnsubstantialSingleCorner: boolean } => {
+    const neighborBridges: RoomOpeningBridge[] = [];
+    const groups: Array<{ nb: NeighborRoomInfo; bridges: RoomOpeningBridge[] }> = [];
+    let hasUnsubstantialSingleCorner = false;
+    for (const b of roomOpenings) {
+      const nb = findNeighborAcrossBridge(bridgedDoc, roomLoops, b, outerBoundary, outerFrame, perMm);
+      if (!nb) continue;
+      if (b.single && !b.collinear && !nb.substantial) {
+        hasUnsubstantialSingleCorner = true;
+        continue;
+      }
+      neighborBridges.push(b);
+      const existing = groups.find((g) => pointInPolygon(nb.probe, g.nb.loops[0]));
+      if (existing) existing.bridges.push(b);
+      else groups.push({ nb, bridges: [b] });
+    }
+    const multiBridges: RoomOpeningBridge[] = [];
+    for (const g of groups) {
+      if (g.bridges.length >= 2) multiBridges.push(...g.bridges);
+    }
+    return { neighborBridges, multiBridges, hasUnsubstantialSingleCorner };
+  };
+
+  /** Check whether `resultLoops` contains an unclosed wide passage (> maxOpening) into another real room. */
+  const findAmbiguousWideOpenings = (
+    workDoc: CadDocument,
+    cacheKey: CadDocument,
+    resultLoops: Point2D[][],
+    extraExcluded: readonly RoomOpeningBridge[],
+    outerFrame: readonly Point2D[] | null,
+  ): RoomOpeningBridge[] => {
+    if (options?.skipAmbiguousCheck || !(maxOpening > 0)) return [];
+    const diagMax = Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm);
+    const wideScan = cachedOpenings(cacheKey, workDoc, { maxWidth: diagMax, singleLineWalls: true });
+    const wideBridges = filterBridges(wideScan.bridges).filter(
+      (b) => extraExcluded.length === 0 || !isExcludedBridge(b, extraExcluded, maxThick, tol),
+    );
+    if (!wideBridges.some((b) => b.width > maxOpening + tol)) return [];
+    const wideDoc = withBridges(workDoc, wideBridges);
+    const wideLoops = detectEnclosedLoops(wideDoc, seedPt);
+    if (!wideLoops || wideLoops.length === 0) return [];
+    const resArea = Math.abs(polygonArea(resultLoops[0]));
+    const wideArea = Math.abs(polygonArea(wideLoops[0]));
+    if (!(wideArea < resArea * 0.98) || !isRoomSized(wideLoops, seedPt, perMm)) return [];
+    const onLoop = bridgesOnLoop(wideLoops[0], wideBridges, tol).filter((b) => b.width > maxOpening + tol);
+    const valid: RoomOpeningBridge[] = [];
+    for (const b of onLoop) {
+      const nb = findNeighborAcrossBridge(wideDoc, wideLoops, b, resultLoops[0], outerFrame, perMm);
+      if (!nb) continue;
+      if (b.single && !b.collinear && !nb.substantial) continue;
+      valid.push(b);
+    }
+    return valid;
+  };
+
+  // Step 1: check whether the area around `seedPt` is already enclosed without any opening bridges.
+  const rawLoops = detectEnclosedLoops(base, seedPt);
+  if (rawLoops && rawLoops.length > 0) {
+    const rawFrame = frame(rawLoops);
+    const rawArea = Math.abs(polygonArea(rawLoops[0]));
+    // Clip to the enclosed area's neighbourhood on large plans (>200 entities) so opening checks stay O(room).
+    const clipPad = Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm) + 1000 * perMm;
+    const workDoc = base.entities.length > 200 ? clipToBox(base, bboxFromPoints(rawLoops[0]), clipPad) : base;
+    const cacheKey = workDoc === base ? doc : workDoc;
+
+    // Step 1a: check if narrow openings (<= maxOpening) divide `rawLoops` into the clicked room.
+    // Prefer double-line walls first, then collinear single-line walls (door in a partition), then corner single-line
+    // doors (only accepted when a substantial room lies on the other side, protecting counters/alcoves).
+    if (maxOpening > 0) {
+      const fullScan = cachedOpenings(cacheKey, workDoc, { maxWidth: maxOpening, singleLineWalls: true });
+      const allNarrow = filterBridges(fullScan.bridges);
+      const stages: Array<readonly RoomOpeningBridge[]> = [];
+      const doubleOnly = allNarrow.filter((b) => !b.single);
+      const doubleAndCollinear = allNarrow.filter((b) => !b.single || b.collinear);
+      if (doubleOnly.length > 0) stages.push(doubleOnly);
+      if (doubleAndCollinear.length > doubleOnly.length) stages.push(doubleAndCollinear);
+      if (allNarrow.length > doubleAndCollinear.length) stages.push(allNarrow);
+
+      let chosen: { loops: Point2D[][]; openings: RoomOpeningBridge[]; bridges: readonly RoomOpeningBridge[]; bridgedDoc: CadDocument } | null = null;
+      for (const stageBridges of stages) {
+        const bridgedDoc = withBridges(workDoc, stageBridges);
+        const subLoops = detectEnclosedLoops(bridgedDoc, seedPt);
+        if (!subLoops || subLoops.length === 0) continue;
+        const subArea = Math.abs(polygonArea(subLoops[0]));
+        const openings = bridgesOnLoop(subLoops[0], stageBridges, tol);
+        if (openings.length > 0 && thin(subLoops)) {
+          return { loops: null, openings: [], gaps: [], openEnds: [], inOpening: true };
+        }
+        if (subArea < rawArea * 0.99 && openings.length > 0 && isRoomSized(subLoops, seedPt, perMm)) {
+          // If this stage relies on a one-sided single-line corner bridge, require a substantial room on the far side
+          // (or a free-standing room inside an outer drawing frame).
+          const isFreeInFrame = freeInside(subLoops, rawFrame);
+          const hasCornerSingle = openings.some((b) => b.single && !b.collinear);
+          if (!isFreeInFrame && hasCornerSingle) {
+            const cornerOk = openings
+              .filter((b) => b.single && !b.collinear)
+              .every((b) => Boolean(findNeighborAcrossBridge(bridgedDoc, subLoops, b, rawLoops[0], rawFrame, perMm)?.substantial));
+            if (!cornerOk) continue;
+          }
+          chosen = { loops: subLoops, openings, bridges: stageBridges, bridgedDoc };
+          // Keep checking later stages only if a finer valid split exists (e.g. double outer + single partition)
+        }
+      }
+
+      if (chosen) {
+        const { neighborBridges, multiBridges } = classifyNeighbors(chosen.bridgedDoc, chosen.loops, chosen.openings, rawLoops[0], rawFrame);
+        if (multiBridges.length > 0) {
+          // Multiple openings connect to the same neighboring room: ambiguous — do not silently split them.
+          const keptBridges = chosen.bridges.filter((b) => !isExcludedBridge(b, multiBridges, maxThick, tol));
+          const mergedDoc = withBridges(workDoc, keptBridges);
+          const mergedLoops = keptBridges.length > 0 ? detectEnclosedLoops(mergedDoc, seedPt) ?? rawLoops : rawLoops;
+          const keptOpenings = bridgesOnLoop(mergedLoops[0], keptBridges, tol);
+          const keptNeighbors = keptOpenings.length > 0
+            ? classifyNeighbors(mergedDoc, mergedLoops, keptOpenings, rawLoops[0], rawFrame).neighborBridges
+            : [];
+          return {
+            loops: mergedLoops,
+            openings: keptOpenings,
+            gaps: [],
+            openEnds: [],
+            inOpening: false,
+            hasNeighbor: keptNeighbors.length > 0,
+            ...(keptNeighbors.length > 0 ? { neighborBridges: keptNeighbors } : {}),
+            ambiguousOpenings: multiBridges,
+            ambiguousReason: 'multiple',
+          };
+        }
+        // Check if the chosen room itself still spans a wide opening (> maxOpening) into another room
+        const wideAmbiguous = findAmbiguousWideOpenings(workDoc, cacheKey, chosen.loops, [], rawFrame);
+        return {
+          loops: chosen.loops,
+          openings: chosen.openings,
+          gaps: [],
+          openEnds: [],
+          inOpening: false,
+          hasNeighbor: neighborBridges.length > 0,
+          ...(neighborBridges.length > 0 ? { neighborBridges } : {}),
+          ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+        };
+      }
+    }
+
+    // Step 1b: No narrow opening split `rawLoops`. Check if `rawLoops` is an outer drawing frame around an open room
+    // whose door is wider than `maxOpening` (e.g. lineRoom({ door: [500, 2300], frame: true })).
+    if (rawFrame) {
+      const wideDiag = cachedOpenings(cacheKey, workDoc, {
+        maxWidth: Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm),
+        singleLineWalls: true,
+        anyAngle: true,
+      });
+      const wideBridges = filterBridges(wideDiag.bridges);
+      const wideDoc = withBridges(workDoc, wideBridges);
+      const wideLoops = detectEnclosedLoops(wideDoc, seedPt);
+      if (wideLoops && wideLoops.length > 0 && !thin(wideLoops) && freeInside(wideLoops, rawFrame)) {
+        const closable = cachedOpenings(cacheKey, workDoc, { maxWidth: maxOpening, singleLineWalls: true });
+        const gaps = bridgesOnLoop(wideLoops[0], wideBridges, tol).filter(
+          (g) => !closable.bridges.some((c) => sameBridge(c, g, tol)),
+        );
+        // Only treat as an open exterior door inside a drawing frame when the gap leads to the frame itself, not to a neighboring room!
+        const hasRealNeighbor = gaps.some((g) => Boolean(findNeighborAcrossBridge(wideDoc, wideLoops, g, rawLoops[0], rawFrame, perMm)));
+        if (gaps.length > 0 && !hasRealNeighbor) return { loops: null, openings: [], gaps, openEnds: [], inOpening: false };
+      }
+    }
+
+    // Step 1c: Check if `rawLoops` is an open-plan area crossing a wide opening (> maxOpening) into another room.
+    const wideAmbiguous = findAmbiguousWideOpenings(workDoc, cacheKey, rawLoops, [], rawFrame);
+    return {
+      loops: rawLoops,
+      openings: [],
+      gaps: [],
+      openEnds: [],
+      inOpening: false,
+      ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+    };
+  }
+
+  // Step 2: Area is open to the outside without bridges (e.g. a single room with an open exterior door, or a
+  // multi-room plan whose exterior door is also open).
   let wallBridges = -1;
   for (const singleLineWalls of [false, true]) {
+    if (!(maxOpening > 0)) break;
     const scan = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls });
-    // single-line walls add nothing new: the same drawing was already traced
-    if (singleLineWalls && scan.bridges.length === wallBridges) break;
-    wallBridges = scan.bridges.length;
-    const loops = detectEnclosedLoops(withBridges(base, scan.bridges), seedPt);
+    const bridges = filterBridges(scan.bridges);
+    if (singleLineWalls && bridges.length === wallBridges) break;
+    wallBridges = bridges.length;
+    if (bridges.length === 0) continue;
+    const bridgedDoc = withBridges(base, bridges);
+    const loops = detectEnclosedLoops(bridgedDoc, seedPt);
     if (!loops || loops.length === 0) continue;
-    if (fallback && !freeInside(loops, fallbackFrame)) continue;
-    const openings = bridgesOnLoop(loops[0], scan.bridges, tol);
-    // the pocket between the two wall faces of an opening is no room
+    const openings = bridgesOnLoop(loops[0], bridges, tol);
     if (openings.length > 0 && thin(loops)) return { loops: null, openings: [], gaps: [], openEnds: [], inOpening: true };
-    const outline = frame(loops);
-    if (!outline) return { loops, openings, gaps: [], openEnds: [], inOpening: false };
-    fallback = { loops, openings };
-    fallbackFrame = outline;
+    const { neighborBridges, multiBridges } = classifyNeighbors(bridgedDoc, loops, openings, null, null);
+    if (multiBridges.length > 0) {
+      const keptBridges = bridges.filter((b) => !isExcludedBridge(b, multiBridges, maxThick, tol));
+      const mergedDoc = withBridges(base, keptBridges);
+      const mergedLoops = detectEnclosedLoops(mergedDoc, seedPt);
+      if (mergedLoops && mergedLoops.length > 0) {
+        const keptOpenings = bridgesOnLoop(mergedLoops[0], keptBridges, tol);
+        const keptNeighbors = classifyNeighbors(mergedDoc, mergedLoops, keptOpenings, null, null).neighborBridges;
+        return {
+          loops: mergedLoops,
+          openings: keptOpenings,
+          gaps: [],
+          openEnds: [],
+          inOpening: false,
+          hasNeighbor: keptNeighbors.length > 0,
+          ...(keptNeighbors.length > 0 ? { neighborBridges: keptNeighbors } : {}),
+          ambiguousOpenings: multiBridges,
+          ambiguousReason: 'multiple',
+        };
+      }
+    }
+    const wideAmbiguous = findAmbiguousWideOpenings(bridgedDoc, bridgedDoc, loops, [], null);
+    return {
+      loops,
+      openings,
+      gaps: [],
+      openEnds: [],
+      inOpening: false,
+      hasNeighbor: neighborBridges.length > 0,
+      ...(neighborBridges.length > 0 ? { neighborBridges } : {}),
+      ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+    };
   }
-  // Open (or only a frame-like outline found): look for the opening(s) that leave the room open — wider than the
-  // limit, or walls that meet at a slant
+
+  // Step 3: Still open — diagnose the opening(s) or open wall ends that prevent a closed room.
   const wide = cachedOpenings(doc, base, { maxWidth: Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm), singleLineWalls: true, anyAngle: true });
-  const loops = detectEnclosedLoops(withBridges(base, wide.bridges), seedPt);
-  if (loops && loops.length > 0 && !thin(loops) && (!fallback || freeInside(loops, fallbackFrame))) {
+  const wideBridges = filterBridges(wide.bridges);
+  const loops = detectEnclosedLoops(withBridges(base, wideBridges), seedPt);
+  if (loops && loops.length > 0 && !thin(loops)) {
     const closable = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls: true });
-    const same = (x: RoomOpeningBridge, y: RoomOpeningBridge) => Math.hypot(x.a.x - y.a.x, x.a.y - y.a.y) <= tol && Math.hypot(x.b.x - y.b.x, x.b.y - y.b.y) <= tol;
-    const gaps = bridgesOnLoop(loops[0], wide.bridges, tol).filter((g) => !closable.bridges.some((c) => same(c, g)));
+    const gaps = bridgesOnLoop(loops[0], wideBridges, tol).filter((g) => !closable.bridges.some((c) => sameBridge(c, g, tol)));
     if (gaps.length > 0) return { loops: null, openings: [], gaps, openEnds: [], inOpening: false };
   }
-  // a closed outline with nothing standing free inside around the click (a room drawn as one polyline)
-  if (fallback) return { ...fallback, gaps: [], openEnds: [], inOpening: false };
   return { loops: null, openings: [], gaps: [], openEnds: wallEndsSeenFrom(base, seedPt, wide.ends), inOpening: false };
 }
 
@@ -2189,31 +2980,122 @@ export function createRoomAreaTag(
     if (!loops || loops.length === 0) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
     return stampRoomTag(doc, loops, seedPt, roomName, options);
   }
-  const maxOpening = options?.maxOpening ?? DEFAULT_ROOM_OPENING_MM / mmPerUnit(doc.settings.units);
+  const maxOpening = options?.maxOpening ?? roomOpeningLimitInUnits(doc.settings.units, DEFAULT_ROOM_OPENING_MM);
   const found = detectRoomAt(doc, seedPt, maxOpening);
   if (!found.loops) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, gaps: found.gaps, openEnds: found.openEnds, inOpening: found.inOpening };
   }
   // A closed band between two wall faces, or the inside of a column, is no room: at most 400 mm wide or under 0.5 m²
   const perMm = 1 / mmPerUnit(doc.settings.units);
-  const netArea = Math.abs(polygonArea(found.loops[0])) - found.loops.slice(1).reduce((sum, l) => sum + Math.abs(polygonArea(l)), 0);
-  if (roomLabelPoint(found.loops, seedPt).clearance <= 200 * perMm || netArea < 0.5e6 * perMm * perMm) {
+  if (!isRoomSized(found.loops, seedPt, perMm)) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, inWall: true };
   }
-  return { ...stampRoomTag(doc, found.loops, seedPt, roomName, options), openings: found.openings };
+  return {
+    ...stampRoomTag(doc, found.loops, seedPt, roomName, options),
+    openings: found.openings,
+    ...(found.hasNeighbor ? { hasNeighbor: true } : {}),
+    ...(found.neighborBridges && found.neighborBridges.length > 0 ? { neighborBridges: found.neighborBridges } : {}),
+    ...(found.ambiguousOpenings && found.ambiguousOpenings.length > 0
+      ? { ambiguousOpenings: found.ambiguousOpenings, ambiguousReason: found.ambiguousReason }
+      : {}),
+  };
+}
+
+/** Only a complete, unchanged label made by ROOMTAG can be removed. Never infer ownership from text or proximity. */
+// Check for edits without embedding a second copy of the original text in the project.
+function roomPartSignature(e: CadEntity): string {
+  const value = roomPartValues(e);
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return e.id + ':' + hash;
+}
+
+function roomPartValues(e: CadEntity): string {
+  if (e.type === 'text') return JSON.stringify([e.id, e.text, e.position.x, e.position.y, e.height, e.rotation]);
+  if (e.type === 'leader') return JSON.stringify([e.id, e.text, e.points.map(p => [p.x, p.y])]);
+  return '';
+}
+
+function completeRoomTags(doc: CadDocument) {
+  const groups = new Map<string, CadEntity[]>();
+  const seen = new Set<string>();
+  const duplicate = new Set<string>();
+  for (const e of doc.entities) {
+    if (seen.has(e.id)) duplicate.add(e.id);
+    seen.add(e.id);
+    if (!e.roomTagPart) continue;
+    const owner = e.roomTagPart.areaId;
+    const parts = groups.get(owner);
+    if (parts) parts.push(e);
+    else groups.set(owner, [e]);
+  }
+  const tags: { ids: string[]; anchor: Point2D }[] = [];
+  for (const [owner, parts] of groups) {
+    const area = parts.find(e => e.id === owner);
+    if (area?.type !== 'text' || !ROOM_TAG_AREA_RE.test(area.text) || parts.length < 2) continue;
+    if (parts.some(e => duplicate.has(e.id) || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() ||
+      (e.type !== 'leader' && e.type !== 'text') || isEntityLocked(e, doc) ||
+      e.roomTagPart?.count !== parts.length || e.roomTagPart.signature !== roomPartSignature(e))) continue;
+    const leader = parts.find(e => e.type === 'leader');
+    tags.push({ ids: parts.map(e => e.id), anchor: leader?.points[0] ?? area.position });
+  }
+  return tags;
+}
+
+/**
+ * One-click "Include next room": replace the just-placed room tag (`replacedIds`) — plus any already-placed
+ * room tag inside the merged area — with one clean tag for the combined area that leaves the closed
+ * neighbor-facing opening(s) open (while keeping any exterior door openings closed).
+ */
+export function replaceRoomTagWithFullArea(
+  doc: CadDocument,
+  seedPt: Point2D,
+  roomName: string,
+  replacedIds: readonly string[],
+  options?: { decimalComma?: boolean; maxOpening?: number; excludedBridges?: readonly RoomOpeningBridge[] },
+): RoomTagResult {
+  const tags = completeRoomTags(doc);
+  const drop = new Set(replacedIds);
+  const own = tags.find(t => t.ids.length === drop.size && t.ids.every(id => drop.has(id)));
+  if (!own) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  const cleanDoc: CadDocument = drop.size > 0 ? { ...doc, entities: doc.entities.filter((e) => !drop.has(e.id)) } : doc;
+  const maxOpening = options?.maxOpening ?? roomOpeningLimitInUnits(cleanDoc.settings.units, DEFAULT_ROOM_OPENING_MM);
+  const excluded = options?.excludedBridges ?? [];
+  const found = detectRoomAt(cleanDoc, seedPt, maxOpening, { excludeBridges: excluded, skipAmbiguousCheck: true });
+  const loops = found.loops ?? detectEnclosedLoops(roomDetectionDoc(cleanDoc), seedPt);
+  if (!loops || loops.length === 0) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  }
+  const inside = (p: Point2D) => pointInPolygon(p, loops[0]) && !loops.slice(1).some(h => pointInPolygon(p, h));
+  if (!inside(own.anchor)) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  const absorbed = tags.filter(t => t !== own && inside(t.anchor));
+  const ids = new Set(absorbed.flatMap(t => t.ids));
+  const mergedBase = ids.size ? { ...cleanDoc, entities: cleanDoc.entities.filter(e => !ids.has(e.id)) } : cleanDoc;
+  return {
+    ...stampRoomTag(mergedBase, loops, seedPt, roomName, { decimalComma: options?.decimalComma, skipIfTagged: false }),
+    openings: found.openings,
+    absorbedTags: absorbed.length,
+  };
 }
 
 /** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */
 const ROOM_TAG_AREA_RE = /^\s*\d+(?:[.,]\d+)?\s*(?:m²|ft²|m2|ft2)\s*$/;
 
-/** A room tag (its area line on layer A-ROOM, even while that layer is off) already inside the room `loops`. */
+/** A room tag (its area line or moved-tag leader on layer A-ROOM, even while that layer is off) already inside `loops`. */
 function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boolean {
   const bb = bboxFromPoints(loops[0] as Point2D[]);
+  const insideRoom = (q: Point2D): boolean => {
+    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) return false;
+    return pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  };
   for (const e of doc.entities) {
-    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !ROOM_TAG_AREA_RE.test(e.text)) continue;
-    const q = e.position;
-    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
-    if (pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]))) return true;
+    if (e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase()) continue;
+    if ((e.type === 'text' || e.type === 'mtext') && ROOM_TAG_AREA_RE.test(e.text) && insideRoom(e.position)) {
+      return true;
+    }
+    if (e.type === 'leader' && e.points.length >= 2 && insideRoom(e.points[0])) {
+      return true;
+    }
   }
   return false;
 }
@@ -2262,17 +3144,147 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: 
   return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
-/** Rendered width of a label line (sans-serif, font size 1.15 × height; wide glyphs such as W/M count wider). */
+/** Rendered width of a label line (sans-serif with capitals of the text height; wide glyphs & CJK count wider). */
 function labelTextWidth(text: string, height: number, bold: boolean): number {
   let em = 0;
   for (const ch of text) {
-    if ('WM@%mw'.includes(ch)) em += 0.95;
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp >= 0x2e80) em += 1.05;
+    else if ('WM@%mw'.includes(ch)) em += 0.95;
     else if ("il.,:;|!'1Ijtf".includes(ch)) em += 0.32;
     else if (ch === ' ') em += 0.3;
     else if (ch >= 'A' && ch <= 'Z') em += 0.72;
     else em += 0.6;
   }
-  return em * height * 1.15 * (bold ? 1.06 : 1);
+  return em * height * TEXT_DISPLAY_FONT_SCALE * (bold ? 1.06 : 1);
+}
+
+/** Horizontal interior chord span `[xLeft, xRight]` of `loops` containing `(x, y)`, or 0 if outside. */
+function roomHorizontalSpanAt(loops: readonly Point2D[][], p: Point2D): number {
+  const xs: number[] = [];
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], c = loop[(i + 1) % loop.length];
+      if ((a.y <= p.y && c.y > p.y) || (c.y <= p.y && a.y > p.y)) {
+        xs.push(a.x + ((p.y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+  }
+  xs.sort((u, v) => u - v);
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    if (p.x >= xs[i] - 1e-6 && p.x <= xs[i + 1] + 1e-6) return Math.max(0, xs[i + 1] - xs[i]);
+  }
+  return 0;
+}
+
+/** Interior placement candidates in a room: widest-clearance point first, then horizontal/vertical scanline midpoints sorted by horizontal span. */
+function roomLabelCandidates(loops: readonly Point2D[][], primary: Point2D): Point2D[] {
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  const bb = bboxFromPoints(outer);
+  const scored: Array<{ point: Point2D; span: number }> = [];
+  const inside = (q: Point2D) => pointInPolygon(q, outer) && !holes.some((h) => pointInPolygon(q, h));
+  const add = (q: Point2D) => {
+    if (!inside(q)) return;
+    scored.push({ point: q, span: roomHorizontalSpanAt(loops, q) });
+  };
+  for (let k = 1; k < 12; k++) {
+    const y = bb.minY + ((bb.maxY - bb.minY) * k) / 12;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      add(pt((xs[i] + xs[i + 1]) / 2, y));
+    }
+  }
+  // Also probe near the top/bottom 5%..95% in case a narrow horizontal wing sits right at the edge (e.g. L-corridor)
+  for (const frac of [0.025, 0.05, 0.95, 0.975]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * frac;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      add(pt((xs[i] + xs[i + 1]) / 2, y));
+    }
+  }
+  scored.sort((a, b) => b.span - a.span);
+  const out: Point2D[] = [primary];
+  for (const s of scored) {
+    if (!out.some((p) => dist(p, s.point) < 1e-3)) out.push(s.point);
+  }
+  return out;
+}
+
+/**
+ * Wrap a room name into multiple lines so each line stays within `maxWidth` (without ever shrinking font height).
+ * Splits cleanly on spaces, slashes (`Hall / Kontor` -> `Hall /`, `Kontor`), hyphens, or CJK boundaries.
+ */
+function wrapRoomTagName(name: string, maxWidth: number, height: number): string[] {
+  if (maxWidth <= 0 || labelTextWidth(name, height, true) <= maxWidth) return [name];
+  // Tokenize preserving natural break boundaries (keep `/` and `-` with the preceding word when space-separated or inline)
+  const rawWords = name.split(/\s+/).filter(Boolean);
+  const tokens: string[] = [];
+  for (let i = 0; i < rawWords.length; i++) {
+    const w = rawWords[i];
+    if ((w === '/' || w === '-' || w === '–') && tokens.length > 0) {
+      tokens[tokens.length - 1] = `${tokens[tokens.length - 1]} ${w}`;
+    } else if (w.includes('/') && !w.startsWith('/') && !w.endsWith('/')) {
+      const parts = w.split('/');
+      parts.forEach((p, idx) => {
+        if (p) tokens.push(idx < parts.length - 1 ? `${p}/` : p);
+      });
+    } else if (w.includes('-') && !w.startsWith('-') && !w.endsWith('-')) {
+      const parts = w.split('-');
+      parts.forEach((p, idx) => {
+        if (p) tokens.push(idx < parts.length - 1 ? `${p}-` : p);
+      });
+    } else {
+      tokens.push(w);
+    }
+  }
+  if (tokens.length <= 1) {
+    // Single token: if it contains CJK characters, wrap between characters
+    const chars = Array.from(name);
+    if (chars.length > 1 && chars.some((c) => (c.codePointAt(0) ?? 0) >= 0x2e80)) {
+      const lines: string[] = [];
+      let cur = '';
+      for (const ch of chars) {
+        const next = cur + ch;
+        if (cur && labelTextWidth(next, height, true) > maxWidth) {
+          lines.push(cur);
+          cur = ch;
+        } else {
+          cur = next;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+    return [name];
+  }
+  const lines: string[] = [];
+  let cur = tokens[0];
+  for (let i = 1; i < tokens.length; i++) {
+    const cand = `${cur} ${tokens[i]}`;
+    if (labelTextWidth(cand, height, true) <= maxWidth) {
+      cur = cand;
+    } else {
+      lines.push(cur);
+      cur = tokens[i];
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
 }
 
 /** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
@@ -2340,43 +3352,140 @@ function stampRoomTag(
   const formattedPerimeter = `${formatDecimal(perimeter, 2, Boolean(options?.decimalComma))} ${unit === 'in' || unit === 'ft' ? 'ft' : 'm'}`;
 
   const bb = bboxFromPoints(loops[0] as Point2D[]);
-  // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
+  // Fixed paper text height across all rooms at the drawing's scale (never shrunk to unreadable).
   const label = roomLabelPoint(loops, seedPt);
-  const tagPos = label.point;
+  const anchorPt = label.point;
   const name = roomName.trim() || 'ROOM';
-  // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
-  let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
-  // as drawn by the renderer (font size 1.15 × height, bold name, alphabetic baselines): name baseline at
-  // +0.15 h (cap top ≈ +1.25 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
-  const halfWidth = (hh: number) => Math.max(labelTextWidth(name, hh, true), labelTextWidth(formattedArea, hh * 0.75, false)) / 2;
-  const fits = (hh: number) => rectInRoom(loops, pt(tagPos.x, tagPos.y - 0.075 * hh), halfWidth(hh), hh * 1.33);
-  for (let k = 0; k < 24 && !fits(h); k++) h *= 0.85;
+  const h = computeRoomTagTextHeightForDoc(doc);
+  const areaH = h * ROOM_TAG_AREA_RATIO;
+  const lineStep = h * TEXT_LINE_PITCH;
+
+  const blockMetrics = (lines: readonly string[]) => {
+    const maxNameW = lines.reduce((m, l) => Math.max(m, labelTextWidth(l, h, true)), 0);
+    const hw = Math.max(maxNameW, labelTextWidth(formattedArea, areaH, false)) / 2;
+    if (lines.length === 1) {
+      // Name baseline +0.15 h (cap top +1.15 h), area baseline -1.15 h (descenders ~ -1.35 h)
+      return { hw, hh: h * 1.25, centerYOffset: -0.1 * h, firstLineYOffset: h * 0.15, areaYOffset: -h * 1.15 };
+    }
+    const extraH = (lines.length - 1) * lineStep;
+    const totalH = extraH + h * 2.3 + areaH * 0.25;
+    const bottomNameY = -(totalH / 2) + h * 1.3 + areaH * 0.25;
+    return {
+      hw,
+      hh: totalH / 2,
+      centerYOffset: 0,
+      firstLineYOffset: bottomNameY + extraH,
+      areaYOffset: bottomNameY - h * 1.3,
+    };
+  };
+
+  const fitsAt = (pos: Point2D, lines: readonly string[]) => {
+    const m = blockMetrics(lines);
+    return rectInRoom(loops, pt(pos.x, pos.y + m.centerYOffset), m.hw, m.hh);
+  };
+
+  // 1) Try single-line name inside the room (starting at widest clearance, then other interior candidates).
+  // 2) If it doesn't fit on one line, wrap onto multiple lines and try interior candidates.
+  // 3) If even wrapped text doesn't fit inside a tiny room, move the tag cleanly outside with a leader.
+  const candidates = roomLabelCandidates(loops, anchorPt);
+  let chosenPos: Point2D | null = null;
+  let chosenLines: string[] = [name];
+  let movedOutside = false;
+
+  for (const cand of candidates) {
+    if (fitsAt(cand, [name])) {
+      chosenPos = cand;
+      chosenLines = [name];
+      break;
+    }
+  }
+  if (!chosenPos) {
+    for (const cand of candidates) {
+      const span = roomHorizontalSpanAt(loops, cand);
+      const availW = Math.max(labelTextWidth(formattedArea, areaH, false), span * 0.92);
+      const wrapped = wrapRoomTagName(name, availW, h);
+      if (wrapped.length > 1 && fitsAt(cand, wrapped)) {
+        chosenPos = cand;
+        chosenLines = wrapped;
+        break;
+      }
+    }
+  }
+  if (!chosenPos) {
+    movedOutside = true;
+    // Wrap long names cleanly so the moved callout stays compact
+    const compactW = Math.max(labelTextWidth(formattedArea, areaH, false) * 1.4, h * 7.5);
+    chosenLines = wrapRoomTagName(name, compactW, h);
+    const m = blockMetrics(chosenLines);
+    const gap = h * 0.9;
+    const outsideOptions: Point2D[] = [
+      pt(bb.maxX + gap + m.hw, anchorPt.y),
+      pt(anchorPt.x, bb.maxY + gap + m.hh),
+      pt(bb.minX - gap - m.hw, anchorPt.y),
+      pt(anchorPt.x, bb.minY - gap - m.hh),
+    ];
+    const existingTags = doc.entities.filter(
+      (e): e is TextEntity => e.type === 'text' && e.layer.toLowerCase() === ROOM_TAG_LAYER.toLowerCase(),
+    );
+    const clearOfExisting = (p: Point2D) =>
+      !existingTags.some((t) => Math.abs(t.position.x - p.x) < m.hw * 1.8 && Math.abs(t.position.y - p.y) < m.hh * 1.8);
+    chosenPos = outsideOptions.find(clearOfExisting) ?? outsideOptions[0];
+  }
+
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
+  const metrics = blockMetrics(chosenLines);
 
-  const tagEntity: TextEntity = {
+  const nameEntities: TextEntity[] = chosenLines.map((lineText, idx) => ({
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: pt(tagPos.x, tagPos.y + h * 0.15),
-    text: name,
+    position: pt(chosenPos.x, chosenPos.y + metrics.firstLineYOffset - idx * lineStep),
+    text: lineText,
     height: h,
     rotation: 0,
     align: 'center',
     bold: true,
-  };
+  }));
+  const tagEntity = nameEntities[0];
   const areaEntity: TextEntity = {
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: pt(tagPos.x, tagPos.y - h * 1.15),
+    position: pt(chosenPos.x, chosenPos.y + metrics.areaYOffset),
     text: formattedArea,
-    height: h * 0.75,
+    height: areaH,
     rotation: 0,
     align: 'center',
   };
+
+  const added: CadEntity[] = [...nameEntities, areaEntity];
+  if (movedOutside) {
+    // Connect the moved tag cleanly back to the room's interior anchor point
+    const dx = chosenPos.x - anchorPt.x;
+    const dy = chosenPos.y - anchorPt.y;
+    const edgePt: Point2D =
+      Math.abs(dx) >= Math.abs(dy)
+        ? pt(chosenPos.x - Math.sign(dx || 1) * (metrics.hw + h * 0.25), chosenPos.y)
+        : pt(chosenPos.x, chosenPos.y - Math.sign(dy || 1) * (metrics.hh + h * 0.25));
+    const leaderEntity: LeaderEntity = {
+      ...makeBaseProps(doc),
+      layer,
+      type: 'leader',
+      points: [anchorPt, edgePt],
+      text: '',
+      textHeight: h,
+      arrowSize: h * 0.45,
+    };
+    added.push(leaderEntity);
+  }
+  for (const part of added) {
+    part.roomTagPart = { areaId: areaEntity.id, count: added.length, signature: roomPartSignature(part) };
+  }
+
   return {
-    doc: { ...doc, layers, entities: [...doc.entities, tagEntity, areaEntity] },
+    partIds: added.map(e => e.id),
+    doc: { ...doc, layers, entities: [...doc.entities, ...added] },
     area: displayVal,
     formattedArea,
     tagEntity,
@@ -2628,15 +3737,49 @@ export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): str
   return label;
 }
 
-/** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
-function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
-  const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
-  const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
-  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
+/** A number Desk2D gives by itself: W001, W002 … */
+const AUTO_WIRE_NUMBER = /^W\d{3,}$/;
+
+/**
+ * True when the user set this wire's number (wire list or the label on the drawing). Renumber keeps it. A drawing
+ * from before this was recorded has no flag: there only Desk2D's own W001, W002 … count as automatic.
+ */
+export function isUserWireNumber(net: Pick<WireNet, 'wireNumber' | 'numberSetByUser'>): boolean {
+  return net.numberSetByUser ?? !AUTO_WIRE_NUMBER.test(net.wireNumber);
 }
 
-// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
-const WIRE_NUMBER_BASE_HEIGHT = 10;
+/** Plain numbers 1, 2, 3 … when at least half of the numbers the user set (or, with none, of all wires) are plain, else W001, W002 … */
+export function wireNumberScheme(doc: Pick<CadDocument, 'wireNets'>): { prefix: string; pad: number } {
+  const all = doc.wireNets ?? [];
+  // The numbers the user typed set the style (1, 2 → 3 … 7), also while most wires still read W001 …
+  const own = all.filter(isUserWireNumber);
+  const nets = own.length > 0 ? own : all;
+  const plain = nets.filter((n) => /^\d+$/.test(n.wireNumber)).length;
+  return plain > 0 && plain * 2 >= nets.length ? { prefix: '', pad: 1 } : { prefix: 'W', pad: 3 };
+}
+
+/** The number a new wire gets: the next free one in the drawing's own scheme (8 after 1 … 7, W008 after W007). */
+export function nextWireNumber(doc: CadDocument): string {
+  const { prefix, pad } = wireNumberScheme(doc);
+  return nextFreeWireNumber(doc, prefix, pad);
+}
+
+/**
+ * el-numre-01 (fund 3): a wire number is as tall as the designation text (K1) of the symbol it starts at, so the
+ * schematic reads as one; 3.5 when that symbol has no text of its own.
+ */
+function wireNumberHeight(doc: CadDocument, ref: WirePinRef): number {
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
+  const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
+  // Keep the existing annotation size for piping symbols.
+  if (ins?.blockName.startsWith('PLUMB-')) return 10 * (Number.isFinite(s) && s > 0 ? s : 1);
+  const defs = ins ? doc.blocks[ins.blockName]?.attDefs ?? [] : [];
+  const text = (defs.find((d) => d.tag.toUpperCase() === 'TAG') ?? defs[0])?.height;
+  const base = text !== undefined && Number.isFinite(text) && text > 0 ? text : WIRE_NUMBER_BASE_HEIGHT;
+  return base * (Number.isFinite(s) && s > 0 ? s : 1);
+}
+
+const WIRE_NUMBER_BASE_HEIGHT = 3.5;
 
 function placeWireLabel(
   doc: CadDocument,
@@ -2688,12 +3831,43 @@ function placeWireLabel(
   return fallback ?? midpointLabel ?? label;
 }
 
-function layoutWireLabels(doc: CadDocument): CadDocument {
+/**
+ * The connections in `nets` plus those whose number a wire in `nets` now runs through: a new or moved wire moves only
+ * the numbers it touches, never the rest of the drawing.
+ */
+function withLabelsCrossedBy(doc: CadDocument, nets: ReadonlySet<string>): Set<string> {
+  const out = new Set(nets);
+  if (nets.size === 0) return out;
+  const all = doc.wireNets ?? [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const segments: { net: string; box: BBox }[] = [];
+  for (const n of all) {
+    if (!nets.has(n.id)) continue;
+    const w = byId.get(n.entityId);
+    if (w?.type !== 'polyline') continue;
+    for (let i = 1; i < w.vertices.length; i++) segments.push({ net: n.id, box: bboxFromPoints([w.vertices[i - 1], w.vertices[i]]) });
+  }
+  for (const n of all) {
+    if (out.has(n.id) || !n.labelEntityId) continue;
+    const label = byId.get(n.labelEntityId);
+    if (label?.type !== 'text') continue;
+    const box = entityBBox(label, doc);
+    if (segments.some((sg) => sg.net !== n.id && bboxIntersects(sg.box, box))) out.add(n.id);
+  }
+  return out;
+}
+
+/**
+ * Place the wire-number labels clear of each other. With `only`, just the labels of those connections move; every
+ * other label stays where it is and is kept clear of (Renumber keeps the user's numbers in place).
+ */
+function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocument {
   const nets = doc.wireNets ?? [];
-  if (nets.length === 0) return doc;
+  if (nets.length === 0 || only?.size === 0) return doc;
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const wires: { label: TextEntity; route: PolylineEntity['vertices'] }[] = [];
   const wireSegments: BBox[] = [];
+  const fixed: BBox[] = [];
   for (const net of nets) {
     const wire = entitiesById.get(net.entityId);
     if (wire?.type !== 'polyline') continue;
@@ -2703,9 +3877,15 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
       wireSegments.push(bboxFromPoints([a, b]));
     }
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
-    if (label?.type === 'text') wires.push({ label, route: wire.vertices });
+    if (label?.type !== 'text') continue;
+    if (!only || only.has(net.id)) wires.push({ label, route: wire.vertices });
+    else fixed.push(entityBBox(label, doc));
   }
-  const occupied: BBox[] = [];
+  // el-numre-01 (fund 3): numbers sit clear of the symbols too, not only of each other
+  for (const e of doc.entities) {
+    if (e.type === 'insert' && (doc.blocks[e.blockName]?.connectionPins?.length ?? 0) > 0) fixed.push(entityBBox(e, doc));
+  }
+  const occupied: BBox[] = fixed;
   const updates = new Map<string, TextEntity>();
   for (const { label, route } of wires) {
     const placed = placeWireLabel(doc, route, label, wireSegments, occupied);
@@ -2734,8 +3914,9 @@ export function connectBlockPinsWithWire(
   const rB = resolveBlockPinWorldPosition(doc, to, true);
   if (!rA || !rB) return { doc, wireNet: null };
 
-  const layers = ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8');
-  const layer = resolveLayerName(layers, WIRE_LAYER);
+  const target = wireLayerFor(doc).layer;
+  const layers = target.toUpperCase() === WIRE_LAYER ? ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8') : doc.layers;
+  const layer = resolveLayerName(layers, target);
   const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),
@@ -2744,8 +3925,8 @@ export function connectBlockPinsWithWire(
     closed: false,
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
-  const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
-  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
+  const nextNum = options?.wireNumber ?? nextWireNumber(doc);
+  const h = wireNumberHeight(doc, from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -2765,17 +3946,12 @@ export function connectBlockPinsWithWire(
     signalName: options?.signalName,
     gauge: options?.gauge,
     labelEntityId: labelEnt.id,
+    numberSetByUser: options?.wireNumber !== undefined,
   };
 
-  return {
-    doc: layoutWireLabels({
-      ...doc,
-      layers,
-      entities: [...doc.entities, wireEnt, labelEnt],
-      wireNets: [...(doc.wireNets ?? []), net],
-    }),
-    wireNet: net,
-  };
+  const next: CadDocument = { ...doc, layers, entities: [...doc.entities, wireEnt, labelEnt], wireNets: [...(doc.wireNets ?? []), net] };
+  // Only the new number is placed, and a number the new wire runs through: the others stay where they are.
+  return { doc: layoutWireLabels(next, withLabelsCrossedBy(next, new Set([net.id]))), wireNet: net };
 }
 
 /**
@@ -2792,6 +3968,9 @@ export function rerouteConnectedWires(
   const entitiesById = new Map<string, CadEntity>();
   for (const entity of doc.entities) entitiesById.set(entity.id, entity);
   const routeMap = new Map<string, Point2D[]>();
+  const netOfWire = new Map<string, string>();
+  /** Connections whose wire took a new route: only their numbers are placed again (old drawings keep theirs). */
+  const moved = new Set<string>();
   const removeLabels = new Set<string>();
   const keptNets: WireNet[] = [];
   let reroutedCount = 0;
@@ -2801,8 +3980,10 @@ export function rerouteConnectedWires(
 
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
-    const rA = wireExists ? resolveBlockPinWorldPosition(doc, net.from, true) : null;
-    const rB = wireExists && rA ? resolveBlockPinWorldPosition(doc, net.to, true) : null;
+    const insA = wireExists ? entitiesById.get(net.from.insertId) : undefined;
+    const insB = insA?.type === 'insert' ? entitiesById.get(net.to.insertId) : undefined;
+    const rA = insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
+    const rB = rA && insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
@@ -2818,10 +3999,11 @@ export function rerouteConnectedWires(
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
     const shown = label?.type === 'text' ? label.text.trim() : '';
     if (shown && shown !== net.wireNumber) renamedCount++;
-    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown } : net);
+    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown, numberSetByUser: true } : net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
+    netOfWire.set(net.entityId, net.id);
     reroutedCount++;
   }
 
@@ -2838,53 +4020,70 @@ export function rerouteConnectedWires(
       const same =
         route.length === e.vertices.length &&
         route.every((p, i) => Math.abs(p.x - e.vertices[i].x) < 1e-9 && Math.abs(p.y - e.vertices[i].y) < 1e-9);
-      if (!same) changed = true;
+      if (!same) {
+        changed = true;
+        moved.add(netOfWire.get(e.id)!);
+      }
       entities.push(same ? e : { ...e, vertices: route.map((p) => ({ x: p.x, y: p.y })) });
       continue;
     }
     entities.push(e);
   }
   const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 || renamedCount > 0 ? keptNets : nets } : doc;
-  return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
+  return { doc: layoutWireLabels(rerouted, withLabelsCrossedBy(rerouted, moved)), reroutedCount, prunedCount, removedWithComponentCount };
 }
 
-/** Renumber all wire nets W001, W002 … in drawing order and update the wire-number labels on the drawing. */
+/**
+ * Renumber the wires in drawing order and update the labels on the drawing. Numbers the user set (see
+ * isUserWireNumber) are kept, with their labels in place, unless `all` is set; the others get the free numbers of the
+ * drawing's scheme (wireNumberScheme), so no two wires read the same. `count` is how many were numbered, `kept` how
+ * many of the user's own stayed.
+ */
 export function autoNumberWireNets(
   doc: CadDocument,
-  prefix = 'W',
+  prefix?: string,
   start = 1,
-  pad = 3,
-): { doc: CadDocument; count: number; last: string; skipped: string[] } {
+  pad?: number,
+  options: { all?: boolean } = {},
+): { doc: CadDocument; count: number; kept: number; first: string; last: string; skipped: string[] } {
   const nets = doc.wireNets ?? [];
+  const scheme = prefix === undefined ? wireNumberScheme(doc) : { prefix, pad: pad ?? 3 };
   const labels = new Map<string, TextEntity>();
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const newLabels: TextEntity[] = [];
   let layers = doc.layers;
+  const keep = new Set(options.all ? [] : nets.filter(isUserWireNumber).map((n) => n.id));
   // A number already written as plain text (e.g. the label of a wire released on opening a DWG/DXF) is skipped,
-  // so no two wires on the drawing read the same.
+  // so no two wires on the drawing read the same. So is a number the user set on a kept wire.
   const netLabelIds = new Set(nets.map((n) => n.labelEntityId).filter((id): id is string => !!id));
   const taken = new Set<string>();
   for (const e of doc.entities) if (e.type === 'text' && !netLabelIds.has(e.id)) taken.add(e.text.trim());
+  const keptNumbers = new Set(nets.filter((n) => keep.has(n.id)).map((n) => n.wireNumber));
   const skipped: string[] = [];
+  const renumbered = new Set<string>();
   let next = start;
+  let first = '';
   let last = '';
   const updated = nets.map((n) => {
-    let wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
-    while (taken.has(wireNumber)) {
-      skipped.push(wireNumber);
-      wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    if (keep.has(n.id)) return n;
+    let wireNumber = `${scheme.prefix}${String(next++).padStart(scheme.pad, '0')}`;
+    while (taken.has(wireNumber) || keptNumbers.has(wireNumber)) {
+      if (taken.has(wireNumber)) skipped.push(wireNumber);
+      wireNumber = `${scheme.prefix}${String(next++).padStart(scheme.pad, '0')}`;
     }
+    first ||= wireNumber;
     last = wireNumber;
+    renumbered.add(n.id);
     const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
     const wire = entitiesById.get(n.entityId);
     if (existing?.type === 'text') {
       labels.set(existing.id, { ...existing, text: wireNumber });
-      return { ...n, wireNumber };
+      return { ...n, wireNumber, numberSetByUser: false };
     }
     // Wire from an older drawing without a visible number: add the label now
-    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
+    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber, numberSetByUser: false };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
+    const h = wireNumberHeight(doc, n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -2896,23 +4095,105 @@ export function autoNumberWireNets(
       align: 'left',
     };
     newLabels.push(label);
-    return { ...n, wireNumber, labelEntityId: label.id };
+    return { ...n, wireNumber, numberSetByUser: false, labelEntityId: label.id };
   });
   const relabeled =
     labels.size > 0
       ? doc.entities.map((e) => labels.get(e.id) ?? e)
       : doc.entities;
   const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
-  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length, last, skipped };
+  const out = renumbered.size === 0 ? doc : layoutWireLabels({ ...doc, layers, entities, wireNets: updated }, renumbered);
+  return { doc: out, count: renumbered.size, kept: keep.size, first, last, skipped };
 }
 
-/** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
+/**
+ * Give one wire the number the user typed (wire list). The label on the drawing shows it at once, and Renumber keeps
+ * it. Another wire may already have the same number: that is allowed (see duplicateWireNumbers). Null for an empty
+ * number, a line break or an unknown wire.
+ */
+export function setWireNumber(doc: CadDocument, netId: string, value: string): CadDocument | null {
+  const wireNumber = value.trim();
+  const net = doc.wireNets?.find((n) => n.id === netId);
+  if (!net || !wireNumber || /[\r\n]/.test(wireNumber)) return null;
+  if (wireNumber === net.wireNumber && net.numberSetByUser) return doc;
+  const label = net.labelEntityId ? doc.entities.find((e) => e.id === net.labelEntityId) : undefined;
+  const wire = doc.entities.find((e) => e.id === net.entityId);
+  let entities = doc.entities;
+  let labelEntityId = net.labelEntityId;
+  if (label?.type === 'text') {
+    entities = entities.map((e) => (e === label ? { ...label, text: wireNumber } : e));
+  } else if (wire?.type === 'polyline' && wire.vertices.length >= 2) {
+    // A wire from an older drawing without a visible number gets its label now.
+    const added: TextEntity = {
+      ...makeBaseProps(doc),
+      layer: wire.layer,
+      type: 'text',
+      position: wire.vertices[0],
+      text: wireNumber,
+      height: wireNumberHeight(doc, net.from),
+      rotation: 0,
+      align: 'left',
+    };
+    entities = [...entities, added];
+    labelEntityId = added.id;
+  }
+  const wireNets = doc.wireNets!.map((n) => (n.id === netId ? { ...n, wireNumber, numberSetByUser: true, labelEntityId } : n));
+  return { ...doc, entities, wireNets };
+}
+
+/**
+ * Wire numbers on wires that are not connected to each other, in natural order. Allowed, but the wire list warns about
+ * them. Wires that meet at a terminal may share a number without a warning.
+ */
+export function duplicateWireNumbers(doc: Pick<CadDocument, 'wireNets'>): string[] {
+  const byNumber = new Map<string, WireNet[]>();
+  for (const n of doc.wireNets ?? []) byNumber.set(n.wireNumber, [...(byNumber.get(n.wireNumber) ?? []), n]);
+  const pinKey = (p: WirePinRef) => `${p.insertId}\u0000${p.pinId}`;
+  const out: string[] = [];
+  for (const [number, nets] of byNumber) {
+    if (nets.length < 2) continue;
+    // Wires that meet at a terminal (also through other wires with this number) are one potential: one number is right.
+    const parent = new Map<string, string>();
+    const find = (k: string): string => {
+      let r = k;
+      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+      parent.set(k, r);
+      return r;
+    };
+    for (const n of nets) {
+      const a = find(pinKey(n.from));
+      const b = find(pinKey(n.to));
+      if (a !== b) parent.set(a, b);
+    }
+    if (new Set(nets.map((n) => find(pinKey(n.from)))).size > 1) out.push(number);
+  }
+  return out.sort(naturalWireCompare);
+}
+
+/**
+ * Terminal number of a pin as the drawing shows it: the value of the pin's field (`labelTag`, e.g. 13 changed to 23),
+ * else the pin id. The wire list, CSV and the table on the drawing use it, so they say what the drawing says.
+ */
+export function pinTerminalLabel(doc: CadDocument, ins: InsertEntity | undefined, pinId: string): string {
+  const blk = ins ? doc.blocks[ins.blockName] : undefined;
+  const tag = blk?.connectionPins?.find((p) => p?.id === pinId)?.labelTag;
+  if (!ins || !blk || !tag) return pinId;
+  const value = insertAttributeSlots(ins, blk).find((slot) => slot.tag === tag)?.value.trim();
+  return value || pinId;
+}
+
+/**
+ * Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). A relay contact
+ * shares its coil's designation (K1) on purpose and never counts.
+ */
 export function findDuplicateDesignators(doc: CadDocument): string[] {
   const seen = new Map<string, number>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
-    if (e.type !== 'insert') continue;
+    if (e.type !== 'insert' || relayRole(doc.blocks[e.blockName]) === 'contact') continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
     if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    if (isAuxiliaryContact(e.blockName) && relays.has(tag)) continue;
     seen.set(tag, (seen.get(tag) ?? 0) + 1);
   }
   return [...seen].filter(([, n]) => n > 1).map(([t]) => t).sort();
@@ -2925,9 +4206,15 @@ export function findDuplicateDesignators(doc: CadDocument): string[] {
 export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; changed: number } {
   const used = new Set<string>();
   const keep = new Set<string>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
     if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
+    // A relay contact keeps its coil's designation (K1): it is not a second component named K1.
+    if (relayRole(doc.blocks[e.blockName]) === 'contact' || (tag && isAuxiliaryContact(e.blockName) && relays.has(tag))) {
+      if (tag && !tag.endsWith('?')) keep.add(e.id);
+      continue;
+    }
     if (tag && !tag.endsWith('?') && !used.has(tag)) {
       used.add(tag);
       keep.add(e.id);
@@ -2986,6 +4273,8 @@ export function resolveComponentDesignators(doc: CadDocument): Map<string, strin
 }
 
 export interface ElectricalWireRow {
+  /** The connection's own id (two wires may have the same number). */
+  netId: string;
   wireNumber: string;
   fromComponent: string;
   fromPin: string;
@@ -3045,14 +4334,16 @@ export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string
   const end = resolvePinOnInsert(doc, target, to.pinId);
   if (!start || !end) return null;
   const tags = resolveComponentDesignators(doc);
+  const fromPin = pinTerminalLabel(doc, source, from.pinId);
+  const toPin = pinTerminalLabel(doc, target, to.pinId);
   return {
     number: wireNumber,
     terminals: [
-      { point: start.point, label: from.pinId },
-      { point: end.point, label: to.pinId },
+      { point: start.point, label: fromPin },
+      { point: end.point, label: toPin },
     ],
-    from: `${tags.get(source.id) ?? source.blockName}:${from.pinId}`,
-    to: `${tags.get(target.id) ?? target.blockName}:${to.pinId}`,
+    from: `${tags.get(source.id) ?? source.blockName}:${fromPin}`,
+    to: `${tags.get(target.id) ?? target.blockName}:${toPin}`,
   };
 }
 
@@ -3070,11 +4361,12 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
       const fromComponent = designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
       const toComponent = designators.get(n.to.insertId) ?? toIns?.blockName ?? n.to.insertId;
       return {
+        netId: n.id,
         wireNumber: n.wireNumber,
         fromComponent,
-        fromPin: n.from.pinId,
+        fromPin: pinTerminalLabel(doc, fromIns, n.from.pinId),
         toComponent,
-        toPin: n.to.pinId,
+        toPin: pinTerminalLabel(doc, toIns, n.to.pinId),
         fromSymbol: symbolLabel(doc, fromIns),
         toSymbol: symbolLabel(doc, toIns),
         signal: n.signalName ?? '',
@@ -3101,7 +4393,7 @@ export function wireReportToTableEntity(
   position: Point2D,
 ): TableEntity {
   const firstIns = (doc.wireNets ?? [])[0]?.from;
-  const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
+  const h = firstIns ? wireNumberHeight(doc, firstIns) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
     ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),

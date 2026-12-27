@@ -35,12 +35,17 @@ const MODEL_3D_EXTENSIONS: ReadonlySet<string> = new Set([
 const PLOT_EXTENSIONS: ReadonlySet<string> = new Set(['plt', 'hpgl', 'hpg', 'hgl', 'plo', 'prn']);
 
 /** Which next step to suggest for a refused file. */
-export type RefusedFileKind = 'zip' | 'model3d' | 'plot' | 'other';
+export type RefusedFileKind = 'zip' | 'model3d' | 'plot' | 'dgn' | 'script' | 'other';
+
+/** Script files: run from the Script Console, never by opening them. */
+const SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set(['lsp', 'scr', 'js', 'fas', 'vlx', 'mnl']);
 
 export function refusedFileKind(name: string): RefusedFileKind {
   const ext = extensionOf(name);
   if (ext === 'zip') return 'zip';
+  if (ext === 'dgn') return 'dgn';
   if (MODEL_3D_EXTENSIONS.has(ext)) return 'model3d';
+  if (SCRIPT_EXTENSIONS.has(ext)) return 'script';
   return PLOT_EXTENSIONS.has(ext) ? 'plot' : 'other';
 }
 

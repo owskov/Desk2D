@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, type BlockDefinition, type CadDocument, type CadEntity, type CadUnit, type DimensionEntity } from './types';
-import { clipboardUnitsOf, formatUnitFactor, planPasteUnits, scalePayloadForUnits } from './pasteUnits';
+import {
+  createBlankDocument,
+  type BlockDefinition,
+  type CadDocument,
+  type CadEntity,
+  type CadUnit,
+  type DimensionEntity,
+  type HatchEntity,
+  type InsertClipFilter,
+  type InsertEntity,
+  type LineEntity,
+} from './types';
+import { clipboardUnitsOf, formatUnitFactor, planPasteUnits, scaleEntityForUnits, scalePayloadForUnits } from './pasteUnits';
 import { computeDimensionGeometry, resolveDimStyle } from './entityOps';
+import { clipFilterToWrite, filterDrawingOutline, withInsertClip, withInsertClipOff } from './blockClip';
 
 // kopi-enheder-01 (G1 of finde-fejl-20261224-1044): a copy from a mm drawing pasted into an inch drawing came out
 // 25.4 times too large. The answer key was written from the DXF $INSUNITS lengths before the code was read:
@@ -112,7 +124,8 @@ describe('scalePayloadForUnits: same real size for every kind of object', () => 
     expect(text.rotation).toBe(0.5);
     expect(hatch.scale).toBeCloseTo(2 / 25.4, 14);
     expect(hatch.angle).toBe(45);
-    expect(line.ltscale).toBeCloseTo(f, 14);
+    expect(line.ltscale).toBe(1);
+    expect(ins.ltscale).toBe(1);
     // Insert: moves, keeps its own scale (the definition is converted), attributes keep their values.
     expect(ins.position.x).toBeCloseTo(10, 12);
     expect(ins.scaleX).toBe(2);
@@ -143,5 +156,165 @@ describe('scalePayloadForUnits: same real size for every kind of object', () => 
     const style = resolveDimStyle(out.entities[4] as DimensionEntity, target);
     expect(style.textHeight * 25.4).toBeCloseTo(payload.dimStyles[0].textHeight, 12);
     expect(style.arrowSize * 25.4).toBeCloseTo(3, 12);
+  });
+
+  it('in → mm: a clipped block with XCLIP OFF scales clipFilter so XCLIP ON restores 25.4x clip', () => {
+    const src = createBlankDocument('In', 'in');
+    const blk: BlockDefinition = {
+      name: 'PLATE',
+      basePoint: { x: 1, y: 0.5 },
+      entities: [{ ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 4 } } as CadEntity],
+    };
+    src.blocks.PLATE = blk;
+    const rawIns: InsertEntity = {
+      ...base,
+      id: 'ins1',
+      type: 'insert',
+      blockName: 'PLATE',
+      position: { x: 3, y: 2 },
+      scaleX: 1.5,
+      scaleY: 1,
+      rotation: 0.4,
+    };
+    const clipIn = [{ x: 2, y: -1 }, { x: 6, y: -1 }, { x: 6, y: 1 }, { x: 2, y: 1 }];
+    const clipped = withInsertClip(rawIns, clipIn);
+    const clipOff = withInsertClipOff(clipped, true, src)!;
+    expect(clipOff.clipPolygon).toBeUndefined();
+    expect(clipOff.clipFilter?.off).toBe(true);
+
+    // Also test a rich filter with non-identity UCS transform, origin, normal, front/back planes, and inverted boundary.
+    const richFilter: InsertClipFilter = {
+      ...clipOff.clipFilter!,
+      transform: [0, -1, 0, 10, 1, 0, 0, -5, 0, 0, 1, 2],
+      origin: { x: 1, y: 2, z: 3 },
+      normal: { x: 0, y: 0, z: 1 },
+      front: 4,
+      back: -2,
+      inverted: [{ x: 3, y: -0.5 }, { x: 5, y: 0.5 }],
+    };
+    const richIns: InsertEntity = { ...clipOff, id: 'ins2', clipFilter: richFilter };
+    const origRichOutline = filterDrawingOutline(richIns, richFilter, src)!;
+    expect(origRichOutline).not.toBeNull();
+
+    const scaled = scalePayloadForUnits(
+      { entities: [clipOff, richIns], blocks: { PLATE: blk }, textStyles: [], dimStyles: [] },
+      25.4,
+    );
+    const dst = createBlankDocument('Mm', 'mm');
+    dst.blocks.PLATE = scaled.blocks.PLATE;
+
+    const scaledOff = scaled.entities[0] as InsertEntity;
+    expect(scaledOff.clipPolygon).toBeUndefined();
+    expect(scaledOff.clipFilter?.off).toBe(true);
+    const turnedOn = withInsertClipOff(scaledOff, false, dst)!;
+    expect(turnedOn).not.toBeNull();
+    expect(turnedOn.clipPolygon).toHaveLength(4);
+    for (let i = 0; i < 4; i++) {
+      expect(turnedOn.clipPolygon![i].x).toBeCloseTo(clipIn[i].x * 25.4, 9);
+      expect(turnedOn.clipPolygon![i].y).toBeCloseTo(clipIn[i].y * 25.4, 9);
+    }
+
+    // Rich filter: outline scales by exact 25.4, planes/origin/inverted scale, normal stays unit vector.
+    const scaledRich = scaled.entities[1] as InsertEntity;
+    const sf = scaledRich.clipFilter!;
+    const scaledRichOutline = filterDrawingOutline(scaledRich, sf, dst)!;
+    expect(scaledRichOutline).toHaveLength(origRichOutline.length);
+    for (let i = 0; i < origRichOutline.length; i++) {
+      expect(scaledRichOutline[i].x).toBeCloseTo(origRichOutline[i].x * 25.4, 9);
+      expect(scaledRichOutline[i].y).toBeCloseTo(origRichOutline[i].y * 25.4, 9);
+    }
+    expect(sf.origin!.x).toBeCloseTo(25.4, 9);
+    expect(sf.origin!.y).toBeCloseTo(50.8, 9);
+    expect(sf.origin!.z).toBeCloseTo(76.2, 9);
+    expect(sf.normal).toEqual({ x: 0, y: 0, z: 1 });
+    expect(sf.front).toBeCloseTo(4 * 25.4, 9);
+    expect(sf.back).toBeCloseTo(-2 * 25.4, 9);
+    expect(sf.inverted![0].x).toBeCloseTo(3 * 25.4, 9);
+
+    // Active clip with clipFilter: clipFilterToWrite keeps the scaled filter (preserving front/back/inverted).
+    const activeRich: InsertEntity = { ...scaledRich, clipFilter: { ...sf, off: undefined }, clipPolygon: scaledRichOutline };
+    expect(clipFilterToWrite(activeRich, dst)?.front).toBeCloseTo(4 * 25.4, 9);
+  });
+
+  it('scales unit-dependent metadata across entity types and block definitions (arrayMeta, cam, nest, hatch, attDefs)', () => {
+    const k = 25.4;
+    const lineWithMeta: LineEntity = {
+      ...base,
+      id: 'lm',
+      type: 'line',
+      p1: { x: 1, y: 2 },
+      p2: { x: 5, y: 2 },
+      arrayMeta: { arrayId: 'a1', kind: 'rect', rows: 2, cols: 3, rowSpacing: 10, colSpacing: 20, center: { x: 4, y: 5 }, pathSpacing: 6 },
+      camKerf: { sourceId: 's1', width: 0.2, sourceSig: 'x', pathSig: 'y', outer: true },
+      camDogbone: { bitDiameter: 0.25, style: 'dogbone' },
+      nestCopy: { run: 'r1', role: 'part', sheetBox: { x: 1, y: 2, w: 48, h: 96 } },
+      cutListMeta: { partName: 'Side', thickness: 0.75, grainAngleDeg: 90, quantity: 2, kerf: 0.006 },
+    };
+    const insWithMeta: InsertEntity = {
+      ...base,
+      id: 'im',
+      type: 'insert',
+      blockName: 'CAB',
+      position: { x: 2, y: 3 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      arrayMeta: { arrayId: 'a2', kind: 'polar', count: 4, center: { x: 10, y: 20 }, fillAngleDeg: 360 },
+      cutListMeta: { thickness: 0.5 },
+    };
+    const hatch: HatchEntity = {
+      ...base,
+      id: 'hm',
+      type: 'hatch',
+      loops: [[{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }]],
+      pattern: 'ANSI31',
+      scale: 1,
+      angle: 0,
+      gapTolerance: 0.05,
+    };
+    const blk: BlockDefinition = {
+      name: 'CAB',
+      basePoint: { x: 0, y: 0 },
+      entities: [],
+      attDefs: [{ tag: 'NOTE', prompt: 'Note', defaultValue: '', position: { x: 1, y: 2 }, height: 0.2, multiline: true, width: 4 }],
+      attrParamLinks: [
+        { tag: 'W', paramId: 'p1', prop: 'stretchX', baseValue: 24 },
+        { tag: 'ANG', paramId: 'p2', prop: 'extraRotation', baseValue: 90 },
+      ],
+    };
+
+    const out = scalePayloadForUnits(
+      { entities: [lineWithMeta, insWithMeta, hatch], blocks: { CAB: blk }, textStyles: [], dimStyles: [] },
+      k,
+    );
+    const outLine = out.entities[0] as LineEntity;
+    expect(outLine.arrayMeta!.rowSpacing).toBeCloseTo(10 * k, 9);
+    expect(outLine.arrayMeta!.colSpacing).toBeCloseTo(20 * k, 9);
+    expect(outLine.arrayMeta!.center).toEqual({ x: 4 * k, y: 5 * k });
+    expect(outLine.arrayMeta!.pathSpacing).toBeCloseTo(6 * k, 9);
+    expect(outLine.camKerf!.width).toBeCloseTo(0.2 * k, 9);
+    expect(outLine.camDogbone!.bitDiameter).toBeCloseTo(0.25 * k, 9);
+    expect(outLine.nestCopy!.sheetBox).toEqual({ x: 1 * k, y: 2 * k, w: 48 * k, h: 96 * k });
+    expect(outLine.cutListMeta!.thickness).toBeCloseTo(0.75 * k, 9);
+    expect(outLine.cutListMeta!.grainAngleDeg).toBe(90);
+    expect(outLine.cutListMeta!.kerf).toBeCloseTo(0.006 * k, 9);
+
+    const outIns = out.entities[1] as InsertEntity;
+    expect(outIns.arrayMeta!.center).toEqual({ x: 10 * k, y: 20 * k });
+    expect(outIns.arrayMeta!.fillAngleDeg).toBe(360);
+    expect(outIns.cutListMeta!.thickness).toBeCloseTo(0.5 * k, 9);
+
+    const outHatch = out.entities[2] as HatchEntity;
+    expect(outHatch.gapTolerance).toBeCloseTo(0.05 * k, 9);
+
+    const outBlk = out.blocks.CAB;
+    expect(outBlk.attDefs![0].width).toBeCloseTo(4 * k, 9);
+    expect(outBlk.attrParamLinks![0].baseValue).toBeCloseTo(24 * k, 9);
+    expect(outBlk.attrParamLinks![1].baseValue).toBe(90);
+
+    // Direct scaleEntityForUnits also does not mutate the source entity.
+    const scaledDirect = scaleEntityForUnits(lineWithMeta, k) as LineEntity;
+    expect(scaledDirect.arrayMeta!.rowSpacing).toBeCloseTo(10 * k, 9);
+    expect(lineWithMeta.arrayMeta!.rowSpacing).toBe(10);
   });
 });

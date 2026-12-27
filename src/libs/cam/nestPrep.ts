@@ -21,7 +21,7 @@ import {
 } from '@core/index';
 import { arcEndpoints, decomposePolyline, dist, distPointToSegment, pointInPolygon, type Point2D } from '@geom/index';
 // nestingEngine imports removePolylineSpikes from here; both are only called after the modules have loaded.
-import { extractNestableParts, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
+import { extractNestableParts, isBendInstruction, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
 
 const UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const mmToDoc = (doc: CadDocument, mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
@@ -80,7 +80,7 @@ export function removeNestDuplicates(
   opts: NestDuplicateOptions = {},
 ): { doc: CadDocument; count: NestDuplicateCount } {
   const scope = new Set(scopeIds);
-  const inScope = doc.entities.filter((e) => scope.has(e.id));
+  const inScope = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id));
   // An empty scope means "everything" to Overkill: never pass one.
   if (inScope.length < 2 || inScope.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
   // The whole drawing, limited to the parts: Overkill sees the dimensions, hatches and constraints outside the parts
@@ -231,7 +231,7 @@ function removeCoveredObjects(
   givenParts: readonly ExtractedNestPart[] | undefined,
 ): { doc: CadDocument; touched: CadEntity[]; linked: number } {
   const none = { doc, touched: [] as CadEntity[], linked: 0 };
-  const ents = doc.entities.filter((e) => scope.has(e.id) && isEntityVisible(e, doc) &&
+  const ents = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id) && isEntityVisible(e, doc) &&
     (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline'));
   if (ents.length < 2) return none;
 
@@ -351,7 +351,14 @@ function removeCoveredObjects(
   };
 
   let linkedIds: Set<string> | null = null;
-  const removable = (e: CadEntity) => !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
+  const removable = (e: CadEntity) => {
+    if (!linkedIds) {
+      linkedIds = linkedEntityIds(doc);
+      // One edge cannot follow an entire covering polyline. Count it as protected.
+      for (const link of doc.isoLinks ?? []) for (const id of link.sourceIds) linkedIds.add(id);
+    }
+    return !isAssociated(e) && !linkedIds.has(e.id);
+  };
   // Parts are read only when something lies on an edge.
   let partState: { sources: Set<string>; byEntity: Map<string, string[]> } | null = null;
   const parts = () => {
@@ -555,7 +562,7 @@ function distToInfiniteLine(p: Point2D, a: Point2D, b: Point2D): number {
 /** How many of these objects Overkill would remove if nothing were linked to them (for the warning only). */
 function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]): number {
   const loose = entities.map((e) => (e.groupId || e.url ? { ...e, groupId: undefined, url: undefined } : e));
-  return overkillDocument({ ...doc, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
+  return overkillDocument({ ...doc, isoLinks: undefined, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
 }
 
 /** Above this many objects in the parts the duplicate check is skipped. */
@@ -591,6 +598,8 @@ export interface NestOpenOutline {
   linkedDuplicates: number;
   /** Largest distance between two open ends that belong together, after the duplicates are gone. */
   gap: { distance: number; at: Point2D } | null;
+  /** Crossing corner overhangs where two lines extend past their intersection instead of leaving a gap. */
+  crossing: { overshoot: number; at: Point2D; count: number } | null;
   /** Points where three or more objects meet (after the duplicates are gone). */
   branchPoints: number;
   fix: NestOpenOutlineFix;
@@ -657,6 +666,39 @@ function bboxOf(ents: readonly CadEntity[]): NestOpenOutline['bbox'] {
     }
   }
   return { minX, minY, maxX, maxY };
+}
+
+/** Strict interior intersection of two straight segments (excludes collinear/parallel and endpoint touches). */
+function properSegmentCrossing(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, tol: number): Point2D | null {
+  const adx = a2.x - a1.x;
+  const ady = a2.y - a1.y;
+  const bdx = b2.x - b1.x;
+  const bdy = b2.y - b1.y;
+  const lenA = Math.hypot(adx, ady);
+  const lenB = Math.hypot(bdx, bdy);
+  if (lenA <= tol || lenB <= tol) return null;
+  const denom = adx * bdy - ady * bdx;
+  if (Math.abs(denom) <= 1e-6 * lenA * lenB) return null;
+  const dx = b1.x - a1.x;
+  const dy = b1.y - a1.y;
+  const ta = (dx * bdy - dy * bdx) / denom;
+  const tb = (dx * ady - dy * adx) / denom;
+  if (!(ta > 0 && ta < 1 && tb > 0 && tb < 1)) return null;
+  const da = Math.min(ta, 1 - ta) * lenA;
+  const db = Math.min(tb, 1 - tb) * lenB;
+  if (da <= tol || db <= tol) return null;
+  return { x: a1.x + ta * adx, y: a1.y + ta * ady };
+}
+
+/** Terminal segment of an open line or straight polyline at its start (endIndex 0) or end (endIndex 1). */
+function terminalStraightSegment(e: CadEntity, endIndex: 0 | 1): [Point2D, Point2D] | null {
+  if (e.type === 'line') return endIndex === 0 ? [e.p1, e.p2] : [e.p2, e.p1];
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+    const vs = e.vertices;
+    if (endIndex === 0 && !(vs[0].bulge ?? 0)) return [vs[0], vs[1]];
+    if (endIndex === 1 && !(vs[vs.length - 2].bulge ?? 0)) return [vs[vs.length - 1], vs[vs.length - 2]];
+  }
+  return null;
 }
 
 /** Cluster end points within `tol` and count how many object ends meet at each point. */
@@ -736,9 +778,10 @@ export function diagnoseOpenOutlines(
         const la = ents[lineIdx[a]], lb = ents[lineIdx[b]];
         if (la.type === 'line' && lb.type === 'line') {
           if (collinearOverlap(la, lb, DUP_TOL) > 0) unite(lineIdx[a], lineIdx[b]);
-          // An end on the middle of another line (a T) connects them as well.
+          // An end on the middle of another line (a T) or two lines crossing connects them as well.
           else if ([lb.p1, lb.p2].some((p) => distPointToSegment(p, la.p1, la.p2) <= chainTol) ||
-            [la.p1, la.p2].some((p) => distPointToSegment(p, lb.p1, lb.p2) <= chainTol)) unite(lineIdx[a], lineIdx[b]);
+            [la.p1, la.p2].some((p) => distPointToSegment(p, lb.p1, lb.p2) <= chainTol) ||
+            properSegmentCrossing(la.p1, la.p2, lb.p1, lb.p2, chainTol) !== null) unite(lineIdx[a], lineIdx[b]);
         }
       }
     }
@@ -757,7 +800,7 @@ export function diagnoseOpenOutlines(
   const candidates = duplicateCandidates(ents);
   const res = candidates.size >= 2
     ? overkillDocument(doc, DUP_TOL, candidates, true)
-    : { removedEntities: [] as CadEntity[], doc: { ...doc, entities: [] as CadEntity[] } };
+    : { removedEntities: [] as CadEntity[], trimmedLines: undefined, doc: { ...doc, entities: [] as CadEntity[] } };
   const cleaned = { removed: new Set(res.removedEntities.map((e) => e.id)), kept: new Map(res.doc.entities.map((e) => [e.id, e])) };
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
@@ -791,15 +834,71 @@ export function diagnoseOpenOutlines(
       }
     }
     // What is left after Overkill (on the whole drawing, so linked copies stay) decides whether the outline closes.
-    const after = group.filter((e) => !cleaned.removed.has(e.id)).map((e) => cleaned.kept.get(e.id) ?? e);
-    const nodes = endNodes(after.flatMap((e) => openEnds(e) ?? []), chainTol);
+    // A trimmed line counts as one cleanup but can leave one or two
+    // stretches. Use their final geometry, including the newly allocated ID.
+    const after = group.flatMap(e => {
+      const pieces = res.trimmedLines?.get(e.id);
+      if (pieces) return pieces.flatMap(p => cleaned.kept.get(p.id) ?? []);
+      return cleaned.removed.has(e.id) ? [] : [cleaned.kept.get(e.id) ?? e];
+    });
+    const taggedEnds: Array<{ p: Point2D; ent: CadEntity; endIndex: 0 | 1 }> = [];
+    for (const e of after) {
+      const pair = openEnds(e);
+      if (pair) {
+        taggedEnds.push({ p: pair[0], ent: e, endIndex: 0 });
+        taggedEnds.push({ p: pair[1], ent: e, endIndex: 1 });
+      }
+    }
+    const nodes = endNodes(taggedEnds.map((x) => x.p), chainTol);
     const open = nodes.filter((n) => n.degree % 2 === 1);
     const branchPoints = nodes.filter((n) => n.degree >= 3).length;
     if (open.length > 4) continue;
 
-    // Pair the open ends, nearest first; the widest pair is the gap that must be closed.
+    // Detect crossing corner overhangs before measuring gaps: two open ends whose lines cross past each other
+    // do not have a missing piece — they need trimming, not bridging or drawing a gap segment.
+    const openTagged = open.map((n) => ({
+      p: n.p,
+      sources: taggedEnds.filter((te) => dist(te.p, n.p) <= chainTol),
+    }));
+    const usedInCrossing = new Set<number>();
+    let crossing: NestOpenOutline['crossing'] = null;
+    for (let i = 0; i < openTagged.length; i++) {
+      if (usedInCrossing.has(i)) continue;
+      for (let j = i + 1; j < openTagged.length; j++) {
+        if (usedInCrossing.has(j)) continue;
+        let hit: { at: Point2D; overshoot: number } | null = null;
+        for (const sa of openTagged[i].sources) {
+          const segA = terminalStraightSegment(sa.ent, sa.endIndex);
+          if (!segA) continue;
+          for (const sb of openTagged[j].sources) {
+            if (sa.ent.id === sb.ent.id) continue;
+            const segB = terminalStraightSegment(sb.ent, sb.endIndex);
+            if (!segB) continue;
+            const xPt = properSegmentCrossing(segA[0], segA[1], segB[0], segB[1], chainTol);
+            if (!xPt) continue;
+            const ov = Math.max(dist(xPt, segA[0]), dist(xPt, segB[0]));
+            if (!hit || ov < hit.overshoot) hit = { at: xPt, overshoot: ov };
+          }
+        }
+        if (hit) {
+          usedInCrossing.add(i);
+          usedInCrossing.add(j);
+          if (!crossing) crossing = { overshoot: hit.overshoot, at: hit.at, count: 1 };
+          else {
+            crossing.count += 1;
+            if (hit.overshoot > crossing.overshoot) {
+              crossing.overshoot = hit.overshoot;
+              crossing.at = hit.at;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // Pair the remaining open ends, nearest first; the widest pair is the gap that must be closed.
     let gap: NestOpenOutline['gap'] = null;
-    const free = open.map((n) => n.p);
+    const free = openTagged.filter((_, idx) => !usedInCrossing.has(idx)).map((n) => n.p);
     while (free.length >= 2) {
       let best = { i: 0, j: 1, d: Infinity };
       for (let i = 0; i < free.length; i++) {
@@ -824,7 +923,7 @@ export function diagnoseOpenOutlines(
     let bridgeTolerance: number | undefined;
     // Remove duplicates is offered only when it removes every copy; a linked copy must be fixed by hand.
     if (duplicates > 0 && linkedDuplicates === 0) fix = 'remove-duplicates';
-    else if (gap && gap.distance <= maxBridge && branchPoints === 0) {
+    else if (gap && !crossing && gap.distance <= maxBridge && branchPoints === 0) {
       fix = 'bridge-gap';
       // Just above the gap, rounded up to 0.01 mm, never below the default.
       const step = mmToDoc(doc, 0.01);
@@ -853,6 +952,7 @@ export function diagnoseOpenOutlines(
       duplicates,
       linkedDuplicates,
       gap,
+      crossing,
       branchPoints,
       fix,
       bridgeTolerance,
@@ -883,7 +983,7 @@ export interface NestNonPartSuspect {
   key: string;
   partId: string;
   /** `marking`: a closed loop on a bend or marking layer that lies outside every part. */
-  kind: 'title-block' | 'frame' | 'marking';
+  kind: 'title-block' | 'frame' | 'marking' | 'remnant';
   /** Sure enough to leave it out by default (a telling layer or block name); otherwise only a warning. */
   certain: boolean;
   /** The layer or block name that gave it away, if any. */
@@ -897,13 +997,19 @@ export interface NestNonPartSuspect {
   width: number;
   height: number;
   label: string;
+  /** `remnant`: an entity of the drawing that Nest on Remnant can take as the sheet (absent for files and blocks). */
+  remnantEntityId?: string;
+  /** `remnant`: the remnant word in a text inside the outline. */
+  remnantText?: string;
+  /** `remnant`: an earlier nesting in the same drawing used this outline as its remnant sheet. */
+  remnantEarlier?: boolean;
 }
 
 function textAnchors(doc: CadDocument): Point2D[] {
   const pts: Point2D[] = [];
   let inserts = 0;
   const visit = (e: CadEntity, depth: number) => {
-    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim()) pts.push(e.position);
+    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim() && !isBendInstruction(e)) pts.push(e.position);
     else if (e.type === 'insert' && depth < 2 && inserts++ < 400) {
       for (const child of explodeEntity(e, doc) ?? []) visit(child, depth + 1);
     }
@@ -980,6 +1086,130 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
     if (s.outerIds.length === 1 && byId.get(s.outerIds[0])?.type === 'insert' &&
       parts.some((q) => !suspectIds.has(q.id) && q.sourceEntityIds.includes(s.outerIds[0]))) s.outerIds = [];
     s.key = s.outerIds.length ? [...s.outerIds].sort().join('|') : `part:${s.partId}`;
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Remnant sheets drawn among the parts
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Whole words that only mean a remnant sheet, in the 13 app languages. Words that also mean something else on their
+ * own (REST, CHUTE, RESZTKA, ARTIK) count only together with the word for sheet.
+ */
+const REMNANT_TERMS = [
+  'remnants?', 'off-?cuts?', // en
+  'restplade(?:n|r|rne)?', 'pladerest(?:en|er|erne)?', // da
+  'restbleche?', 'restplatten?', 'blechreste?', 'reststücke?', // de
+  'chutes? de t[oô]les?', 'restes? de t[oô]les?', // fr
+  'retal(?:es)?', // es
+  'avanz[oi]', 'ritagli[o]? di lamiera', // it
+  'restpla(?:at|ten)', 'plaatrest(?:en)?', // nl
+  'restplate(?:n|r|ne)?', 'platerest(?:en|er|ene)?', // no
+  'restpl[aå]t(?:en|ar|arna)?', 'pl[aå]trest(?:en|er|erna)?', // sv
+  'resztk[ai] blachy', 'blacha resztkowa', // pl
+  'retalhos?', 'sobras? de chapa', // pt
+  'art[ıiIİ]k sac', 'sac art[ıiIİ]ğ[ıiIİ]', 'art[ıiIİ]k levha', 'art[ıiIİ]k par[çc]a', // tr
+];
+const REMNANT_WORD_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${REMNANT_TERMS.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+/** Chinese has no spaces between words: the terms are matched as they stand. */
+const REMNANT_CJK_RE = /余料|边角料|剩余板料|余板/u;
+
+/** The remnant word in a text, layer or block name (as written), or null. */
+export function remnantWord(text: string): string | null {
+  const plain = text.replace(/\\[A-Za-z][^;\\]*;|\\P|[{}]/g, ' ').replace(/[_]+/g, ' ');
+  return plain.match(REMNANT_WORD_RE)?.[0] ?? plain.match(REMNANT_CJK_RE)?.[0] ?? null;
+}
+
+function textItems(doc: CadDocument): Array<{ text: string; at: Point2D }> {
+  const out: Array<{ text: string; at: Point2D }> = [];
+  let inserts = 0;
+  const visit = (e: CadEntity, depth: number) => {
+    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim()) out.push({ text: e.text, at: e.position });
+    else if (e.type === 'insert' && depth < 2 && inserts++ < 400) {
+      for (const child of explodeEntity(e, doc) ?? []) visit(child, depth + 1);
+    }
+  };
+  for (const e of doc.entities) if (isEntityVisible(e, doc)) visit(e, 0);
+  return out;
+}
+
+/**
+ * Outlines that a nesting in this drawing used as its remnant sheet: every packed part of a remnant nest records
+ * them in `nestCopy.remnantIds`. They are stock, not parts (the same rule CNC / CAM Studio uses).
+ */
+export function nestRemnantStockIds(doc: Pick<CadDocument, 'entities'>): Set<string> {
+  const stock = new Set<string>();
+  const runs = new Set<string>();
+  for (const { nestCopy: tag } of doc.entities) {
+    if (!tag?.remnantIds || runs.has(tag.run)) continue;
+    runs.add(tag.run);
+    for (const id of tag.remnantIds) stock.add(id);
+  }
+  return stock;
+}
+
+/**
+ * Parts that are a remnant sheet rather than a part (nesting-pladerest K2): the outline's own layer or block name is
+ * a remnant word, or a text with one lies inside exactly that outline (not in one of its holes, not in a smaller
+ * part inside it), or an earlier nesting in the same drawing used it as its remnant (`earlierRemnantIds`, from
+ * `nestRemnantStockIds`). Other parts on the same layer as the text are not touched; nothing is guessed from the
+ * shape. The parts start unticked: `outerIds` is empty, so the row is unticked and its holes stay with it.
+ */
+export function findRemnantSuspects(
+  doc: CadDocument,
+  parts: readonly ExtractedNestPart[],
+  skipPartIds: ReadonlySet<string> = new Set(),
+  earlierRemnantIds: ReadonlySet<string> = nestRemnantStockIds(doc),
+): NestNonPartSuspect[] {
+  if (parts.length === 0) return [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const word = new Map<string, string>();
+  const texts = new Map<string, number>();
+  for (const t of textItems(doc)) {
+    const w = remnantWord(t.text);
+    if (!w) continue;
+    let best: ExtractedNestPart | undefined;
+    for (const p of parts) {
+      if ((best && p.grossArea >= best.grossArea) || !pointInPolygon(t.at, p.outerPolygon)) continue;
+      best = p;
+    }
+    if (!best || best.holes.some((h) => pointInPolygon(t.at, h.polygon))) continue;
+    if (!word.has(best.id)) word.set(best.id, w);
+    texts.set(best.id, (texts.get(best.id) ?? 0) + 1);
+  }
+  const found: NestNonPartSuspect[] = [];
+  for (const p of parts) {
+    if (skipPartIds.has(p.id)) continue;
+    const insert = p.sourceKind === 'block' ? byId.get(p.sourceEntityIds[0]) : undefined;
+    const names = [p.layer, ...(p.blockNames ?? []), ...(insert?.type === 'insert' ? [insert.blockName, insert.layer] : [])];
+    let name: string | undefined;
+    for (const n of names) {
+      name = remnantWord(n) ? n : undefined;
+      if (name) break;
+    }
+    const remnantText = word.get(p.id);
+    const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+    const remnantEarlier = earlierRemnantIds.size > 0 && p.sourceEntityIds.some((id) => !holeIds.has(id) && earlierRemnantIds.has(id));
+    if (!name && !remnantText && !remnantEarlier) continue;
+    const outline = insert ? undefined : p.sourceEntityIds.find((id) => !holeIds.has(id) && byId.has(id));
+    found.push({
+      key: `remnant:${p.id}`,
+      partId: p.id,
+      kind: 'remnant',
+      certain: true,
+      name,
+      enclosedParts: 0,
+      texts: texts.get(p.id) ?? 0,
+      outerIds: [],
+      width: p.width,
+      height: p.height,
+      label: p.label,
+      remnantEntityId: outline,
+      remnantText,
+      ...(remnantEarlier && { remnantEarlier: true }),
+    });
   }
   return found;
 }

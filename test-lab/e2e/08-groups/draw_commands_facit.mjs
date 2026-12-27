@@ -80,6 +80,19 @@ export default {
           return 'R=25 exactly; Enter repeats; 1 undo step';
         });
 
+      await recordStep('CIRCLE diameter', 'Circle > center > Ø Diameter > 10', 'One marked choice, radius 5', async () => {
+        const at = await fresh();
+        await ribbon('CIRCLE');
+        await click(at(0, 0));
+        const diameter = page.locator('.cli-opt-chip', { hasText: 'Diameter' });
+        assert(await diameter.count() === 1 && (await diameter.innerText()).includes('Ø'), 'Mark the existing diameter choice');
+        await diameter.click();
+        await submitCli(page, '10');
+        const [c] = await entities();
+        assert(c?.type === 'circle' && near(c.radius, 5), 'A diameter of 10 should give radius 5');
+        return 'Ø10 gives R5';
+      });
+
       await recordStep('CIRCLE 2P chosen on the command line = typed 2P', 'Click the 2P choice, type 0,0 and 10,0',
         'Circle at (5,0) with radius 5, as when 2P is typed', async () => {
           await fresh();

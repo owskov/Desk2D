@@ -320,6 +320,52 @@ function filletSeed(arc: ArcEntity, tangents: readonly TangentLine[], radius: nu
   return out;
 }
 
+/** Every bulged (curved) segment of a polyline as `[key, i, j, p, q, chord]`. */
+function bulgedSegments(e: CadEntity): Array<[string, number, number, Point2D, Point2D, number]> {
+  if (e.type !== 'polyline') return [];
+  const n = e.vertices.length;
+  const out: Array<[string, number, number, Point2D, Point2D, number]> = [];
+  for (let k = 0; k < (e.closed ? n : n - 1); k++) {
+    if (Math.abs(e.vertices[k].bulge ?? 0) <= BULGE_EPS) continue;
+    const m = (k + 1) % n;
+    const p = e.vertices[k];
+    const q = e.vertices[m];
+    const chord = Math.hypot(q.x - p.x, q.y - p.y);
+    if (chord > 1e-9) out.push([`${e.id}:${k}`, k, m, p, q, chord]);
+  }
+  return out;
+}
+
+/** Temporary chord-length constraint that keeps a bulged fillet arc's radius constant during a linear resize. */
+function keepChordLength(entityId: string, i: number, j: number, chord: number): ParametricConstraint {
+  return {
+    id: createId('con'),
+    category: 'dimensional',
+    kind: 'distance',
+    entityIds: [entityId],
+    pointIndices: [i, j],
+    expression: String(chord),
+    targetValue: chord,
+  };
+}
+
+/** True when `doc` already holds an explicit horizontal, vertical or single-edge angle rule on `(entityId, i, j)`. */
+function hasExplicitDirectionRule(doc: CadDocument, entityId: string, i: number, j: number): boolean {
+  for (const r of doc.constraints ?? []) {
+    if (r.entityIds.length !== 1 || r.entityIds[0] !== entityId) continue;
+    if (r.kind !== 'horizontal' && r.kind !== 'vertical' && r.kind !== 'angle') continue;
+    if (!r.pointIndices?.length) return true;
+    const a = r.pointIndices[0];
+    const b = r.pointIndices[1];
+    if (b === undefined) {
+      if (a === i) return true;
+    } else if ((a === i && b === j) || (a === j && b === i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * What the solve of the driving rule `c` needs so the corners around it stay together. `doc` already contains `c`.
  */
@@ -337,7 +383,8 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
   const measured = c.entityIds.length === 1 ? byId.get(c.entityIds[0]) : undefined;
   if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
     // A length moves the edges that meet it but never turns them: every straight edge of the sketch keeps its
-    // direction (the solver drops a "keep this length" that the new length makes impossible, e.g. the opposite side).
+    // direction (the solver drops a "keep this length" that the new length makes impossible, e.g. the opposite side),
+    // and curved fillet segments keep their radius & tangent direction.
     if (measured?.type === 'line') ownEdges.add(measured.id);
     else if (measured?.type === 'polyline') {
       const k = polylineSegmentStart(measured, c.pointIndices?.[0], c.pointIndices?.[1]);
@@ -347,7 +394,13 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
       const e = byId.get(id);
       if (!e || fixed.has(id)) continue;
       for (const [, i, j, p, q] of straightEdges(e)) {
-        if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-9) temporary.push(keepDirection(id, i, j, p, q));
+        if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-9 && !hasExplicitDirectionRule(doc, id, i, j)) {
+          temporary.push(keepDirection(id, i, j, p, q));
+        }
+      }
+      for (const [, i, j, p, q, chord] of bulgedSegments(e)) {
+        temporary.push(keepDirection(id, i, j, p, q));
+        temporary.push(keepChordLength(id, i, j, chord));
       }
     }
   } else if (c.kind === 'angle') {
@@ -427,6 +480,105 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
   }
   return { joins, temporary, scope: new Set([...c.entityIds, ...ids]), anchors, seed, ...(tooBig ? { tooBig } : {}), ownEdges,
     ...(keepDirections.length ? { keepDirections } : {}) };
+}
+
+/**
+ * Corner & shape-direction plan for a set of dimensional rules driven together (for example, changing a variable that
+ * drives both a rectangle's width and a hole's centering formula, or two rectangles sharing a parameter).
+ * Keeps every straight edge's direction (so a rectangle stays rectangular — including rotated or moved ones — and a
+ * user-skewed polygon keeps its slant) and keeps un-driven bulged fillet arcs at their radius and tangent angle.
+ */
+export function planCornerSolveForRules(doc: CadDocument, rules: readonly ParametricConstraint[]): CornerSolvePlan {
+  if (rules.length === 1) return planCornerSolve(doc, rules[0]);
+  const seedIds = rules.flatMap((r) => r.entityIds);
+  const { ids, joints } = cornerNetwork(doc, seedIds);
+  const joins = jointRules(doc, joints);
+  const temporary: ParametricConstraint[] = [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const fixed = fixedIds(doc);
+  const ownEdges = new Set<string>();
+  const keepDirections: string[] = [];
+  const freeLengths: string[] = [];
+
+  const turningEdges = new Set<string>();
+  const drivenArcSegments = new Set<string>();
+  let hasLinear = false;
+  let hasAngle = false;
+
+  for (const r of rules) {
+    if (r.kind === 'distance' || r.kind === 'horizontalDist' || r.kind === 'verticalDist') {
+      hasLinear = true;
+      if (r.entityIds.length === 1) {
+        const measured = byId.get(r.entityIds[0]);
+        if (measured?.type === 'line') ownEdges.add(measured.id);
+        else if (measured?.type === 'polyline') {
+          const k = polylineSegmentStart(measured, r.pointIndices?.[0], r.pointIndices?.[1]);
+          if (k >= 0) ownEdges.add(`${measured.id}:${k}`);
+        }
+      }
+    } else if (r.kind === 'angle') {
+      hasAngle = true;
+      r.entityIds.forEach((id, k) => {
+        const e = byId.get(id);
+        if (e?.type === 'line') turningEdges.add(id);
+        else if (e?.type === 'polyline') {
+          const s = polylineSegmentStart(e, r.pointIndices?.[k]);
+          if (s >= 0) turningEdges.add(`${id}:${s}`);
+        }
+      });
+    } else if (r.kind === 'radius' || r.kind === 'diameter') {
+      const round = byId.get(r.entityIds[0]);
+      if (round?.type === 'polyline' && !fixed.has(round.id)) {
+        const start = polylineSegmentStart(round, r.pointIndices?.[0], r.pointIndices?.[1]);
+        if (start >= 0) {
+          drivenArcSegments.add(`${round.id}:${start}`);
+          const n = round.vertices.length;
+          const end = polylineSegmentEnd(round, start);
+          const straight = (k: number) => k >= 0 && k < (round.closed ? n : n - 1) && Math.abs(round.vertices[k].bulge ?? 0) <= BULGE_EPS;
+          const prev = start > 0 ? start - 1 : round.closed ? n - 1 : -1;
+          const next = end >= 0 && (end < n - 1 || round.closed) ? end : -1;
+          const after = next >= 0 ? polylineSegmentEnd(round, next) : -1;
+          if (prev >= 0 && straight(prev) && prev !== end) freeLengths.push(`${round.id}:${prev}`);
+          if (next >= 0 && straight(next) && after !== start) freeLengths.push(`${round.id}:${next}`);
+        }
+      }
+    }
+  }
+
+  const scope = new Set([...seedIds, ...ids]);
+  if (hasLinear) {
+    for (const id of scope) {
+      const e = byId.get(id);
+      if (!e || fixed.has(id)) continue;
+      for (const [key, i, j, p, q] of straightEdges(e)) {
+        if (turningEdges.has(key)) continue;
+        if (Math.hypot(q.x - p.x, q.y - p.y) <= 1e-9) continue;
+        if (hasAngle) keepDirections.push(key);
+        else if (!hasExplicitDirectionRule(doc, id, i, j)) temporary.push(keepDirection(id, i, j, p, q));
+      }
+      for (const [key, i, j, p, q, chord] of bulgedSegments(e)) {
+        if (turningEdges.has(key)) continue;
+        temporary.push(keepDirection(id, i, j, p, q));
+        if (!drivenArcSegments.has(key)) temporary.push(keepChordLength(id, i, j, chord));
+      }
+    }
+  } else if (hasAngle) {
+    for (const id of scope) {
+      const e = byId.get(id);
+      if (!e || fixed.has(id)) continue;
+      for (const [key] of straightEdges(e)) if (!turningEdges.has(key)) keepDirections.push(key);
+    }
+  }
+
+  for (const key of freeLengths) ownEdges.add(key);
+  return {
+    joins,
+    temporary,
+    scope,
+    ...(freeLengths.length ? { anchors: { entityIds: [], points: [], freeLengths } } : {}),
+    ownEdges,
+    ...(keepDirections.length ? { keepDirections } : {}),
+  };
 }
 
 /**

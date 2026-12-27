@@ -97,12 +97,20 @@ const W_UNSUPPORTED = pair(
   '{count} unsupported objects removed (e.g. external references, multilines) — check the preview.',
 );
 // From the DXF reader when a file is added.
+const W_UNKNOWN_LAYER = pair(
+  '1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.',
+  '{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.',
+);
 const W_SKIPPED = pair('1 unsupported DXF object ({types}) was not read.', '{count} unsupported DXF objects ({types}) were not read.');
 const W_NANO = pair(
   '1 sub-micron mismatch (≤ 0.0001 mm, e.g. a rounded arc angle) joined without a bridge segment — no near-zero segments for CAM.',
   '{count} sub-micron mismatches (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.',
 );
 const W_GAP = key('Closed gaps of up to {size} mm while joining.');
+const W_TRIMMED = pair(
+  '1 line or arc partly on top of another cut was cut back — each edge is cut once.',
+  '{count} lines or arcs partly on top of another cut were cut back — each edge is cut once.',
+);
 const W_CURVES = pair(
   '1 ellipse/spline will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep it exact.',
   '{count} ellipses/splines will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.',
@@ -140,6 +148,7 @@ const W_UNCERTAIN = pair(
   '{count} objects on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.',
 );
 const W_BENDS_KEPT = pair('1 bend line kept on its own layer ({layers}) — not cut.', '{count} bend lines kept on their own layer ({layers}) — not cut.');
+const W_ENGRAVE_KEPT = pair('1 engraving object kept on its own layer ({layers}) — not cut.', '{count} engraving objects kept on their own layer ({layers}) — not cut.');
 const W_NOTES_KEPT = pair('1 bend note kept on the bend layer ({layers}) — not cut.', '{count} bend notes kept on the bend layer ({layers}) — not cut.');
 const W_NOTES_REMOVED = pair('1 bend note removed — it is not in the file.', '{count} bend notes removed — they are not in the file.');
 const W_RECOGNISED = key('Recognised by geometry: {items}.');
@@ -174,8 +183,10 @@ const RULES: readonly Rule[] = [
   counted(/^(\d+) overlapping line\(s\)\/arc\(s\) — the laser would cut twice\.$/, W_OVERLAP),
   counted(/^(\d+) unsupported object\(s\) removed \(e\.g\. external references, multilines\) — check the preview\.$/, W_UNSUPPORTED),
   counted(/^(\d+) unsupported DXF entity\(s\) \((.*)\) were not read\.$/s, W_SKIPPED, (m) => ({ types: m[2] })),
+  counted(/^(\d+) layer\(s\) with an unknown name cut for now: (.*) — check in Before\/After and choose Cut, Engrave or Leave out at the layer\.$/s, W_UNKNOWN_LAYER, (m) => ({ names: m[2] })),
   counted(/^(\d+) sub-micron mismatch\(es\) \(≤ 0\.0001 mm, e\.g\. rounded arc angles\) joined without a bridge segment — no near-zero segments for CAM\.$/, W_NANO),
   [/^Closed gap\(s\) up to (\S+) mm while joining\.$/, (m, lang) => lcText(W_GAP, lang, { size: m[1] })],
+  counted(/^(\d+) line\(s\)\/arc\(s\) partly on top of another cut were cut back — each edge is cut once\.$/, W_TRIMMED),
   counted(/^(\d+) ellipse\/spline\(s\) will be written as fine polylines \(R12 has no ELLIPSE\/SPLINE\) — choose R2000 to keep them exact\.$/, W_CURVES),
   counted(/^(\d+) polyline\(s\) with arcs in non-uniformly scaled block\(s\) were converted to fine line segments — check the cut quality\.$/, W_TESSELLATED),
   counted(/^(\d+) arc\/circle\(s\) in non-uniformly scaled block\(s\) became exact ellipses\.$/, W_ELLIPSES),
@@ -187,6 +198,7 @@ const RULES: readonly Rule[] = [
   ],
   counted(/^(\d+) object\(s\) on a bend layer are not straight lines — they may be bend lines or cuts\. Choose which before you save or apply\.$/, W_UNCERTAIN),
   counted(/^(\d+) bend line\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_BENDS_KEPT, (m) => ({ layers: m[2] })),
+  counted(/^(\d+) engraving object\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_ENGRAVE_KEPT, (m) => ({ layers: m[2] })),
   counted(/^(\d+) bend note\(s\) kept on the bend layer \((.*)\) — not cut\.$/s, W_NOTES_KEPT, (m) => ({ layers: m[2] })),
   counted(/^(\d+) bend note\(s\) removed — they are not in the file\.$/, W_NOTES_REMOVED),
   counted(/^(\d+) closed shape\(s\) removed by geometry rules \(frame, countersink…\) — shown dashed in “Before”\.$/, W_GEO_REMOVED),
@@ -238,6 +250,8 @@ export const LC_STUDIO = {
   /** Kept bend lines, counted apart from the cut. */
   bendLines: pair('1 bend line, not cut (layer {layers})', '{count} bend lines, not cut (layer {layers})'),
   legendBend: key('bend line (not cut)'),
+  engraveItems: pair('1 engraving object, not cut (layer {layers})', '{count} engraving objects, not cut (layer {layers})'),
+  legendEngrave: key('engraving (not cut)'),
   uncertainQuestion: pair(
     '1 object on a bend layer is not a straight line. Is it a bend line or a cut?',
     '{count} objects on a bend layer are not straight lines. Are they bend lines or cuts?',
@@ -255,9 +269,46 @@ export const LC_STUDIO = {
   notesKeep: key('Keep on the bend layer'),
   notesRemove: key('Remove notes'),
   removed: key('removed {count}:'),
+  /** What happens to each layer, above the file list (laser-lagnavne-01). */
+  planAria: key('What happens to each layer'),
+  planCut: key('Cut: {layers}'),
+  planEngrave: key('Engraved: {layers}'),
+  planBend: key('Bend lines: {layers}'),
+  planRemoved: key('Left out: {layers}'),
+  planUnknown: key('{name}: unknown layer name, cut for now.'),
+  /** Laser Studio: an unknown layer that its colour sends to engraving or scoring (ailaser-ukendt-lag-01). */
+  planUnknownEngraved: key('{name}: unknown layer name, engraved for now.'),
+  planUnknownScored: key('{name}: unknown layer name, scored for now.'),
+  /** Laser Studio keeps a file out of Save and Apply until every unknown layer has a choice (ailaser-ukendt-lag-01 User Test R1). */
+  unknownBlocker: key('choose Cut, Engrave or Leave out for {names}'),
+  planMerged: key('The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.'),
+  planRenamed: key('{name} is called {file} in the file.'),
+  planChange: key('Change a layer'),
+  planEngraveTextRemoved: pair(
+    '1 text on an engraving layer is removed by the rule Texts & attributes.',
+    '{count} texts on engraving layers are removed by the rule Texts & attributes.',
+  ),
+  planEngraveTextKept: pair('1 text on an engraving layer is engraved.', '{count} texts on engraving layers are engraved.'),
+  planEngraveTextAria: key('Text on engraving layers'),
+  planEngraveTextKeep: key('Engrave text'),
+  planEngraveTextRemove: key('Remove text'),
+  planRoleAria: key('What happens to layer {name}'),
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
   nothingRemoved: key('nothing removed'),
+  /** After 2D Nesting (core-laserrens-01): what the open drawing's cutting file holds and leaves out. */
+  nestCleaned: pair('Sheets only: 1 packed part is cleaned.', 'Sheets only: {count} packed parts are cleaned.'),
+  nestLeftOut: key('Left out of the cutting file: {list}.'),
+  nestLeftOriginals: pair('1 original part', '{count} original parts'),
+  nestLeftFrames: pair('the frame and label of 1 sheet', 'the frames and labels of {count} sheets'),
+  nestLeftRemnant: key('the remnant edge'),
+  nestApplyNote: key('Apply to Drawing changes only the packed parts. The originals stay as they are.'),
+  nestSelectionDoubled: pair(
+    'Your selection holds 1 part twice: the original and its packed copy. Both are cut.',
+    'Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.',
+  ),
+  nestSelectionRemnant: key('Your selection holds the remnant the parts were nested on. Its edge is cut too.'),
+  nestTagsMissing: key('This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.'),
   /** Column header, then its tooltip. */
   columns: {
     thumb: [key('After'), key('Cleaned result (zoomed to the part)')],
@@ -279,6 +330,15 @@ export const LC_STUDIO = {
     'names-only': key('Conservative (names, types & linetypes only — no geometry guessing)'),
   } as Record<string, string>,
 } as const;
+
+/** The role buttons of a layer (own context: »Cut« here is a verb, not the column header). */
+export const LASER_LAYER_ROLE_CTX = 'laserLayerRole';
+export const LASER_LAYER_ROLE_TEXT = { cut: 'Cut', engrave: 'Engrave', remove: 'Leave out' } as const;
+
+/** A role button's label in `lang`. */
+export function laserLayerRoleText(role: keyof typeof LASER_LAYER_ROLE_TEXT, lang: AppLanguage): string {
+  return trFmt(LASER_LAYER_ROLE_TEXT[role], {}, lang, LASER_LAYER_ROLE_CTX);
+}
 
 /** The rule's label and description in `lang`. */
 export function laserRuleText(r: { label: string; description: string }, lang: AppLanguage): { label: string; description: string } {

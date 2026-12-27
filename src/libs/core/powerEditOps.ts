@@ -292,6 +292,7 @@ export function countZValues(entities: readonly CadEntity[]): { zValues: number;
     const rec = obj as Record<string, unknown>;
     let s = 0;
     if (typeof rec.z === 'number' && Math.abs(rec.z) > 1e-9) s++;
+    if (typeof rec.importedZ === 'number' && Math.abs(rec.importedZ) > 1e-9) s++;
     for (const v of Object.values(rec)) if (v && typeof v === 'object') s += scan(v);
     return s;
   };

@@ -44,7 +44,7 @@ function auditRects(boxes, frame, margin, gap) {
   return { outside, tooClose };
 }
 
-/** Closed LWPOLYLINEs per layer group in a DXF text (frames live on DEFPOINTS). */
+/** Closed LWPOLYLINEs per layer group in a DXF text (frames live on DEFPOINTS in the drawing and NEST_SHEET in sheet files). */
 function countDxfPolylines(text) {
   const lines = text.split(/\r?\n/);
   let parts = 0;
@@ -60,7 +60,7 @@ function countDxfPolylines(text) {
         break;
       }
     }
-    if (layer === 'DEFPOINTS') frames++;
+    if (layer === 'DEFPOINTS' || layer === 'NEST_SHEET') frames++;
     else parts++;
   }
   return { parts, frames };
@@ -169,6 +169,7 @@ export default {
         ]);
         const dxf = await readFile(await download.path(), 'utf8');
         const counts = countDxfPolylines(dxf);
+        assert(counts.frames === 1, 'one reference frame in the sheet file');
         assert(counts.parts === placed, `sheet DXF holds ${counts.parts} parts, the studio shows ${placed}`);
         // One sheet: no sheet choice beside the button, and the message counts the parts in the file (nesting-alle-plader-01).
         assert((await page.getByTestId('nest-export-scope').count()) === 0, 'one sheet needs no choice of sheets');

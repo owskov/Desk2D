@@ -76,6 +76,13 @@ export default {
   title: 'CNC / CAM after 2D Nesting in inches: the Studio says at once when the parts lie too close for the bit, a blocked export names the sheet, the gap and what is needed in the user language, and "Nest again" fixes it with the mouse',
   commands: ['NEST', 'GCODEOUT'],
   async run(ctx) {
+    // Existing file comparisons intentionally keep drawing coordinates and release the waste.
+    const reviewTravelAndWaste = async () => {
+      const release = page.getByTestId('cam-release-inner');
+      if (await release.count() && await release.getAttribute('aria-pressed') !== 'true') await release.click();
+      const travel = page.getByTestId('cam-check-travel');
+      if (await travel.count()) await travel.check();
+    };
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage();
     await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
@@ -236,6 +243,8 @@ export default {
         assert((await page.getByTestId('cam-bit').inputValue()) === 'em-1-8in', '1/8" bit');
         await page.getByTestId('cam-apply-kerf').click();
         await page.waitForFunction(() => /CAM_KERF/.test(document.querySelector('[data-testid="cam-status"]')?.textContent || ''), null, { timeout: 8000 });
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/_sheets\.zip$/.test(out.name), `one program per sheet in a ZIP: ${out.name}`);
         const files = unzipStored(out.bytes);
@@ -276,6 +285,8 @@ export default {
         const sel = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
         assert(sel.length === 1 && sel[0] === line.id, `the line is selected with the mouse: ${JSON.stringify(sel)}`);
         await openCam();
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/\.nc$/.test(out.name), `the file still comes: ${out.name}`);
         const msg = await page.getByTestId('cam-status').innerText();

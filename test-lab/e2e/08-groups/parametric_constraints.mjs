@@ -108,7 +108,14 @@ export default {
     };
     const visibleLog = async (pattern) => {
       const entry = page.getByTestId('cli-history').locator('.cli-log-line').filter({ hasText: pattern }).last();
-      assert(await entry.isVisible(), `Command line feedback missing: ${pattern}`);
+      // The edit can finish before its outcome is rendered in the command bar.
+      try {
+        await entry.waitFor({ state: 'visible', timeout: 5000 });
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        const lines = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
+        throw new Error(`Command line feedback missing after 5s: ${pattern}\nLast 10 lines:\n${lines.join('\n')}`);
+      }
     };
     const escapeAll = async () => {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
@@ -1708,8 +1715,9 @@ export default {
         await escapeAll();
         doc = await getActiveDoc(page);
         const live = new Set(doc.entities.map((e) => e.id));
-        assert(!live.has(b) && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
-          `MIRROR (erase source): the 9 rules must move to the mirrored rectangle, got ${cons(doc).length}`);
+        const mirBottom = ent(doc, b);
+        assert(live.has(b) && Math.min(mirBottom.p1.x, mirBottom.p2.x) < -70 && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
+          `MIRROR (erase source): the 9 rules must stay on the mirrored rectangle, got ${cons(doc).length}`);
         return 'ROTATE 30° keeps 60 × 40 turned, removes 4 H/V rules with a note, Ctrl+Z restores; SCALE 2 gives 120 × 80 with length 120; MIRROR with erase keeps all 9 rules on the copies';
       });
 
@@ -1743,7 +1751,16 @@ export default {
         await pick('GCFIX', [[0, 20]]);
         await clickWorld(30, 0);
         for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
-        await visibleLog(/could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/);
+        // MOVE's warning is appended after the document commit. Enter alone does not await that render.
+        const nearest = /could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/;
+        const feedback = page.getByTestId('cli-history').locator('.cli-log-line').filter({ hasText: nearest }).last();
+        try {
+          await feedback.waitFor({ state: 'visible', timeout: 4000 });
+        } catch {
+          const recent = (await page.getByTestId('cli-history').innerText()).split('\n').slice(-5);
+          throw new Error(`Missing nearest-position notice after MOVE. Last messages: ${JSON.stringify(recent)}`);
+        }
+        await visibleLog(nearest);
         await escapeAll();
         doc = await getActiveDoc(page);
         assert(at(ent(doc, l).p1, 0, 40) && at(ent(doc, l).p2, 0, 0) && near(len(ent(doc, b)), 60, 1e-6),

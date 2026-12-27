@@ -2,6 +2,68 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.39",
+      "storeNotesEn": "Fixes inch layout sizing, zero-gap 2D Nesting overlaps, Laser Cleanup engraving layers, EXTEND on polyline arcs, and comma numbers like 80,5 on the command line. Adds Paste on the cursor, double-click text editing, multi-object Properties, true capital text height, F1 Buttons & functions with 33 new videos, and safer DWG/DXF/PDF exports.",
+      "storeNotesDa": "Retter ark i tommer, 2D-nesting med gab 0, gravering på skærelaget i Laser Clean, EXTEND på polylinjer med buer og kommatal som 80,5 på kommandolinjen. Tilføjer Indsæt ved markøren, dobbeltklik på tekst, redigering af flere objekter i Egenskaber, sand bogstavhøjde, F1 Knapper & funktioner med 33 nye videoer og sikrere DWG-, DXF- og PDF-eksport.",
+      "date": "2026-12-26",
+      "status": "released",
+      "headlineEn": "Safer CAD & laser exports, decimal commas on the command line, true text height, and faster F1 Help",
+      "headlineDa": "Sikrere CAD- og lasereksport, decimalkomma på kommandolinjen, sand teksthøjde og hurtigere F1-hjælp",
+      "summaryEn": "Fixes five file-affecting issues from beta.38 and earlier (inch layouts, zero-gap 2D Nesting overlaps, Laser Cleanup engraving/bend layers, EXTEND on polyline arcs, and comma numbers such as 80,5 at single-number prompts), plus REVERSE splines, OVERKILL hidden objects, and duplicate block attributes. Adds Paste on the cursor, double-click text editing, multi-object Properties, true capital text height, F1 Help \"Buttons & functions\" with 33 new videos, CJK font embedding and legible light fills in PDF, and stronger DWG/DXF preservation.",
+      "summaryDa": "Retter fem fejl fra beta.38 og tidligere, der kunne give forkerte filer (ark i tommer, 2D-nesting med gab 0, gravering og bukkelinjer på skærelaget i Laser Clean, EXTEND på polylinjer med bue og kommatal som 80,5 ved enkelttal), samt REVERSE-splines, OVERKILL med skjulte objekter og dublerede blokattributter. Tilføjer Indsæt ved markøren, dobbeltklik på tekst, Egenskaber for flere objekter, sand teksthøjde, F1-hjælp med \"Knapper & funktioner\" og 33 nye videoer, indlejret CJK-skrift og læselige lyse fyld i PDF samt stærkere DWG/DXF-bevaring.",
+      "highlights": [
+        {
+          "tagEn": "Important fixes",
+          "tagDa": "Vigtige rettelser",
+          "commands": ["NEST", "LASERCLEAN", "EXTEND", "RECTANG"],
+          "en": "Layouts set up in inches open and save at true size (with ANSI B/C/D support). 2D Nesting with Part Gap 0 and Kerf 0 keeps parts separate. Laser Cleanup keeps engraving and bend lines off the CUT layer. EXTEND extends open polyline end arcs along their true circle. Typing 80,5 at single-number steps defaults to Decimal mark (12,5) and never guesses a wrong rectangle.",
+          "da": "Ark sat op i tommer åbnes og gemmes i sand størrelse (med ANSI B/C/D). 2D-nesting med gab 0 og skærebredde 0 holder dele adskilt. Laser Clean holder gravering og bukkelinjer væk fra skærelaget. EXTEND forlænger åbne polylinjebuer langs deres sande cirkel. 80,5 ved enkelttal forvælger Decimalkomma (12,5) og gætter aldrig et forkert rektangel."
+        },
+        {
+          "tagEn": "Known issues",
+          "tagDa": "Kendte fejl",
+          "commands": ["HELP", "TRIM", "CAM", "NEST", "FILLETRAD", "IMPORTPOINTS", "GEAR"],
+          "en": "To be fixed in the next beta: (1) \"Unsaved work\" can offer changes you already undid (new in beta.39) — if you open a drawing, draw something, undo it and then reload the page or close the drawing tab, Desk2D can offer the undone version under Unsaved work (your saved file is not changed, and the offer does not appear after saving; choose Discard, or undo/delete/reopen if restored). (2) Dashed lines in scaled symbols when opening a DXF or DWG file (new in beta.39) — when Desk2D opens a DXF or DWG (including files from other CAD programs), dashed lines inside scaled symbols (for example a door swing arc in a 1:50 plan) are shown too long, so a door arc can look cut short, and a PDF exported from that reopened DXF or DWG shows the same long dashes (the saved file is right in other CAD programs, and geometry, dimensions, .f2d files, and PDFs from .f2d are unaffected; keep working in the .f2d file). (3) F1 Help search for SPLITPARTS (new in beta.39) suggests the wrong tool — type SPLITPARTS on the command line or open Split Parts from the Output tab (with Preview features enabled). Items 4–13 are also in beta.38: (4) Save before you close the installed Windows app — it can close without asking to save and lose the last few seconds of work (earlier edits appear under Unsaved work; browser edition unaffected; press Ctrl+S before closing). (5) Mirrored or skewed DXF/DWG IMAGE entities are skipped on open with a notice. (6) TRIM in the middle of a line can leave its dimension showing the shortened piece (e.g. 30 mm instead of 100); check and re-place the dimension. (7) CNC (Preview): parts on a remnant or overlapping sheets can be cut on the wrong side — check part/hole counts in CAM Studio before cutting, and if a whole part shows as a hole, stop, work on a copy, separate overlapping sheets with their parts/frames or put the remnant outline on DEFPOINTS, select only nested parts, re-check, and regenerate toolpaths (never reuse the old file). (8) CNC (Preview): saving a nest or toolpath as DXF/DWG and reopening can cut originals too and lose cutter width/material — save a working copy as .f2d first while sheets are registered and use that .f2d for per-sheet CNC files (re-saving a reopened DXF/DWG as .f2d does not restore sheets). (9) CNC (Preview): creating toolpaths before nesting can cut a hole in the wrong place (19 mm off in testing) — run 2D Nesting first and CNC toolpaths afterward. (10) FILLETRAD on a copied or mirrored fillet also changes the original and can shorten a line on a locked layer — for copies, delete the copied arc and recreate it with FILLET (Ctrl+Z undoes). (11) IMPORTPOINTS with an empty first field (point number) in a tab-separated file shifts coordinates — fill in the point number or use semicolons. (12) Copying from an inch drawing to a mm drawing gives the right part size, but dimension text can show the wrong unit/value (also in PDF) and the next GEAR with the same parameters can be 25.4× too large — delete and re-place the dimension, and copy the first gear. (13) Laser Studio (Preview): if a part's outer edge consists of loose lines with small gaps, Laser Studio can route the outer edge to SCORE (scribing) instead of CUT even though the status says ready — close and join the outer edge into one closed contour first (for example with FILLET radius 0 and JOIN), and check that the outer edge shows as cut and that the reported size matches the whole part before saving.",
+          "da": "Rettes i næste beta: (1) \"Ugemt arbejde\" kan tilbyde ændringer, du allerede har fortrudt (ny i beta.39) — åbner du en tegning, tegner noget, fortryder det og genindlæser siden eller lukker fanen, kan Desk2D tilbyde den fortrudte version under Ugemt arbejde (den gemte fil ændres ikke, og tilbuddet kommer ikke efter Gem; vælg Kassér, eller fortryd/slet/genåbn filen hvis den blev gendannet). (2) Stiplede streger i skalerede symboler ved åbning af DXF eller DWG (ny i beta.39) — når Desk2D åbner en DXF eller DWG (også filer fra andre CAD-programmer), vises stiplede streger i skalerede symboler (fx en dørbue i 1:50) for lange, så dørbuen kan se afkortet ud, og en PDF lavet fra den genåbnede DXF eller DWG viser de samme lange streger (den gemte fil er rigtig i andre CAD-programmer, og geometri, mål, .f2d-filer og PDF fra .f2d er rigtige; arbejd videre i .f2d-filen). (3) F1-hjælp ved søgning på SPLITPARTS (ny i beta.39) foreslår et forkert værktøj — skriv SPLITPARTS på kommandolinjen, eller åbn Opdel emner under fanen Eksport (med Preview slået til). Punkt 4–13 findes også i beta.38: (4) Gem før du lukker den installerede Windows-app — den kan lukke uden at spørge og tabe de sidste sekunders arbejde (ældre ændringer tilbydes under Ugemt arbejde; browserudgaven er ikke ramt; tryk Ctrl+S før lukning). (5) Spejlede eller skæve DXF/DWG-IMAGE-objekter springes over ved åbning med besked. (6) TRIM midt på en linje kan få målet til at vise det afkortede stykke (fx 30 mm i stedet for 100); tjek og sæt målet igen. (7) CNC (Preview): dele på en pladerest eller på overlappende plader kan blive fræst på den forkerte side af stregen — tjek antallet af emneomrids og huller i CAM Studio inden skæring, og hvis en hel del vises som hul, så stop, arbejd på en kopi, flyt overlappende plader fra hinanden sammen med deres dele og rammer eller læg pladerestens omrids på DEFPOINTS, vælg kun de pakkede dele, kontrollér optællingen igen og lav nye kompenserede baner (genbrug ikke den gamle fil). (8) CNC (Preview): gemmes en nesting eller fræserbane som DXF/DWG og åbnes igen, kan originalerne blive skåret med og fræserens bredde og materialet gå tabt — gem først en arbejdskopi som .f2d, mens pladerne er registreret, og brug den .f2d til CNC-filer pr. plade (at gemme den genåbnede DXF/DWG som .f2d giver ikke pladerne tilbage). (9) CNC (Preview): laver man fræserbaner før nesting, kan et hul blive skåret det forkerte sted (19 mm ved siden af i prøven) — lav 2D Nesting først og fræserbaner bagefter. (10) FILLETRAD: ændres radius på en kopieret eller spejlet afrunding, ændres originalen også, og en linje på et låst lag kan blive kortere — for kopier: slet kopiens bue og lav den igen med FILLET (Ctrl+Z fortryder). (11) IMPORTPOINTS: er første felt (punktnummer) tomt i en tabulatoropdelt fil, læses koordinaterne forskudt — udfyld punktnummeret eller brug semikolon. (12) Kopi fra en tegning i tommer til en i mm giver rigtig emnestørrelse, men målteksten kan vise forkert enhed og tal (også i PDF), og næste GEAR med samme parametre kan blive 25,4 gange for stort — slet målet og sæt det igen, og kopiér det første tandhjul. (13) Laser Studio (Preview): er en plades yderkant løse linjer med små gab, kan Laser Studio sende yderkanten til SCORE (ridsning) i stedet for CUT, selv om status siger klar — saml yderkanten til én lukket kontur først (fx med FILLET radius 0 og JOIN), og kontrollér at yderkanten vises som skæring, og at størrelsen er hele emnets, før filen gemmes."
+        },
+        {
+          "tagEn": "Drafting",
+          "tagDa": "Tegning",
+          "commands": ["PASTECLIP", "PASTEORIG", "EXPLODE", "ZOOM"],
+          "en": "Ctrl+V places copies on the cursor with live preview and OSNAP (plus PASTEORIG). Double-click edits text, dimensions, tables and block attributes in one Undo step. Properties edits shared fields across many selected objects at once, EXPLODE opens blocks one level at a time, and unsaved work appears first on the Start card.",
+          "da": "Ctrl+V lægger kopier på markøren med levende forhåndsvisning og OSNAP (samt PASTEORIG). Dobbeltklik redigerer tekst, mål, tabeller og blokattributter i ét fortryd-trin. Egenskaber ændrer fælles felter på mange valgte objekter på én gang, EXPLODE åbner blokke ét niveau ad gangen, og ugemt arbejde vises først på startkortet."
+        },
+        {
+          "tagEn": "Text & PDF",
+          "tagDa": "Tekst & PDF",
+          "commands": ["PLOT", "PUBLISH", "SVGIMPORT"],
+          "en": "Text renders and prints at true capital height (ISO 3098). Vector PDF embeds CJK fonts on demand, keeps light room fills legible in color and achromatic grayscale in monochrome (even with custom CTB/STB), prints every sheet on its own paper in Export All as PDF, and ignores non-printing DEFPOINTS in Fit to Paper. SVG import previews size in mm/in and keeps smooth circular arcs.",
+          "da": "Tekst vises og udskrives i sand bogstavhøjde (ISO 3098). Vektor-PDF indlejrer CJK-skrift efter behov, holder lyse rumfyld læselige i farver og rene gråtoner i sort/hvid (også med egen CTB/STB), udskriver hvert ark på sit eget papir i Alle til PDF og ser bort fra DEFPOINTS ved Tilpas papir. SVG-import viser størrelse i mm/tommer og bevarer glatte cirkelbuer."
+        },
+        {
+          "tagEn": "DWG & DXF",
+          "tagDa": "DWG & DXF",
+          "commands": ["SAVEAS", "ETRANSMIT", "COMPARE", "RENAME"],
+          "en": "DWG and DXF keep title block fields, associative dimension links, associative arrays, groups, XREFs with their own layer styles, wire/pipe connections, GD&T frames (Ⓜ/Ⓛ/Ⓢ/Ⓟ), hidden objects and linked images. DWG Compare detects older vs. newer automatically and highlights changed objects.",
+          "da": "DWG og DXF bevarer tegningshovedfelter, associative målkoblinger, associative mønstre, grupper, XREF'er med egne lagstile, ledningsforbindelser, GD&T-rammer (Ⓜ/Ⓛ/Ⓢ/Ⓟ), skjulte objekter og koblede billeder. DWG Compare genkender ældre vs. nyere og viser ændrede objekter."
+        },
+        {
+          "tagEn": "Help & Videos",
+          "tagDa": "Hjælp & Videoer",
+          "commands": ["HELP", "ACADEMY"],
+          "en": "F1 Help opens directly on Buttons & functions in Ribbon order with exact locations and Show on the Ribbon, plus 33 newly published one-minute command and task video guides. Academy Mode (Preview) adds three views, resizable width and pop-out video windows.",
+          "da": "F1-hjælp åbner direkte på Knapper & funktioner i båndets rækkefølge med præcis placering og Vis på båndet samt 33 nye ét-minuts kommando- og opgavevideoer. Academy-tilstand (Preview) får tre visninger, justerbar bredde og video i eget vindue."
+        },
+        {
+          "tagEn": "Nesting & CAM",
+          "tagDa": "Nesting & CAM",
+          "commands": ["NEST", "CAM", "SPLITPARTS"],
+          "en": "2D Nesting exports every sheet (one DXF per sheet in a ZIP), asks before cutting marking layers, and adds Check before cutting. CNC/CAM Studio (Preview) exports one zeroed file per nested sheet and flags holes too small for the router bit with one-click separate file export. Split Parts sorts out frames and title blocks.",
+          "da": "2D-nesting eksporterer alle plader (én DXF pr. plade i en ZIP), spørger før markering skæres og tilføjer Tjek før skæring. CNC/CAM-studiet (Preview) eksporterer én nulstillet fil pr. plade og viser huller, der er for små til fræseren, med ét-klik særskilt fil. Opdel emner sorterer rammer og tegningshoveder fra."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.38",
       "storeNotesEn": "Number fields read 12,5 as 12.5 instead of 125. SCALE typed at the cursor scales by the number you type. A DWG you open is never overwritten, and Desk2D asks once before a DWG save loses editable content. Exporting after 2D Nesting no longer cuts every part twice. FILLET with radius 0 makes rounded corners sharp again. Preview: Find Blocks and Box Maker.",
       "storeNotesDa": "Talfelter læser 12,5 som 12,5 i stedet for 125. SCALE skrevet ved markøren skalerer med det tal, du skriver. En DWG, du åbner, bliver aldrig overskrevet, og Desk2D spørger én gang, før en DWG-gemning mister redigerbart indhold. Eksport efter 2D Nesting skærer ikke længere alle dele to gange. FILLET med radius 0 gør runde hjørner skarpe igen. Preview: Find blokke og Æskegenerator.",
@@ -16,8 +78,8 @@
           "tagEn": "Numbers",
           "tagDa": "Tal",
           "commands": ["SCALE", "ROTATE"],
-          "en": "Number fields in Properties, 2D Nesting, CAM Studio, AI → Laser and other dialogs read 12,5 as 12.5 in every UI language; before, they silently gave 125. A number typed in the field at the cursor is read like on the command line: SCALE 2 scales by 2 instead of 0.02, and ROTATE Copy turns by the typed degrees.",
-          "da": "Talfelter i Egenskaber, 2D Nesting, CAM Studio, AI → Laser og andre dialoger læser 12,5 som 12,5 på alle sprog; før gav de 125 uden besked. Et tal skrevet i feltet ved markøren læses som på kommandolinjen: SCALE 2 skalerer med 2 i stedet for 0,02, og ROTATE Copy drejer med de skrevne grader."
+          "en": "Number fields in Properties, 2D Nesting, CAM Studio, Illustrator → Laser and other dialogs read 12,5 as 12.5 in every UI language; before, they silently gave 125. A number typed in the field at the cursor is read like on the command line: SCALE 2 scales by 2 instead of 0.02, and ROTATE Copy turns by the typed degrees.",
+          "da": "Talfelter i Egenskaber, 2D Nesting, CAM Studio, Illustrator → Laser og andre dialoger læser 12,5 som 12,5 på alle sprog; før gav de 125 uden besked. Et tal skrevet i feltet ved markøren læses som på kommandolinjen: SCALE 2 skalerer med 2 i stedet for 0,02, og ROTATE Copy drejer med de skrevne grader."
         },
         {
           "tagEn": "DWG",
@@ -99,8 +161,8 @@
           "tagEn": "Laser",
           "tagDa": "Laser",
           "commands": ["AILASER", "LASERCLEAN"],
-          "en": "AI → Laser holds inner stencil islands through neighbouring islands (Hold inner islands via neighbours, on by default) and stays responsive on large stencils. Laser Clean says what it leaves after Apply to Drawing.",
-          "da": "AI → Laser holder indre øer i stencilen fast via nabo-øer (Hold indre øer via naboøer, slået til som standard) og svarer hurtigt på store stencils. Laser Clean fortæller, hvad den efterlader efter Anvend på tegning."
+          "en": "Illustrator → Laser holds inner stencil islands through neighbouring islands (Hold inner islands via neighbours, on by default) and stays responsive on large stencils. Laser Clean says what it leaves after Apply to Drawing.",
+          "da": "Illustrator → Laser holder indre øer i stencilen fast via nabo-øer (Hold indre øer via naboøer, slået til som standard) og svarer hurtigt på store stencils. Laser Clean fortæller, hvad den efterlader efter Anvend på tegning."
         },
         {
           "tagEn": "Interface",
@@ -845,8 +907,8 @@
           "commands": [
             "AILASER"
           ],
-          "en": "Use Show changes in AI → Laser Studio to highlight edits to an Illustrator drawing. Select a change in the list to zoom to it in both previews.",
-          "da": "Brug Vis ændringer i AI → Laser Studio til at fremhæve rettelser i en Illustrator-tegning. Vælg en ændring på listen for at se stedet før og efter rettelsen."
+          "en": "Use Show changes in Illustrator → Laser Studio to highlight edits to an Illustrator drawing. Select a change in the list to zoom to it in both previews.",
+          "da": "Brug Vis ændringer i Illustrator → Laser Studio til at fremhæve rettelser i en Illustrator-tegning. Vælg en ændring på listen for at se stedet før og efter rettelsen."
         },
         {
           "tagEn": "Feedback",
@@ -904,19 +966,19 @@
       "version": "1.0.0-beta.11",
       "date": "2026-12-09",
       "status": "released",
-      "headlineEn": "AI → Laser Studio (Core), Flexible DXF Engraving, Store-Managed Updates & 38-Video Catalog",
-      "headlineDa": "AI → Laser Studio (Core), fleksibel DXF-gravering, Microsoft Store-opdateringer & 38 videoguides",
-      "headlinePreEn": "AI → Laser Studio, Flexible DXF Engraving & Store-Managed Updates (in preparation)",
-      "headlinePreDa": "AI → Laser Studio, fleksibel DXF-gravering & Store-opdateringer (under klargøring)",
-      "summaryEn": "Graduates Adobe Illustrator (.ai) import and AI → Laser Studio into the default Core UI, upgrades DXF Engraving with click-to-place positioning, placement rules, filename trimming, extra batch text, and synchronized full-browser before/after & split-slider vector preview, adds native Microsoft Store MSIX detection so Store installs route updates cleanly through Microsoft Store, and launches a searchable /videos/ catalog with all 38 video guides.",
-      "summaryDa": "Gør Adobe Illustrator (.ai)-import og AI → Laser Studio aktive som standard i værktøjslinjen, opgraderer DXF-gravering med klik-for-at-placere, placeringsregler, filnavns-trimning, ekstra batch-tekst og fuldskærms synkroniseret før/efter- & slider-forhåndsvisning, tilføjer indbygget Microsoft Store MSIX-detektion så Store-installationer opdaterer direkte gennem Microsoft Store, og lancerer et søgbart /da/videos/-katalog med alle 38 videoguides.",
+      "headlineEn": "Illustrator → Laser Studio (Core), Flexible DXF Engraving, Store-Managed Updates & 38-Video Catalog",
+      "headlineDa": "Illustrator → Laser Studio (Core), fleksibel DXF-gravering, Microsoft Store-opdateringer & 38 videoguides",
+      "headlinePreEn": "Illustrator → Laser Studio, Flexible DXF Engraving & Store-Managed Updates (in preparation)",
+      "headlinePreDa": "Illustrator → Laser Studio, fleksibel DXF-gravering & Store-opdateringer (under klargøring)",
+      "summaryEn": "Graduates Adobe Illustrator (.ai) import and Illustrator → Laser Studio into the default Core UI, upgrades DXF Engraving with click-to-place positioning, placement rules, filename trimming, extra batch text, and synchronized full-browser before/after & split-slider vector preview, adds native Microsoft Store MSIX detection so Store installs route updates cleanly through Microsoft Store, and launches a searchable /videos/ catalog with all 38 video guides.",
+      "summaryDa": "Gør Adobe Illustrator (.ai)-import og Illustrator → Laser Studio aktive som standard i værktøjslinjen, opgraderer DXF-gravering med klik-for-at-placere, placeringsregler, filnavns-trimning, ekstra batch-tekst og fuldskærms synkroniseret før/efter- & slider-forhåndsvisning, tilføjer indbygget Microsoft Store MSIX-detektion så Store-installationer opdaterer direkte gennem Microsoft Store, og lancerer et søgbart /da/videos/-katalog med alle 38 videoguides.",
       "highlights": [
         {
-          "tagEn": "AI → Laser Studio (Core)",
-          "tagDa": "AI → Laser Studio (Core)",
+          "tagEn": "Illustrator → Laser Studio (Core)",
+          "tagDa": "Illustrator → Laser Studio (Core)",
           "commands": ["AIIMPORT", "AILASER"],
-          "en": "Adobe Illustrator (.ai) vector/layer import and AI → Laser Studio are now graduated into the default Core Ribbon and F1 Help — ready for laser cut-prep with automatic bridges, thin-web QA, and synchronized before/after preview.",
-          "da": "Adobe Illustrator (.ai)-import og AI → Laser Studio er nu gradueret til den aktive standard-værktøjslinje og F1 Hjælp — klar til laserskæring med automatiske broer, tyndvægs-QA og synkroniseret før/efter-forhåndsvisning."
+          "en": "Adobe Illustrator (.ai) vector/layer import and Illustrator → Laser Studio are now graduated into the default Core Ribbon and F1 Help — ready for laser cut-prep with automatic bridges, thin-web QA, and synchronized before/after preview.",
+          "da": "Adobe Illustrator (.ai)-import og Illustrator → Laser Studio er nu gradueret til den aktive standard-værktøjslinje og F1 Hjælp — klar til laserskæring med automatiske broer, tyndvægs-QA og synkroniseret før/efter-forhåndsvisning."
         },
         {
           "tagEn": "Flexible DXF Engraving",
@@ -980,8 +1042,8 @@
           "da": "Regioner, 2D Boolean-operationer (UNION, SUBTRACT, INTERSECT), GRADIENT, SUPERHATCH, SKETCH, BLEND og SPLINECV er nu aktive som standard i værktøjslinjen og F1 Hjælp med DXF-sikre udfyldningstolerancer."
         },
         {
-          "tagEn": "AI → Laser Studio (Preview)",
-          "tagDa": "AI → Laser Studio (Preview)",
+          "tagEn": "Illustrator → Laser Studio (Preview)",
+          "tagDa": "Illustrator → Laser Studio (Preview)",
           "commands": ["OPTIONS", "HELP"],
           "en": "Added Adobe Illustrator (.ai) import and AI-to-Laser Studio under Settings → Preview — featuring automatic island/bridge generation, thin-web QA, and a full-browser synchronized before/after & split-slider vector preview.",
           "da": "Tilføjet Adobe Illustrator (.ai)-import og AI-til-Laser Studio under Indstillinger → Preview — med automatisk ø-/bro-generering, tyndvægs-QA samt fuldskærms synkroniseret før/efter- og slider-vektorforhåndsvisning."

@@ -7,7 +7,7 @@ import {
   sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
-import { CadDocument, CadEntity, EllipseEntity, PolylineEntity } from './types';
+import { CadDocument, CadEntity, EllipseEntity, PolylineEntity, XrefEntity } from './types';
 import type { FlatBvh2D } from '@geom/flatBvh2D';
 
 export { FlatBvh2D } from '@geom/flatBvh2D';
@@ -113,6 +113,11 @@ export interface CompiledInsert {
   infiniteLeafIndices: number[];
   /** Start points of the XLINE/RAY leaves: what `entityBBox` gives a block of nothing but construction lines. */
   constructionStarts: BBox;
+  /**
+   * Every XREF this insert draws, nested ones included. `bbox` counts all their layers; while one of them has a layer
+   * that is off or frozen, the extents are measured leaf by leaf instead (zoom-xref-skjult-02). Empty for most blocks.
+   */
+  xrefs: XrefEntity[];
 }
 
 export interface DocumentSceneIndex {
@@ -135,8 +140,14 @@ export interface DocumentSceneIndex {
    * `topBounds` still holds the finite part of such a block or XREF.
    */
   infiniteIndices: number[];
-  /** Cached overall document bounding box */
+  /**
+   * Overall bounding box of all geometry on any layer, also the off and frozen layers inside XREFs. Use
+   * `documentBBox`, which counts only what is drawn; the per-layer-visibility results are cached below.
+   */
   docBBox: BBox;
+  /** Every XREF the drawing draws: top-level, nested and inside blocks. Their own layers decide what counts. */
+  xrefs: XrefEntity[];
+  visibleDocBBoxCache?: Map<string, BBox>;
   /** Pre-expanded block inserts keyed by top-level `InsertEntity.id` */
   compiledInserts: Map<string, CompiledInsert>;
   /** Spatial index over center points of visible top-level arcs & bulged polylines (for Center OSNAP) */
@@ -168,13 +179,15 @@ interface SceneIndexLruEntry {
   dimStyleRef: CadDocument['dimStyle'];
   dimStylesRef: CadDocument['dimStyles'];
   settingsRef: CadDocument['settings'];
+  annotativeScale: number;
 }
 
 const sceneIndexLru: SceneIndexLruEntry[] = [];
 
 export function computeLayerVisSignature(doc: CadDocument): string {
   const layers = doc.layers;
-  let sig = `${layers.length};`;
+  const scale = doc.settings.annotativeScale ?? doc.dimStyle?.scale ?? 1;
+  let sig = `${scale}|${layers.length};`;
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
     // Length-prefix layer names so Xref names containing `|` or `:` can never collide
@@ -255,13 +268,14 @@ export function getOrCreateDocumentSceneIndex(
   const firstEnt = entitiesLen > 0 ? entities[0] : undefined;
   const lastEnt = entitiesLen > 0 ? entities[entitiesLen - 1] : undefined;
   const blockCount = Object.keys(doc.blocks).length;
-  const layerVisSig = computeLayerVisSignature(doc);
+  const annotativeScale = doc.settings.annotativeScale ?? doc.dimStyle?.scale ?? 1;
 
   // Bounded structural LRU lookup:
   // 1. Shallow document clones (e.g. buildSnapDoc, pan/zoom renderDoc, Paper Space vpDoc) share
   //    geometry & style refs and hit cache directly instead of rebuilding BVH per frame/mousemove.
-  // 2. Edits to textStyles, dimStyle, dimStyles, settings, or layers always invalidate stale BBoxes.
-  // 3. Historical undoStack snapshots are evicted automatically past SCENE_INDEX_LRU_MAX instead of
+  // 2. Layer visibility/freeze toggles reuse the geometry index directly (visibility is filtered O(1) at query/draw time).
+  // 3. Edits to textStyles, dimStyle, dimStyles, settings, or annotativeScale always invalidate stale BBoxes.
+  // 4. Historical undoStack snapshots are evicted automatically past SCENE_INDEX_LRU_MAX instead of
   //    retaining up to 80+ full BVHs and expanded blocks in RAM.
   for (let i = sceneIndexLru.length - 1; i >= 0; i--) {
     const slot = sceneIndexLru[i];
@@ -273,11 +287,11 @@ export function getOrCreateDocumentSceneIndex(
       entry.lastEnt === lastEnt &&
       entry.blocksRef === doc.blocks &&
       entry.blockCount === blockCount &&
-      entry.layerVisSig === layerVisSig &&
       slot.textStylesRef === doc.textStyles &&
       slot.dimStyleRef === doc.dimStyle &&
       slot.dimStylesRef === doc.dimStyles &&
-      slot.settingsRef === doc.settings
+      slot.settingsRef === doc.settings &&
+      slot.annotativeScale === annotativeScale
     ) {
       if (i !== sceneIndexLru.length - 1) {
         sceneIndexLru.splice(i, 1);
@@ -287,6 +301,7 @@ export function getOrCreateDocumentSceneIndex(
     }
   }
 
+  const layerVisSig = computeLayerVisSignature(doc);
   const built = builder(doc, layerVisSig);
   sceneIndexLru.push({
     index: built,
@@ -294,6 +309,7 @@ export function getOrCreateDocumentSceneIndex(
     dimStyleRef: doc.dimStyle,
     dimStylesRef: doc.dimStyles,
     settingsRef: doc.settings,
+    annotativeScale,
   });
   if (sceneIndexLru.length > SCENE_INDEX_LRU_MAX) {
     sceneIndexLru.shift();
@@ -308,4 +324,29 @@ export function getOrCreateDocumentSceneIndex(
 
 export function makeEmptyBBox(): BBox {
   return emptyBBox();
+}
+
+const entityByIdCache = new WeakMap<
+  CadDocument['entities'],
+  { len: number; first: CadEntity | undefined; last: CadEntity | undefined; map: Map<string, CadEntity> }
+>();
+
+/** O(1) entity lookup by ID cached lazily per `doc.entities` array (matches `Array.prototype.find`: first match wins). */
+export function getEntityById(doc: CadDocument, id: string): CadEntity | undefined {
+  const entities = doc.entities;
+  const len = entities.length;
+  if (len === 0) return undefined;
+  const first = entities[0];
+  const last = entities[len - 1];
+  let cached = entityByIdCache.get(entities);
+  if (!cached || cached.len !== len || cached.first !== first || cached.last !== last) {
+    const map = new Map<string, CadEntity>();
+    for (let i = 0; i < len; i++) {
+      const e = entities[i];
+      if (!map.has(e.id)) map.set(e.id, e);
+    }
+    cached = { len, first, last, map };
+    entityByIdCache.set(entities, cached);
+  }
+  return cached.map.get(id);
 }

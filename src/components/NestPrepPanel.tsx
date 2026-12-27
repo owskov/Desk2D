@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CadDocument, CadEntity } from '@core/index';
+import { appLanguageTag, type AppLanguage, type CadDocument, type CadEntity } from '@core/index';
 import type { NestDuplicateCount, NestNonPartSuspect, NestOpenOutline } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 
@@ -26,12 +26,31 @@ export interface NestPrepPanelProps {
   onResetBridge: () => void;
   onShowOnDrawing?: (outline: NestOpenOutline) => void;
   onSuspect: (suspect: NestNonPartSuspect, next: NestSuspectState) => void;
+  /** A remnant sheet that Nest on Remnant can take as the sheet. */
+  canNestOnRemnant?: (suspect: NestNonPartSuspect) => boolean;
+  onNestOnRemnant?: (suspect: NestNonPartSuspect) => void;
 }
 
-const fmt = (n: number, prec: number) => {
-  const s = n.toFixed(Math.max(prec, 2));
-  return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+const decimalMarkCache = new Map<AppLanguage, string>();
+const decimalMarkFor = (lang: AppLanguage): string => {
+  const hit = decimalMarkCache.get(lang);
+  if (hit !== undefined) return hit;
+  const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
+  decimalMarkCache.set(lang, mark);
+  return mark;
 };
+
+/** Format a Check-before-cutting number with the UI language's decimal mark (comma in da/de/…, dot in en/zh). */
+export const formatPrepNumber = (n: number, prec: number, lang: AppLanguage): string => {
+  const s = n.toFixed(Math.max(prec, 2));
+  const trimmed = s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+  const mark = decimalMarkFor(lang);
+  return mark === '.' ? trimmed : trimmed.replace('.', mark);
+};
+
+/** Engine labels include trailing `(w×h)` dimensions; strip them before rendering `{label} ({w} × {h} {units})` so dimensions appear once. */
+export const stripTrailingDims = (label: string): string =>
+  label.replace(/\s*\(\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?\)$/, '');
 
 function entityPath(e: CadEntity): string {
   if (e.type === 'line') return `M${e.p1.x} ${e.p1.y}L${e.p2.x} ${e.p2.y}`;
@@ -54,7 +73,7 @@ const OutlineThumb: React.FC<{ doc: CadDocument; outline: NestOpenOutline }> = (
   const pad = size * 0.08;
   const ids = new Set(outline.entityIds);
   const ents = doc.entities.filter((e) => ids.has(e.id));
-  const marks = [outline.gap?.at, outline.overlapAt].filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const marks = [outline.gap?.at, outline.crossing?.at, outline.overlapAt].filter((p): p is NonNullable<typeof p> => Boolean(p));
   return (
     <svg
       className="nest-prep-thumb"
@@ -88,8 +107,11 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
   onResetBridge,
   onShowOnDrawing,
   onSuspect,
+  canNestOnRemnant,
+  onNestOnRemnant,
 }) => {
-  const { tr: __tr, trFmt: __trFmt } = useUiI18n();
+  const { lang, tr: __tr, trFmt: __trFmt } = useUiI18n();
+  const fmt = (val: number, prec: number) => formatPrepNumber(val, prec, lang);
   const u = doc.settings.units;
   const n = (count: number, one: string, many: string) => __trFmt(count === 1 ? one : many, { count }, 'nestPrep');
   const dupParts = [
@@ -135,10 +157,15 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         </div>
       )}
 
-      {suspects.map(({ suspect: s, state, label }) => {
+      {suspects.map(({ suspect: s, state, label: rawLabel }) => {
+        const label = stripTrailingDims(rawLabel);
         const w = fmt(s.width, dimPrec);
         const h = fmt(s.height, dimPrec);
-        const looks = s.kind === 'marking'
+        const looks = s.kind === 'remnant'
+          ? state === 'left-out'
+            ? __trFmt('Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.', { label, w, h, units: u }, 'nestPrep')
+            : __trFmt('{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.', { label, w, h, units: u }, 'nestPrep')
+          : s.kind === 'marking'
           ? state === 'left-out'
             ? __trFmt('Left out: {label} ({w} × {h} {units}) lies on a bend or marking layer outside every part, so it is not cut.', { label, w, h, units: u }, 'nestPrep')
             : __trFmt('{label} ({w} × {h} {units}) lies on a bend or marking layer outside every part. Nested now, it is cut as a part.', { label, w, h, units: u }, 'nestPrep')
@@ -151,8 +178,10 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             : __trFmt('{label} ({w} × {h} {units}) may be a title block.', { label, w, h, units: u }, 'nestPrep');
         const why = [
           s.name ? __trFmt('Name: {name}.', { name: s.name }, 'nestPrep') : '',
+          s.remnantText ? __trFmt('Text inside: {name}.', { name: s.remnantText }, 'nestPrep') : '',
+          s.remnantEarlier ? __tr('An earlier nesting in this drawing used it as the remnant sheet.', 'nestPrep') : '',
           s.enclosedParts > 0 ? n(s.enclosedParts, '1 part lies inside it.', '{count} parts lie inside it.') : '',
-          s.texts > 0 ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
+          s.texts > 0 && s.kind !== 'remnant' ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
         ].filter(Boolean).join(' ');
         return (
           <div
@@ -164,6 +193,17 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             role="status"
           >
             <span>{looks} {why}</span>
+            {s.kind === 'remnant' && onNestOnRemnant && canNestOnRemnant?.(s) && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="nest-prep-nest-on-remnant"
+                onClick={() => onNestOnRemnant(s)}
+                title={__tr('Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it', 'nestPrep')}
+              >
+                {__tr('Nest on this remnant →', 'nestPrep')}
+              </button>
+            )}
             <button
               type="button"
               className="mini-btn"
@@ -200,6 +240,13 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         if (o.linkedDuplicates > 0) {
           why.push(n(o.linkedDuplicates, '1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.', '{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.'));
         }
+        if (o.crossing) {
+          why.push(
+            o.crossing.count === 1
+              ? __trFmt('2 lines cross and extend {length} {units} past the corner.', { length: fmt(o.crossing.overshoot, dimPrec), units: u }, 'nestPrep')
+              : __trFmt('{count} corners have lines that cross past each other (up to {length} {units}).', { count: o.crossing.count, length: fmt(o.crossing.overshoot, dimPrec), units: u }, 'nestPrep'),
+          );
+        }
         if (o.gap) {
           why.push(__trFmt('2 ends are {gap} {units} apart.', { gap: fmt(o.gap.distance, 3), units: u }, 'nestPrep'));
           why.push(__trFmt('Auto-chain closes gaps up to {tol} {units}.', { tol: fmt(bridgeTolerance ?? defaultTolerance, 3), units: u }, 'nestPrep'));
@@ -235,9 +282,11 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
               )}
               {o.fix === 'none' && (
                 <span className="nest-prep-manual">
-                  {o.gap
-                    ? __tr('Too wide to close here: show it on the drawing, then draw the missing piece or drag the end onto the other.', 'nestPrep')
-                    : __tr('Show it on the drawing and remove the line that crosses or branches off.', 'nestPrep')}
+                  {o.crossing && !o.gap
+                    ? __tr('Show it on the drawing and trim the crossing ends to the corner (TRIM).', 'nestPrep')
+                    : o.gap
+                      ? __tr('Too wide to close here: show it on the drawing, then draw the missing piece or drag the end onto the other.', 'nestPrep')
+                      : __tr('Show it on the drawing and remove the line that crosses or branches off.', 'nestPrep')}
                 </span>
               )}
               <div className="nest-prep-actions">

@@ -181,6 +181,17 @@ export function imageFromFileRecord(r: FileImageRecord): Omit<ImageEntity, keyof
   const width = uLen * r.pixels.w;
   const height = vLen * r.pixels.h;
   if (!(width > 0 && height > 0 && Number.isFinite(width + height + r.position.x + r.position.y))) return null;
+  // ImageEntity stores (position, width, height, rotation), which preserves any rotation and non-square pixel
+  // scaling for right-handed orthogonal frames (v = 90° CCW from u), but cannot represent mirrored (cross <= 0)
+  // or skewed (dot != 0) IMAGE vectors without flipping or shifting the image on save. Return null so DXF/DWG
+  // skip those cleanly with the unsupported-entity notice (same safe behavior as beta.38).
+  const ux = r.u.x / uLen;
+  const uy = r.u.y / uLen;
+  const vx = r.v.x / vLen;
+  const vy = r.v.y / vLen;
+  const dot = ux * vx + uy * vy;
+  const cross = ux * vy - uy * vx;
+  if (!Number.isFinite(dot + cross) || Math.abs(dot) > 1e-4 || cross <= 0) return null;
   let clipPolygon: Point2D[] | undefined;
   if (r.clip && r.clip.length >= 2) {
     let pts = r.clip;
@@ -234,37 +245,247 @@ export function imageToFileRecord(e: ImageEntity, worldClip: Point2D[] | undefin
   return { position: { ...e.position }, u, v, pixels, ...(clip ? { clip } : {}), file };
 }
 
-/** Picture files are matched by their name only, without case. */
-const sameFile = (a: string, b: string) => imageFileName(a).toLowerCase() === imageFileName(b).toLowerCase();
+/** Normalized path segments (forward slashes, NFC, lowercase, no drive/leading `/` or `.`). */
+function normalizedPathSegments(raw: string | undefined): string[] {
+  const cleaned = (raw ?? '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^[a-z]:/i, '')
+    .replace(/^\/+/, '')
+    .normalize('NFC')
+    .toLowerCase();
+  return cleaned
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s !== '.');
+}
+
+/** Normalized relative path key of an image link in a drawing (`left/scan.png` ≠ `right/scan.png`, `LEFT\\SCAN.PNG` === `left/scan.png`). */
+export const pictureLinkKey = (file: string | undefined): string => normalizedPathSegments(linkedImagePath(file)).join('/');
+
+/**
+ * The key a picture file is matched by (billednavn-dxf-01): its name only, never a folder, without case, and with
+ * æ, ø, å or 图 written the same way whichever system gave the name (a Mac gives `å` as `a` + ring).
+ */
+export const pictureFileKey = (name: string | undefined): string => imageFileName(name).normalize('NFC').toLowerCase();
+
+export type LinkedImageMatch =
+  | { kind: 'none' }
+  | { kind: 'ambiguous' }
+  | { kind: 'basename'; key: string }
+  | { kind: 'path'; linkKey: string };
+
+/** True when `chosenSegs` ends with every segment of `linkSegs` (both >= 2 segments, i.e. at least one folder). */
+function pathSuffixMatches(chosenSegs: readonly string[], linkSegs: readonly string[]): boolean {
+  if (linkSegs.length < 2 || chosenSegs.length < linkSegs.length) return false;
+  for (let i = 1; i <= linkSegs.length; i++) {
+    if (chosenSegs[chosenSegs.length - i] !== linkSegs[linkSegs.length - i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Decide which image link(s) in `doc` a chosen picture `fileName` (bare name or path) may fill.
+ * - One distinct link path for that filename in `doc` (even if used multiple times): matches by basename (`kind: 'basename'`).
+ * - Multiple distinct link paths sharing the same filename (e.g. `left/scan.png` and `right/scan.png`):
+ *   - Bare filename or non-disambiguating path → `{ kind: 'ambiguous' }` (never guess!).
+ *   - Visible folder path with a unique longest suffix match (length >= 2) → `{ kind: 'path', linkKey }`.
+ */
+export function matchLinkedImageTarget(
+  doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>,
+  fileName: string,
+): LinkedImageMatch {
+  const baseKey = pictureFileKey(fileName);
+  const paths = new Set<string>();
+  scanImages(doc, (e) => {
+    if (e.file && pictureFileKey(e.file) === baseKey) paths.add(pictureLinkKey(e.file));
+  });
+  if (paths.size === 0) return { kind: 'none' };
+  if (paths.size === 1) return { kind: 'basename', key: baseKey };
+
+  const chosenSegs = normalizedPathSegments(fileName);
+  if (chosenSegs.length < 2) return { kind: 'ambiguous' };
+
+  let bestLen = 0;
+  let bestMatches: string[] = [];
+  for (const linkKey of paths) {
+    const linkSegs = linkKey.split('/').filter(Boolean);
+    if (!pathSuffixMatches(chosenSegs, linkSegs)) continue;
+    if (linkSegs.length > bestLen) {
+      bestLen = linkSegs.length;
+      bestMatches = [linkKey];
+    } else if (linkSegs.length === bestLen) {
+      bestMatches.push(linkKey);
+    }
+  }
+  if (bestLen >= 2 && bestMatches.length === 1) return { kind: 'path', linkKey: bestMatches[0] };
+  return { kind: 'ambiguous' };
+}
+
+/**
+ * Resolve one or more chosen batch picture files sharing `baseKey` against the link paths in `doc`.
+ * - Single candidate + single link path: matches by basename (as before).
+ * - Multiple candidates (e.g. `pack/left/scan.png` and `pack/right/scan.png`), OR multiple distinct link paths in `doc`:
+ *   visible folder paths must uniquely match each link path by suffix; any tie or unmatched link stays ambiguous (never guessed!).
+ */
+export function matchBatchPicturesForDoc(
+  doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>,
+  baseKey: string,
+  candidates: readonly string[],
+): { matched: Array<{ candidate: string; linkKey: string }>; ambiguous: boolean } {
+  const linkPaths = new Set<string>();
+  scanImages(doc, (e) => {
+    if (e.file && pictureFileKey(e.file) === baseKey) linkPaths.add(pictureLinkKey(e.file));
+  });
+  if (linkPaths.size === 0 || candidates.length === 0) return { matched: [], ambiguous: false };
+
+  if (candidates.length === 1 && linkPaths.size === 1) {
+    return { matched: [{ candidate: candidates[0], linkKey: [...linkPaths][0] }], ambiguous: false };
+  }
+
+  const parsedCandidates = candidates.map((c) => ({ raw: c, segs: normalizedPathSegments(c) }));
+  const matched: Array<{ candidate: string; linkKey: string }> = [];
+  let ambiguous = false;
+  for (const linkKey of linkPaths) {
+    const linkSegs = linkKey.split('/').filter(Boolean);
+    if (linkSegs.length < 2) {
+      ambiguous = true;
+      continue;
+    }
+    const hits = parsedCandidates.filter((c) => pathSuffixMatches(c.segs, linkSegs));
+    if (hits.length === 1) {
+      matched.push({ candidate: hits[0].raw, linkKey });
+    } else {
+      ambiguous = true;
+    }
+  }
+  return { matched, ambiguous };
+}
 
 /** Pictures still waiting for their file (`scan.png`), each name once. */
 export function missingImageFiles(doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>): string[] {
   const names = new Map<string, string>();
   scanImages(doc, (e) => {
-    if (!e.dataUrl && e.file) names.set(imageFileName(e.file).toLowerCase(), imageFileName(e.file));
+    if (!e.dataUrl && e.file) names.set(pictureFileKey(e.file), imageFileName(e.file));
   });
   return [...names.values()];
 }
 
-/** The picture files the drawing's images link to, shown or not: each name once, in lower case. */
+/** The picture files the drawing's images link to, shown or not: each name once, as `pictureFileKey`. */
 export function linkedImageNames(doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>): Set<string> {
   const names = new Set<string>();
   scanImages(doc, (e) => {
-    if (e.file) names.add(imageFileName(e.file).toLowerCase());
+    if (e.file) names.add(pictureFileKey(e.file));
   });
   return names;
 }
 
+/** A raster picture file Desk2D places or links (PNG, JPEG, WebP, GIF, BMP), by its name. */
+export const isPictureFileName = (name: string): boolean => /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+
+/** The type of a picture file by its name, for a file the desktop app gives as bytes only (`''` if not a picture). */
+export function pictureMimeType(name: string): string {
+  const ext = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+  return isPictureFileName(name) ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : '';
+}
+
+/** Drawings and picture files chosen together (billednavn-dxf-01), as Open, a drop and the desktop app give them. */
+export interface OpenTogetherPlan<T> {
+  /** Drawings first, in the order chosen, then the picture files: a drawing takes its pictures before they open. */
+  ordered: T[];
+  /** True when at least one drawing was chosen alongside any picture files (billede-til-kollega D2). */
+  hasDrawings: boolean;
+  /** One picture file per `pictureFileKey`, for the drawings that link to it. */
+  pictures: Map<string, T>;
+  /** Path-qualified picture files (when a folder path is visible), keyed by normalized path. */
+  picturesByPath: Map<string, T>;
+  /** Names chosen twice as different files (from two folders): never guessed, so neither is linked. */
+  ambiguous: Set<string>;
+}
+
 /**
- * Show a picture file in every placeholder that links to it (by name, without case), at any depth. Returns the same
- * drawing and 0 when no placeholder waits for this file.
+ * Plan opening files chosen together. `same` says whether two files of one name are the same file (one picture
+ * dropped twice); two different files of one name are `ambiguous`.
  */
-export function fillLinkedImages<T extends Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>>(doc: T, fileName: string, dataUrl: string): { doc: T; filled: number } {
+export function planOpenTogether<T>(items: readonly T[], nameOf: (item: T) => string, same: (a: T, b: T) => boolean = () => false): OpenTogetherPlan<T> {
+  const pictures = new Map<string, T>();
+  const picturesByPath = new Map<string, T>();
+  const ambiguousPaths = new Set<string>();
+  const ambiguous = new Set<string>();
+  const drawings: T[] = [];
+  const pictureItems: T[] = [];
+  for (const item of items) {
+    const name = nameOf(item);
+    if (!isPictureFileName(name)) {
+      drawings.push(item);
+      continue;
+    }
+    pictureItems.push(item);
+    const key = pictureFileKey(name);
+    const seen = pictures.get(key);
+    if (seen === undefined) pictures.set(key, item);
+    else if (seen !== item && !same(seen, item)) ambiguous.add(key);
+
+    const segs = normalizedPathSegments(name);
+    if (segs.length >= 2) {
+      const pathKey = segs.join('/');
+      const seenPath = picturesByPath.get(pathKey);
+      if (seenPath === undefined) picturesByPath.set(pathKey, item);
+      else if (seenPath !== item && !same(seenPath, item)) ambiguousPaths.add(pathKey);
+    }
+  }
+  for (const key of ambiguous) pictures.delete(key);
+  for (const pathKey of ambiguousPaths) picturesByPath.delete(pathKey);
+  return { ordered: [...drawings, ...pictureItems], hasDrawings: drawings.length > 0, pictures, picturesByPath, ambiguous };
+}
+
+/**
+ * Picture file names chosen alongside one or more drawings that did not match any image frame in those drawings
+ * (billede-til-kollega D2). Never placed on another open tab.
+ */
+export function unmatchedBatchPictures<T>(
+  plan: OpenTogetherPlan<T>,
+  used: ReadonlySet<string>,
+  nameOf: (item: T) => string,
+): string[] {
+  if (!plan.hasDrawings) return [];
+  const seen = new Set<string>();
+  const unmatched: string[] = [];
+  for (const item of plan.ordered) {
+    const name = nameOf(item);
+    if (!isPictureFileName(name)) continue;
+    const key = pictureFileKey(name);
+    if (used.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    unmatched.push(imageFileName(name));
+  }
+  return unmatched;
+}
+
+/**
+ * Show a picture file in every placeholder that links to it, at any depth.
+ * When the drawing links the same filename on multiple distinct paths (e.g. `left/scan.png` and `right/scan.png`),
+ * a bare filename fills nothing and returns `ambiguous: true`, whereas a path-qualified name fills only its matching link.
+ */
+export function fillLinkedImages<T extends Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>>(
+  doc: T,
+  fileName: string,
+  dataUrl: string,
+  targetLinkKey?: string,
+): { doc: T; filled: number; ambiguous: boolean } {
+  const match: LinkedImageMatch = targetLinkKey
+    ? { kind: 'path', linkKey: targetLinkKey }
+    : matchLinkedImageTarget(doc, fileName);
+  if (match.kind === 'none') return { doc, filled: 0, ambiguous: false };
+  if (match.kind === 'ambiguous') return { doc, filled: 0, ambiguous: true };
+  const matchesEntity = (eFile: string) =>
+    match.kind === 'path' ? pictureLinkKey(eFile) === match.linkKey : pictureFileKey(eFile) === match.key;
+
   let filled = 0;
   const fill = (list: readonly CadEntity[], depth: number): CadEntity[] => {
     let changed = false;
     const out = list.map((e) => {
-      if (e.type === 'image' && !e.dataUrl && e.file && sameFile(e.file, fileName)) {
+      if (e.type === 'image' && !e.dataUrl && e.file && matchesEntity(e.file)) {
         filled++;
         changed = true;
         return { ...e, dataUrl };
@@ -290,8 +511,8 @@ export function fillLinkedImages<T extends Pick<CadDocument, 'entities' | 'block
     const list = fill(l.paperEntities, 0);
     return list === l.paperEntities ? l : { ...l, paperEntities: list };
   });
-  if (!filled) return { doc, filled: 0 };
-  return { doc: { ...doc, entities, blocks, layouts }, filled };
+  if (!filled) return { doc, filled: 0, ambiguous: false };
+  return { doc: { ...doc, entities, blocks, layouts }, filled, ambiguous: false };
 }
 
 /** Marks a picture read from a file whose IMAGEDEF (by handle) is not read yet. Never saved. */

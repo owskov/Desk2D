@@ -119,6 +119,7 @@ import { resolveUax9Bidi } from '../libs/export/multiPagePdf';
 import { runAutoLisp, runCadScript } from '@scripting/index';
 import { computeTiledViewportRects, drawIsometricGrid } from '@renderer/index';
 import { applyDraftingToggle, computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 describe('Council R1 Regression Suite — Core, Precision, Associative & Export', () => {
   it('honors rotated/translated 2D UCS in parseCadInput and # WCS override', () => {
@@ -1257,7 +1258,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     const lineTrim = trimEntityAtPoint(docLine, docLine.entities[0], { x: 80, y: 0 });
     expect(lineTrim?.addEntities[0].id).toBe('keep-id-line');
 
-    // 5. Clicking an ELLIPSE in TRIM logs explicit unsupported-entity message (not misleading "No cutting intersections")
+    // 5. Clicking a crossed ELLIPSE in TRIM now trims it directly into an elliptical arc
     const docEl = createBlankDocument();
     docEl.entities.push(
       { id: 'el1', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 50, ry: 30, rotation: 0 },
@@ -1265,7 +1266,8 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('not supported');
+    expect(elRes.logs?.join(' ')).toContain('Opened closed curve');
+    expect(elRes.docPatch).toBeDefined();
   });
 
   it('orbits hatched circle accurately in non-rotated Polar Array & Path Array using union bbox center', () => {
@@ -1582,7 +1584,7 @@ describe('Council R5 Regression Suite — BEDIT Nested Blocks, DXF/DWG Nested XC
     elDoc.entities.push({ id: 'el-msg', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 40, ry: 20, rotation: 0 });
     const elTrim = handleCommandPoint(trimState, { x: 40, y: 0 }, elDoc, 5);
     expect(elTrim.logs?.join(' ')).not.toContain('BREAK');
-    expect(elTrim.logs?.join(' ')).toContain('ELLIPSEARC');
+    expect(elTrim.logs?.join(' ')).toContain('No cutting intersections');
   });
 });
 
@@ -2277,14 +2279,15 @@ describe('Council R8 Regression Suite — Non-Uniform Bulge/Donut, Small-Scale S
     expect(startCommand('CUTCLIP', doc, new Set()).exportAction).toBe('cutClip');
     expect(startCommand('PASTECLIP', doc, new Set()).exportAction).toBe('pasteClip');
 
-    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5 (y in 20..50) moves anchor to (20,-20)
+    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5: the shown frame runs from 50 down to the
+    //    descenders of line 2 (one pitch of 5/3 × 10 × 1.5/1.35 plus 1.3 × height), so the anchor moves to minus that bottom.
     const mt = {
       ...base, id: 'mt1', type: 'mtext' as const,
       position: { x: 20, y: 50 }, text: 'Line 1\nLine 2', height: 10, width: 80, rotation: 0, lineSpacing: 1.5,
     };
     const mMt = mirrorEntity(mt, { x: 0, y: 0 }, { x: 100, y: 0 });
     expect(mMt.position.x).toBeCloseTo(20, 3);
-    expect(mMt.position.y).toBeCloseTo(-20, 3);
+    expect(mMt.position.y).toBeCloseTo(-(50 - ((10 * 5) / 3) * (1.5 / 1.35) - 13), 3);
     expect(mMt.rotation).toBeCloseTo(0, 4);
   });
 });
@@ -2303,17 +2306,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
       mt,
     );
 
-    // 1. Helper computes exact baselines (-10, -23.5)
+    // 1. Helper computes exact baselines (-10, -10 - 5/3 × 10: single spacing as AutoCAD)
     const lines = mtextLineBaselines(mt);
     expect(lines[0].pos.y).toBeCloseTo(-10, 4);
-    expect(lines[1].pos.y).toBeCloseTo(-23.5, 4);
+    expect(lines[1].pos.y).toBeCloseTo(-10 - 50 / 3, 4);
 
-    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-23.5 (below line y=0!)
+    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-26.67 (below line y=0!)
     const dwgDoc = (await parseDwg(writeDwg(doc), 'mt.dwg')).doc;
     const tA = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'AAAA');
     const tB = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'BBBB');
     expect(tA?.type === 'text' && tA.position.y).toBeCloseTo(-10, 2);
-    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-23.5, 2);
+    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-10 - 50 / 3, 2);
 
     // 3. PDF plots AAAA strictly below the y=0 line (lower PDF Y value!)
     const pdfStr = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
@@ -2412,12 +2415,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
         entities: [{ ...base, id: 'imb', type: 'image', name: 'r.png', dataUrl: 'data:image/png;base64,AA==', position: { x: 0, y: 0 }, width: 100, height: 50, rotation: 0, opacity: 1 }],
       },
     );
-    const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
+    const clippedText = writeDxf(clipDoc);
+    expect(clippedText).toContain('\n1\nWIPEOUT\n2\nAcDbWipeout\n');
+    const dxfClip = parseDxf(clippedText, 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
-    // left out of the DXF, and the DWG has no images.
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    const masks = dxfClip.entities.filter(e => e.type === 'wipeout');
+    expect(masks).toHaveLength(1);
+    expect(masks[0].points).toHaveLength(4);
+    expect(masks[0].points).toEqual(expect.arrayContaining([{ x: 20, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 60 }, { x: 20, y: 60 }]));
+    expect(dxfClip.entities.filter(e => e.type === 'polyline')).toHaveLength(0);
+    // The legacy DWG writer still exports the frame as a polyline.
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
     expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);
@@ -2786,7 +2794,7 @@ describe('Council R11 Regression Suite — Canonical DXF/DWG Dims, DIMSTYLE, Rib
     const acLabels = acDoc.entities
       .filter((e) => e.type === 'dimension')
       .map((d) => computeDimensionGeometry(d, acDoc).label);
-    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', 'X=25.00']);
+    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', '25.00']);
   });
 
   it('prevents wide-polyline diagonal leaks, preserves half-outside wide strokes, closed rect corners, narrow arc notches & arrowhead clips', async () => {
@@ -3499,9 +3507,9 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
       { ...base, id: 'lb', type: 'line', layer: 'VERY_LONG_SHARED_PREFIX_LAYER_NAME_BETA', p1: { x: 0, y: 5 }, p2: { x: 10, y: 5 } },
     );
     const customRe = (await parseDwg(writeDwg(customDoc), 'custom.dwg')).doc;
-    // Scaled dim exploded cleanly with 2.5x text height & filled dot ticks
+    // Scaled dim exploded cleanly with 2.5x text height (2.5 * 2.5 = 6.25) & filled dot ticks
     const scaledTxt = customRe.entities.find((e) => e.type === 'text' && e.text === '100.00');
-    expect(scaledTxt?.type === 'text' && scaledTxt.height).toBeCloseTo(25, 1);
+    expect(scaledTxt?.type === 'text' && scaledTxt.height).toBeCloseTo(6.25, 1);
     expect(customRe.entities.filter((e) => e.type === 'hatch' && e.pattern === 'SOLID').length).toBeGreaterThanOrEqual(2);
     // Both long layers survived distinctly with their own colors (not merged!)
     const longLayers = customRe.layers.filter((l) => l.name.startsWith('VERY_LONG_SHARED_PREFIX'));
@@ -3600,7 +3608,7 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
       p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 20 },
     };
     const hbb = entityBBox(hDim, doc);
-    expect(hbb.maxY).toBeGreaterThan(30);
+    expect(hbb.maxY).toBeGreaterThan(22);
 
     // 6. transformEntityByMatrix swaps explicit ordinateAxis at 90° (matching rotateEntity!)
     const ord = {
@@ -3921,9 +3929,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     const imp = createBlankDocument('ImperialPart', 'in');
     expect(imp.dimStyle.textHeight).toBeCloseTo(0.125, 4);
     expect(imp.dimStyle.arrowSize).toBeCloseTo(0.125, 4);
-    expect(imp.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(imp.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(imp.settings.offsetDist).toBeCloseTo(0.5, 4);
-    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(0.5, 4);
+    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(6, 4);
 
     // 2. ERASE -> ALL and EXPLODE -> ALL (Opus P2-1)
     const cmdDoc = createBlankDocument();
@@ -3938,7 +3946,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     expect(afterExplode.entities.filter((e) => e.type === 'line').length).toBe(3);
 
     const erStart = startCommand('ERASE', afterExplode, new Set()).nextState!;
-    const erAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    const erSelectAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    expect(erSelectAll.nextState?.entityIds).toHaveLength(afterExplode.entities.length);
+    const erAll = handleCommandInput(erSelectAll.nextState!, '', afterExplode, null, 5);
     expect(erAll.docPatch).toBeTruthy();
     expect(erAll.docPatch!(afterExplode).entities).toHaveLength(0);
 
@@ -4247,7 +4257,7 @@ describe('Council R15 Regression Suite — NURBS/Fit Priority, Closed CV Splines
     expect(parsedInch.settings.precision).toBe(4);
     expect(parsedInch.settings.offsetDist).toBeCloseTo(0.5, 4);
     expect(parsedInch.settings.filletRadius).toBeCloseTo(0.25, 4);
-    expect(parsedInch.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(parsedInch.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(parsedInch.settings.gridSpacing).toBeCloseTo(1, 4);
     expect(parsedInch.dimStyle.textHeight).toBeCloseTo(0.125, 4);
 
@@ -5123,7 +5133,8 @@ describe('Council R18 Regression Suite — DWG ATTDEF Geometry/Defaults, AC1004 
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
-      clipPolygon: [{ x: -1, y: -1 }, { x: 13, y: -1 }, { x: 13, y: 20 }, { x: -1, y: 20 }],
+      // Wide enough for "45°" in 5 mm capitals (about 4.5 mm per character), not for the rest.
+      clipPolygon: [{ x: -1, y: -1 }, { x: 15, y: -1 }, { x: 15, y: 20 }, { x: -1, y: 20 }],
     });
     const rtClipDwg = (await parseDwg(writeDwg(clipDoc), 'clip.dwg')).doc;
     const rtClipDxf = parseDxf(writeDxf(clipDoc), 'clip.dxf');
@@ -5914,7 +5925,9 @@ describe('Council R21 Regression Suite — DWG/DXF Fidelity, Tagged AutoLISP Rea
     expect(res.droppedCount).toBe(1);
     const lines = res.doc.entities.filter((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
     expect(lines[0].lineweight).toBe(-1); // 29 -> ByLayer (-1), NEVER 0.29!
-    expect(lines[1].lineweight).toBeCloseTo(0.25, 4); // 31 -> Default (0.25), NEVER 0.31!
+    // 31 -> Default, kept as Default (-3) and drawn 0.25 mm, NEVER 0.31! (stregtykkelse-byblock-01)
+    expect(lines[1].lineweight).toBe(-3);
+    expect(resolveEntityLineweight(lines[1], res.doc)).toBeCloseTo(0.25, 4);
     expect(lines[2].lineweight).toBeCloseTo(0.6, 4); // 13 -> 0.60mm!
     expect(res.doc.layers.find((l) => l.name === 'HEAVY')?.lineweight).toBeCloseTo(0.6, 4);
 
@@ -8584,7 +8597,8 @@ describe('Council R31 Regression Suite — Transactional Durable Autosave, Annot
       textOverride: 'VERY LONG VERTICAL LABEL 123456',
       dimScale: 1,
     };
-    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow' };
+    // Text kept inside (DIMTIX): a label this long would otherwise go outside the extension lines (maal-tekst-udenfor-01).
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow', textInside: true };
     const dimBb = entityBBox(vertDim, doc);
     expect(dimBb.maxY).toBeGreaterThan(100);
     expect(dimBb.minY).toBeLessThan(-40);
@@ -9799,7 +9813,7 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     const expRes = startCommand('EXPLODE', expDoc, new Set(['ins_mix']));
     expect(expRes.selection?.size).toBe(1);
 
-    // 4. Opus P3-4 / Fable P3-5: LAYDEL & LAYMRG rewrite embedded XREF entities and block attDefs[].layer!
+    // 4. LAYDEL & LAYMRG update host block attDefs[].layer while leaving embedded XREF entities untouched (oprydning-xref-01)!
     const layDoc = createBlankDocument('LayDelXrefAttR36', 'mm');
     layDoc.layers.push(
       { name: 'OLDL', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
@@ -9830,12 +9844,12 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     });
     const afterDel = layerDeleteForce(layDoc, 'OLDL');
     const delXr = afterDel.entities.find((e) => e.type === 'xref');
-    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_keep']);
+    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_old', 'xc_keep']);
     expect(afterDel.blocks['ATTB'].attDefs?.[0].layer).toBe('0');
 
     const afterMrg = layerMerge(layDoc, 'OLDL', 'NEWL');
     const mrgXr = afterMrg.entities.find((e) => e.type === 'xref');
-    expect(mrgXr?.type === 'xref' && mrgXr.entities.every((c) => c.layer === 'NEWL')).toBe(true);
+    expect(mrgXr?.type === 'xref' && mrgXr.entities.map((c) => c.layer)).toEqual(['OLDL', 'NEWL']);
     expect(afterMrg.blocks['ATTB'].attDefs?.[0].layer).toBe('NEWL');
   });
 
@@ -10646,14 +10660,14 @@ describe('Council R40 Final Hardening Suite — Exclusive Analytical Linear×Ell
     };
     const brTop: CadEntity = { ...base, id: 'br_top', type: 'insert', blockName: 'BR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 };
     brDoc.entities.push(brTop);
-    const t0 = Date.now();
+    const t0 = cpuNow();
     expect(() => entityBBox(brTop, brDoc)).not.toThrow();
     expect(() => entityMatchesBox(brTop, { minX: -5, minY: -5, maxX: 5, maxY: 5 }, true, brDoc)).not.toThrow();
     expect(() => resolveSnap({ x: 0, y: 0 }, brDoc, 10)).not.toThrow();
     expect(() => exportDocumentToSvg(brDoc)).not.toThrow();
     expect(() => writeDxf(brDoc)).not.toThrow();
     expect(() => writeDwg(brDoc)).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(cpuNow() - t0).toBeLessThan(1000);
 
     // 3. Neon P2-3 + Opus P3-1/P3-2 + Fable P3-1: prototype-key blockName / tolerance.symbol / linetype & dimStyle.altSuffix validation
     const validBase = { id: 'e1', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };

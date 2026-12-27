@@ -68,7 +68,8 @@ export default {
     };
     const openPlot = async () => {
       await openCmd('PLOT');
-      await scaleBox().waitFor({ state: 'visible', timeout: 4000 });
+      // Paper Size is always shown; Plot Scale is hidden while 1:1 Tiled is ticked (Tiled Scale replaces it, 2c0f3c3fa).
+      await paper().waitFor({ state: 'visible', timeout: 4000 });
     };
     const paper = () => page.getByRole('combobox', { name: /Paper Size/ });
     const orientation = () => page.getByRole('combobox', { name: /Orientation/ });
@@ -78,6 +79,8 @@ export default {
     const mono = () => page.getByRole('checkbox', { name: /Monochrome/ });
     const pdfLayers = () => page.getByRole('checkbox', { name: /Toggleable CAD Layers/ });
     const tbBox = () => page.getByTestId('plot-title-block');
+    const tiledBox = () => page.getByRole('checkbox', { name: /1:1 Tiled \/ Poster Print/ });
+    const tiledScaleBox = () => page.getByRole('textbox', { name: /Tiled Scale/ });
     const meta = () => page.getByTestId('plot-preview-meta');
     const choices = async () => ({
       paper: await paper().inputValue(), orientation: await orientation().inputValue(), scale: await scaleBox().inputValue(),
@@ -105,7 +108,11 @@ export default {
 
       await recordStep('Choices kept through the Pre-Export Check, Cancel, Esc and ✕', 'Output › Plot PDF › A4 portrait 1:50 › item / Pre-Export Check → / Cancel / Esc / ✕ › Plot PDF', 'Dialog → panel / canvas → dialog', async () => {
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'A drawing without sheets should start on A3');
+        // nybegynder-emne-01: a drawing without sheets starts on the smallest A sheet at a common scale (5 m plate: A4, 1:20).
+        // The scale field shows 20 or, with the 1:N field of pdf-ark-filnavn-01, 1:20.
+        assert.equal(await paper().inputValue(), 'A4', 'A drawing without sheets should start on A4 for the 5 m plate');
+        assert.equal(await orientation().inputValue(), 'landscape', 'The 5 m plate should start on a landscape sheet');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'The 5 m plate should start at 1:20');
         await paper().selectOption('A4');
         await orientation().selectOption('portrait');
         await scaleBox().fill('1:50');
@@ -167,8 +174,25 @@ export default {
         assert.doesNotMatch(pdf.text, /\(DRAWING TITLE\)/, 'Desk2D\'s title block is printed although it was switched off');
         await openPlot();
         await expectChosen('Download');
+        // Tiling is a one-file choice: exporting a tiled PDF (or opening TILEDPLOT) must never leave 1:1 Tiled checked
+        // on the next Plot PDF opening, and Plot Scale must stay at 1:50 (never overwritten by Tiled Scale).
+        await tiledBox().check();
+        await tiledScaleBox().fill('2');
+        const tiledPdf = await download(() => page.getByRole('button', { name: /Download Tiled PDF/ }).click());
+        assert.ok(tiledPdf.text.includes('/Type /Page'), 'Tiled PDF did not write pages');
+        await openPlot();
+        assert.equal(await tiledBox().isChecked(), false, '1:1 Tiled / Poster Print stayed ticked after Download Tiled PDF');
+        await expectChosen('After Download Tiled PDF');
         await page.keyboard.press('Escape');
-        return `${pdf.name}: ${w.toFixed(1)} × ${h.toFixed(1)} mm, 5 m edge = ${long.toFixed(2)} mm, no Desk2D title block; dialog still A4 portrait 1:50`;
+        await openCmd('TILEDPLOT');
+        await tiledBox().waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal(await tiledBox().isChecked(), true, 'TILEDPLOT must start with 1:1 Tiled / Poster Print ticked');
+        await page.keyboard.press('Escape');
+        await openPlot();
+        assert.equal(await tiledBox().isChecked(), false, 'Plot PDF stayed tiled after closing TILEDPLOT');
+        await expectChosen('After TILEDPLOT');
+        await page.keyboard.press('Escape');
+        return `${pdf.name}: ${w.toFixed(1)} × ${h.toFixed(1)} mm, 5 m edge = ${long.toFixed(2)} mm, no Desk2D title block; dialog still A4 portrait 1:50, and 1:1 Tiled never sticks`;
       });
 
       await recordStep('Opened again, the same drawing gets its choices back and says so; another drawing gets none', 'Close tab › Open Plate K3.dxf › Plot PDF › Use the defaults; Open Other plate.dxf', 'Tab → file → dialog', async () => {
@@ -180,21 +204,24 @@ export default {
         const note = page.getByTestId('plot-choices-recalled');
         assert.match(await note.innerText(), /last PDF of “Plate K3\.dxf” are back/, 'Opened again, the dialog does not say where the choices come from');
         await page.getByTestId('plot-choices-defaults').click();
-        assert.equal(await paper().inputValue(), 'A3', 'Use the defaults did not go back to A3');
-        assert.equal(await scaleBox().inputValue(), '0', 'Use the defaults did not go back to Fit');
+        assert.equal(await paper().inputValue(), 'A4', 'Use the defaults did not go back to the suggested A4');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults did not go back to landscape');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults did not go back to the suggested 1:20');
         assert.equal(await note.count(), 0, 'The note stays after Use the defaults');
         await page.keyboard.press('Escape');
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'Use the defaults was not kept');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults was not kept');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults was not kept');
         await page.keyboard.press('Escape');
         await openFile('Other plate.dxf', PLATE, 'Other plate');
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'Another drawing inherited the paper');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Another drawing inherited the orientation');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Another drawing inherited the scale');
         assert.equal(await page.getByTestId('plot-choices-recalled').count(), 0, 'Another drawing was told about old choices');
         await page.keyboard.press('Escape');
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
-        return 'Reopened: A4 portrait 1:50 back with "The choices from your last PDF of “Plate K3.dxf” are back."; Use the defaults → A3/Fit; Other plate.dxf: A3, no note';
+        return 'Reopened: A4 portrait 1:50 back with "The choices from your last PDF of “Plate K3.dxf” are back."; Use the defaults → A4/1:20; Other plate.dxf: A4/1:20, no note';
       });
 
       await recordStep('Each sheet keeps its own choices when switching sheets', 'Sheet 1 › Plot PDF › A2 1:20 › Esc › Sheet 2 › Plot PDF › Sheet 1 › Plot PDF', 'Sheet → dialog → sheet', async () => {
@@ -226,9 +253,25 @@ export default {
         assert.equal(await paper().inputValue(), 'A2', 'Sheet 1 lost A2 after switching sheets');
         assert.equal(await scaleBox().inputValue(), '1:20', 'Sheet 1 lost 1:20 after switching sheets');
         await page.keyboard.press('Escape');
+        const beforeDownload = await getActiveDoc(page);
+        assert.equal(beforeDownload.layouts.find((l) => l.id === 's1').paperSize, 'A3', 'Closing the PDF dialog without Download changed the sheet');
+        // On a sheet, Download Tiled PDF must not flip the sheet to tiled; explicit Update Layout Sheet does.
+        await openPlot();
+        await tiledBox().check();
+        await download(() => page.getByRole('button', { name: /Download Tiled PDF/ }).click());
+        await openPlot();
+        assert.equal(await tiledBox().isChecked(), false, 'Download Tiled PDF on a sheet must not leave 1:1 Tiled ticked');
+        assert.equal(await paper().inputValue(), 'A2', 'Sheet 1 lost A2 after Download Tiled PDF');
+        assert.equal(await scaleBox().inputValue(), '1:20', 'Sheet 1 lost 1:20 after Download Tiled PDF');
+        await tiledBox().check();
+        await page.locator('.modal-footer').getByRole('button', { name: /Update Layout Sheet/ }).click();
+        await waitRaf(page);
+        await openPlot();
+        assert.equal(await tiledBox().isChecked(), true, 'A sheet saved with 1:1 Tiled enabled must reopen tiled');
+        await page.keyboard.press('Escape');
         const doc = await getActiveDoc(page);
-        assert.equal(doc.layouts.find((l) => l.id === 's1').paperSize, 'A3', 'Closing the PDF dialog without Download changed the sheet');
-        return 'FRONT: A2 1:20 kept after visiting SIDE (A3, Fit); the sheet itself is unchanged until Download';
+        assert.equal(doc.layouts.find((l) => l.id === 's1').tiledPrint, true, 'Update Layout Sheet must persist tiledPrint on the sheet');
+        return 'FRONT: A2 1:20 kept after visiting SIDE (A3, Fit); Download Tiled PDF never sticks tiledPrint on the sheet, while Update Layout Sheet persists it';
       });
 
       await recordStep('K2: a drawing with its own title block block starts without Desk2D\'s, says why, prints only the customer\'s', 'Open platine.dxf › Plot PDF › Download; tick › Publish PDF', 'File → dialog → file → dialog', async () => {
@@ -244,11 +287,18 @@ export default {
         await tbBox().check();
         assert.match(await hint.innerText(), /printed in addition to the drawing's own/, 'Ticking it anyway does not warn');
         await page.keyboard.press('Escape');
-        // The same rule and the same choice in Publish PDF (a drawing without sheets).
+        // Esc only changes the PLOT draft. Publish follows a completed model PDF.
         await openCmd('PUBLISH');
         const publishBox = page.getByTestId('sheets-publish-title-block');
         await publishBox.waitFor({ state: 'visible', timeout: 4000 });
-        assert.equal(await publishBox.isChecked(), true, 'Publish PDF does not show the choice made in the PDF dialog');
+        assert.equal(await publishBox.isChecked(), false, 'An abandoned draft changed Publish PDF');
+        await page.keyboard.press('Escape');
+        await openPlot();
+        assert.equal(await tbBox().isChecked(), true, 'Esc lost the PLOT draft');
+        const optedIn = await download(() => page.getByRole('button', { name: /Download Vector PDF/ }).click());
+        assert.match(optedIn.text, /Generated by Desk2D/);
+        await openCmd('PUBLISH');
+        assert.equal(await publishBox.isChecked(), true, 'Publish PDF lost the downloaded title-block choice');
         await publishBox.uncheck();
         assert.match(await page.getByTestId('sheets-publish-own-title-block').innerText(), /block “CARTOUCHE”/, 'Publish PDF does not say why');
         const pub = await download(() => page.getByTestId('sheets-publish-btn').click());

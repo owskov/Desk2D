@@ -1,4 +1,4 @@
-import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt, type BBox } from '@geom/index';
+import { angleBetweenPoints, arcSweepCCW, bboxExpand, bboxUnion, dist, emptyBBox, intersectSegments, isBBoxValid, normalizeAngle, Point2D, polarPoint, pt, type BBox } from '@geom/index';
 import {
   BlockAttrParamLink,
   BlockDefinition,
@@ -8,6 +8,7 @@ import {
   DimensionEntity,
   DynamicBlockParam,
   EntityType,
+  HatchEntity,
   InsertEntity,
   Layer,
   LayerSymbologyOverride,
@@ -16,8 +17,13 @@ import {
   XrefEntity,
 } from './types';
 import { tableNameKey } from './tableNames';
+import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
+import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
+import { scaleLinetypeDefinition } from './linetypePatterns';
+import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
+import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -46,7 +52,8 @@ function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => bool
       const last = e.points[e.points.length - 1];
       if (e.text && last) {
         const th = Math.max(0.1, e.textHeight || 2.5);
-        texts.push({ minX: last.x, minY: last.y - th * 0.5, maxX: last.x + Math.max(th, e.text.length * th * 0.65), maxY: last.y + th * 1.1 });
+        const at = leaderTextOrigin(last, th);
+        texts.push({ minX: last.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + Math.max(th, estimateTextWidth(e.text, th)), maxY: at.y + th * TEXT_ASCENT });
       }
     } else if (OBSTACLE_TYPES.has(e.type)) {
       const b = entityBBox(e, doc);
@@ -108,11 +115,35 @@ export function resolveDimensionCollisions(
   }
 
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D }> = [];
+  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D; dim: DimensionEntity }> = [];
   const updates = new Map<string, Point2D>();
   const unresolvedIds: string[] = [];
   let adjustedCount = 0;
   let unresolvedCount = 0;
+
+  const arcChords = (arc: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>, steps = 12): Array<[Point2D, Point2D]> => {
+    const sweep = arcSweepCCW(arc.startAngle, arc.endAngle);
+    const segs: Array<[Point2D, Point2D]> = [];
+    let prev = polarPoint(arc.center, arc.radius, arc.startAngle);
+    for (let s = 1; s <= steps; s++) {
+      const next = polarPoint(arc.center, arc.radius, arc.startAngle + (sweep * s) / steps);
+      segs.push([prev, next]);
+      prev = next;
+    }
+    return segs;
+  };
+  const pointInSweptSector = (
+    p: Point2D,
+    arc0: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+    arc1: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+  ): boolean => {
+    const r = dist(arc1.center, p);
+    if (r <= arc0.radius + 1e-6 || r >= arc1.radius - 1e-6) return false;
+    const sweep = arcSweepCCW(arc1.startAngle, arc1.endAngle);
+    const rel = normalizeAngle(angleBetweenPoints(arc1.center, p) - arc1.startAngle);
+    return rel <= sweep + 1e-6;
+  };
+  const sameCenter = (a: Point2D, b: Point2D) => dist(a, b) < 1e-3;
 
   for (const d of dims) {
     const ds = resolveDimStyle(d, doc);
@@ -124,8 +155,9 @@ export function resolveDimensionCollisions(
     const drawnBox = (x: number, y: number) => {
       const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
       const c = computeDimensionTextPos(g, th);
-      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
-      const tH = th * 1.4;
+      // Shown capitals are the text height; the box keeps the same margin around them as before (×1.75).
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.9);
+      const tH = th * 1.75;
       const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
       return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
     };
@@ -148,9 +180,49 @@ export function resolveDimensionCollisions(
     };
     const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
       hitsFixed(b) || placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
-    // A moved dimension line must not run through a text either (the label alone is not enough).
-    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) =>
-      !g.arc && fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
+    // A moved dimension line or arc must not run through a text either (the label alone is not enough).
+    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc) return fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
+      const strokes = [...arcChords(g.arc), ...extensions(g)];
+      return fixedBoxes.some((o) => strokes.some(([a, b]) => segmentTouchesBox(a, b, o)));
+    };
+    const arcIntrudesOnNeighbor = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc || !g0.arc) return false;
+      const gArc = g.arc;
+      const gArcChords = arcChords(gArc);
+      const gStrokes = [...gArcChords, ...extensions(g)];
+      for (let pi = 0; pi < placedLines.length; pi++) {
+        const pl = placedLines[pi];
+        const concentric = Boolean(pl.geometry.arc && sameCenter(pl.geometry.arc.center, gArc.center));
+        const pb = placed[pi];
+        const pBox: BBox = { minX: pb.x - pb.w * 0.5, minY: pb.y - pb.h * 0.5, maxX: pb.x + pb.w * 0.5, maxY: pb.y + pb.h * 0.5 };
+        if (concentric) {
+          // Concentric angular/arc dimensions share radial extension lines from their common vertex; only reject
+          // if the moved arc itself slices through the inner dimension's label box.
+          if (gArcChords.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+          continue;
+        }
+        if (gStrokes.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+        if (pointInSweptSector({ x: pb.x, y: pb.y }, g0.arc, gArc)) return true;
+        const pStrokes: Array<[Point2D, Point2D]> = [
+          ...(pl.geometry.arc ? arcChords(pl.geometry.arc) : [[pl.geometry.dimLineStart, pl.geometry.dimLineEnd] as [Point2D, Point2D]]),
+          ...extensions(pl.geometry),
+        ];
+        for (const [a1, b1] of gStrokes) {
+          for (const [a2, b2] of pStrokes) {
+            const hit = intersectSegments(a1, b1, a2, b2);
+            if (hit && hit.t1 > 1e-6 && hit.t1 < 1 - 1e-6 && hit.t2 > 1e-6 && hit.t2 < 1 - 1e-6) return true;
+          }
+        }
+      }
+      // Do not expand an angular/arc dimension across another (non-concentric) dimension's anchor points either.
+      for (const other of dims) {
+        if (other.id === d.id) continue;
+        if (other.dimType === d.dimType && sameCenter(other.p1, gArc.center)) continue;
+        if (pointInSweptSector(other.p1, g0.arc, gArc) || pointInSweptSector(other.p2, g0.arc, gArc)) return true;
+      }
+      return false;
+    };
 
     // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
     // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
@@ -201,7 +273,7 @@ export function resolveDimensionCollisions(
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
       if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
       const b = drawnBox(cx, cy);
-      if (collidesAt(b) || crosses(g) || lineHitsFixed(g)) continue;
+      if (collidesAt(b) || crosses(g) || lineHitsFixed(g) || arcIntrudesOnNeighbor(g)) continue;
       tx = cx;
       ty = cy;
       box = b;
@@ -215,7 +287,7 @@ export function resolveDimensionCollisions(
     }
 
     placed.push(box);
-    placedLines.push({ geometry, direction: dir });
+    placedLines.push({ geometry, direction: dir, dim: d });
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
@@ -227,7 +299,13 @@ export function resolveDimensionCollisions(
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
       const dx = nextPos.x - e.textPos.x, dy = nextPos.y - e.textPos.y;
-      return { ...e, textPos: nextPos, ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}) };
+      // A moved value goes along with its dimension line (maal-tekst-udenfor-01).
+      return {
+        ...e,
+        textPos: nextPos,
+        ...(e.userTextPos ? { userTextPos: pt(e.userTextPos.x + dx, e.userTextPos.y + dy) } : {}),
+        ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}),
+      };
     }
     return e;
   });
@@ -328,6 +406,7 @@ export function createLiveWorksheet(
     filterLayer?: string;
     columns?: string[];
     omitEmptyLabel?: boolean;
+    textHeight?: number;
   },
 ): TableEntity {
   const requestedColumns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
@@ -353,16 +432,21 @@ export function createLiveWorksheet(
   }
   const columns = rows[0];
 
-  const h = doc.settings.textHeight || 10;
+  const h =
+    options?.textHeight !== undefined && Number.isFinite(options.textHeight) && options.textHeight > 0
+      ? Math.max(0.001, options.textHeight)
+      : (doc.settings.textHeight || 10);
+  const title = options?.title ?? 'LIVE WORKSHEET';
+  const layout = computeTableLayout(rows, h, { title });
   return {
     ...makeBaseProps(doc),
     type: 'table',
     position: { ...position },
-    title: options?.title ?? 'LIVE WORKSHEET',
+    title,
     rows: rows.length,
     cols: columns.length,
-    colWidths: columns.map((c) => (c === 'ID' || c === 'Label' ? h * 12 : h * 8)),
-    rowHeights: rows.map(() => h * 2),
+    colWidths: layout.colWidths,
+    rowHeights: layout.rowHeights,
     cells: rows,
     textHeight: h,
     worksheetBinding: {
@@ -378,6 +462,13 @@ export function createLiveWorksheet(
 
 function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly string[]): string[] {
   const m = getEntityMetrics(e, doc);
+  let insertAttrs: Record<string, string> | undefined;
+  if (e.type === 'insert') {
+    const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+    insertAttrs = blk
+      ? Object.fromEntries(insertAttributeSlots(e, blk).filter((s) => s.shown).map((s) => [s.key, s.value]))
+      : (e.attributes ?? {});
+  }
   return columns.map((col) => {
     const k = col.toLowerCase();
     if (k === 'id') return e.id;
@@ -386,13 +477,13 @@ function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly st
     if (k === 'color') return e.color;
     if (k === 'label' || k === 'text') {
       if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') return e.text;
-      if (e.type === 'insert') return e.attributes?.TAG ?? e.attributes?.NAME ?? e.blockName;
+      if (e.type === 'insert') return insertAttrs?.TAG ?? insertAttrs?.NAME ?? e.blockName;
       return e.cutListMeta?.partName ?? '';
     }
     if (k === 'block' || k === 'blockname') return e.type === 'insert' ? e.blockName : '';
     if (k === 'length') return Number((m.length ?? m.perimeter ?? 0).toFixed(2)).toString();
     if (k === 'area') return Number((m.area ?? 0).toFixed(2)).toString();
-    if (e.type === 'insert' && e.attributes && col in e.attributes) return e.attributes[col];
+    if (e.type === 'insert' && insertAttrs && Object.prototype.hasOwnProperty.call(insertAttrs, col)) return insertAttrs[col];
     return '';
   });
 }
@@ -422,10 +513,18 @@ export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocu
     // Append the label column when it becomes meaningful so existing column indices stay valid.
     columns: deferredLabel ? [...binding.columns, 'Label'] : binding.columns,
     omitEmptyLabel: deferredLabel,
+    textHeight: tbl.textHeight,
   });
-  // Preserve custom styling, sizing, merges, and formulas on the existing worksheet table
+  // Preserve custom styling, sizing, scale, merges, and formulas on the existing worksheet table.
+  // Newly added rows inherit the scaled height of existing data rows; newly revealed columns use tbl.textHeight.
+  const existingDataRowH =
+    tbl.rowHeights.length > 1
+      ? tbl.rowHeights[tbl.rowHeights.length - 1]
+      : tbl.rowHeights[0];
   const preservedColWidths = rebuilt.colWidths.map((width, idx) => tbl.colWidths[idx] ?? width);
-  const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) => tbl.rowHeights[idx] ?? rh);
+  const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) =>
+    tbl.rowHeights[idx] !== undefined ? tbl.rowHeights[idx] : (existingDataRowH ?? rh),
+  );
   const refreshed: TableEntity = {
     ...rebuilt,
     id: tbl.id,
@@ -548,12 +647,20 @@ export function switchDocumentUnits(
   const scalePrecise = (v: number) => (v * fromMm) / toMm;
   const factorStr = String(factor);
 
-  const scaledBlockNames = new Set(Object.keys(doc.blocks));
+  // A definition with its own unit (standard parts, library symbols) keeps its numbers: its copies change scale instead.
+  const scaledBlockNames = new Set(Object.keys(doc.blocks).filter((n) => !doc.blocks[n].units));
 
   // Scale an entity once in its own coordinate space: inserts referencing a rescaled
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
   // because the block definition's own geometry is already rescaled by `factor`!).
+  const absFactor = Math.abs(factor);
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
+    if (e.type === 'xref') {
+      const ref = scaleEntityForUnits(e, factor) as XrefEntity;
+      ref.entities = ref.entities.map(child => child.type === 'dimension' ? switchDimensionOverrides(child, doc, targetUnit) : child);
+      return ref;
+    }
+    if (e.type === 'dimension') return switchDimensionOverrides(scaleEntity(e, origin, factor), doc, targetUnit);
     if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
       const nextPos = pt(e.position.x * factor, e.position.y * factor);
       const nextDyn = e.dynamicValues
@@ -564,25 +671,37 @@ export function switchDocumentUnits(
           }
         : undefined;
       const nextAttOv = e.attributeOverrides ? transformAttributeOverrides(e.attributeOverrides, { a: factor, b: 0, c: 0, d: factor, e: 0, f: 0 }) : undefined;
-      return {
+      return scaleBaseUnitMeta({
         ...e,
         position: nextPos,
         ...(nextDyn ? { dynamicValues: nextDyn } : {}),
         ...(nextAttOv ? { attributeOverrides: nextAttOv } : {}),
         ...(e.clipPolygon ? { clipPolygon: e.clipPolygon.map((p) => pt(p.x * factor, p.y * factor)) } : {}),
-      };
+      }, factor);
     }
-    return scaleEntity(e, origin, factor);
+    const scaled = scaleEntity(e, origin, factor);
+    if (scaled.type === 'hatch') {
+      const h = scaled as HatchEntity;
+      if (h.gapTolerance !== undefined) h.gapTolerance *= absFactor;
+    }
+    return scaleBaseUnitMeta(scaled, factor);
   };
 
-  const entities = rescaleGeometry ? doc.entities.map(scaleEntityForUnitSwitch) : doc.entities;
+  // Match in Settings also works after SCALE. Only the host's measurement styles
+  // and overrides need conversion then, including those on embedded snapshots.
+  const matchDimension = (e: CadEntity): CadEntity => {
+    if (e.type === 'dimension') return switchDimensionOverrides(e, doc, targetUnit);
+    if (e.type === 'xref') return { ...e, entities: e.entities.map(matchDimension) };
+    return e;
+  };
+  const entities = doc.entities.map(rescaleGeometry ? scaleEntityForUnitSwitch : matchDimension);
 
-  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs) when rescaling geometry
+  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs + links + padding/wallCenterY) when rescaling geometry
   const blocks: Record<string, BlockDefinition> = rescaleGeometry
     ? Object.fromEntries(
         Object.entries(doc.blocks).map(([bName, blk]) => [
           bName,
-          {
+          !scaledBlockNames.has(bName) ? blk : {
             ...blk,
             basePoint: pt(blk.basePoint.x * factor, blk.basePoint.y * factor),
             entities: blk.entities.map(scaleEntityForUnitSwitch),
@@ -591,8 +710,18 @@ export function switchDocumentUnits(
                   attDefs: blk.attDefs.map((ad) => ({
                     ...ad,
                     position: pt(ad.position.x * factor, ad.position.y * factor),
-                    height: ad.height * factor,
+                    height: ad.height * absFactor,
+                    ...(ad.width !== undefined ? { width: ad.width * absFactor } : {}),
                   })),
+                }
+              : {}),
+            ...(blk.attrParamLinks
+              ? {
+                  attrParamLinks: blk.attrParamLinks.map((lnk) =>
+                    lnk.baseValue !== undefined && (lnk.prop === 'stretchX' || lnk.prop === 'stretchY')
+                      ? { ...lnk, baseValue: lnk.baseValue * factor }
+                      : { ...lnk },
+                  ),
                 }
               : {}),
             ...(blk.connectionPins
@@ -611,24 +740,17 @@ export function switchDocumentUnits(
                   })),
                 }
               : {}),
+            ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * absFactor } : {}),
+            ...(blk.wallCenterY !== undefined ? { wallCenterY: blk.wallCenterY * factor } : {}),
           },
         ]),
       )
-    : doc.blocks;
+    : Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) => [
+        name, block.units ? block : { ...block, entities: block.entities.map(matchDimension) },
+      ]));
 
   const isImp = targetUnit === 'in' || targetUnit === 'ft';
-  const scaleDimStyle = <T extends typeof doc.dimStyle>(ds: T): T => ({
-    ...ds,
-    textHeight: scaleNum(ds.textHeight),
-    arrowSize: scaleNum(ds.arrowSize),
-    extOffset: scaleNum(ds.extOffset),
-    extExtend: scaleNum(ds.extExtend),
-    ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
-    ...(ds.lineIncrement !== undefined ? { lineIncrement: scaleNum(ds.lineIncrement) } : {}),
-    ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
-    precision: isImp || targetUnit === 'm' ? 3 : 2,
-    unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,
-  });
+  const scaleDimStyle = (ds: typeof doc.dimStyle) => switchDimStyle(ds, fromUnit, targetUnit);
 
   const dimStyle = scaleDimStyle(doc.dimStyle);
   const dimStyles = doc.dimStyles ? doc.dimStyles.map((ds) => scaleDimStyle(ds)) : doc.dimStyles;
@@ -1135,6 +1257,17 @@ export function switchDocumentUnits(
       ...doc,
       entities,
       blocks,
+      // Rescaling the whole drawing also changes the projection coordinate system.
+      // A new link record distinguishes that conversion from editing a view directly.
+      ...(rescaleGeometry && doc.isoLinks?.length ? {
+        isoLinks: doc.isoLinks.map(link => ({
+          ...link,
+          sourceOrigin: pt(link.sourceOrigin.x * factor, link.sourceOrigin.y * factor),
+          placementOffset: pt(link.placementOffset.x * factor, link.placementOffset.y * factor),
+          ...(link.cylinderRadius !== undefined || link.mode === 'cylinder'
+            ? { cylinderRadius: (link.cylinderRadius ?? 100) * factor } : {}),
+        })),
+      } : {}),
       dimStyle,
       ...(dimStyles ? { dimStyles } : {}),
       ...(constraints ? { constraints } : {}),
@@ -1143,6 +1276,16 @@ export function switchDocumentUnits(
       settings: {
         ...doc.settings,
         units: targetUnit,
+        // A file's signed dash/gap lengths are drawing distances. Paper patterns and scale ratios stay put.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypePatterns
+          ? { linetypePatterns: Object.fromEntries(Object.entries(doc.settings.linetypePatterns)
+              .map(([name, pattern]) => [name, pattern.map(scalePrecise)])) }
+          : {}),
+        // linjetyper-bevares-01: the lengths of a linetype with text or shapes too.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypeDefinitions
+          ? { linetypeDefinitions: Object.fromEntries(Object.entries(doc.settings.linetypeDefinitions)
+              .map(([name, def]) => [name, scaleLinetypeDefinition(def, scalePrecise(1))])) }
+          : {}),
         precision: isImp || targetUnit === 'm' ? 3 : 2,
         gridSpacing: scaleNum(doc.settings.gridSpacing),
         snapSpacing: scaleNum(doc.settings.snapSpacing),

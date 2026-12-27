@@ -1,4 +1,5 @@
-import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex, type Projection2DMode } from '@geom/index';
+import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -13,6 +14,31 @@ export type LinetypeName =
   | 'DASHDOT'
   | 'BORDER'
   | 'DIVIDE';
+
+/** A DXF group as the file wrote it: code and text value. */
+export type DxfRawPair = [number, string];
+
+/** A text or shape style a complex linetype element points to (DXF group 340), as the file wrote its STYLE record. */
+export interface LinetypeStyleRecord {
+  /** The style name (empty for a shape file, STYLE 70 bit 1). */
+  name: string;
+  /** The record's groups after the name (70, 40, 41, 50, 71, 42, 3, 4 …). */
+  pairs: DxfRawPair[];
+}
+
+/** See `DrawingSettings.linetypeDefinitions`. */
+export interface LinetypeDefinition {
+  /** The name as the file spelled it, when not upper case. */
+  name?: string;
+  /** LTYPE group 3. */
+  description?: string;
+  /**
+   * The linetype has text or shapes (LTYPE group 74 not 0). Desk2D draws its dashes only. `pairs` (72, 73, 40 and
+   * the elements 49/74/75/340/46/50/44/45/9) are the file's definition, written back as they are; a 340 value is
+   * `@n`, the index in `styles`. Without `pairs` the reader could not keep it, and a save writes the built-in.
+   */
+  complex?: { pairs?: DxfRawPair[]; styles?: LinetypeStyleRecord[] };
+}
 
 export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
 
@@ -130,6 +156,11 @@ export interface WireNet {
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
@@ -148,10 +179,24 @@ export interface DimStyle {
   altUnits?: boolean;
   altScale?: number;
   altSuffix?: string;
+  /** Explicit decimal places for alternate units ($DIMALTD / DXF 171: 0..8). */
+  altPrecision?: number;
+  /** Raw AutoCAD DIMAPOST template (DXF 4, e.g. `" in"`, `"approx [] in"`, or `""` to clear a style's suffix). */
+  altPost?: string;
+  /** Raw AutoCAD DIMPOST prefix/suffix template (DXF 3, e.g. `"CA. <> mm"`, `"mm"`, or `""` to clear a style's suffix). */
+  dimPost?: string;
   /** Optional plus/minus tolerance display */
   toleranceMode?: 'none' | 'symmetrical' | 'deviation' | 'limits';
   toleranceUpper?: number;
   toleranceLower?: number;
+  /** Explicit decimal places for tolerance/limit values ($DIMTDEC / DXF 272: 0..8). */
+  tolerancePrecision?: number;
+  /** Angular unit format ($DIMAUNIT / DXF 275: 0=decimal deg, 1=DMS, 2=gradians, 3=radians). */
+  angularUnitFormat?: 0 | 1 | 2 | 3;
+  /** Angular precision ($DIMADEC / DXF 179: -1=follow DIMDEC, 0..8). */
+  angularPrecision?: number;
+  /** Angular zero suppression bitmask ($DIMAZIN / DXF 79: 1=leading, 2=trailing). */
+  angularZeroSuppression?: number;
   /**
    * Spacing between stacked baseline dimensions ($DIMDLI / DIMSTYLE group 43), before DIMSCALE. Missing in older
    * drawings: DIMBASELINE then uses a spacing at which text and arrows clear the next dimension.
@@ -165,14 +210,30 @@ export interface DimStyle {
   unitFormat?: number;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
+  /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
+  decimalSeparator?: DimDecimalSeparator;
   /** Architectural tick mark extension beyond extension line (FR-024) */
   tickExtend?: number;
   /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
   multilineWrapWidth?: number;
   annotative?: boolean;
+  /**
+   * What happens when the value is moved away from its place (DIMTMOVE / DIMSTYLE group 279): 0 = the dimension line
+   * moves with it (missing), 1 = a leader is drawn to it, 2 = it moves freely without a line.
+   */
+  textMove?: 0 | 1 | 2;
+  /**
+   * What moves out when value and arrows do not fit between the extension lines (DIMATFIT / group 289): 0 = both,
+   * 1 = the arrows first, 2 = the value first, 3 = whichever fits best (missing).
+   */
+  fit?: 0 | 1 | 2 | 3;
+  /** Keep the value between the extension lines, also when it does not fit (DIMTIX / group 174). Missing = no. */
+  textInside?: boolean;
+  /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
+  lineInside?: boolean;
 }
 
-/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+/** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
 export type DimStyleOverrides = Partial<
   Pick<
     DimStyle,
@@ -185,6 +246,23 @@ export type DimStyleOverrides = Partial<
     | 'roundOff'
     | 'unitFormat'
     | 'zeroSuppression'
+    | 'textMove'
+    | 'fit'
+    | 'textInside'
+    | 'lineInside'
+    | 'decimalSeparator'
+    | 'toleranceMode'
+    | 'toleranceUpper'
+    | 'toleranceLower'
+    | 'tolerancePrecision'
+    | 'altUnits'
+    | 'altScale'
+    | 'altPrecision'
+    | 'altPost'
+    | 'dimPost'
+    | 'angularUnitFormat'
+    | 'angularPrecision'
+    | 'angularZeroSuppression'
   >
 >;
 
@@ -233,6 +311,8 @@ export interface DrawingSettings {
   otrack: boolean;
   dynInput: boolean;
   showLineweights: boolean;
+  /** XCLIP › Frame (blok-beskaering-01): clip boundaries of blocks and Xrefs drawn on screen (never printed). */
+  clipFrame?: boolean;
   ltscale: number;
   /**
    * How linetype patterns are sized (`linetypeScale.ts`). `drawing`: in drawing units, as in DXF/DWG (set when one is
@@ -248,6 +328,11 @@ export interface DrawingSettings {
    * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
    */
   linetypePatterns?: Record<string, number[]>;
+  /**
+   * linjetyper-bevares-01: what else a DXF/DWG drawing's LTYPE table says about a linetype, by the same upper-case
+   * name: its spelling and description, and for a linetype with text or shapes its definition as the file wrote it.
+   */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -276,6 +361,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
@@ -354,6 +444,17 @@ export interface AssociativeArrayMeta {
 }
 
 /** See `BaseEntity.nestCopy`. */
+/** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
+export interface NestLeftOutLayer {
+  /** Circles included in lines (absent on older nests). */
+  circles?: number;
+  layer: string;
+  texts: number;
+  lines: number;
+  /** Dimensions, leaders, hatches and other annotation. */
+  other: number;
+}
+
 export interface NestCopyTag {
   run: string;
   role: 'part' | 'sheet';
@@ -363,13 +464,48 @@ export interface NestCopyTag {
   place?: number;
   /** The sheet of the run it lies on (0 = sheet 1). Parts, and the sheet frames and labels of newer nests. */
   sheet?: number;
+  /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
+  partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
+  /** Optional material/layer group name when nested per material (nesting-materialer-01). */
+  material?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /** Existing stock boundary and cut-outs used by this remnant nest. Never cut them again. */
+  remnantIds?: readonly string[];
+  /**
+   * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
+   * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
+   */
+  mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
-  left?: { unplaced: number; texts: number; lines: number };
+  left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
+  /**
+   * The object's geometry signature when Apply made it, and how many objects the run had then. A later nest of the
+   * same parts replaces this run only when both still match (nothing moved, turned, edited or deleted).
+   */
+  fp?: string;
+  members?: number;
+}
+
+/**
+ * ISOLINK (Preview): a linked iso view. Its member entities are regenerated from `sourceIds`
+ * on every committed edit (same Ctrl+Z step), with a FIXED projection origin so the view never jumps.
+ */
+export interface IsoLinkDef {
+  id: string;
+  mode: Projection2DMode;
+  cylinderRadius?: number;
+  /** Originals, in projection order (block inserts are projected through their block geometry). */
+  sourceIds: string[];
+  /** Projection origin in world coordinates, fixed when the link was made. */
+  sourceOrigin: Point2D;
+  /** Where the view sits relative to its projection (moving the whole view only changes this). */
+  placementOffset: Point2D;
 }
 
 export interface BaseEntity {
@@ -388,18 +524,27 @@ export interface BaseEntity {
   linetype: LinetypeName;
   /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
   linetypeName?: string;
-  lineweight: number; // -1 = BYLAYER, otherwise mm
+  /** mm, or -1 ByLayer, -2 ByBlock (the block copy's lineweight), -3 Default (0.25 mm). See `resolveEntityLineweight`. */
+  lineweight: number;
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
+  /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
+  isoLinkId?: string;
   /** Optional named SectionStyle override (FR-015) */
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
@@ -407,6 +552,10 @@ export interface BaseEntity {
   /** Kerf toolpath bookkeeping (KERFCOMP): which outline it was generated from, for which cutter width, and that outline's geometry signature. */
   camKerf?: {
     sourceId: string;
+    /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
+    sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -414,10 +563,15 @@ export interface BaseEntity {
     /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
     outer: boolean;
   };
+  /** Dog-bone / T-bone corner relief bookkeeping (DOGBONE): bit diameter in document units used to size the corner arcs. */
+  camDogbone?: {
+    bitDiameter: number;
+    style: 'dogbone' | 'tbone';
+  };
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
-   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   * the originals and their packed copies (a laser would cut every part twice). Also kept as DXF/DWG XDATA.
    */
   nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
@@ -427,6 +581,12 @@ export interface BaseEntity {
     thickness?: number;
     grainAngleDeg?: number;
     quantity?: number;
+    /**
+     * The outline is already the cut path for this kerf (drawing units): offset outwards by kerf / 2, as the Box
+     * Maker draws it. The cut list then shows the finished size (cut path minus kerf) beside the cut size, so the
+     * kerf is never added a second time.
+     */
+    kerf?: number;
   };
 }
 
@@ -453,6 +613,8 @@ export interface LineEntity extends BaseEntity {
    * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
    */
   wallJamb?: string;
+  /** Circle or arc picked for this arm of a CENTERMARK. */
+  centerMarkOf?: string;
 }
 
 export interface SlotMeta {
@@ -477,6 +639,8 @@ export interface PolylineEntity extends BaseEntity {
 }
 
 export interface CircleEntity extends BaseEntity {
+  /** An intentional ring, not an inferred countersink symbol. */
+  cutFromFill?: true;
   type: 'circle';
   center: Point2D;
   radius: number;
@@ -552,6 +716,21 @@ export interface TextEntity extends BaseEntity {
   fieldExpr?: string;
   /** Source ID of a field label in the isolated Block Editor canvas. */
   blockEditorFieldSourceId?: string;
+  /**
+   * A field made before its block exists (ATTDEF on the drawing). The text shows the field name; BLOCK makes it a
+   * field of the new block. Saved as ATTDEF in DXF and DWG.
+   */
+  attDef?: FreeFieldDef;
+}
+
+/** The field part of a free ATTDEF: its name is the text, its place, size and style are those of the text. */
+export interface FreeFieldDef {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  invisible?: boolean;
+  constant?: boolean;
+  otherFlags?: number;
 }
 
 export interface MTextEntity extends BaseEntity {
@@ -577,6 +756,8 @@ export interface AssociativeFillBoundary {
 }
 
 export interface HatchEntity extends BaseEntity {
+  /** The source painted a separate stroke in the same operation. */
+  importedWithStroke?: true;
   type: 'hatch';
   loops: Point2D[][];
   pattern: HatchPatternName;
@@ -585,6 +766,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (for loops traced from multiple loose pieces such as half-arcs). */
+  associativeLoopGroups?: (string[] | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
@@ -609,10 +792,53 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop, shared with HATCH. */
+  associativeLoopGroups?: (string[] | null)[];
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
 }
+
+export interface RegionArcSpan {
+  kind: 'arc';
+  loopIndex: number;
+  startVertex: number;
+  edgeCount: number;
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+}
+
+export interface RegionCircleSpan {
+  kind: 'circle';
+  loopIndex: number;
+  center: Point2D;
+  radius: number;
+}
+
+export interface RegionEllipseSpan {
+  kind: 'ellipse';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+  center: Point2D;
+  rx: number;
+  ry: number;
+  rotation: number;
+  startAngle?: number;
+  endAngle?: number;
+}
+
+export interface RegionSmoothSpan {
+  kind: 'smooth';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+}
+
+export type RegionCurveSpan = RegionArcSpan | RegionCircleSpan | RegionEllipseSpan | RegionSmoothSpan;
 
 export interface RegionEntity extends BaseEntity {
   type: 'region';
@@ -621,6 +847,8 @@ export interface RegionEntity extends BaseEntity {
   fillOpacity?: number;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
+  /** Exact source curve spans (circles, circular arcs, ellipses, smooth splines) for accurate OSNAP without guessing. */
+  curves?: RegionCurveSpan[];
 }
 
 export type DimensionKind =
@@ -634,19 +862,35 @@ export type DimensionKind =
   | 'jogged';
 
 export interface DimensionAssocRef {
+  /** Fraction along a straight wall extended to the original corner before a relief. */
+  wallFraction?: number;
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  /** Optional loop index for multi-loop entities such as `region` */
+  loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
+  /** Direction along a straight edge (`+1` along p->q, `-1` along q->p) so 2-line angular dims keep their quadrant under ROTATE/STRETCH. */
+  edgeSign?: 1 | -1;
 }
 
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** Extension line angle relative to the dimension line, in radians (DXF 52). Omitted for perpendicular. */
+  extensionAngle?: number;
+  /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
+  blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
   textPos: Point2D; // dimension line location
+  /**
+   * Where the value was moved to (DXF group 11 with flag 128, DWG text_midpt). Missing = its own place. As in the
+   * file: with DIMTMOVE 0 a point on the dimension line (the value stands on it), with 1 the end of the leader (the
+   * value starts there), with 2 the middle of the value.
+   */
+  userTextPos?: Point2D;
   linearDir?: 'auto' | 'horizontal' | 'vertical';
   /** Explicit measurement axis angle in radians for rotated linear dimensions (AutoCAD DXF group 50) */
   rotation?: number;
@@ -659,6 +903,11 @@ export interface DimensionEntity extends BaseEntity {
   ordinateOrigin?: Point2D;
   /** Ordinate axes: angle of the UCS X axis in radians CCW when the dimension was made (= minus DXF group 51). Missing = 0. */
   ordinateRotation?: number;
+  /**
+   * True for ordinate dimensions opened from an external CAD file (DXF/DWG), displayed without Desk2D's `X=`/`Y=`
+   * prefix so received files look as authored. New Desk2D ordinates leave this unset and keep `X=`/`Y=`.
+   */
+  ordinatePlain?: boolean;
   textOverride?: string;
   dimScale?: number;
   /** Per-dimension style overrides (AutoCAD `ACAD`/`DSTYLE` XDATA) applied on top of the named style. */
@@ -720,6 +969,8 @@ export interface ToleranceEntity extends BaseEntity {
   extraRows?: string[];
   /** Lossless cell matrix (row -> cells) preserving empty symbol cells, empty datum slots, 6-cell rows, trailing empty cells & blank rows */
   rawRows?: string[][];
+  /** The dimension style the frame was read with (DXF 3 / the DWG DIMSTYLE handle), kept when it is saved again. */
+  styleName?: string;
 }
 
 export interface ArcTextEntity extends BaseEntity {
@@ -741,14 +992,27 @@ export interface ArcTextEntity extends BaseEntity {
 }
 
 export interface LeaderEntity extends BaseEntity {
+  /** A tip attached to a surviving endpoint after a cut. */
+  arrowRef?: DimensionAssocRef;
   type: 'leader';
   points: Point2D[];
   /** Optional extra arrow branches for MLEADER */
   extraLeaders?: Point2D[][];
   text: string;
   textHeight: number;
+  /**
+   * Direction of the text in radians CCW (tekst-i-drejet-ucs-01): the UCS X axis when the leader was made in a
+   * rotated UCS, and it turns with ROTATE. Missing = horizontal, as before.
+   */
+  textRotation?: number;
   arrowSize?: number;
   blockName?: string;
+  styleName?: string;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  widthFactor?: number;
+  obliqueDeg?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface InsertEntity extends BaseEntity {
@@ -780,8 +1044,15 @@ export interface InsertEntity extends BaseEntity {
     extraRotation?: number;
     visibilityState?: string;
   };
-  /** Optional world-space clip polygon (preserved from XCLIP -> XBIND) */
+  /** Optional world-space clip polygon (XCLIP, a clip read from a file, or kept from XCLIP -> XBIND): what is shown. */
   clipPolygon?: Point2D[];
+  /**
+   * blok-beskaering-01: the clip as a DWG/DXF file holds it (SPATIAL_FILTER), kept so a save writes it back as it was,
+   * also when it is turned off, inverted or has front/back clip planes. `clipPolygon` stays what is shown.
+   */
+  clipFilter?: InsertClipFilter;
+  /** The opened file clipped this copy, but its clip could not be read: shown whole, and a save asks first. */
+  clipUnreadable?: boolean;
   /** Optional per-ATTRIB geometry/visibility overrides from imported DXF/DWG INSERT records */
   attributeOverrides?: Record<
     string,
@@ -800,6 +1071,27 @@ export interface InsertEntity extends BaseEntity {
   >;
 }
 
+/**
+ * A block clip as DWG and DXF store it (SPATIAL_FILTER, blok-beskaering-01). The clip in the block's own coordinates is
+ * `inverse · transform⁻¹ · points`, so it moves, turns and scales with the copy without being changed, as in the file.
+ */
+export interface InsertClipFilter {
+  /** The boundary in the clip's own coordinates. Two points are the corners of a rectangle. */
+  points: Point2D[];
+  /** Drawing (at the time of clipping) → block definition: 3 rows of 4 numbers. */
+  inverse: number[];
+  /** Drawing (at the time of clipping) → the clip's own coordinates: 3 rows of 4 numbers (identity unless a turned UCS). */
+  transform: number[];
+  origin?: { x: number; y: number; z: number };
+  normal?: { x: number; y: number; z: number };
+  /** Clipping turned off (XCLIP OFF): the copy shows whole, the boundary is kept. */
+  off?: boolean;
+  front?: number;
+  back?: number;
+  /** An inverted clip: the boundary that was drawn (clip coordinates). `points` is then the outline of what stays visible. */
+  inverted?: Point2D[];
+}
+
 export interface DonutEntity extends BaseEntity {
   type: 'donut';
   center: Point2D;
@@ -815,6 +1107,8 @@ export interface WipeoutEntity extends BaseEntity {
 
 export interface TableEntity extends BaseEntity {
   type: 'table';
+  /** Made by CUTLIST, in this UI language: its CSV opens in Excel in that language (BOM, separator, decimal mark). */
+  cutList?: { language: string };
   position: Point2D; // top-left corner
   rows: number;
   cols: number;
@@ -827,6 +1121,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];
@@ -868,6 +1171,8 @@ export interface MLineEntity extends BaseEntity {
   caps: boolean;
   /** Smart wall openings auto-cut by door/window inserts (FR-042) */
   openings?: MLineOpening[];
+  /** Explicit endpoint contacts, stored on both walls. Paths remain editable. */
+  joints?: { branch: string; host: string; end: 0 | 1; segment: number }[];
 }
 
 export interface ImageEntity extends BaseEntity {
@@ -900,11 +1205,17 @@ export interface LayerSymbologyOverride {
   color?: string;
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
+  /** Per-viewport layer transparency override (0..0.9). */
+  transparency?: number;
   visible?: boolean;
+  /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
+  frozen?: boolean;
 }
 
 export interface XrefEntity extends BaseEntity {
   type: 'xref';
+  /** Unit conversion already included in the host's file patterns. Exclude it from block dash scaling on bind. */
+  linetypeUnitFactor?: number;
   name: string;
   fileName: string;
   /** Path mode & optional relative/resolved paths (FR-029) */
@@ -1038,6 +1349,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {
@@ -1046,6 +1362,8 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /** Explicit flag set by Split Parts when stripping block text so copies draw no attribute text (distinguished from an empty `attDefs: []`). */
+  suppressAttributes?: boolean;
   /**
    * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
    * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).
@@ -1063,6 +1381,13 @@ export interface BlockDefinition {
   designatorPrefix?: string;
   /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
   wallCenterY?: number;
+  /**
+   * The unit the definition's numbers are in, when Desk2D knows it is not simply the drawing's: standard parts and
+   * library symbols are drawn in mm in every drawing and inserted with a unit scale (indsaet-tommer-rest-01). INSERT
+   * proposes that scale, and Paste and UNITSWITCH keep the numbers and change the scale of the copies instead.
+   * Missing: the drawing's own unit, as before.
+   */
+  units?: CadUnit;
 }
 
 export type GeometricConstraintKind =
@@ -1129,6 +1454,8 @@ export interface PaperViewport {
   camera: CameraState;
   /** Scale denominator (e.g., 50 means 1:50; 0 = Fit) */
   scale: number;
+  /** View twist angle in radians CCW (DXF VIEWPORT group 51 / DWG VIEWTWIST; missing or 0 = unrotated). */
+  viewTwistAngle?: number;
   locked: boolean;
   frozenLayers: string[];
   clipPolygon?: Point2D[];
@@ -1167,19 +1494,39 @@ export interface TraceOverlay {
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
+/** Transient plot area choice in the PDF dialog (Whole drawing, current selection, or a mouse-picked model window). */
+export type PlotAreaChoice =
+  | { kind: 'extents' }
+  | { kind: 'selection'; ids: string[] }
+  | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
+
 export interface LayoutConfig {
+  /** False protects a typed name even when it resembles a generated sheet name. */
+  autoName?: boolean;
   id: string;
   name: string;
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
+  /**
+   * The scale a drawing template gave its own sheet (Parts and workshop: 1). While the sheet is otherwise untouched and
+   * still has this scale, the PDF dialog may suggest a sheet like it does for an untouched sheet at Fit.
+   */
+  templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /**
+   * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
+   * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
+   */
+  keepTitleBlock?: boolean;
   title: string;
   author: string;
   drawingNumber: string;
   revision: string;
-  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
+  material?: string;
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A match is automatic. An empty marker means the user typed a legacy placeholder. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
@@ -1201,6 +1548,8 @@ export interface LayoutConfig {
   tileScale?: number;
   /** Wave 1B: Automatically darken bright/yellow colors for crisp contrast on white paper (default true when color plotting) */
   autoDarkenLightColors?: boolean;
+  /** Sheet margin mode: 'standard' (10 mm border + 4 pt inset) or 'full' (0 mm edge-to-edge full page, no Desk2D outer border). */
+  pageMargin?: 'standard' | 'full';
 }
 
 /** Model camera scales supported by saved projects and canvas navigation. */
@@ -1216,9 +1565,22 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface LayerIsolationSnapshot {
+  /** Layer visibility/freeze/lock flags captured before the first LAYISO in this isolation session. */
+  layers: Layer[];
+  /** Active layer before the first LAYISO in this isolation session. */
+  previousCurrentLayer: string;
+  /** A newly created layer with the same name must not take the deleted layer's place. */
+  previousLayerDeleted?: boolean;
+  /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
+  isolatedCurrentLayer: string;
+}
+
 export interface CadDocument {
   id: string;
   name: string;
+  /** File origin, independent of title or extension. Older exchange files can lack placement metadata. */
+  importedCadFormat?: 'dxf' | 'dwg';
   version: string;
   entities: CadEntity[];
   layers: Layer[];
@@ -1233,6 +1595,9 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
+  /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
+  preIsolateLayers?: Layer[];
+  layerIsolation?: LayerIsolationSnapshot;
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
@@ -1252,6 +1617,8 @@ export interface CadDocument {
   activeSpace: 'model' | string; // 'model' or layout id
   camera: CameraState;
   ucs: UcsState;
+  /** UCS Previous (tekst-i-drejet-ucs-01): the last UCSs set by the UCS command, newest last, at most 10. Not saved. */
+  ucsPrevious?: UcsState[];
   namedViews: NamedView[];
   /** Named graphic / section styles (FR-015) */
   sectionStyles?: SectionStyle[];
@@ -1259,6 +1626,8 @@ export interface CadDocument {
   customHatchPatterns?: CustomPatDefinition[];
   /** Electrical wire netlist connections (FR-044) */
   wireNets?: WireNet[];
+  /** Linked iso views (ISOLINK, Preview) */
+  isoLinks?: IsoLinkDef[];
   /** User-synced custom symbol palette folders (FR-028) */
   paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
   /** Free-form drawing custom properties (DWGPROPS / DXF $CUSTOMPROPERTY / Split Parts metadata) */
@@ -1310,6 +1679,70 @@ export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: numb
   ArchD: { width: 609.6, height: 914.4 },
 };
 
+export function defaultTextHeightForUnits(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 0.125;
+    case 'ft':
+      return 0.3;
+    case 'cm':
+      return 0.35;
+    case 'm':
+      return 0.35;
+    case 'mm':
+    default:
+      return 3.5;
+  }
+}
+
+export function defaultOffsetDistance(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 0.5;
+    case 'ft':
+      return 0.25;
+    case 'cm':
+      return 1;
+    case 'm':
+      return 0.5;
+    case 'mm':
+    default:
+      return 10;
+  }
+}
+
+export function defaultLengthenDelta(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 1;
+    case 'ft':
+      return 1;
+    case 'cm':
+      return 2.5;
+    case 'm':
+      return 0.25;
+    case 'mm':
+    default:
+      return 25;
+  }
+}
+
+export function defaultCameraZoomForUnits(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 40;
+    case 'ft':
+      return 30;
+    case 'm':
+      return 80;
+    case 'cm':
+      return 15;
+    case 'mm':
+    default:
+      return 2.0;
+  }
+}
+
 export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
   const isIn = units === 'in';
   const isFt = units === 'ft';
@@ -1352,51 +1785,65 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
     filletRadius: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     chamferDist1: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     chamferDist2: isIn ? 0.25 : Number((10 * s).toFixed(4)),
-    offsetDist: isIn ? 0.5 : Number((10 * s).toFixed(4)),
+    offsetDist: defaultOffsetDistance(units),
     hatchPattern: 'ANSI31',
     hatchScale: isIn ? 0.25 : isFt ? 0.1 : isCm ? 0.1 : isM ? 0.05 : 1,
     hatchAngle: 0,
-    textHeight: isIn ? 0.125 : Number((12 * s).toFixed(4)),
+    textHeight: defaultTextHeightForUnits(units),
     polygonSides: 6,
     donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
-    mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    // SLOT previously borrowed the initial MLINE width. Keep its own default independent.
+    slotWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineWidth: isIn ? 6 : isFt ? 0.5 : isCm ? 15 : isM ? 0.15 : 150,
     mlineJustification: 'zero',
     wipeoutFrame: true,
   };
 }
 
-export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
-  if (units === 'in') {
-    return {
-      name: 'ANSI-IN',
-      textHeight: 0.125,
-      arrowSize: 0.125,
-      extOffset: 0.0625,
-      extExtend: 0.125,
-      precision: 3,
-      unitSuffix: '',
-      scale: 1,
-      tickStyle: 'arrow',
-      textColor: 'BYLAYER',
-      lineColor: 'BYLAYER',
-    };
-  }
-  if (units === 'ft') {
-    return {
-      name: 'ANSI-FT',
-      textHeight: 0.25,
-      arrowSize: 0.2,
-      extOffset: 0.1,
-      extExtend: 0.15,
-      precision: 3,
-      unitSuffix: '',
-      scale: 1,
-      tickStyle: 'arrow',
-      textColor: 'BYLAYER',
-      lineColor: 'BYLAYER',
-    };
-  }
+/**
+ * Fallback settings for opening legacy files (.f2d, DXF, DWG, recovery) that omit explicit
+ * textHeight/offsetDist fields, so existing drawings open identically to earlier versions.
+ */
+export function createLegacyImportSettings(units: CadUnit = 'mm'): DrawingSettings {
+  const base = createDefaultSettings(units);
+  if (units === 'in' || units === 'ft') return base;
+  const s = units === 'cm' ? 0.1 : units === 'm' ? 0.01 : 1;
+  return {
+    ...base,
+    offsetDist: Number((10 * s).toFixed(4)),
+    textHeight: Number((12 * s).toFixed(4)),
+  };
+}
+
+/**
+ * Single source of truth for metric (mm) dimension text and arrow sizes across blank metric drawings,
+ * the 1:1 Parts & Workshop template, and the 1:50 floor plan templates (paper sizes × scale).
+ * Keep these values in this one place so future default-size updates apply everywhere consistently.
+ */
+export const METRIC_DIM_STYLE_DEFAULTS = {
+  /** 1:1 blank metric drawings and Parts & Workshop (mm, 1:1) template (ISO 3098-1 / ISO 129-1). */
+  standard1to1: {
+    textHeight: 2.5,
+    arrowSize: 2.5,
+    extOffset: 0.625,
+    extExtend: 1.25,
+  },
+  /** 1:50 floor plan sheets (paper sizes in mm; multiplied by dimStyle.scale = 50 -> 160 mm in model). */
+  floorPlanPaper: {
+    textHeight: 3.2,
+    arrowSize: 2.0,
+    extOffset: 1.2,
+    extExtend: 1.6,
+  },
+} as const;
+
+/**
+ * Legacy fallback DimStyle used only when opening existing .f2d, DXF, DWG or recovery files that
+ * omit explicit dimension sizing fields, keeping previously created drawings unchanged.
+ */
+export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
+  if (units === 'in' || units === 'ft') return createDefaultDimStyle(units);
   if (units === 'cm') {
     return {
       name: 'ISO-CM',
@@ -1433,6 +1880,78 @@ export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
     arrowSize: 6,
     extOffset: 3,
     extExtend: 4,
+    precision: 2,
+    unitSuffix: '',
+    scale: 1,
+    tickStyle: 'arrow',
+    textColor: 'BYLAYER',
+    lineColor: 'BYLAYER',
+  };
+}
+export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
+  if (units === 'in') {
+    return {
+      name: 'ANSI-IN',
+      textHeight: 0.125,
+      arrowSize: 0.125,
+      extOffset: 0.0625,
+      extExtend: 0.125,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'ft') {
+    return {
+      name: 'ANSI-FT',
+      textHeight: 0.25,
+      arrowSize: 0.2,
+      extOffset: 0.1,
+      extExtend: 0.15,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'cm') {
+    return {
+      name: 'ISO-CM',
+      textHeight: 0.25,
+      arrowSize: 0.25,
+      extOffset: 0.0625,
+      extExtend: 0.125,
+      precision: 2,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'm') {
+    return {
+      name: 'ISO-M',
+      textHeight: 0.25,
+      arrowSize: 0.25,
+      extOffset: 0.0625,
+      extExtend: 0.125,
+      precision: 2,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  return {
+    name: 'ISO-25',
+    ...METRIC_DIM_STYLE_DEFAULTS.standard1to1,
     precision: 2,
     unitSuffix: '',
     scale: 1,
@@ -1603,10 +2122,10 @@ export function createDefaultTextStyles(): TextStyle[] {
 export function createBlankDocument(name = 'Drawing1', units: CadUnit = 'mm'): CadDocument {
   const now = new Date().toISOString();
   const defDim = createDefaultDimStyle(units);
-  const archTextH = units === 'mm' ? 12 : Number((defDim.textHeight * 1.2).toFixed(4));
-  const archArrow = units === 'mm' ? 5 : Number((defDim.arrowSize * 0.85).toFixed(4));
+  const archTextH = Number((defDim.textHeight * 1.2).toFixed(4));
+  const archArrow = Number((defDim.arrowSize * 0.85).toFixed(4));
   const tolUpper = units === 'in' ? 0.005 : units === 'm' ? 0.001 : units === 'cm' ? 0.005 : 0.05;
-  const initZoom = units === 'in' ? 40 : units === 'ft' ? 30 : units === 'm' ? 80 : units === 'cm' ? 15 : 2.0;
+  const initZoom = defaultCameraZoomForUnits(units);
   return {
     id: `doc-${Math.random().toString(36).slice(2, 10)}`,
     name,

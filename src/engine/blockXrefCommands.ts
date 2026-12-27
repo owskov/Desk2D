@@ -2,20 +2,23 @@ import { bboxExpand, DEG2RAD, isBBoxValid, matApply, matBlockTransform, Point2D 
 import {
   addAttributeDefToBlock,
   addDynamicBlockParam,
-  bindXrefIntoDocument,
+  bindXrefGroup,
   BlockAttributeDef,
   CadDocument,
   CadEntity,
   DynamicBlockParam,
   entityBBox,
+  freeFieldText,
   stretchParamAxis,
   findReferenceInsert,
   inferBlockAttributeTextHeight,
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  isTypedCommaModeActive,
   parseAngleExpr,
   parseCadInput,
+  parseCommandNumber,
   pickBestEntity,
   getInsertAttributeRows,
   planAttributeSync,
@@ -23,12 +26,16 @@ import {
   syncBlockAttributes,
   worldToAttributeLocal,
   worldToBlockLocal,
+  xbindViewportConflictLines,
   XrefEntity,
   xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { spaceEntities } from '@core/spaceEntities';
+import { insertClipIsOff, insertHasClip } from '@core/blockClip';
+import { withPastedLinetypes } from '@core/linetypePatterns';
+import type { LinetypeDefinition } from '@core/types';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -52,7 +59,8 @@ export interface WBlockRequest {
 export type BlockXrefPayload =
   | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK' }
   | { kind: 'xbind'; xrefId: string }
-  | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'> }
+  /** `free`: a field before its block exists, placed on the drawing (BLOCK makes it a field, insert-feltvaerdier-01). */
+  | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'>; free?: boolean }
   | {
       kind: 'dyngrip';
       blockName: string;
@@ -60,12 +68,12 @@ export type BlockXrefPayload =
       param: Omit<DynamicBlockParam, 'id' | 'position'>;
       linkTag?: string;
     }
-  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]> }
+  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]>; linetypeDefinitions?: Record<string, LinetypeDefinition> }
   | { kind: 'wblock'; request: WBlockRequest };
 
 const PICK_PROMPTS: Record<string, string> = {
   ATTEDIT: 'ATTEDIT: Click the block whose values you want to edit:',
-  XCLIP: 'XCLIP: Click the Xref (or image) to clip:',
+  XCLIP: 'XCLIP: Click the block, Xref or image to clip:',
   IMAGECLIP: 'IMAGECLIP: Click the image (or Xref) to clip:',
   XBIND: 'XBIND: Click the Xref to bind into this drawing:',
   WBLOCK: 'WBLOCK: Click the block on the sheet to save as a file (Esc = cancel):',
@@ -122,13 +130,14 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
   return {
     nextState: null,
-    docPatch: (d) => bindXrefIntoDocument(d, xrefId, mode),
+    docPatch: (d) => bindXrefGroup(d, xrefId, mode),
     pushUndo: true,
     selection: new Set(),
     logs: [
       mode === 'insert'
         ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindViewportConflictLines(doc, xrefId, mode),
       ...xbindWithoutLayersLines(xr),
     ],
   };
@@ -193,18 +202,50 @@ function pickContaining(
 }
 
 const isXrefOrImage = (e: CadEntity) => e.type === 'xref' || e.type === 'image';
+/** What XCLIP clips (blok-beskaering-01): an ordinary block too, as well as an Xref or an image. */
+const isClipTarget = (e: CadEntity) => e.type === 'insert' || isXrefOrImage(e);
 
 function startClip(name: 'XCLIP' | 'IMAGECLIP', target: CadEntity): CommandActionResult {
-  return { nextState: createClipState(name, target.id), selection: new Set([target.id]) };
+  return { nextState: createClipState(name, target.id, target), selection: new Set([target.id]) };
 }
 
-/** XCLIP on a known Xref/image (used by the Xref Manager's "Clip" button). */
-export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string): ActiveCommandState {
+/** XCLIP that asks which insertion to clip (the Xref Manager's "Clip" for an Xref inserted more than once). */
+export function createClipPickState(): ActiveCommandState {
+  return pickState('XCLIP');
+}
+
+/**
+ * XCLIP on a known block, Xref or image (also the Xref Manager's "Clip" button). A block offers a rectangle or a
+ * polygon, Delete, Off (the whole block shows, the boundary is kept), On and Frame; an Xref or image a rectangle or a
+ * polygon, Off (removes the clip) and Frame.
+ */
+export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string, target?: CadEntity): ActiveCommandState {
+  if (target?.type === 'insert') {
+    const options = [
+      { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
+      ...(insertHasClip(target) ? [{ label: 'Delete', labelDa: 'Slet', keyword: 'D' }] : []),
+      ...(target.clipPolygon && target.clipPolygon.length >= 3 ? [{ label: 'Off', labelDa: 'Fra', keyword: 'OFF' }] : []),
+      ...(insertClipIsOff(target) ? [{ label: 'On', labelDa: 'Til', keyword: 'ON' }] : []),
+      { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
+    ];
+    return {
+      name,
+      step: 0,
+      prompt: `${name}: Pick first corner of a rectangular clip boundary, or [${options.map((o) => o.label).join('/')}]:`,
+      options,
+      points: [],
+      entityIds: [targetId],
+    };
+  }
   return {
     name,
     step: 0,
-    prompt: `${name}: Pick first corner of clip boundary (or [Off] to remove clip):`,
-    options: [{ label: 'Off (Unclip)', keyword: 'OFF' }],
+    prompt: `${name}: Pick first corner of clip boundary, or [Polygonal/Frame] (or [Off] to remove clip):`,
+    options: [
+      { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
+      { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
+      { label: 'Off (Unclip)', labelDa: 'Fra (fjern afskæring)', keyword: 'OFF' },
+    ],
     points: [],
     entityIds: [targetId],
   };
@@ -246,15 +287,19 @@ export function createAttDefPlaceState(
   blockName: string,
   def: Omit<BlockAttributeDef, 'position'>,
   insertId?: string,
+  opts?: { free?: boolean },
 ): ActiveCommandState {
+  const free = Boolean(opts?.free);
   return {
     name: 'ATTDEF',
     step: 0,
     mode: 'PLACE',
-    prompt: `ATTDEF: Click where the new field "${def.tag}" goes on the block (Esc = cancel):`,
+    prompt: free
+      ? historyLine('ATTDEF: Click where the field "{tag}" goes on the drawing (Esc = cancel):', { tag: def.tag })
+      : `ATTDEF: Click where the new field "${def.tag}" goes on the block (Esc = cancel):`,
     options: [],
     points: [],
-    blockXref: { kind: 'attdef', blockName, insertId, def },
+    blockXref: { kind: 'attdef', blockName: free ? '' : blockName, insertId: free ? undefined : insertId, def, ...(free ? { free: true } : {}) },
   };
 }
 
@@ -313,6 +358,8 @@ export function createXrefPlaceState(
   fileName: string,
   /** The attached drawing's linetype patterns this drawing lacks (linjetype-skala-03), added when it is placed. */
   linetypePatterns?: Record<string, number[]>,
+  /** Their spelling, description and text or shapes (linjetyper-bevares-01). */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>,
 ): ActiveCommandState {
   return {
     name: 'XATTACH',
@@ -322,7 +369,9 @@ export function createXrefPlaceState(
     options: XATTACH_OPTIONS,
     points: [],
     basePoint: { x: 0, y: 0 },
-    blockXref: { kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}) },
+    blockXref: {
+      kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}), ...(linetypeDefinitions ? { linetypeDefinitions } : {}),
+    },
   };
 }
 
@@ -366,9 +415,14 @@ export function tryStartBlockXrefCommand(
       // Prefer what the command is named after (an Xref for XCLIP, an image for IMAGECLIP) when both are selected.
       const want = cmd === 'IMAGECLIP' ? 'image' : 'xref';
       const target =
-        doc.entities.find((e) => selectedIds.has(e.id) && e.type === want) ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
+        doc.entities.find((e) => selectedIds.has(e.id) && e.type === want)
+        ?? (cmd === 'XCLIP' ? doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert') : undefined)
+        ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
-      if (!doc.entities.some(isXrefOrImage)) {
+      if (cmd === 'XCLIP' && !doc.entities.some(isClipTarget)) {
+        return { nextState: null, outcome:{cmd,summary:'Insert a block or attach an Xref or image first (INSERT / XATTACH / IMAGEATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no block, Xref or image in this drawing — insert or attach one first (INSERT / XATTACH / IMAGEATTACH).', { cmd })] };
+      }
+      if (cmd === 'IMAGECLIP' && !doc.entities.some(isXrefOrImage)) {
         return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).', { cmd })] };
       }
       return { nextState: pickState(cmd) };
@@ -477,14 +531,43 @@ export function tryHandleBlockXrefPoint(
         return { nextState: xbindChoiceState(hit), selection: new Set([hit.id]) };
       }
       const preferType = payload.target === 'IMAGECLIP' ? 'image' : 'xref';
-      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType) ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
-      if (!hit) return { nextState: state, logs: [historyLine('{cmd}: No Xref or image there — click on or inside it.', { cmd: payload.target })] };
+      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType)
+        ?? (payload.target === 'XCLIP' ? pickContaining(doc, pt, pickTol, (e) => e.type === 'insert') : null)
+        ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
+      if (!hit) {
+        return { nextState: state, logs: [payload.target === 'XCLIP'
+          ? historyLine('{cmd}: No block, Xref or image there — click on or inside it.', { cmd: payload.target })
+          : historyLine('{cmd}: No Xref or image there — click on or inside it.', { cmd: payload.target })] };
+      }
       return startClip(payload.target, hit);
     }
     case 'xbind':
       return { nextState: state, logs: ['XBIND: Choose Insert (Enter) or Bind.'] };
     case 'attdef': {
       if (state.mode === 'NEXT_TAG') return { nextState: state, logs: ['ATTDEF: Type the next field name, or press Enter when done.'] };
+      if (payload.free) {
+        if (doc.activeSpace !== 'model') {
+          return { nextState: null, logs: ['ATTDEF: Switch to Model Space to place a field before its block (BLOCK works in Model Space).'] };
+        }
+        // A field before its block: drawn as its name where clicked; BLOCK with it makes it a field.
+        const height = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
+        const def: BlockAttributeDef = { ...payload.def, height, position: { x: pt.x, y: pt.y } };
+        const field = freeFieldText(makeBaseProps(doc), def);
+        return {
+          nextState: {
+            ...state,
+            mode: 'NEXT_TAG',
+            prompt: historyLine('ATTDEF: Next field: type NAME or NAME=default, or press Enter when done:'),
+            options: [{ label: 'Done', keyword: 'DONE' }],
+            blockXref: { ...payload, def: { ...payload.def, height } },
+          },
+          expectText: true,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, field] }),
+          pushUndo: true,
+          selection: new Set([field.id]),
+          logs: [historyLine('ATTDEF: Placed field "{tag}" (default "{value}"). Select it with the drawing and use BLOCK: it becomes a field of the block.', { tag: def.tag, value: def.defaultValue })],
+        };
+      }
       let blockName = payload.blockName;
       let ref: InsertEntity | undefined;
       if (payload.insertId) {
@@ -608,7 +691,7 @@ export function tryHandleBlockXrefPoint(
             : 'XATTACH: Type the angle and press Enter first (Enter = keep).'],
         };
       }
-      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns);
+      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
     case 'wblock':
       return {
         nextState: null,
@@ -618,14 +701,20 @@ export function tryHandleBlockXrefPoint(
   }
 }
 
-function placeXref(xref: XrefEntity, pt: Point2D, fileName: string, linetypePatterns?: Record<string, number[]>): CommandActionResult {
+function placeXref(
+  xref: XrefEntity,
+  pt: Point2D,
+  fileName: string,
+  linetypePatterns?: Record<string, number[]>,
+  linetypeDefinitions?: Record<string, LinetypeDefinition>,
+): CommandActionResult {
   const placed: XrefEntity = { ...xref, position: { x: pt.x, y: pt.y } };
   return {
     nextState: null,
     docPatch: (d) => ({
       ...d,
-      ...(linetypePatterns
-        ? { settings: { ...d.settings, linetypePatterns: { ...linetypePatterns, ...d.settings.linetypePatterns } } }
+      ...(linetypePatterns || linetypeDefinitions
+        ? { settings: withPastedLinetypes(d.settings, { patterns: linetypePatterns, definitions: linetypeDefinitions }) }
         : {}),
       entities: [...d.entities, placed],
     }),
@@ -662,9 +751,18 @@ export function tryHandleBlockXrefInput(
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
         const isScale = state.mode === 'SCALE_INPUT';
+        if (!trimmed) {
+          return {
+            nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(xr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: xr } },
+            logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'],
+          };
+        }
         // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-        const v = isScale ? parseFloat(trimmed) : parseAngleExpr(trimmed) ?? NaN;
+        const v = parseCommandNumber(trimmed, !isScale) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
+        if (!ok && isTypedCommaModeActive()) {
+          return { nextState: state, logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'] };
+        }
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
           nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: nextXr } },
@@ -673,7 +771,7 @@ export function tryHandleBlockXrefInput(
             : isScale ? historyLine('XATTACH: Scale set to {value}.', { value: v }) : historyLine('XATTACH: Rotation set to {value}°.', { value: v })],
         };
       }
-      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns);
+      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
       if (upper === 'S' || upper === 'SCALE') {
         return { nextState: { ...state, mode: 'SCALE_INPUT', options: [], prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
       }
@@ -688,7 +786,7 @@ export function tryHandleBlockXrefInput(
       }
       if (upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['XATTACH: Cancelled.'] };
       const coord = parseCadInput(trimmed, { x: 0, y: 0 }, null, doc.ucs);
-      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns);
+      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
       return { nextState: state, logs: ['XATTACH: Click a point, type x,y, or press Enter for 0,0.'] };
     }
     case 'wblock': {
@@ -715,12 +813,12 @@ export function tryHandleBlockXrefInput(
         const tag = (eq >= 0 ? trimmed.slice(0, eq) : trimmed).trim().toUpperCase().replace(/\s+/g, '_');
         const defaultValue = eq >= 0 ? trimmed.slice(eq + 1).trim() : '?';
         if (!tag) return { nextState: state, logs: ['ATTDEF: Type a field name (e.g. DATE or DATE=2026-12-07).'] };
-        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
+        const blk = !payload.free && Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
         if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
           return { nextState: state, logs: [historyLine('ATTDEF: "{name}" already has a field "{tag}" — type another name.', { name: payload.blockName, tag })] };
         }
         const def = { ...payload.def, tag, defaultValue, prompt: tag };
-        const next = createAttDefPlaceState(payload.blockName, def, payload.insertId);
+        const next = createAttDefPlaceState(payload.blockName, def, payload.insertId, { free: payload.free });
         return { nextState: next, logs: [next.prompt] };
       }
       if (payload.kind === 'dyngrip') {
@@ -761,6 +859,10 @@ export function tryComputeBlockXrefPreview(
     }
     case 'attdef': {
       if (state.mode === 'NEXT_TAG') return { entities: [], rubberBands: [] };
+      if (payload.free) {
+        const h = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
+        return { entities: [freeFieldText(makeBaseProps(doc), { ...payload.def, height: h, position: { x: cursor.x, y: cursor.y } })], rubberBands: [] };
+      }
       const ref = payload.blockName
         ? resolveRefInsert(doc, payload.blockName, payload.insertId, cursor)
         : insertUnder(doc, cursor);

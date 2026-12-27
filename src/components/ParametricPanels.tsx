@@ -26,8 +26,6 @@ import {
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
-  anchorsForConstraints,
-  explainConstraintFailure,
   resolveParameters,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -38,9 +36,9 @@ import {
   exprUsesVariable,
   localizeParamErrors,
   planVariableDelete,
-  updateRuleKeepingCorners,
+  solveVariableChange,
+  verifyAndSolveAll,
 } from '@parametric/index';
-import { cornersHold } from '../libs/parametric/sketchCorners';
 
 /**
  * Parametric panels (owner review 2026-12):
@@ -190,10 +188,9 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     const m = measureBuilderDimensionValue(doc, dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, doc, compatibleEntities, bounds.min]);
-  useEffect(() => {
-    // Untouched: always show what the current selection measures (empty = "the size you pick"), never a stale number.
-    if (!exprTouched) setExpr(measuredText ?? '');
-  }, [measuredText, exprTouched]);
+  // Derived synchronously during render (never in a post-paint useEffect) so switching constraint kind
+  // or selection never overwrites input.value asynchronously under a fast user's cursor or selection.
+  const shownExpr = exprTouched ? expr : (measuredText ?? '');
 
   // Objects, rule, value and the drawing's rules the current result refers to. When any of them changes (another
   // selection, kind or value, or a rule edited elsewhere), an earlier conflict message and its fix no longer apply.
@@ -201,7 +198,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     cat,
     activeKind,
     compatibleIds,
-    cat === 'dimensional' ? [expr, exprTouched, paramName, overwriteExistingParam] : null,
+    cat === 'dimensional' ? [shownExpr, exprTouched, paramName, overwriteExistingParam] : null,
     (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}`),
   ]);
   useEffect(() => {
@@ -370,7 +367,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
               {t(uiLang, 'Value', 'Værdi')}
               <input
                 type="text"
-                value={expr}
+                value={shownExpr}
                 data-testid="constraint-value-input"
                 list="param-name-suggestions"
                 onChange={(e) => {
@@ -637,54 +634,26 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       return true;
     }
     const withParams: CadDocument = { ...baseDoc, parameters: validation.resolved };
-    if (driven.length === 1 && driven[0].category === 'dimensional') {
-      // One dimension uses the variable: the same corner plan as placing or editing that dimension
-      // (dc-maal-hjoerner-01), so ends that meet keep meeting and nothing changes when they cannot.
-      const kept = updateRuleKeepingCorners(withParams, driven[0].id, {}, uiLang);
-      if (!kept.ok) {
-        if (kept.reason === 'failed' && !removeIds && kept.removableIds?.[0]) {
-          setFixOffer({ name: clean, expression: exprClean, removeId: kept.removableIds[0], stamp: rulesStamp, source: offerSource });
-        }
-        onError(kept.message);
-        onLog([`PARAMETERS: ${kept.message}`]);
-        return false;
-      }
-      const keptDoc = kept.doc;
-      onCommitDoc(() => keptDoc, true, { skipConstraintSolve: true });
-      onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`, ...(kept.note ? [kept.note] : [])]);
-      return true;
-    }
-    const solved = solveConstraintsSafe(
+    // A bound figure keeps its origin (greb-paa-bundet-01); one dimension uses the corner plan, several are checked
+    // so that every end that met still meets.
+    const result = solveVariableChange(
+      baseDoc,
       withParams,
-      driven.length > 0
-        ? { minimalChange: anchorsForConstraints(driven, baseDoc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
-        : undefined,
+      driven,
+      trFmt('Could not satisfy the constraints with {v0} = {v1}; drawing left unchanged.', { v0: clean, v1: exprClean }, uiLang),
+      uiLang,
     );
-    if (!solved.rolledBack && !cornersHold(baseDoc, solved.doc)) {
-      // Several dimensions use the variable: their solve has no corner plan, so it is only accepted when every end that
-      // met still meets; otherwise nothing changes and the user is told why.
-      const msg = paramMsg('dcCornerOpens', undefined, uiLang);
-      onError(msg);
-      onLog([`PARAMETERS: ${msg}`]);
-      return false;
-    }
-    if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
-      // Name the rule that blocks the new value (e.g. a Fix or another dimension), like the DC commands do.
-      const explained = explainConstraintFailure({ ...baseDoc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
-      if (!removeIds && explained.removableIds[0]) {
-        setFixOffer({ name: clean, expression: exprClean, removeId: explained.removableIds[0], stamp: rulesStamp, source: offerSource });
+    if (!result.ok) {
+      if (!removeIds && result.removableId) {
+        setFixOffer({ name: clean, expression: exprClean, removeId: result.removableId, stamp: rulesStamp, source: offerSource });
       }
-      const msg =
-        explained.message ||
-        solved.warning ||
-        trFmt('Could not satisfy the constraints with {v0} = {v1}; drawing left unchanged.', { v0: clean, v1: exprClean }, uiLang);
-      onError(msg);
-      onLog([`PARAMETERS: ${msg}`]);
+      onError(result.message);
+      onLog([`PARAMETERS: ${result.message}`]);
       return false;
     }
-    const solvedDoc = solved.doc;
+    const solvedDoc = result.doc;
     onCommitDoc(() => solvedDoc, true, { skipConstraintSolve: true });
-    onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`]);
+    onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`, ...(result.note ? [result.note] : [])]);
     return true;
   };
 
@@ -1046,17 +1015,21 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             title={t(uiLang, 'Re-solve every constraint in the drawing', 'Regn alle bindinger i tegningen om')}
             onClick={() => {
               if (guard()) return;
-              // Safe solve: on a conflict nothing changes and the message says why (here and in the log).
-              const res = solveConstraintsSafe(doc);
+              // Verified solve: refuses to claim satisfied if any parameter, geometry or displayed dimension disagrees.
+              const res = verifyAndSolveAll(doc, uiLang);
               if (res.rolledBack) {
-                const msg = res.warning ?? paramMsg('unstable', undefined, uiLang);
-                setFormError(msg);
-                onLog([`SOLVER: ${msg}`]);
+                setFormError(res.message);
+                onLog([`SOLVER: ${res.message}`]);
+                return;
+              }
+              onCommitDoc(() => res.doc, true, { skipConstraintSolve: true });
+              if (!res.ok) {
+                setFormError(res.message);
+                onLog([`SOLVER: ${res.message}`]);
                 return;
               }
               setFormError(null);
-              onCommitDoc(() => res.doc, true, { skipConstraintSolve: true });
-              onLog([`SOLVER: ${paramMsg('resolveAll', { ok: res.satisfiedCount, total: res.totalCount }, uiLang)}`]);
+              onLog([`SOLVER: ${res.message}`]);
             }}
           >
             {t(uiLang, 'Re-solve all', 'Regn alt om')}

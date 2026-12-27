@@ -2,7 +2,8 @@
 // »Unknown command "R"« and drew 1 of 12 mounting holes. In the real app, as a user does it: the script draws all 12
 // at the right centers and one Ctrl+Z takes the run back; the command line asks the -ARRAY prompts one by one (also
 // in a turned UCS) and one Ctrl+Z removes the array; LISP does the same; ARRAY and the Ribbon button still open the
-// Array panel; a script with -INSERT stops at that line and says why instead of running its answers as commands.
+// Array panel; a script with -INSERT of a block the drawing lacks stops at that line and says why instead of running
+// its answers as commands (script-svar-01: -INSERT takes its answers in a script now).
 // The drawings are drawn here (synthetic).
 
 const HOLES = (first, ucs) => {
@@ -86,17 +87,30 @@ export default {
         return '12 holes at the facit centers, one array; one Ctrl+Z takes the run back';
       });
 
+      await recordStep('Sliced .scr (>40 ms) started with Run Script still undoes on direct Ctrl+Z', 'Tools > Run Script (sliced), Ctrl+Z', 'Mouse + script', async () => {
+        const editor = await console_('scr');
+        // Force the sliced runner (> 40 ms) via a quick LISP delay before the array so this path is always verified,
+        // even on an idle machine: focus must return to Run Script (not the editor textarea) so Ctrl+Z undoes the drawing.
+        await editor.fill('(repeat 12000 (setq _k 1))\nCIRCLE 100,100 5\n-ARRAY L  R 2 6 1280 456\n');
+        await page.locator('[data-testid="script-run"]').click();
+        await waitOut(/Script finished:.*12 new objects/);
+        assert((await summary()).entityCount === 12, 'Sliced script must draw all 12 holes');
+        await undo();
+        await waitCount(0);
+        return 'sliced .scr returned focus to Run Script; direct Ctrl+Z undid all 12 objects';
+      });
+
       await recordStep('-INSERT in a script stops at its line and says why', 'Script Console, Run', 'Script', async () => {
         const editor = await console_('scr');
         await editor.fill('CIRCLE 0,0 5\n-INSERT FOO 0,0 1 1 0\nCIRCLE 50,0 5\n');
         await page.locator('[data-testid="script-run"]').click();
-        await waitOut(/Line 2: -INSERT opens a dialog, which a script cannot fill in/);
+        await waitOut(/Line 2: Invalid input "FOO" for -INSERT: Block "FOO" is not in this drawing\./);
         assert((await summary()).entityCount === 1, 'Only the circle before -INSERT may be drawn');
         assert(!/Unknown command "FOO"/.test(await out()), `The answers must not run as commands: ${await out()}`);
         // After an error the console puts the cursor on the error line, so Ctrl+Z would undo editor text: U on the command line.
         await cli('U');
         await waitCount(0);
-        return 'Line 2 names -INSERT and the dialog; FOO never ran as a command; U takes the circle back';
+        return 'Line 2 names -INSERT and the missing block; FOO never ran as a command; U takes the circle back';
       });
 
       await recordStep('LISP (command "-ARRAY" (entlast) "" "R" 2 6 1280 456)', 'Script Console > LISP, Run', 'LISP', async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
 import { OPENABLE_FILE_TYPES_LABEL, refusedFileKind } from '../libs/core/openFileType';
-import { failureReason, technicalDetail, type Failure } from './DrawingOpenNotice';
+import { failureReason, technicalDetail, unreadableDwg, type Failure } from './DrawingOpenNotice';
 
 export interface UnsupportedOpen {
   name: string;
@@ -12,8 +12,12 @@ export interface UnsupportedOpen {
 export function refusedFileHint({ name, zip }: UnsupportedOpen, lang: AppLanguage): string {
   const kind = zip ? 'zip' : refusedFileKind(name);
   if (kind === 'zip') return trUi('This is a ZIP archive. Unzip it first, then open the drawings inside.', lang);
+  if (kind === 'dgn') return trUi('Save the drawing as DXF or DWG in the program that created the DGN file.', lang);
   if (kind === 'model3d') {
     return trUi('This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.', lang);
+  }
+  if (kind === 'script') {
+    return trUi('This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.', lang);
   }
   if (kind === 'plot') {
     return trUi('This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.', lang);
@@ -74,7 +78,8 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
     else groups.push({ hint, zip: f.zip, names: [f.name] });
   }
   // The technical category sits on the line itself (bank-f-047 S3): one toggle fewer, and nothing to remember.
-  const failureText = (f: Failure) => failureReason(f, lang) + ' ' + trUi('Try again with a complete copy of the original.', lang);
+  const failureText = (f: Failure) => failureReason(f, lang) +
+    (unreadableDwg(f) ? '' : ' ' + trUi('Try again with a complete copy of the original.', lang));
   // Damaged drawings first: they carry the error report. From four lines on, only the first two are shown in
   // full and one visible line names the rest with a Show all button (User Test bank-f-040-02: no hidden scrolling).
   const items = [

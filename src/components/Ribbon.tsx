@@ -2,28 +2,36 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import {
   AppLanguage,
   AppUpdateState,
+  BLANK_DRAWING_TEMPLATES,
   CadDocument,
   CadUnit,
   canDirectRestartAppUpdate,
   DefaultDrawingFormat,
   DrawingSettings,
+  DrawingTemplateId,
   FeatureGroupId,
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
+  getActiveAnnotationScale,
   getRibbonTabLabel,
   getLayer,
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
+  isDrawingTemplateId,
   isFeatureEnabled,
+  type LinetypeChoiceState,
+  type LinetypeName,
   RibbonTabId,
+  SAMPLE_DRAWING_TEMPLATES,
   setRibbonTabVisibility,
   trBi,
   trUi,
   tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { formatDrawingScale } from '@core/drawingScale';
 import { constraintKindHelp, constraintKindName } from '@parametric/parametricText';
 import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
@@ -37,6 +45,7 @@ import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
 import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
 import { getRibbonReveal, isRibbonInventoryMode, isRibbonInventoryNarrow, useRibbonReveal } from './ribbonReveal';
+import { LinetypePicker } from './LinetypePicker';
 
 export type RibbonTab = RibbonTabId;
 
@@ -373,6 +382,9 @@ interface RibbonProps {
   quickMeasureActive: boolean;
   /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
   academyMode?: boolean;
+  onToggleAcademy?: () => void;
+  /** The Quick Bar (Preview) is shown below the Ribbon. */
+  quickBandShown?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
@@ -383,8 +395,13 @@ interface RibbonProps {
   onUndo: () => void;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
+  onNewFromTemplate?: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
+  /** File ▾: Recent Drawings and own templates (browser edition). */
+  fileMenuRecent?: (close: () => void) => React.ReactNode;
+  fileMenuMyTemplates?: (close: () => void) => React.ReactNode;
   onSaveProject: () => void;
   onOpenSaveAs: () => void;
   onSaveAll: () => void;
@@ -406,6 +423,8 @@ interface RibbonProps {
   onSaveF2d: () => void;
   onExportDwg: () => void;
   onExportDxf: () => void;
+  /** Output › Parts, Laser & Nesting: DXF for a laser cutter, asking about dimensions and sheets (nybegynder-emne-01). */
+  onExportLaserDxf?: () => void;
   onExportSvg: () => void;
   onExportPng: () => void;
   onAttachImage: () => void;
@@ -418,6 +437,9 @@ interface RibbonProps {
   onOpenDialog: (dlg: Exclude<ActiveDialog, null>, tab?: string) => void;
   onUpdateSettings?: (patch: Partial<DrawingSettings>) => void;
   onSetCurrentLayer: (layerName: string) => void;
+  /** Home › Linetype: what the selection has (or the next lines get), and the choice (stregtype-indgang-01). */
+  linetypeState?: LinetypeChoiceState;
+  onChooseLinetype?: (lt: LinetypeName) => void;
   onToggleTheme: () => void;
   welcomeConfirmed: boolean;
   onOpenWelcome: () => void;
@@ -433,12 +455,16 @@ interface RibbonProps {
 /** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
  *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
 const HOME_MIN_FIT = 0.78;
+// With the full Illustrator name, Insert needs up to 24% narrowing at 1280 px (French, Italian, Dutch).
+const ILLUSTRATOR_MIN_FIT = 0.76;
+
+const NEXT_BYLAYER: LinetypeChoiceState = { target: 'next', count: 0, locked: 0, value: 'BYLAYER' };
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
   const [tab, setTab] = useState<RibbonTab>(() => getRibbonReveal()?.tab ?? 'home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
@@ -449,6 +475,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
+  const currentLayer = getLayer(doc, doc.currentLayer);
   const showPreview = props.showPreviewFeatures === true;
   const aiEnabled = showPreview && (COMPILE_ENABLE_AI || COMPILE_ENABLE_MCP) && props.aiEnabled === true;
   const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
@@ -565,13 +592,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       failedAt = -1;
       if (spare() >= 0) return;
       const groups = Array.from(strip.children).filter(el => el.classList.contains('ribbon-group'));
+      const minFit = activeTab === 'insert' && strip.querySelector('[data-ribbon-cmd="AIIMPORT"]')
+        ? ILLUSTRATOR_MIN_FIT : HOME_MIN_FIT;
       let scale = parseFloat(getComputedStyle(row).getPropertyValue('--home-width')) || 1;
       for (let pass = 0; pass < 3; pass++) {
         const missing = -spare();
         if (missing <= 0) break;
         const total = groups.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
         scale = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
-        if (scale < HOME_MIN_FIT) break;
+        if (scale < minFit) break;
         row.setAttribute('data-home-fit', '');
         row.style.setProperty('--home-width', String(scale));
       }
@@ -737,7 +766,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
-            title={da ? `Ny tom ${props.defaultDrawingFormat.toUpperCase()}-tegning (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
+            title={`${trFmt('New blank {format} drawing', { format: props.defaultDrawingFormat.toUpperCase() })} (${tr('Ctrl+N in the app · Alt+N in the browser')})`}
           >
             <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
@@ -758,7 +787,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
-            title={da ? `Gem .${props.activeSaveFormat}-tegning (Ctrl+S)` : `Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
+            title={trFmt('Save .{format} drawing (Ctrl+S)', { format: props.activeSaveFormat })}
           >
             <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
@@ -867,12 +896,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             className="sample-select"
             value=""
             onChange={(e) => {
-              if (e.target.value === 'floorplan' || e.target.value === 'flange') {
-                props.onLoadSample(e.target.value);
-              } else if (e.target.value === 'blank-mm') {
-                props.onNewBlank('mm');
-              } else if (e.target.value === 'blank-in') {
-                props.onNewBlank('in');
+              const val = e.target.value;
+              if (isDrawingTemplateId(val)) {
+                if (props.onNewFromTemplate) {
+                  props.onNewFromTemplate(val);
+                } else if (val === 'floorplan' || val === 'flange') {
+                  props.onLoadSample(val);
+                } else if (val === 'blank-mm') {
+                  props.onNewBlank('mm');
+                } else if (val === 'blank-in') {
+                  props.onNewBlank('in');
+                }
               }
             }}
             title={tr("Open Sample Drawing or Blank Template")}
@@ -880,10 +914,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="" disabled>
               {tr("Drawings…")}
             </option>
-            <option value="floorplan">{tr("Architectural Floor Plan (mm)")}</option>
-            <option value="flange">{tr("Mechanical Mounting Flange (mm)")}</option>
-            <option value="blank-mm">{tr("Blank Metric (mm)")}</option>
-            <option value="blank-in">{tr("Blank Imperial (in)")}</option>
+            <optgroup label={tr("Blank Templates")}>
+              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label={tr("Sample Drawings")}>
+              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
             <TopbarLabel>{props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}</TopbarLabel>
@@ -992,7 +1036,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={da ? 'Flere kurver · Frihånd, CV-spline, ellipsebue, overgangskurve og spiral' : 'More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral'}>
+                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={tr('More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral')}>
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
@@ -1041,8 +1085,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
-                <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />
+              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
+                <ToolBtn cmd="CALIBRATE" label="Calibrate Scale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (CALIBRATE)" />
               </RibbonSlideOut>
             </div>
 
@@ -1060,7 +1104,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                         onRunCommand('TOOLPALETTES');
                       }} />
                     <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Area Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                   </div>
                 )}
               </div>
@@ -1096,15 +1140,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <span>{tr("Layers")}</span>
                 </RibbonHintButton>
                 <div className="layer-quick-col">
-                  <label className="mini-label">{tr("Current Layer")}</label>
+                  <label className="mini-label">
+                    {tr("Current Layer")}
+                    {currentLayer.locked && <CadIcon name="LAYLCK" size={12} />}
+                  </label>
                   <select
                     className="layer-dropdown"
-                    value={getLayer(doc, doc.currentLayer).name}
+                    value={currentLayer.name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {!l.visible ? '(Off)' : ''}
+                        ● {l.name} {l.locked ? tr('(Locked)') : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>
@@ -1129,6 +1176,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </RibbonHintButton>
                   </div>
                 </div>
+                <LinetypePicker
+                  state={props.linetypeState ?? NEXT_BYLAYER}
+                  layerLinetype={getLayer(doc, doc.currentLayer)?.linetype ?? 'CONTINUOUS'}
+                  onChoose={(lt) => props.onChooseLinetype?.(lt)}
+                />
               </div>
               <div className="ribbon-group-title">{tr("Layers & Blocks")}</div>
             </div>
@@ -1156,7 +1208,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('symbol_library') && (
-                  <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                  <>
+                    <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="SCALEBAR" label="Scale bar" />
+                      <ToolBtn cmd="NORTHARROW" label="North arrow" />
+                    </div>
+                  </>
                 )}
                 {feat('advanced_blocks_xref') ? (
                   <>
@@ -1169,12 +1227,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
                       <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                       <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
-                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
                       <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
                       <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
+                      )}
                     </div>
                   </>
                 ) : (
@@ -1184,13 +1247,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="EXPLODE" label="Explode" />
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
+                      )}
                     </div>
                   </>
-                )}
-                {feat('find_blocks') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
-                  </div>
                 )}
               </div>
               <div className="ribbon-group-title">
@@ -1214,6 +1275,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
+                  <ToolBtn cmd="HATCHLEAKS" label="Hatch Leaks" icon="HATCH" title="Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)" />
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
@@ -1228,7 +1290,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
                       <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
-                      <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                      <ToolBtn cmd="XCLIP" label="Clip Block / Xref" icon="TRIM" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="XBIND" label="Bind Xref" icon="BLOCK" />
@@ -1250,12 +1312,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
                   {feat('ai_laser_studio') && (
-                    <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
+                    <ToolBtn cmd="AIIMPORT" label="Illustrator Import" icon="OPEN" onClick={props.onImportAi} />
                   )}
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
+                  <ToolBtn cmd="STDPART" label="Parts & Steel" icon="INSERT" />
                   <ToolBtn cmd="GEAR" label="Spur Gear" icon="CIRCLE" />
                   <ToolBtn cmd="XLINE" label="XLine" />
                 </div>
@@ -1267,8 +1329,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">
                 {tr(feat('advanced_blocks_xref')
-                  ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
+                  ? (feat('ai_laser_studio') ? 'Xref, PDF/Illustrator, Trace & Parts' : 'Xref, PDF, Trace & Parts')
+                  : (feat('ai_laser_studio') ? 'PDF/Illustrator, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>
@@ -1279,7 +1341,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="TEXT" annotateWord="Enkelt-tekst" label="Single Text" large />
-                <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
+                <ToolBtn cmd="MTEXT" label="MText" desc="Pick a placement point, then write multiline text" large />
                 {feat('advanced_annotate_gdt') && (
                   <>
                     <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />
@@ -1310,15 +1372,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
-                {feat('advanced_annotate_gdt') ? (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
-                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
-                  </div>
-                ) : (
-                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                  <ToolBtn cmd="DIMEDIT" label="Oblique" icon="DIMALIGNED" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
@@ -1381,7 +1439,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={formatDrawingScale(getActiveAnnotationScale(doc))} icon="SCALE" />
                   )}
                 </div>
               </div>
@@ -1399,7 +1457,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
-                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                       </div>
                     </div>
                   )}
@@ -1412,7 +1470,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     >
                       <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
-                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                     </RibbonSlideOut>
                   )}
                 </div>
@@ -1668,13 +1726,32 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="ACADEMY"
                     large
                     open={Boolean(props.academyMode)}
+                    onClick={props.onToggleAcademy}
                     desc={trBi(
                       props.academyMode
                         ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
-                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right.',
                       props.academyMode
                         ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
-                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre.',
+                      props.uiLang,
+                    )}
+                  />
+                )}
+                {feat('quick_band') && (
+                  <ToolBtn
+                    cmd="QUICKBAR"
+                    label={trBi('Quick Bar', 'Hurtigbånd', props.uiLang)}
+                    icon="QUICKBAR"
+                    large
+                    open={Boolean(props.quickBandShown)}
+                    desc={trBi(
+                      props.quickBandShown
+                        ? 'The Quick Bar is shown below the Ribbon. Click to hide it.'
+                        : 'Show the Quick Bar below the Ribbon: your recently used and most used commands and suggestions for the next one.',
+                      props.quickBandShown
+                        ? 'Hurtigbåndet vises under båndet. Klik for at skjule det.'
+                        : 'Vis hurtigbåndet under båndet: dine senest og mest brugte kommandoer og forslag til den næste.',
                       props.uiLang,
                     )}
                   />
@@ -1693,8 +1770,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <RibbonHintButton
                   hintCmd="MEASUREGEOM"
-                  hintLabel="Quick Measure"
+                  hintLabel="Quick Meas"
                   suppressHintOnClick={props.quickMeasureActive}
+                  aria-pressed={props.quickMeasureActive}
                   className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}
                   onClick={props.onToggleQuickMeasure}
                 >
@@ -1735,7 +1813,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
+                      label={COMPILE_ENABLE_AI ? tr("AI Chat") : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1770,7 +1848,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
                   {feat('nesting_remnant') && (
-                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                   )}
                   {feat('split_parts') && (
                     <ToolBtn
@@ -1785,12 +1863,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
-                      label="AI → Laser"
-                      icon="TRIM"
+                      label={tr("Laser Studio")}
                       large
                       onClick={() => props.onOpenDialog('aiToLaser')}
                       title={
-                        tr("AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                        tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
                       }
                     />
                   )}
@@ -1803,7 +1880,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             {feat('compare_data_qa') && (
               <div className="ribbon-group">
-                <div className="ribbon-group-body">
+                <div className={aiEnabled ? 'ribbon-col' : 'ribbon-group-body'}>
                   <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
                   <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
                   <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />
@@ -1814,7 +1891,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('automation_scripting') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large desc="Give commands your own short names" onClick={() => props.onOpenDialog('aliases')} />
                 </div>
                 <div className="ribbon-group-title">{tr("Power Tools & Aliases")}</div>
               </div>
@@ -1822,7 +1899,36 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
+        {activeTab === 'poweredit' && feat('power_edit_tools') && (
+          <PowerEditRibbonGroups
+            Btn={ToolBtn}
+            extra={feat('linked_iso_views') ? {
+              'pe-draw': (
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              ),
+            } : undefined}
+          />
+        )}
+        {activeTab === 'poweredit' && !feat('power_edit_tools') && feat('linked_iso_views') && (
+          <div className="ribbon-group" data-ribbon-group="pe-linked-views">
+            <div className="ribbon-group-body">
+              <div className="ribbon-col">
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              </div>
+            </div>
+            <div className="ribbon-group-title">{tr("Linked Views")}</div>
+          </div>
+        )}
 
         {activeTab === 'output' && (
           <>
@@ -1887,6 +1993,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DWGOUT" label={tr("Export DWG")} icon="SAVE" onClick={props.onExportDwg} />
                   <ToolBtn cmd="DXFOUT" label={tr("Export DXF")} icon="SAVE" onClick={props.onExportDxf} />
+                  {/* Laser-Heal (Preview): Illustrator → Laser with its plan, in the only two-button Output column, so it sits on the
+                      row of Laser Clean right beside it without widening Output (Suite 07 7.1 at 1280 px). Core unchanged. */}
+                  {feat('laser_heal') && (
+                    <ToolBtn
+                      cmd="LASERHEAL"
+                      label="Laser-Heal"
+                      icon="TRIM"
+                      onClick={() => props.onOpenDialog('aiToLaser')}
+                      title={tr("Laser-Heal: kerf-based action plan in Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
+                    />
+                  )}
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SAVE" hintCmd={null} label={tr("Save .f2d")} icon="SAVE" onClick={props.onSaveF2d} title={tr("Save native Desk2D .f2d project")} />
@@ -1912,17 +2029,33 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={tr("2D True-Shape Sheet Nesting Studio (NEST)")} />
                   )}
                   {feat('dxf_laser_cleanup') && (
-                    <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
+                    <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — remove bend lines, title block, text, dimensions… from one drawing or a batch of files before laser cutting (LASERCLEAN)")} />
                   )}
                 </div>
-                {(feat('nesting_remnant') || feat('laser_box_maker')) && (
-                  // Box Maker shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts.
-                  <div className="ribbon-col">
+                {/* Laser file (DXF) is Core (nybegynder-emne-01): a new user finds the way to a laser file here. Box Maker
+                    shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts. */}
+                <div className="ribbon-col">
+                    <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
+                      title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
                     {feat('nesting_remnant') && (
-                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
                     {feat('laser_box_maker') && (
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
+                    )}
+                </div>
+                {(feat('sheet_unfold') || feat('ai_laser_studio')) && (
+                  <div className="ribbon-col">
+                    {feat('sheet_unfold') && (
+                      <ToolBtn cmd="UNFOLD" label={tr("Unfold sheet")} icon="NEST" title={tr("Unfold sheet") + ' (UNFOLD)'} />
+                    )}
+                    {feat('ai_laser_studio') && (
+                      <ToolBtn
+                        cmd="AILASER"
+                        label={tr("Laser Studio")}
+                        onClick={() => props.onOpenDialog('aiToLaser')}
+                        title={tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")}
+                      />
                     )}
                   </div>
                 )}
@@ -1942,17 +2075,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       </>
                     )}
                     {feat('dxf_engrave_filename') && (
-                      <ToolBtn cmd="ENGRAVETEXT" label={tr("Engrave Name")} icon="TEXT" title={tr("Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)")} />
+                      <ToolBtn cmd="ENGRAVETEXT" label={tr("Engrave Name")} title={tr("Engrave the file name (e.g. the part number) or free text inside the part on an engraving layer & pen — open drawing or a batch of DXF files (ENGRAVETEXT)")} />
                     )}
                   </div>
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting')
-                  ? (tr("CNC, Laser & Nesting"))
-                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker'))
-                    ? (tr("Parts, Laser & Nesting"))
-                    : (tr("Parts & Nesting"))}
+                {feat('cam_nesting') ? (tr("CNC, Laser & Nesting")) : (tr("Parts, Laser & Nesting"))}
               </div>
             </div>
             <div className="ribbon-group">
@@ -2003,6 +2132,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         closableSavedTabCount={props.closableSavedTabCount}
         hasAutosave={Boolean(props.hasAutosave)}
         onNewBlank={() => props.onNewBlank()}
+        onNewFromTemplate={props.onNewFromTemplate}
+        onOpenTemplateFile={props.onOpenTemplateFile}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
         onDrawingVersions={props.onDrawingVersions}
@@ -2027,6 +2158,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onCloseOtherTabs={props.onCloseOtherTabs}
         onCloseSavedTabs={props.onCloseSavedTabs}
         onCloseAllTabs={props.onCloseAllTabs}
+        renderRecent={props.fileMenuRecent}
+        renderMyTemplates={props.fileMenuMyTemplates}
       />
       {tabMenuOpen && tabMenuPos && props.onUpdateHiddenRibbonTabs && (
         <div

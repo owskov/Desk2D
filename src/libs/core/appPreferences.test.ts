@@ -21,6 +21,8 @@ import {
   PreferenceStorageLike,
   readCommandLearningHints,
   readDefaultDrawingFormat,
+  readPure2DImports,
+  writePure2DImports,
   readHiddenRibbonTabs,
   readRecentSymbolIds,
   readSuppressDefaultAppPrompt,
@@ -341,4 +343,14 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
     // Turning 'insert' back on works immediately
     expect(setRibbonTabVisibility(hidden, 'insert', true, coreTabs)).toEqual(['annotate', 'view', 'tools', 'output']);
   });
+});
+
+it('only enables flattening future DXF/DWG imports by explicit choice', () => {
+  const store = makeMemoryStorage();
+  expect(readPure2DImports(store)).toBe(false);
+  writePure2DImports(true, store);
+  expect(readPure2DImports(store)).toBe(true);
+  writePure2DImports(false, store);
+  expect(readPure2DImports(store)).toBe(false);
+  expect(readPure2DImports(null)).toBe(false);
 });

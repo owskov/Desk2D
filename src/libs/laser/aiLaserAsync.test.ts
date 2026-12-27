@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkerAbortError } from '@core/index';
 import { installUiCatalogs, trFmt, uiCatalogsFor, UI_TRANSLATIONS, type UiCatalogs } from '@core/i18n';
-import { getAiLaserPreset, prepareAiForLaser, type AiLaserProgress } from './aiToLaser';
-import { prepareAiForLaserAsync } from './aiLaserAsync';
+import { getAiLaserPreset, type AiLaserProgress } from './aiToLaser';
+import { checkCutPathsAsync, prepareAiForLaserAsync } from './aiLaserAsync';
+import { checkCutPaths } from './cutPathCheck';
+import { prepareAiForLaserWithText } from './aiLaserText';
 import { buildStencilFixture, ORDINARY_STENCIL_SPECS } from './stencilFixtures';
 
 type Msg = { data: unknown };
@@ -62,7 +64,8 @@ describe('prepareAiForLaserAsync (F-031: AI → Laser off the UI thread)', () =>
     const res = await prepareAiForLaserAsync(fx.doc, getAiLaserPreset('auto'), null, 'en', {
       onProgress: (p) => seen.push(p),
     });
-    expect(canon(res)).toBe(canon(prepareAiForLaser(fx.doc, getAiLaserPreset('auto'))));
+    // The worker runs the pipeline with engraving text (ailaser-gravyrtekst-01); the fallback must give the same.
+    expect(canon(res)).toBe(canon(prepareAiForLaserWithText(fx.doc, getAiLaserPreset('auto'))));
     expect(seen.length).toBeGreaterThan(0);
     expect(seen[seen.length - 1].step).toBe(12);
   });
@@ -115,5 +118,35 @@ describe('prepareAiForLaserAsync (F-031: AI → Laser off the UI thread)', () =>
       prepareAiForLaserAsync(fx.doc, getAiLaserPreset('auto'), null, 'en', { signal: ctrl.signal }),
     ).rejects.toMatchObject({ reason: 'cancelled' });
     expect(FakeWorker.all).toHaveLength(0);
+  });
+});
+
+describe('checkCutPathsAsync (the check before export, off the UI thread)', () => {
+  const fx = buildStencilFixture(ORDINARY_STENCIL_SPECS[2]);
+
+  it('without workers (Node) returns exactly the direct check', async () => {
+    expect(await checkCutPathsAsync(fx.doc, null)).toEqual(checkCutPaths(fx.doc, null));
+    const ids = fx.doc.entities.slice(0, 3).map((e) => e.id);
+    expect(await checkCutPathsAsync(fx.doc, ids)).toEqual(checkCutPaths(fx.doc, new Set(ids)));
+  });
+
+  it('sends the check to a dedicated worker (a large drawing took seconds on the UI thread) and ends it', async () => {
+    useFakeWorker('progress-then-result');
+    expect(await checkCutPathsAsync(fx.doc, ['a'])).toEqual({ fromWorker: true });
+    expect(FakeWorker.all).toHaveLength(1);
+    const msg = FakeWorker.all[0].sent[0];
+    expect(msg.kind).toBe('cutPathCheck');
+    expect(msg.scopeIds).toEqual(['a']);
+    expect(FakeWorker.all[0].terminated).toBe(true);
+  });
+
+  it('Stop (abort) ends the check worker too', async () => {
+    useFakeWorker('never');
+    const ctrl = new AbortController();
+    const job = checkCutPathsAsync(fx.doc, null, { signal: ctrl.signal });
+    await new Promise((r) => setTimeout(r, 0));
+    ctrl.abort();
+    await expect(job).rejects.toMatchObject({ reason: 'cancelled' });
+    expect(FakeWorker.all[0].terminated).toBe(true);
   });
 });

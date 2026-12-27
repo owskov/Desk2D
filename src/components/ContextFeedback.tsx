@@ -27,7 +27,7 @@ const FEEDBACK_DIALOG_TOOL_LABELS: Readonly<Record<string, string>> = {
   nesting: 'Nesting Studio',
   splitParts: 'Split Parts',
   compare: 'DWG Compare',
-  'batch:ai-to-laser': 'AI → Laser Studio',
+  'batch:ai-to-laser': 'Laser Studio',
   'batch:laser-clean': 'DXF Laser Cleanup',
   'batch:engrave': 'Engrave File Name / Text',
 };

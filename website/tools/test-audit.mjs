@@ -142,6 +142,54 @@ try {
   }
   fs.writeFileSync(enLocale, origEn);
 
+  // Cookie-free counting (F-073): the privacy texts and the counting must go out together. Each variant breaks
+  // one side only, and the build must refuse it.
+  {
+    const mw = path.join(work, 'functions', '_middleware.js');
+    const origMw = fs.readFileSync(mw, 'utf8');
+    const daLocale = path.join(work, 'content', 'locales', 'da.json');
+    const origDa = fs.readFileSync(daLocale, 'utf8');
+    const intro = path.join(work, 'content', 'intro', `${INTRO_LANGUAGES[0].path}.json`);
+    const origIntro = fs.readFileSync(intro, 'utf8');
+    const dropCookiePage = (text) => { const j = JSON.parse(text); delete j.cookiesPage.siteCountItems; delete j.cookiesPage.siteCountHeading; return JSON.stringify(j, null, 2); };
+    const dropPanel = (text) => { const j = JSON.parse(text); delete j.s6.privacySiteCount; return JSON.stringify(j, null, 2); };
+    const dropIntro = (text) => { const j = JSON.parse(text); for (const q of j.faq) q.answer = q.answer.replace(/<p data-site-count>[\s\S]*?<\/p>/, ''); return JSON.stringify(j, null, 2); };
+    const noVia = (text) => text.replaceAll('?via=youtube', 'a label');
+    // Only the counting text itself counts: the restore-copy note must be inside the data-site-count paragraph
+    const noRestoreNote = (text) => { const j = JSON.parse(text); for (const q of j.faq) q.answer = q.answer.replace(/(<p data-site-count>[\s\S]*?)Cloudflare([\s\S]*?<\/p>)/, '$1Our host$2').replace(/(<p data-site-count>[\s\S]*?)Cloudflare/, '$1Our host'); return JSON.stringify(j, null, 2); };
+    const cases = [
+      ['counting without a text on the English cookie policy', () => { fs.writeFileSync(enLocale, dropCookiePage(origEn)); fs.writeFileSync(daLocale, dropCookiePage(origDa)); }, '/cookies/: the privacy text does not describe'],
+      ['counting without a text in the Danish privacy panel', () => { fs.writeFileSync(enLocale, dropPanel(origEn)); fs.writeFileSync(daLocale, dropPanel(origDa)); }, '/da/: the privacy text does not describe'],
+      [`counting without a text on /${INTRO_LANGUAGES[0].path}/`, () => fs.writeFileSync(intro, dropIntro(origIntro)), `/${INTRO_LANGUAGES[0].path}/: the privacy text does not describe`],
+      ['counting text that no longer names ?via=', () => { fs.writeFileSync(enLocale, noVia(origEn)); fs.writeFileSync(daLocale, noVia(origDa)); }, 'must mention ?via='],
+      [`counting text on /${INTRO_LANGUAGES[0].path}/ without the restore copy`, () => fs.writeFileSync(intro, noRestoreNote(origIntro)), `/${INTRO_LANGUAGES[0].path}/: the counting text (data-site-count) must mention Cloudflare`],
+      ['text about counting, but no counting', () => fs.rmSync(mw), 'but nothing counts'],
+      ['a Functions folder missing from _routes.json', () => { fs.mkdirSync(path.join(work, 'functions', 'extra'), { recursive: true }); fs.writeFileSync(path.join(work, 'functions', 'extra', 'index.js'), 'export const onRequest = () => new Response("x");\n'); }, 'functions/extra is not routed'],
+    ];
+    for (const [name, breakIt, word] of cases) {
+      breakIt();
+      const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+      const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes(word)) || '';
+      console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: ${name}${reason ? ` — ${reason.trim().slice(0, 110)}` : ''}`);
+      if (r.status === 0 || !reason) ok = false;
+      fs.writeFileSync(enLocale, origEn);
+      fs.writeFileSync(daLocale, origDa);
+      fs.writeFileSync(intro, origIntro);
+      fs.writeFileSync(mw, origMw);
+      fs.rmSync(path.join(work, 'functions', 'extra'), { recursive: true, force: true });
+    }
+    // The real build: Functions run only for pages and our own links, never for the app or files
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const routesFile = path.join(work, 'dist', '_routes.json');
+    const routes = r.status === 0 && fs.existsSync(routesFile) ? JSON.parse(fs.readFileSync(routesFile, 'utf8')) : null;
+    const routesOk = routes && routes.include.includes('/') && routes.include.includes('/da/') && routes.include.includes('/go/*') && routes.include.includes('/start/')
+      && !routes.include.some((p) => p === '/*' || p.startsWith('/app') || p.startsWith('/assets') || p.startsWith('/media'));
+    const redirects = r.status === 0 ? fs.readFileSync(path.join(work, 'dist', '_redirects'), 'utf8') : '';
+    const fallbackOk = /^\/start\/ \/app\/ 302$/m.test(redirects);
+    console.log(`${routesOk && fallbackOk ? '✔ verified' : '✖ FAILED'}: _routes.json keeps /app/ and files static (${routes ? routes.include.length : 0} routed paths); _redirects sends /start/ to /app/ without Functions`);
+    if (!routesOk || !fallbackOk) ok = false;
+  }
+
   // Truth & Go-Live Gate variants
   const cfgPath = path.join(work, 'site.config.json');
   const origCfg = fs.readFileSync(cfgPath, 'utf8');
@@ -353,6 +401,20 @@ try {
 
   const featPath = path.join(work, 'content', 'features.json');
   const origFeat = fs.readFileSync(featPath, 'utf8');
+  for (const lang of ['en', 'da']) {
+    const summary = JSON.parse(origFeat).items.find((item) => item.id === 'nesting-studio-2d')[lang].summary;
+    if (!summary.includes('FINGERBOX') || !/planned|planlagt/i.test(summary)) {
+      console.error('Missing planned FINGERBOX change in ' + lang);
+      ok = false;
+    }
+  }
+  for (const lang of ['en', 'da']) {
+    const summary = JSON.parse(origFeat).items.find((item) => item.id === 'core-drafting-v2-essentials')[lang].summary;
+    if (!summary.includes('ACADEMY') || !/planned|planlagt/i.test(summary)) {
+      console.error('Missing planned ACADEMY change in ' + lang);
+      ok = false;
+    }
+  }
   fs.writeFileSync(featPath, origFeat.replace('"MEASUREGEOM"', '"NOT_A_REAL_CMD"'));
   {
     const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
@@ -498,7 +560,7 @@ try {
       assert(catalogYtCount === youtubeData.videos.length, `/videos/ page should render all ${youtubeData.videos.length} guides (got ${catalogYtCount})`);
       assert(ck.includes('d2d_consent') && ck.includes('d2d_sid'), 'cookie policy missing required cookie disclosures');
       if (stateName === 'pre-release') {
-        assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
+        assert(!h.includes('href="/app/"') && !h.includes('href="/start/"') && !h.includes('download>'), 'pre-release must not expose /app/, /start/ or ZIP download');
         assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'pre-release must not expose /dl/* desktop links');
         assert(!hJson.includes('"datePublished"') && !hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'pre-release JSON-LD must omit live URLs and datePublished');
         assert(ch.includes(t.changelogPage.releasedLabelPre), 'pre-release changelog missing pre-release label');
@@ -507,7 +569,7 @@ try {
         assert(ch.includes(t.changelogPage.releasedLabelLive), 'live changelog missing released label');
       }
       if (stateName === 'demo-only') {
-        assert(h.includes('href="/app/"') && h.includes('/app/source/'), 'demo-only missing /app/ or /app/source/');
+        assert(h.includes(`href="${c.demo.startUrl || '/app/'}"`) && h.includes('/app/source/'), 'demo-only missing the start link or /app/source/');
         assert(h.includes(t.s6.busCopyDemoOnly) && !h.includes(c.downloads.primary.fileName), 'demo-only leaked ZIP button or wrong bus copy');
         assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'demo-only must not expose /dl/* desktop links');
         assert(hJson.includes('"installUrl"') && !hJson.includes('"downloadUrl"'), 'demo-only JSON-LD URL exclusivity mismatch');
@@ -616,7 +678,7 @@ try {
         const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
         const expectedRoutes = [
           ...INTRO_LANGUAGES.map((l) => `/${l.path}/`),
-          '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
+          '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/', '/nesting/',
           '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
         ];
         const missingSitemap = expectedRoutes.filter((p) => !sitemap.includes(`<loc>${storeOnCfg.siteUrl}${p}</loc>`));
@@ -658,7 +720,7 @@ try {
           need(html.includes(`<html lang="${intro.htmlLang}">`), 'html lang');
           need(html.includes(`rel="canonical" href="${storeOnCfg.siteUrl}${route}"`), 'canonical');
           need(html.includes('data-cookie-banner') && html.includes('data-cookie-settings-open'), 'consent controls');
-          need(html.includes(`href="${storeOnCfg.demo.url}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${intro.track}-browser"`), 'browser app link');
+          need(html.includes(`href="${storeOnCfg.demo.startUrl || storeOnCfg.demo.url}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${intro.track}-browser"`), 'browser app link');
           need(html.includes(`href="${storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url}" data-track-event="cta_download" data-track-label="${intro.track}-windows"`), 'Windows download link');
           need(html.includes(intro.hero.download) && html.includes('Microsoft Store'), 'download text and Microsoft Store note');
           need(html.includes(` · ${storeOnCfg.downloads.primary.size} · v${storeOnCfg.release.version}`), 'installer size and version');
@@ -712,7 +774,8 @@ try {
             const intro = INTRO_LANGUAGES.find((l) => route === `/${l.path}/`);
             const currentPath = intro ? intro.path : (route.startsWith('/da/') ? 'da' : '');
             const slug = intro ? '' : route.replace(/^\/(da\/)?/, '').replace(/\/$/, '');
-            const expected = languageLinks(currentPath, slug);
+            const hasDa = !slug || routeHtml.has(`/da/${slug}/`);
+            const expected = languageLinks(currentPath, hasDa ? slug : '').map((l) => (l.current ? { ...l, href: route } : l));
             const menus = html.match(/<details class="lang-menu">[\s\S]*?<\/details>/g) || [];
             if (menus.length !== 1) { langProblems.push(`${route}: ${menus.length} language menus (expected 1)`); continue; }
             const menu = menus[0];
@@ -766,6 +829,53 @@ try {
             introOk = false;
           } else {
             console.log(`✔ verified the language menu on all ${routeHtml.size} pages: ${SITE_LANGUAGES.length} languages, current marked, existing targets, same as the footer`);
+          }
+        }
+        // English-only /nesting/ landing page: canonical, hreflang (en + x-default, no da), JSON-LD, sitemap, and EN-only links.
+        {
+          const nestProblems = [];
+          const nestHtml = routeHtml.get('/nesting/') || '';
+          const nestUrl = `${storeOnCfg.siteUrl}/nesting/`;
+          const checkNest = (cond, msg) => { if (!cond) nestProblems.push(msg); };
+          // The default export changes with the sheet count, regardless of the preview tab.
+          const output = nestHtml.match(/<article[^>]+aria-labelledby="nest-out">([\s\S]*?)<\/article>/)?.[1] || '';
+          const body = output.match(/<p>(.*?)<\/p>/)?.[1] || '';
+          const item = output.match(/<li>(.*?)<\/li>/)?.[1] || '';
+          const lastStep = [...nestHtml.matchAll(/<p class="nest-page__step">(.*?)<\/p>/g)].at(-1)?.[1] || '';
+          for (const [where, text] of [['output', body], ['download item', item], ['last step', lastStep]]) {
+            checkNest(/one sheet/i.test(text) && /\bDXF\b/.test(text), where + ' must describe the single-sheet DXF');
+            checkNest(/two or more sheets/i.test(text) && /one ZIP/i.test(text) && /default/i.test(text), where + ' must describe the default multi-sheet ZIP');
+          }
+          checkNest(/one DXF per sheet/i.test(body), 'the ZIP must contain one DXF per sheet');
+          checkNest(lastStep.includes('Export Sheet DXF') && lastStep.includes('Export DXF (3 sheets)'), 'wrong export button names');
+          checkNest(!/pick each sheet|export (?:each|every) sheet separately|sheet you are looking at/i.test(nestHtml), 'outdated manual sheet export instructions');
+          checkNest(nestHtml.includes('<html lang="en">'), 'missing html lang="en"');
+          checkNest(nestHtml.includes(`<link rel="canonical" href="${nestUrl}">`), 'wrong or missing canonical');
+          checkNest(nestHtml.includes(`<link rel="alternate" hreflang="en" href="${nestUrl}">`), 'missing hreflang="en"');
+          checkNest(nestHtml.includes(`<link rel="alternate" hreflang="x-default" href="${nestUrl}">`), 'missing hreflang="x-default"');
+          checkNest(!nestHtml.includes('hreflang="da" href="https://desk2d.com/da/nesting/"') && !/<link rel="alternate" hreflang="da"/.test(nestHtml), 'must not declare a Danish hreflang alternate');
+          checkNest(!nestHtml.includes('og:locale:alternate'), 'must not declare og:locale:alternate');
+          checkNest(!nestHtml.includes('/da/nesting/'), 'must not link to non-existent /da/nesting/');
+          checkNest(nestHtml.includes('href="/da/" hreflang="da" lang="da"'), 'topbar DA button must link to /da/');
+          const nestSitemapBlock = (sitemap.match(new RegExp(`<url>\\s*<loc>${nestUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>[\\s\\S]*?</url>`)) || [''])[0];
+          checkNest(Boolean(nestSitemapBlock), 'missing /nesting/ url block in sitemap.xml');
+          checkNest(nestSitemapBlock.includes(`<xhtml:link rel="alternate" hreflang="en" href="${nestUrl}"/>`), 'sitemap missing en alternate');
+          checkNest(nestSitemapBlock.includes(`<xhtml:link rel="alternate" hreflang="x-default" href="${nestUrl}"/>`), 'sitemap missing x-default alternate');
+          checkNest(!nestSitemapBlock.includes('hreflang="da"'), 'sitemap must not declare a Danish alternate for /nesting/');
+          const ldMatch = nestHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+          let ldGraph = [];
+          try { ldGraph = JSON.parse(ldMatch?.[1] || '{}')['@graph'] || []; } catch { ldGraph = []; }
+          const webPage = ldGraph.find((x) => x['@type'] === 'WebPage');
+          const crumbs = ldGraph.find((x) => x['@type'] === 'BreadcrumbList');
+          checkNest(Boolean(webPage && webPage.url === nestUrl && webPage.inLanguage === 'en'), 'JSON-LD WebPage missing or wrong url/inLanguage');
+          checkNest(Boolean(crumbs && Array.isArray(crumbs.itemListElement) && crumbs.itemListElement.length === 2 && crumbs.itemListElement[1].item === nestUrl), 'JSON-LD BreadcrumbList missing or wrong');
+          checkNest((routeHtml.get('/') || '').includes('href="/nesting/"') && (routeHtml.get('/trades/') || '').includes('href="/nesting/"'), 'EN home and /trades/ must link to /nesting/');
+          checkNest(!(routeHtml.get('/da/') || '').includes('href="/nesting/"') && !(routeHtml.get('/da/trades/') || '').includes('href="/nesting/"'), 'DA home and /da/trades/ must not link to /nesting/');
+          if (nestProblems.length) {
+            console.log(`✖ /nesting/ content and SEO check: ${nestProblems.join('; ')}`);
+            ok = false;
+          } else {
+            console.log('✔ verified English-only /nesting/ page: DXF and ZIP downloads, canonical, hreflang (en + x-default), JSON-LD, sitemap, EN-only links');
           }
         }
         if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);

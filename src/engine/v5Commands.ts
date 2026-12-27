@@ -1,22 +1,19 @@
-import { bboxFromRect, Point2D, Projection2DMode } from '@geom/index';
+import { bboxFromRect, Point2D } from '@geom/index';
 import {
   CadDocument,
   CadEntity,
   getLayer,
-  ImageEntity,
   isEntityLocked,
   isEntityVisible,
   pickBestEntity,
   PdfUnderlayEntity,
-  projectEntities2D,
   setPdfUnderlayClip,
   setPdfUnderlayPage,
 } from '@core/index';
 import { pdfClipEn, pdfClipKeyword, pdfClipPageNumber } from '@core/pdfClipText';
-import { traceImageUnderlayEntity } from '@export/index';
 import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
-import { historyCount, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { historyLine, historyLineCount } from '@core/historyMessage';
 
 function isPickablePdf(entity: CadEntity, doc: CadDocument): entity is PdfUnderlayEntity {
   return entity.type === 'pdfunderlay' && isEntityVisible(entity, doc) && !isEntityLocked(entity, doc);
@@ -116,26 +113,6 @@ export function tryStartV5Command(
   switch (cmd) {
     // GAP-01: Raster-to-Vector Image Tracer
     case 'IMAGETRACE': {
-      const selImage = doc.entities.find(
-        (e): e is ImageEntity => e.type === 'image' && selectedIds.has(e.id),
-      );
-      if (selImage) {
-        const traced = traceImageUnderlayEntity(doc, selImage);
-        if (traced.contourCount > 0) {
-          return {
-            nextState: null,
-            docPatch: () => traced.doc,
-            pushUndo: true,
-            selection: new Set(traced.createdIds),
-            logs: [
-              historyLineCount(traced.contourCount,
-                'IMAGETRACE: Traced "{name}" into 1 closed vector polyline on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
-                'IMAGETRACE: Traced "{name}" into {count} closed vector polylines on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
-                { name: selImage.name }),
-            ],
-          };
-        }
-      }
       return {
         nextState: null,
         openDialog: 'v5Studio',
@@ -162,12 +139,12 @@ export function tryStartV5Command(
         logs: ['IMPORTPOINTS: Opened ASCII / CSV Point & Coordinate Importer.'],
       };
 
-    // GAP-06: Multilingual UI Toggle / Selector (11 languages)
+    // GAP-06: Multilingual UI Toggle / Selector (13 languages)
     case 'LANGUAGE':
       return {
         nextState: null,
         exportAction: 'toggleLanguage',
-        logs: ['LANGUAGE: Switched UI language (EN/DA/DE/ES/FR/IT/NL/PL/PT/SV/NO). International English CAD commands remain active.'],
+        logs: ['LANGUAGE: Switched UI language (EN/DA/DE/ES/FR/IT/NL/PL/PT/SV/NO/TR/ZH). International English CAD commands remain active.'],
       };
 
     // GAP-07: Live PDF Underlay Attach & Clip
@@ -221,32 +198,6 @@ export function tryStartV5Command(
         logs: ['SHEETSET: Opened Multi-File Sheet Set Manager.'],
       };
 
-    // GAP-10: Isometric / Dimetric / Cabinet / Cavalier / Cylinder 2D Projection
-    // Verb-first selection, placement ghost and Cylinder radius live in powerEditCommands.ts (one projection UI).
-    case 'ISOPROJECT': {
-      return {
-        nextState: {
-          name: 'ISOPROJECT',
-          step: 0,
-          prompt: 'ISOPROJECT: Choose projection [Top/Left/Right/Dimetric/Cabinet/Cavalier/Cylinder] or Enter for Iso-Top:',
-          options: [
-            { label: 'Iso Top', keyword: 'TOP' },
-            { label: 'Iso Left', keyword: 'LEFT' },
-            { label: 'Iso Right', keyword: 'RIGHT' },
-            { label: 'Dimetric', keyword: 'DIMETRIC' },
-            { label: 'Cabinet', keyword: 'CABINET' },
-            { label: 'Cavalier', keyword: 'CAVALIER' },
-            { label: 'Cylinder', keyword: 'CYLINDER' },
-          ],
-          points: [],
-          entityIds: Array.from(selectedIds),
-        },
-        logs: [historyLineCount(selectedIds.size,
-          'ISOPROJECT: 1 object selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).',
-          'ISOPROJECT: {count} objects selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).')],
-      };
-    }
-
     // GAP-11: CSV / Excel (.xlsx) Data Link
     case 'DATALINK':
       return {
@@ -261,7 +212,7 @@ export function tryStartV5Command(
         nextState: null,
         openDialog: 'v5Studio',
         dialogTab: 'stdpart',
-        logs: ['STDPART: Opened ISO / DIN Standard Parts & Involute Spur Gear generator.'],
+        logs: ['STDPART: Standard parts, gears and steel sections'],
       };
 
     case 'GEAR':
@@ -320,26 +271,6 @@ export function tryHandleV5CommandPoint(
   }
   return null;
 }
-
-const PROJ_MODE_MAP: Record<string, Projection2DMode> = {
-  TOP: 'iso-top',
-  T: 'iso-top',
-  'ISO-TOP': 'iso-top',
-  LEFT: 'iso-left',
-  L: 'iso-left',
-  'ISO-LEFT': 'iso-left',
-  RIGHT: 'iso-right',
-  R: 'iso-right',
-  'ISO-RIGHT': 'iso-right',
-  DIMETRIC: 'dimetric',
-  D: 'dimetric',
-  CABINET: 'cabinet',
-  CAB: 'cabinet',
-  CAVALIER: 'cavalier',
-  CAV: 'cavalier',
-  CYLINDER: 'cylinder',
-  CYL: 'cylinder',
-};
 
 export function tryHandleV5CommandInput(
   state: ActiveCommandState,
@@ -402,42 +333,6 @@ export function tryHandleV5CommandInput(
       };
     }
     return null;
-  }
-
-  if (state.name === 'ISOPROJECT') {
-    const mode: Projection2DMode = upper === '' ? 'iso-top' : PROJ_MODE_MAP[upper];
-    if (!mode) {
-      return {
-        nextState: state,
-        logs: [historyLine('ISOPROJECT: Unknown mode "{input}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER, or CYLINDER.', { input: rawInput })],
-      };
-    }
-    const ids = state.entityIds ?? [];
-    const res = projectEntities2D(doc, ids, { mode, keepOriginal: true });
-    if (res.createdIds.length === 0) {
-      return {
-        nextState: null,
-        logs: [
-          historyLine('ISOPROJECT: Selected entities could not be projected{unsupported}.', {
-            unsupported: res.skippedTypes.length ? historyPart(' (unsupported: {types})', { types: res.skippedTypes.join(', ') }) : '',
-          }),
-        ],
-      };
-    }
-    return {
-      nextState: null,
-      docPatch: () => res.doc,
-      pushUndo: true,
-      selection: new Set(res.createdIds),
-      logs: [
-        historyLine('ISOPROJECT ({mode}): Projected {objects} -> {entities}{skipped}.', {
-          mode,
-          objects: historyCount(res.projectedCount, '1 object', '{count} objects'),
-          entities: historyCount(res.createdIds.length, '1 projected entity', '{count} projected entities'),
-          skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
-        }),
-      ],
-    };
   }
 
   return null;

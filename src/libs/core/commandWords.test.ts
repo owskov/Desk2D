@@ -27,11 +27,21 @@ const NEW_ALIASES: Record<string, string> = {
   BH: 'HATCH', SU: 'SUBTRACT', IN: 'INTERSECT', QLEADER: 'LEADER', MLD: 'LEADER', CHPROP: 'PROPERTIES', PROPS: 'PROPERTIES',
   PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
-  DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
-  RENAME: 'RENAME', REN: 'RENAME',
+  DWGUNITS: 'UNITS', DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
+  RENAME: 'RENAME', REN: 'RENAME', DIMEDIT: 'DIMEDIT', DIMOBLIQUE: 'DIMEDIT', DED: 'DIMEDIT',
+  LT: 'LINETYPE', LTYPE: 'LINETYPE', LINETYPE: 'LINETYPE',
 };
 
 describe('command words CAD users type', () => {
+  it('opens the current drawing units with DWGUNITS, preserving custom commands', () => {
+    const doc = createBlankDocument();
+    expect(startCommand(resolveCommandName('dwgunits')!, doc, new Set())).toMatchObject({
+      openDialog: 'units', dialogTab: 'drawingUnits',
+    });
+    expect(resolveCommandName('DWGUNITS', { DWGUNITS: 'LINE' })).toBe('LINE');
+    expect(isEarlierBuiltinWord('DWGUNITS')).toBe(false);
+  });
+
   it('starts the matching command for every new alias, also with the _ and . prefixes', () => {
     for (const [word, cmd] of Object.entries(NEW_ALIASES)) {
       expect(resolveCommandName(word), word).toBe(cmd);
@@ -65,10 +75,7 @@ describe('command words CAD users type', () => {
   });
 
   it('says clearly that a missing command is not available and names the closest thing', () => {
-    expect(unavailableCommandLines('dimedit')).toEqual([
-      'DIMEDIT is not available in Desk2D.',
-      UNAVAILABLE_TEXT.dimEdit,
-    ]);
+    expect(unavailableCommandLines('dimedit')).toBeNull();
     expect(unavailableCommandHint('_DDEDIT')).toBe(UNAVAILABLE_TEXT.textEdit);
     expect(unavailableCommandHint('.TILEMODE')).toBe(UNAVAILABLE_TEXT.tileMode);
     expect(unavailableCommandLines('XYZZY')).toBeNull();
@@ -82,7 +89,7 @@ describe('command words CAD users type', () => {
   });
 
   it('finds the word when the user types more after it, and answers the isocircle as a word of its own', () => {
-    expect(unavailableCommandLines('dimoblique 30')).toEqual(['DIMOBLIQUE is not available in Desk2D.', UNAVAILABLE_TEXT.dimOblique]);
+    expect(unavailableCommandLines('dimoblique 30')).toEqual(null);
     expect(unavailableCommandHint('  _ddedit  ')).toBe(UNAVAILABLE_TEXT.textEdit);
     expect(unavailableCommandLines('isocircle')).toEqual(['ISOCIRCLE is not available in Desk2D.', UNAVAILABLE_TEXT.isocircleWord]);
     expect(UNAVAILABLE_TEXT.isocircleWord).toContain('ELLIPSE');
@@ -165,9 +172,9 @@ describe('command words CAD users type', () => {
   });
 
   it('describes what the app really does (user test round 1)', () => {
-    // The textPos grip moves the dimension line with its text; there is no grip that moves the text alone.
-    expect(UNAVAILABLE_TEXT.dimTextEdit).not.toMatch(/grip at its text/);
-    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/^Moving only the text of a dimension is not available\./);
+    // The value has its own grip (maal-tekst-udenfor-01), and Properties puts it back.
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/click the grip on the value, then click where it should go/);
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/Put value back in place/);
     // Properties with nothing selected shows the drawing overview and custom properties.
     expect(UNAVAILABLE_TEXT.dwgProps).toMatch(/PROPERTIES/);
     expect(UNAVAILABLE_TEXT.dwgProps).not.toMatch(/cannot/);
@@ -180,7 +187,7 @@ describe('command words CAD users type', () => {
   it('names only Desk2D commands in the hints', () => {
     const named = new Set<string>();
     for (const line of Object.values(UNAVAILABLE_TEXT)) for (const m of line.matchAll(/\b[A-Z]{2,}\b/g)) named.add(m[0]);
-    for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'LTSCALE', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
+    for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
       'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
       'MSPACE', 'PSPACE', 'ELLIPSE', 'OSNAP']) {
       expect(named.has(word), word).toBe(true);
@@ -215,13 +222,13 @@ describe('command words CAD users type', () => {
 });
 
 describe('the engine', () => {
-  it('answers the ELLIPSE isocircle option with the half-axes and keeps waiting for the center', () => {
+  it('explains how to enable isocircles outside ISO mode and keeps waiting for the center', () => {
     const doc = createBlankDocument();
     const start = startCommand('ELLIPSE', doc, new Set());
     for (const typed of ['I', 'i', 'ISOCIRCLE']) {
       const res = handleCommandInput(start.nextState!, typed, doc, null, 1);
       expect(res.nextState).toBe(start.nextState);
-      expect(res.logs).toEqual([UNAVAILABLE_TEXT.isocircle]);
+      expect(res.logs).toEqual([UNAVAILABLE_TEXT.isocircleWord]);
     }
   });
 
@@ -253,8 +260,8 @@ describe('the engine', () => {
 
   it('names the closest thing in a script that uses an unavailable word, and runs a new alias', () => {
     const doc = createBlankDocument();
-    const res = runCadScript('DIMEDIT\n', doc);
-    expect(res.error).toBe(`Line 1: Unknown command "DIMEDIT". ${UNAVAILABLE_TEXT.dimEdit}`);
+    const res = runCadScript('DDEDIT\n', doc);
+    expect(res.error).toBe(`Line 1: Unknown command "DDEDIT". ${UNAVAILABLE_TEXT.textEdit}`);
     const ok = runCadScript('_REDRAW\n', doc);
     expect(ok.error).toBeUndefined();
   });

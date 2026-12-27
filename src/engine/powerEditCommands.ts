@@ -23,11 +23,13 @@ import {
 import {
   clipEntitiesToPolygon,
   cloneEntity,
+  cloneEntitySetWithRemap,
   convertSplineMode,
   countDocumentZ,
+  readPure2DImports,
   describeSimilarCriteria,
+  documentBBox,
   entityBBox,
-  enforcePure2DDocument,
   flattenDocument2D,
   flattenDocument2DWithStats,
   isEntityLocked,
@@ -35,6 +37,7 @@ import {
   layersWithVisibleObjects,
   normalizeHyperlinkUrl,
   parseCadInput,
+  parseCommandNumber,
   parseNumberExpr,
   pickBestEntity,
   projectEntities2D,
@@ -49,10 +52,18 @@ import {
   type CadDocument,
   type CadEntity,
   updateAssociativeArray,
+  selectionUnitKey,
+  applySimplifyCurvesPlan,
+  findStraighteningSimplifyTolerance,
+  findWorkingSimplifyTolerance,
+  planSimplifyCurves,
+  suggestedSimplifyTolerance,
+  SIMPLIFY_LEGACY_TOLERANCE,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { handleIsoLinkInput, handleIsoLinkPoint, isoLinkObjectPick, isoLinkPreview, isoLinkSelectPoint, startIsoLink } from './isoLinkCommands';
 
 // ---------------------------------------------------------------------------
 // §7.1 Verb-first selection specs
@@ -97,6 +108,8 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  // ISOLINK (Preview): originals for a linked iso view, or a click on a linked view to manage it.
+  ISOLINK: { noun: 'objects to project or a linked iso view', filter: (e, d) => isEntityVisible(e, d) },
   // Hidden polylines (HIDEOBJECTS, layer off or frozen) are never simplified, also not by "Whole drawing" (as OVERKILL).
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
@@ -199,10 +212,11 @@ function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>)
   return doc.entities.filter((e) => ids.has(e.id) && spec.filter(e, doc)).map((e) => e.id);
 }
 
-function selectState(name: string, spec: PickSpec): ActiveCommandState {
+function selectState(name: string, spec: PickSpec, fromScript = false): ActiveCommandState {
   const options = spec.single ? [] : [{ label: 'Done', keyword: 'DONE' }];
   if (spec.allowAll) options.push({ label: 'Whole drawing', keyword: 'ALL' });
   return {
+    ...(fromScript ? { fromScript: true } : {}),
     name,
     step: -1,
     mode: 'SELECT',
@@ -215,12 +229,12 @@ function selectState(name: string, spec: PickSpec): ActiveCommandState {
   };
 }
 
-function startSelect(name: string, spec: PickSpec, hadSelection: boolean): CommandActionResult {
+function startSelect(name: string, spec: PickSpec, hadSelection: boolean, fromScript = false): CommandActionResult {
   const guidance = spec.single
     ? historyPart('Click {object} on the canvas (Esc cancels).', { object: pickText(spec.one ?? spec.noun) })
     : historyPart('Select {objects} on the canvas (Esc cancels).', { objects: pickText(spec.noun) });
   return {
-    nextState: selectState(name, spec),
+    nextState: selectState(name, spec, fromScript),
     logs: [
       hadSelection
         ? historyLine('{cmd}: The current selection has no {objects}. {guidance}', { cmd: name, objects: pickText(spec.noun), guidance })
@@ -292,6 +306,8 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
 
 /** Object-pick override for `isObjectPickStep` (OSNAP off while picking objects, on while placing). */
 export function powerEditObjectPick(state: ActiveCommandState): boolean | undefined {
+  const iso = isoLinkObjectPick(state);
+  if (iso !== undefined) return iso;
   if (state.name === 'NCOPY') return state.mode === 'NESTED' || state.mode === 'SELECT';
   if (state.name === 'SELLAYER') return true;
   if (state.name === 'ARRAYEDIT' && state.step === 0) return true;
@@ -359,7 +375,7 @@ function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: C
   if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
     visible = clipEntitiesToPolygon(visible, parent.clipPolygon, doc);
   }
-  return { children: visible.map((c) => cloneEntity(c, true)), hidden };
+  return { children: cloneEntitySetWithRemap(visible, (c) => cloneEntity(c, false)), hidden };
 }
 
 const PROJ_MODES: Record<string, Projection2DMode> = {
@@ -401,7 +417,9 @@ export function tryStartPowerEditCommand(
   name: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: { fromScript?: boolean },
 ): CommandActionResult | null {
+  const fromScript = Boolean(opts?.fromScript);
   const spec = POWER_EDIT_PICK_SPECS[name];
   let ids: string[] = [];
   if (spec) {
@@ -424,7 +442,7 @@ export function tryStartPowerEditCommand(
       if (name === 'SPLINEDIT' && selectedIds.size > 0 && doc.entities.some((e) => selectedIds.has(e.id) && isLockedSpline(e, doc))) {
         return { nextState: selectState(name, spec), selection: new Set(), logs: [LOCKED_SPLINE_GUIDANCE] };
       }
-      return startSelect(name, spec, selectedIds.size > 0);
+      return startSelect(name, spec, selectedIds.size > 0, fromScript);
     }
   }
 
@@ -508,6 +526,9 @@ export function tryStartPowerEditCommand(
     case 'CALIBRATE': {
       return calibrateStart(doc, ids, 'SEL');
     }
+
+    case 'ISOLINK':
+      return startIsoLink(doc, ids);
 
     case 'ISOPROJECT':
       return {
@@ -614,12 +635,13 @@ export function tryStartPowerEditCommand(
     }
 
     case 'PURE2D': {
-      if (doc.settings.enforcePure2D) {
+      if (readPure2DImports()) {
         return {
           nextState: {
             name: 'PURE2D',
+            mode: 'ENABLED',
             step: 0,
-            prompt: 'PURE2D: "Enforce pure 2D" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:',
+            prompt: 'PURE2D: "Enforce pure 2D" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:',
             options: [
               { label: 'Apply again', keyword: 'APPLY' },
               { label: 'Turn Off', keyword: 'OFF' },
@@ -628,11 +650,25 @@ export function tryStartPowerEditCommand(
           },
         };
       }
-      return applyPure2D(doc);
+      return {
+        nextState: {
+          name: 'PURE2D',
+          step: 0,
+          prompt: 'PURE2D: Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?',
+          options: [
+            { label: 'This drawing only', keyword: 'ONCE' },
+            { label: 'Also enable pure 2D', keyword: 'ON' },
+          ],
+          points: [],
+        },
+      };
     }
 
     case 'SIMPLIFYCURVES': {
-      const res = simplifyImportedMicroSegments(doc, ids, 0.05);
+      // simplify-tolerance-01: the user picks the tolerance and sees the result first. Scripts and AI scripts give no
+      // number, so they keep today's result (0.05 in drawing units, applied at once).
+      if (!fromScript) return simplifyPreview(doc, ids, suggestedSimplifyTolerance(doc.settings.units));
+      const res = simplifyImportedMicroSegments(doc, ids, SIMPLIFY_LEGACY_TOLERANCE);
       if (res.simplifiedCount === 0) {
         return {
           nextState: null,
@@ -643,7 +679,7 @@ export function tryStartPowerEditCommand(
       }
       return {
         nextState: null,
-        docPatch: (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc,
+        docPatch: (d) => simplifyImportedMicroSegments(d, ids, SIMPLIFY_LEGACY_TOLERANCE).doc,
         pushUndo: true,
         selection: new Set(ids),
         logs: [historyLineCount(ids.length,
@@ -669,6 +705,159 @@ export function tryStartPowerEditCommand(
   }
 }
 
+// ---------------------------------------------------------------------------
+// SIMPLIFYCURVES with a tolerance and a preview (simplify-tolerance-01)
+// ---------------------------------------------------------------------------
+
+/** Quick choices in millimetres; shown converted to the drawing's unit. */
+const SIMPLIFY_PRESETS_MM = [0.05, 0.1, 0.25, 0.5];
+const SIMPLIFY_HINT_MAX_POINTS = 20000;
+const UNIT_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+function tolText(v: number): string {
+  return String(Number(v.toPrecision(6)));
+}
+
+function simplifyChips(doc: CadDocument, current: number, extra?: number): ActiveCommandState['options'] {
+  const unit = doc.settings.units ?? 'mm';
+  const mm = UNIT_IN_MM[unit] ?? 1;
+  // Other units get round values of their own (0.004 in, not 0.0039 in).
+  const values = SIMPLIFY_PRESETS_MM.map((v) => (mm === 1 ? v : Number((v / mm).toPrecision(1))));
+  if (extra !== undefined && !values.includes(extra)) values.unshift(extra);
+  return values.map((v) => ({ label: `${tolText(v)} ${unit}`, keyword: tolText(v), pressed: Math.abs(v - current) <= current * 1e-9 }));
+}
+
+function simplifyNotes(plan: ReturnType<typeof planSimplifyCurves>): string[] {
+  const notes: string[] = [];
+  if (plan.hatchesFollowing) {
+    notes.push(historyLineCount(plan.hatchesFollowing,
+      'SIMPLIFYCURVES: 1 associative hatch follows the new outline.',
+      'SIMPLIFYCURVES: {count} associative hatches follow the new outlines.'));
+  }
+  if (plan.dimensionsKept) {
+    notes.push(historyLineCount(plan.dimensionsKept,
+      'SIMPLIFYCURVES: 1 dimension is attached — its points stay, so it keeps its value.',
+      'SIMPLIFYCURVES: {count} dimensions are attached — their points stay, so they keep their values.'));
+  }
+  if (plan.skippedConstrained) {
+    notes.push(historyLineCount(plan.skippedConstrained,
+      'SIMPLIFYCURVES: 1 polyline with constraints or slot rules is left as it is.',
+      'SIMPLIFYCURVES: {count} polylines with constraints or slot rules are left as they are.'));
+  }
+  if (plan.refined) {
+    notes.push(historyLineCount(plan.refined,
+      'SIMPLIFYCURVES: 1 polyline uses a smaller tolerance in places, so it does not cross itself or another line.',
+      'SIMPLIFYCURVES: {count} polylines use a smaller tolerance in places, so they do not cross themselves or another line.'));
+  }
+  return notes;
+}
+
+/** The largest tolerance a hint may offer: 5 % of the chosen lines' size. */
+function simplifyLimit(doc: CadDocument, ids: string[]): number {
+  const bb = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
+  const size = isBBoxValid(bb) ? Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+  return Number((size * 0.05).toPrecision(2));
+}
+
+function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): CommandActionResult {
+  const unit = doc.settings.units ?? 'mm';
+  const plan = planSimplifyCurves(doc, ids, tolerance);
+  const base: ActiveCommandState = {
+    name: 'SIMPLIFYCURVES',
+    step: 0,
+    mode: 'TOL',
+    prompt: '',
+    options: [],
+    points: [],
+    entityIds: ids,
+    numbers: [tolerance],
+    ghostEntities: [...plan.changed.values()].slice(0, GHOST_PREVIEW_LIMIT),
+    previewSources: doc.entities.filter((e) => plan.changed.has(e.id)),
+  };
+  const tol = tolText(tolerance);
+  const before = plan.pointsBefore;
+  const after = plan.pointsAfter;
+  if (plan.changed.size > 0) {
+    // Bumps larger than the tolerance stay: say so, and which tolerance straightens the line (User Test r2).
+    // The search costs about a dozen quick plans, so very large selections skip it to keep the preview fast.
+    const straighter = before <= SIMPLIFY_HINT_MAX_POINTS
+      ? findStraighteningSimplifyTolerance(doc, ids, tolerance, after, simplifyLimit(doc, ids))
+      : null;
+    return {
+      nextState: {
+        ...base,
+        prompt: `SIMPLIFYCURVES: ${before} → ${after} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
+        options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance, straighter?.tolerance)],
+      },
+      // No selection highlight on the old line while the preview shows, so the new line stands out on top.
+      selection: new Set<string>(),
+      logs: [
+        historyLineCount(plan.checked,
+          'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.',
+          'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points on {changed} of {count} polylines, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.', {
+            tolerance: tol, unit, before: plan.pointsBefore, after: plan.pointsAfter, changed: plan.changed.size, deviation: fmtUpTo(plan.maxDeviation, doc),
+          }),
+        ...(straighter
+          ? [historyLine('SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.', {
+            tolerance: tol, unit, hint: tolText(straighter.tolerance), after: straighter.pointsAfter,
+          })]
+          : []),
+        ...simplifyNotes(plan),
+      ],
+    };
+  }
+  if (plan.checked === 0) {
+    return {
+      nextState: null,
+      logs: ['SIMPLIFYCURVES: Nothing to simplify — the chosen polylines have constraints or slot rules that count their points.'],
+    };
+  }
+  // Nothing within the tolerance: say why, and which tolerance would give a result.
+  const limit = simplifyLimit(doc, ids);
+  const hint = limit > tolerance ? findWorkingSimplifyTolerance(doc, ids, tolerance, limit) : null;
+  return {
+    nextState: {
+      ...base,
+      prompt: `SIMPLIFYCURVES: Nothing to remove within ${tol} ${unit}. Type a larger tolerance, or press Enter to finish:`,
+      options: simplifyChips(doc, tolerance, hint?.tolerance),
+    },
+    logs: [
+      historyLine('SIMPLIFYCURVES: Nothing changes at {tolerance} {unit} — removing any point would move the line more than that.', { tolerance: tol, unit }),
+      hint
+        ? historyLine('SIMPLIFYCURVES: A tolerance of {hint} {unit} removes {removed} of {count} points — click it or type it.', {
+          hint: tolText(hint.tolerance), unit, removed: hint.removed, count: plan.pointsBefore,
+        })
+        : historyLine('SIMPLIFYCURVES: Even at {limit} {unit} no point can go: each one is a corner, a true arc or shared with another line.', { limit: tolText(Math.max(limit, tolerance)), unit }),
+      ...simplifyNotes(plan),
+    ],
+  };
+}
+
+function simplifyApply(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
+  const ids = state.entityIds ?? [];
+  const tolerance = state.numbers?.[0] ?? suggestedSimplifyTolerance(doc.settings.units);
+  const sources = state.previewSources ?? [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  if (sources.some((e) => byId.get(e.id) !== e)) {
+    return { nextState: null, logs: ['SIMPLIFYCURVES: The polylines changed after the preview. Start Simplify Curves again to see a new preview.'] };
+  }
+  const plan = planSimplifyCurves(doc, ids, tolerance);
+  if (plan.changed.size === 0) return { nextState: null, logs: ['SIMPLIFYCURVES: Nothing changed.'] };
+  const applied = applySimplifyCurvesPlan(doc, plan);
+  const unit = doc.settings.units ?? 'mm';
+  return {
+    nextState: null,
+    docPatch: (d) => (d === doc ? applied : applySimplifyCurvesPlan(d, plan, doc)),
+    pushUndo: true,
+    selection: new Set(plan.changed.keys()),
+    logs: [historyLineCount(plan.checked,
+      'SIMPLIFYCURVES: Simplified 1 polyline: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).',
+      'SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).', {
+        changed: plan.changed.size, before: plan.pointsBefore, after: plan.pointsAfter, deviation: fmtUpTo(plan.maxDeviation, doc), unit,
+      })],
+  };
+}
+
 function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult {
   // Dry run first: an array that cannot be rebuilt safely is explained right away, not after editing the dialog.
   const check = updateAssociativeArray(doc, arrayId, {});
@@ -686,22 +875,22 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
   };
 }
 
-function applyPure2D(doc: CadDocument): CommandActionResult {
-  const res = enforcePure2DDocument(doc);
-  const z = countDocumentZ(doc); // same scope as FLATTEN (model + block definitions, NaN repairs)
+function applyPure2D(doc: CadDocument, enable: boolean): CommandActionResult {
+  const z = countDocumentZ(doc);
+  const next = flattenDocument2D(doc);
   return {
     nextState: null,
-    docPatch: (d) => enforcePure2DDocument(d).doc,
-    pushUndo: true,
+    ...(enable ? { pure2DImports: true } : {}),
+    ...(next !== doc ? { docPatch: () => next, pushUndo: true } : {}),
     logs: [
-      res.zValuesFound > 0
-        ? historyLineCount(res.zValuesFound, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
+      z.zValues > 0
+        ? historyLineCount(z.zValues, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
           blocks: z.inBlocks ? historyCount(z.inBlocks, ' (1 object inside block definitions)', ' ({count} objects inside block definitions)') : '',
         })
         : 'PURE2D: No Z heights found — the drawing is already flat.',
       ...(z.nonFinite ? [historyLineCount(z.nonFinite,
         'PURE2D: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'PURE2D: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
-      'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
+      ...(enable ? ['PURE2D: Setting "Enforce pure 2D" is now ON — future DXF/DWG imports are flattened too. Run PURE2D again and choose Turn Off to stop.'] : []),
     ],
   };
 }
@@ -788,7 +977,7 @@ function ncopyChosen(state: ActiveCommandState): CadEntity[] {
 }
 
 function commitCopies(entities: CadEntity[], dx: number, dy: number, log: string): CommandActionResult {
-  const placed = entities.map((e) => translateEntity(cloneEntity(e, true), dx, dy));
+  const placed = cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy));
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...placed] }),
@@ -810,6 +999,10 @@ export function tryHandlePowerEditPoint(
 ): CommandActionResult | null {
   if (isPowerEditSelectState(state) && state.mode !== 'SELECT') return null; // W / C corner: commandRunner
   if (isPowerEditSelectState(state) && state.mode === 'SELECT') {
+    if (state.name === 'ISOLINK') {
+      const manage = isoLinkSelectPoint(state, worldPt, doc, pickTol);
+      if (manage) return manage;
+    }
     const spec = POWER_EDIT_PICK_SPECS[state.name];
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
     if (!hit) {
@@ -835,8 +1028,9 @@ export function tryHandlePowerEditPoint(
     if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
     const current = new Set(state.entityIds ?? []);
     // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
-    const picked = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const picked = hitUnit
+      ? doc.entities.filter((e) => selectionUnitKey(e) === hitUnit && spec.filter(e, doc)).map((e) => e.id)
       : [hit.id];
     const removing = current.has(hit.id);
     for (const id of picked) {
@@ -851,6 +1045,9 @@ export function tryHandlePowerEditPoint(
   }
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkPoint(state, worldPt, doc, pickTol);
+
     case 'SELLAYER': {
       const hit = pickBestEntity(doc, worldPt, pickTol);
       if (!hit) return { nextState: state, logs: ['SELLAYER: No object there — click an object on the layer you want.'] };
@@ -895,7 +1092,7 @@ export function tryHandlePowerEditPoint(
         ghost,
         worldPt.x - base.x,
         worldPt.y - base.y,
-        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: isoLabel(state) }),
+        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: historyPart(isoLabel(state)) }),
       );
     }
 
@@ -965,7 +1162,7 @@ export function tryHandlePowerEditInput(
         }
       }
       if (ids.length === 0) return { nextState: state, logs: [historyLine('{cmd}: The drawing has no {objects}.', { cmd: state.name, objects: pickText(spec.noun) })] };
-      return tryStartPowerEditCommand(state.name, doc, new Set(ids));
+      return tryStartPowerEditCommand(state.name, doc, new Set(ids), { fromScript: Boolean(state.fromScript) });
     }
     return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
   }
@@ -977,6 +1174,9 @@ export function tryHandlePowerEditInput(
   };
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkInput(state, rawInput, doc, cursorWorld);
+
     case 'SELECTSIMILAR': {
       if (state.mode !== 'REFINE') return null;
       if (!up || up === 'DONE' || up === 'D') {
@@ -1103,7 +1303,7 @@ export function tryHandlePowerEditInput(
 
     case 'CALIBRATE': {
       if (state.step === 2) {
-        const target = trimmed ? parseNumberExpr(trimmed) : null;
+        const target = trimmed ? parseCommandNumber(trimmed) : null;
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
         const targets = calibrateTargets(doc, state);
         const scopeChange = calibrateScopeChange(doc, state, targets);
@@ -1161,8 +1361,13 @@ export function tryHandlePowerEditInput(
         const target = state.numbers?.[0] ?? 0;
         const check = calibrateEntitiesBy2Points(doc, ids, p1, p2, target);
         if (check.calibratedCount === 0) return { nextState: null, logs: ['CALIBRATE: Nothing was scaled (the objects no longer exist).'] };
+        // Scaling about the first point can push the drawing out of view: show the whole drawing (pdf-import-side-01).
+        const after = documentBBox(check.doc);
         return {
           nextState: null,
+          ...(isBBoxValid(after) ? {
+            zoomAction: { window: [{ x: after.minX, y: after.minY }, { x: after.maxX, y: after.maxY }] as [Point2D, Point2D], restoreViewOnUndo: true },
+          } : {}),
           docPatch: (d) => {
             if (d === doc) return check.doc;
             if (calibrateScopeChange(d, state, calibrateTargets(d, state))) return d;
@@ -1195,14 +1400,13 @@ export function tryHandlePowerEditInput(
         return isoPlaceState(state, doc, mode, undefined);
       }
       if (state.mode === 'CYLR') {
-        const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
+        const r = trimmed ? parseCommandNumber(trimmed) : state.numbers?.[0] ?? 100;
         if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOPROJECT: Type a positive radius.'] };
         return isoPlaceState(state, doc, 'cylinder', r);
       }
       if (state.mode === 'PLACE') {
         const ids = state.entityIds ?? [];
-        const ghost = state.ghostEntities ?? [];
-        if (up === 'REPLACE') {
+        if (up === 'REPLACE' && state.options.some((o) => o.keyword === 'REPLACE')) {
           const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
           const res = projectEntities2D(doc, ids, { mode, keepOriginal: false, cylinderRadius: state.numbers?.[0] });
           if (res.projectedCount === 0) {
@@ -1214,20 +1418,10 @@ export function tryHandlePowerEditInput(
             pushUndo: true,
             selection: new Set(res.createdIds),
             logs: [historyLineCount(res.projectedCount,
-              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: isoLabel(state) })],
+              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: historyPart(isoLabel(state)) })],
           };
         }
-        if (!up || up === 'BESIDE' || up === 'B') {
-          const src = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
-          const gb = bboxOf(ghost, doc);
-          if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: ['ISOPROJECT: Nothing to place.'] };
-          const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
-          const dx = src.maxX + gap - gb.minX;
-          const dy = bboxCenter(src).y - bboxCenter(gb).y;
-          return commitCopies(ghost, dx, dy, historyLineCount(ghost.length,
-            'ISOPROJECT ({mode}): Placed 1 projected object beside the original.', 'ISOPROJECT ({mode}): Placed {count} projected objects beside the original.', { mode: isoLabel(state) }));
-        }
-        return typedPoint() ?? { nextState: state, logs: ['ISOPROJECT: Click to place, Enter = beside the original, or Replace original.'] };
+        return typedPoint() ?? { nextState: state, logs: [state.prompt] };
       }
       return null;
     }
@@ -1275,16 +1469,31 @@ export function tryHandlePowerEditInput(
       return null;
     }
 
+    case 'SIMPLIFYCURVES': {
+      if (state.mode !== 'TOL') return null;
+      if (!up || up === 'APPLY' || up === 'A' || up === 'Y' || up === 'YES') return simplifyApply(state, doc);
+      if (up === 'CANCEL' || up === 'N' || up === 'NO') return { nextState: null, logs: ['SIMPLIFYCURVES: Cancelled — nothing changed.'] };
+      const value = parseCommandNumber(trimmed);
+      if (value === null || !(value > 0) || !Number.isFinite(value)) {
+        return { nextState: state, logs: ['SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.'] };
+      }
+      return simplifyPreview(doc, state.entityIds ?? [], value);
+    }
+
     case 'PURE2D': {
+      if (state.mode !== 'ENABLED') {
+        if (!up || up === 'ONCE') return applyPure2D(doc, false);
+        if (up === 'ON') return applyPure2D(doc, true);
+        return { nextState: state, logs: [state.prompt] };
+      }
       if (up === 'OFF') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, settings: { ...d.settings, enforcePure2D: false } }),
-          pushUndo: true,
-          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future SVG imports keep their Z values.'],
+          pure2DImports: false,
+          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future DXF/DWG imports keep their Z values.'],
         };
       }
-      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc);
+      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc, false);
       return { nextState: state, logs: ['PURE2D: Choose Apply again or Turn Off.'] };
     }
 
@@ -1313,7 +1522,11 @@ function isoPlaceState(
   const ghost = res.doc.entities.filter((e) => created.has(e.id));
   const gb = bboxOf(ghost, doc);
   const base = isBBoxValid(gb) ? bboxCenter(gb) : { x: 0, y: 0 };
-  const label = `${PROJ_LABEL[mode]}`;
+  const label = PROJ_LABEL[mode];
+  const sources = new Set(ids);
+  // Never replace a subset of the preview, or destroy a block's hidden contents.
+  const canReplace = res.projectedCount === ids.length && !res.skippedCount && doc.entities.every((e) =>
+    !sources.has(e.id) || (e.type !== 'insert' && !isEntityLocked(e, doc)));
   return {
     nextState: {
       ...state,
@@ -1323,20 +1536,14 @@ function isoPlaceState(
       basePoint: base,
       numbers: cylinderRadius ? [cylinderRadius] : [],
       pendingText: mode,
-      prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
-      options: [
-        { label: 'Beside original', keyword: 'BESIDE' },
-        // Replacing changes the originals: only offered when at least one of them is editable AND projectable.
-        ...(projectEntities2D(doc, ids, { mode, keepOriginal: false, ...(cylinderRadius ? { cylinderRadius } : {}) }).projectedCount > 0
-          ? [{ label: 'Replace original', keyword: 'REPLACE' }]
-          : []),
-      ],
+      prompt: `ISOPROJECT (${label}): Click to place the projection or press Esc to cancel:`,
+      options: canReplace ? [{ label: 'Replace original', keyword: 'REPLACE' }] : [],
     },
     logs: [
       historyLineCount(ghost.length,
         'ISOPROJECT ({mode}): 1 projected object follows the mouse{skipped}. Click to place.',
         'ISOPROJECT ({mode}): {count} projected objects follow the mouse{skipped}. Click to place.', {
-          mode: label,
+          mode: historyPart(label),
           skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
         }),
     ],
@@ -1355,6 +1562,10 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
   switch (state.name) {
     case 'SPLINEDIT':
       return state.mode === 'CONFIRM_FIT' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
+    case 'ISOLINK':
+      return isoLinkPreview(state, cursor);
+    case 'SIMPLIFYCURVES':
+      return state.mode === 'TOL' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
     case 'ISOPROJECT': {
       if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {

@@ -4,6 +4,7 @@
 
 import {
   isEngravableText,
+  isDrawingNoteLayer,
   isEntityVisible,
   textToEngravingStrokes,
   type CadDocument,
@@ -71,16 +72,20 @@ const nested = (doc: CadDocument) => doc.entities.some((e) => e.nestCopy?.role =
  * Export options for the purpose. Viewing is as before (after NEST a cutting file with its margin). For a cutter or
  * plotter: no page rectangle, no margin, no construction lines, every line solid and no fills.
  */
-export function svgExportOptions(purpose: SvgPurpose, doc: CadDocument): SvgExportOptions {
-  if (purpose === 'cut') return { theme: 'light', background: false, constructionLines: false, cutFile: true, margin: false };
-  const cutFile = nested(doc);
+export function svgExportOptions(purpose: SvgPurpose, doc: CadDocument, cutOverride?: boolean): SvgExportOptions {
+  if (purpose === 'cut') return { theme: 'light', background: false, constructionLines: false, cutFile: true, margin: false, solidMarks: true };
+  const cutFile = cutOverride ?? nested(doc);
   return { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile };
 }
 
 /** The text the file shows for a text object (fields resolved), as the SVG export writes it. */
 function shownText(e: EngravableText, doc: CadDocument): string {
-  if (e.type === 'arctext') return evaluateFieldText(e.text, doc, e);
-  return evaluateFieldText(e.fieldExpr || e.text, doc, e);
+  return evaluateFieldText(e.type === 'arctext' ? e.text : e.fieldExpr || e.text, doc, e, { space: 'model' });
+}
+
+// Check before replacing text with new paths, which no longer carry the link to the illustration.
+function includedInCut(e: CadEntity, doc: CadDocument): boolean {
+  return !(doc.isoLinks?.length && e.isoLinkId) && !isDrawingNoteLayer(e.layer) && isEntityVisible(e, doc);
 }
 
 /** Whether an object other than TEXT, MTEXT and arc text writes text into the SVG (dimensions, tables, blocks …). */
@@ -109,7 +114,7 @@ export function svgTextInDrawing(doc: CadDocument): { lines: number; kept: numbe
   let lines = 0;
   let kept = 0;
   for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
+    if (!includedInCut(e, doc)) continue;
     if (isEngravableText(e)) {
       const text = shownText(e, doc);
       if (text.trim() === '') continue;
@@ -127,7 +132,7 @@ export function svgTextInDrawing(doc: CadDocument): { lines: number; kept: numbe
 export function svgDocWithTextAsLines(doc: CadDocument): { doc: CadDocument; converted: number; kept: number } {
   let converted = 0;
   const entities = doc.entities.flatMap((e): CadEntity[] => {
-    if (!isEngravableText(e) || !isEntityVisible(e, doc)) return [e];
+    if (!isEngravableText(e) || !includedInCut(e, doc)) return [e];
     const res = textToEngravingStrokes(e, shownText(e, doc), doc);
     if (res.strokes.length === 0) return [e];
     converted++;

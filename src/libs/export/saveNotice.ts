@@ -1,3 +1,4 @@
+import { exchangeIssues } from '@core/cadExchangeGeometry';
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { translateTitleFieldNote } from '@core/titleBlockFile';
 
@@ -51,6 +52,23 @@ const pdfUnderlayLoss = (note: string): { n: number; names: string } | null => {
 };
 
 /**
+ * e.g. `Block clips not read (2: Door, Stair)` (blok-beskaering-01): copies the opened file clipped, whose clip could not
+ * be read. They are saved whole; the save asks first.
+ */
+export function blockClipLossNote(names: readonly string[]): string {
+  return 'Block clips not read (' + names.length + ': ' + [...new Set(names)].join(', ') + ')';
+}
+const blockClipLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Block clips not read \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+/** The sentence for clips a save cannot keep, in the UI language (also asked before a DXF save). */
+export function blockClipLossSentence(names: readonly string[], lang: AppLanguage): string {
+  const unique = [...new Set(names)];
+  return say(names.length === 1 ? 'blockClip.lost.one' : 'blockClip.lost.many', lang, { n: names.length, names: unique.join(', ') });
+}
+
+/**
  * e.g. `Images left out (1: scan.png)` (billede-i-dxf-01): Desk2D's DWG has no IMAGE, so it leaves pictures out
  * instead of writing a frame among the user's own lines. Only file names, never a folder.
  */
@@ -81,6 +99,20 @@ const xrefLinksLost = (note: string): { n: number; names: string } | null => {
 };
 const xrefLinksSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
   say(l.n === 1 ? 'dwgAsk.xrefLinks.one' : 'dwgAsk.xrefLinks.many', lang, { n: l.n, names: l.names });
+
+/**
+ * e.g. `Linetypes saved without their text or shapes (2: GAS_LINE, ZIGZAG)` (linjetyper-bevares-01): a DXF the drawing
+ * came from keeps them, a DWG save writes them as before, as lines without the text or shapes. DXF and .f2d keep them.
+ */
+export function complexLinetypeLossNote(names: readonly string[]): string {
+  return 'Linetypes saved without their text or shapes (' + names.length + ': ' + names.join(', ') + ')';
+}
+const complexLinetypeLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Linetypes saved without their text or shapes \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+const complexLinetypeSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
+  say(l.n === 1 ? 'complexLinetypes.dwgAsk.one' : 'complexLinetypes.dwgAsk.many', lang, { n: l.n, names: l.names });
 
 /** e.g. `Parametric data omitted (constraints × 10, variables × 2)`: a DWG file keeps only the solved geometry. */
 export function parametricLossNote(constraints: number, variables: number): string {
@@ -350,8 +382,15 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
   return null;
 }
 
+const viewportLimit = /^(\d+) native layout viewport\(s\) saved without some Desk2D settings/;
+const viewportLimitText = (note: string, lang: AppLanguage) =>
+  say('Some Desk2D settings were too large to save for {v0} viewports.', lang, { v0: viewportLimit.exec(note)![1] });
+
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
+export const productionLossNote = 'Sheet, material or toolpath data omitted';
+
 function writerNote(note: string, lang: AppLanguage): string {
+  if (note === productionLossNote) return say('productionExchange.save', lang);
   if (FIXED_NOTES.has(note)) return say2(note, lang);
   const states = layerStatesParts(note);
   if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
@@ -365,12 +404,17 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
+  const linetypes = complexLinetypeLoss(note);
+  if (linetypes) return complexLinetypeSentence(linetypes, lang);
   const underlays = pdfUnderlayLoss(note);
   if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
+  const clips = blockClipLoss(note);
+  if (clips) return say(clips.n === 1 ? 'blockClip.lost.one' : 'blockClip.lost.many', lang, clips);
   const images = imageLoss(note);
   if (images) return say(images.n === 1 ? 'imageLink.log.one' : 'imageLink.log.many', lang, images);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
+  if (viewportLimit.test(note)) return viewportLimitText(note, lang);
   const titleNote = translateTitleFieldNote(note, lang);
   if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
@@ -392,6 +436,7 @@ function writerNote(note: string, lang: AppLanguage): string {
 }
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  if (exchangeIssues.some(key => key === note)) return say(note, lang);
   const links = dimensionLinkLossCount(note);
   if (links) return say(links === 1 ? 'dimLinkLoss.log.one' : 'dimLinkLoss.log.many', lang, { n: links });
   const kept = arraysKeptCount(note);
@@ -407,7 +452,7 @@ export function saveDetail(note: string, lang: AppLanguage): string {
   const lowered = loweredParts(note);
   if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
   if (lang === 'en') return note;
-  if (note === paletteNotice) return say2(note, lang);
+  if (note === paletteNotice || DXF_EXPORT_NOTES.has(note)) return say2(note, lang);
   return writerNote(note, lang);
 }
 
@@ -463,9 +508,22 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
       lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
     }
   }
+  // Sheet viewports kept only for Desk2D are said in the notice too, not only in the command history
+  // (toast-over-gembanner-01, User Test S2): the same sentence as in the DWG question.
+  const sheets = copies.map(c => ({ c, v: c.notices.map(viewportParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; v: { kept: number; dropped: number } } => !!x.v);
+  if (!options.log) {
+    for (const { c, v } of sheets) {
+      const text = [
+        ...(v.kept ? [say(v.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: v.kept })] : []),
+        ...(v.dropped ? [say(v.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: v.dropped })] : []),
+      ].join(' ');
+      lines.push(copies.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || (!layerStatesParts(n) && !viewportOnly(n)))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
@@ -490,6 +548,11 @@ function viewportParts(note: string): { kept: number; dropped: number } | null {
   return kept || dropped ? { kept, dropped } : null;
 }
 
+/** A note that says only what happened to sheet viewports (every `; ` part is a viewport part). */
+function viewportOnly(note: string): boolean {
+  return note.endsWith('.') && note.slice(0, -1).split('; ').every(part => viewportPart(part, 'en') !== null);
+}
+
 /** `10 constraints`, `2 variables`. */
 function parametricItems(p: { constraints: number; variables: number }, lang: AppLanguage): string[] {
   return [
@@ -503,18 +566,24 @@ function dwgLosses(notices: readonly string[]) {
   const parametric = notices.map(parametricParts).find(Boolean) ?? null;
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
-  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
+  const named = (n: string) => exchangeIssues.some(key => key === n) || n === productionLossNote || isPalette(n) || !!loweredParts(n) || !!viewportParts(n) ||
+    viewportLimit.test(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
     !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
-    !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
+    !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || !!complexLinetypeLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
+    clips: notices.map(blockClipLoss).find(Boolean) ?? null,
     underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
     images: notices.map(imageLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
+    exchange: exchangeIssues.filter(key => notices.includes(key)),
+    production: notices.includes(productionLossNote),
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
     xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
+    limitedViews: notices.find(n => viewportLimit.test(n)),
+    linetypes: notices.map(complexLinetypeLoss).find(Boolean) ?? null,
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
     states: notices.map(layerStatesParts).find(Boolean) ?? null,
     wires: notices.map(wireLossCount).find(Boolean) ?? 0,
@@ -524,7 +593,8 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.exchange.length || l.production || l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks ||
+  l.viewports || l.linetypes || l.limitedViews || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -542,22 +612,31 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
   return [
     ...(l.underlays ? [say(l.underlays.n === 1 ? 'pdfUnderlayLoss.part.one' : 'pdfUnderlayLoss.part.many', lang, l.underlays)] : []),
+    ...(l.clips ? [say(l.clips.n === 1 ? 'blockClip.lost.part.one' : 'blockClip.lost.part.many', lang, l.clips)] : []),
     ...(l.images ? [say(l.images.n === 1 ? 'imageLink.part.one' : 'imageLink.part.many', lang, l.images)] : []),
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...l.exchange.map(key => say(key, lang)),
+    ...(l.production ? [say('productionExchange.save', lang)] : []),
+    ...(l.linetypes ? [say(l.linetypes.n === 1 ? 'complexLinetypes.part.one' : 'complexLinetypes.part.many', lang, { n: l.linetypes.n })] : []),
     ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
     ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
     ...notKeptItems(l, lang),
     ...(l.states ? [say(l.states.length === 1 ? 'dwgAsk.part.layerStates.one' : 'dwgAsk.part.layerStates.many', lang, { list: quoted(l.states, lang) })] : []),
     ...(l.wires ? [say(l.wires === 1 ? 'dwgAsk.part.wires.one' : 'dwgAsk.part.wires.many', lang, { n: l.wires })] : []),
     ...(l.annotative ? [say(l.annotative === 1 ? 'dwgAsk.part.annotative.one' : 'dwgAsk.part.annotative.many', lang, { n: l.annotative })] : []),
+    ...(l.limitedViews ? [viewportLimitText(l.limitedViews, lang)] : []),
     ...(viewports ? [say(viewports === 1 ? 'dwgAsk.part.viewports.one' : 'dwgAsk.part.viewports.many', lang, { n: viewports })] : []),
     ...(l.other ? [say('dwgAsk.part.other', lang)] : []),
   ];
 }
 
-export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+export function dwgLossQuestion(
+  notices: readonly string[],
+  lang: AppLanguage,
+  options?: { imageNoticeMode?: 'default' | 'etransmit' | 'etransmitUnembedded' },
+): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
   const losses = dwgLosses(notices);
@@ -569,19 +648,35 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
     sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
   }
   // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
-  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
+  // Inside eTransmit itself, do not recommend using eTransmit: state what is actually in the ZIP.
+  if (losses.images) {
+    const mode = options?.imageNoticeMode ?? 'default';
+    const prefix = mode === 'etransmit'
+      ? 'imageLink.etransmit'
+      : mode === 'etransmitUnembedded'
+        ? 'imageLink.etransmitMissing'
+        : 'imageLink.dwgAsk';
+    sentences.push(say(losses.images.n === 1 ? `${prefix}.one` : `${prefix}.many`, lang, losses.images));
+  }
+  // Block clips the opened file had but Desk2D could not read (blok-beskaering-01): the copies are saved whole.
+  if (losses.clips) sentences.push(say(losses.clips.n === 1 ? 'blockClip.lost.one' : 'blockClip.lost.many', lang, losses.clips));
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
   }
   // Arrays the file cannot open as arrays again (dwg-moenster-advarsel-01). Those it keeps are not a loss.
+  for (const key of losses.exchange) sentences.push(say(key, lang));
+  if (losses.production) sentences.push(say('productionExchange.save', lang));
   if (losses.arrays) sentences.push(say(losses.arrays === 1 ? 'arrayExchange.dwgAsk.one' : 'arrayExchange.dwgAsk.many', lang, { n: losses.arrays }));
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
   if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
+  // Linetypes with text or shapes from a DXF (linjetyper-bevares-01): the DWG gets lines without them.
+  if (losses.linetypes) sentences.push(complexLinetypeSentence(losses.linetypes, lang));
   const notKept = notKeptItems(losses, lang);
   if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
-  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (losses.limitedViews) sentences.push(viewportLimitText(losses.limitedViews, lang));
+  // Older export reports can still describe sheets without native views.
   if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
@@ -665,8 +760,8 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'tables exported as grid lines + text',
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
-  'WIPEOUTs exported as boundary polylines',
-  'gradients/regions exported as solid hatch + outline',
+  'Gradients are kept in Desk2D; other programs show a solid fill',
+  'Regions are kept in Desk2D; other programs show a solid fill and outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
 ]);

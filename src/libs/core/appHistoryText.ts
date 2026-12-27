@@ -1,6 +1,6 @@
-import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
+import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
-import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
+import { SOLID_SUMMARY, SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -19,6 +19,9 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
+  'Check manual dimension text. It was left unchanged.',
+  'This message will not be shown again on this device.',
+  'Your choice could not be saved. The message is hidden until the next start.',
   // F5: share for review and import the reviewer's notes. "Nothing is uploaded" is a privacy promise.
   'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
   'IMPORTREDLINES: Open the drawing outside Block Editor, then try again.',
@@ -38,6 +41,8 @@ const LINES: ReadonlySet<string> = new Set([
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
+  // pdf-import-side-01: where the calibration of an underlay is.
+  'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
   // App: AI agent, Trace, symbols, settings, blocks, paste, imports, autosave, layers.
   'AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.',
   'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.',
@@ -46,6 +51,10 @@ const LINES: ReadonlySet<string> = new Set([
   'SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).',
   'TRACE mode active: exit Trace before placing new symbol block definitions.',
   'TRACE mode active: exit Trace before saving custom symbol palette folders.',
+  // mine-blokke-vaek-01: My Blocks are kept on this computer.
+  'TOOLPALETTES: My Blocks were not saved: there is no room left on this computer.',
+  'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.',
+  'SYMBOLS: That block is no longer in My Blocks.',
   'Settings: Startup default-app prompt disabled (re-enable anytime in Settings).',
   'Settings: Startup default-app prompt enabled.',
   'TRACE mode active: exit Trace before editing block definitions (BEDIT).',
@@ -54,7 +63,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BSAVE: Exit active TRACE before saving block edits.',
   'BCLOSE: Not currently in Block Editor.',
   'BCLOSE: Kept editing.',
-  'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+  'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
@@ -72,7 +81,6 @@ const LINES: ReadonlySet<string> = new Set([
   "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
-  'Opened Desk2D Software Update dialog and checked for updates.',
   // Connect AI Agent exists only in builds with MCP; the browser build must not carry its text (verify-release-frontend clean).
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['Opened Connect AI Agent. Check connection options for this edition.'] : []),
   'Autosave warning: the open drawings together are too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
@@ -102,6 +110,8 @@ const LINES: ReadonlySet<string> = new Set([
   'SAVEALL cancelled.',
   'CLOSE cancelled.',
   'MTEXT placed.',
+  'PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.',
+  'PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.',
 ]);
 
 /** The SMARTDIM notes (partDimensions): a line of their own, or several after "Smart Dimension: ". */
@@ -169,6 +179,7 @@ const NOTE_TEMPLATES: readonly Template[] = [
 ];
 
 const TEMPLATES: readonly Template[] = [
+  [/^Opening in your browser: (.+)$/, 'Opening in your browser: {url}', ['url']],
   // F5 first: the privacy line (App.tsx).
   [/^SHAREVIEWER: Saved (".*") on this computer \(nothing is uploaded\)\.$/s, 'SHAREVIEWER: Saved {file} on this computer (nothing is uploaded).', ['file']],
   [/^IMPORTREDLINES: Could not import (".*"): (.*)$/s, 'IMPORTREDLINES: Could not import {file}: {error}', ['file', 'error']],
@@ -183,6 +194,9 @@ const TEMPLATES: readonly Template[] = [
     'IMPORTREDLINES: Could not read {file}. Choose the .json file saved from the review page.', ['file']],
   [/^PREEXPORTAUDIT: (.+) Ctrl\+Z to undo\.$/s, 'PREEXPORTAUDIT: {summary} Ctrl+Z to undo.', ['summary']],
   // F6.
+  [/^Smart Dimension: (\d+) dimensions?\. Check references and other features\. Ctrl\+Z undoes\.$/,
+    (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}. Check references and other features. Ctrl+Z undoes.`,
+    ['count']],
   [/^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/,
     (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}, ${one(m[2], '1 centre line', '{lines} centre lines')}. Check references and other features. Ctrl+Z undoes.`,
     ['count', 'lines']],
@@ -215,6 +229,7 @@ const TEMPLATES: readonly Template[] = [
   [/^Batch export error: (.*)$/s, 'Batch export error: {error}', ['error']],
   [/^Batch export notice: (.*)$/s, 'Batch export notice: {notice}', ['notice']],
   [/^PDF export notice: (.*)\.$/s, 'PDF export notice: {notice}.', ['notice']],
+  [/^PLOT WINDOW: Area set \(([^×]+) × ([^ ]+) ([^)]+)\)\.$/, 'PLOT WINDOW: Area set ({width} × {height} {units}).', ['width', 'height', 'units']],
   [/^SAVEGIT: Saved deterministic Git-friendly (".*")\.$/s, 'SAVEGIT: Saved deterministic Git-friendly {file}.', ['file']],
   // App: symbols, settings, imports, blocks, paste, xrefs, PDF.
   [/^SYMBOLS: Cannot place (".*") inside (".*") \(circular block reference\)\.$/s, 'SYMBOLS: Cannot place {name} inside {block} (circular block reference).', ['name', 'block']],
@@ -223,10 +238,10 @@ const TEMPLATES: readonly Template[] = [
   [/^SYMBOLS: Click on the canvas to place (".*") \(live preview & OSNAP · R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
     'SYMBOLS: Click on the canvas to place {name} (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', ['name']],
   [/^Settings: Default new drawing file type set to (\.[a-z0-9]+ \([A-Z0-9]+\))\.$/, 'Settings: Default new drawing file type set to {format}.', ['format']],
-  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout']],
-  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout', 'cmd']],
+  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout']],
+  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout', 'cmd']],
   [/^IMAGEATTACH error: Could not decode image (".*")\.$/s, 'IMAGEATTACH error: Could not decode image {file}.', ['file']],
   [/^RENAMEDWG: Renamed drawing to (".*")\.$/s, 'RENAMEDWG: Renamed drawing to {name}.', ['name']],
   [/^DUPLICATETAB: The copy excludes the unsaved edit of block (".*")\. Save the block \(BSAVE\), then duplicate again\.$/s,
@@ -294,6 +309,8 @@ const TEMPLATES: readonly Template[] = [
       : 'TRACE: Exited active review trace. New objects now draw on the base model.'), ['cmd']],
   [/^BEDIT: Moved field (".*")\.$/s, 'BEDIT: Moved field {name}.', ['name']],
   [/^Dynamic Block grip updated on (\S+)\.$/, 'Dynamic Block grip updated on {id}.', ['id']],
+  [/^TOOLPALETTES: Saved (\d+) drawing blocks? to My Blocks on this computer\.$/,
+    (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to My Blocks on this computer.', 'TOOLPALETTES: Saved {count} drawing blocks to My Blocks on this computer.'), ['count']],
   [/^TOOLPALETTES: Saved (\d+) drawing blocks?(?:\(s\))? to (".*") \(My Blocks\)\.$/s,
     (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to {name} (My Blocks).', 'TOOLPALETTES: Saved {count} drawing blocks to {name} (My Blocks).'), ['count', 'name']],
   [re(`${CMD}: Click on the drawing to place \\(OSNAP active, Esc to cancel\\)\\.`), '{cmd}: Click on the drawing to place (OSNAP active, Esc to cancel).', ['cmd']],
@@ -329,9 +346,23 @@ const TEMPLATES: readonly Template[] = [
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
   [/^SVGIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'SVGIMPORT: {file} was not imported (cancelled).', ['file']],
+  // pdf-import-side-01: the page and scale window before PDFIMPORT, and the line that says what was used.
+  [/^PDFIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'PDFIMPORT: {file} was not imported (cancelled).', ['file']],
+  [/^PDFIMPORT: Nothing to import from (".*") \(the chosen pages have no lines or text\)\.$/s,
+    'PDFIMPORT: Nothing to import from {file} (the chosen pages have no lines or text).', ['file']],
+  [/^PDFIMPORT: Used page (\d+) of (\d+) at (1:[\d.,]+) \(([a-z]+)\)\. Check a known length with DIST; Calibrate Scale \(CALIBRATE\) corrects it\.$/,
+    'PDFIMPORT: Used page {page} of {count} at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+    ['page', 'count', 'scale', 'units']],
+  [/^PDFIMPORT: Used (\d+) pages side by side at (1:[\d.,]+) \(([a-z]+)\)\. Check a known length with DIST; Calibrate Scale \(CALIBRATE\) corrects it\.$/,
+    'PDFIMPORT: Used {count} pages side by side at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+    ['count', 'scale', 'units']],
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
+  // insert-feltvaerdier-01: fields placed before the block (free ATTDEF) became its fields.
+  [/^BLOCK: (\d+) fields? placed before the block became its fields?\. INSERT asks for (?:its|their) values?\.$/,
+    (m) => one(m[1], 'BLOCK: 1 field placed before the block became its field. INSERT asks for its value.',
+      'BLOCK: {count} fields placed before the block became its fields. INSERT asks for their values.'), ['count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
@@ -349,7 +380,7 @@ function re(source: string, flags = ''): RegExp {
 
 function lookup(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
   const full = PREFIX + key;
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, full)) return null;
+  if (!hasUiKey(full, lang)) return null;
   const hit = trUi(full, lang);
   return hit === full ? null : formatUi(hit, values);
 }
@@ -407,7 +438,10 @@ function counted(n: string, singular: string, plural: string, lang: AppLanguage)
   return lookup(one(n, singular, plural), lang, { count: n });
 }
 
-/** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
+/**
+ * "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts).", "PDFIMPORT: Joined 248 text pieces into 47 texts."
+ * and the AIIMPORT summary with its curves and layers.
+ */
 function importSummary(line: string, lang: AppLanguage): string | null {
   let m = /^PDFIMPORT: Imported (".*") \((\d+) pages?(?:\(s\))?, (\d+) vectors?, (\d+) texts?\)\.$/s.exec(line);
   if (m) {
@@ -415,6 +449,12 @@ function importSummary(line: string, lang: AppLanguage): string | null {
     const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
     const texts = counted(m[4], '1 text', '{count} texts', lang);
     return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
+  }
+  m = /^PDFIMPORT: Joined (\d+) text pieces into (\d+) texts?\.$/.exec(line);
+  if (m) {
+    const pieces = lookup('{count} text pieces', lang, { count: m[1] });
+    const texts = counted(m[2], '1 text', '{count} texts', lang);
+    return pieces && texts ? lookup('PDFIMPORT: Joined {pieces} into {texts}.', lang, { pieces, texts }) : null;
   }
   m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboards?(?:\(s\))?, (\d+) vectors?(?: \(([^()]*)\))?, (\d+) texts?(?: — (\d+) layers?(?:\(s\))?: (.*))?\)\.$/s.exec(line);
   if (!m) return null;
@@ -442,17 +482,19 @@ function importSummary(line: string, lang: AppLanguage): string | null {
 
 /** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
 function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  if (!hasUiKey(key, lang)) return null;
   return formatUi(trUi(key, lang), values);
 }
 
-const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label]) => label));
+const SVG_LABELS: ReadonlySet<string> = new Set(['Fills (outline kept)', ...SVG_SKIPPED_LABELS.map(([, label]) => label)]);
 
 /** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
 function svgSummaryLine(line: string, lang: AppLanguage): string | null {
   const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
-  let m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
-  if (m) return uiText(SVG_SUMMARY_IMPORTED, lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
+  let m = /^Solid fills imported: (\d+)\.$/.exec(line);
+  if (m) return uiText(SOLID_SUMMARY, lang, { count: m[1] });
+  m = /^SVG imported: (\d+) objects?, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  if (m) return uiText(svgImportedTemplate(Number(m[1])), lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
   m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
   if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });
   m = /^Not imported: (.+)\.$/s.exec(line);

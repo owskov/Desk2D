@@ -1,24 +1,31 @@
+import { withModelSizes, validPaperHeight, acceptsPaperHeight } from '@core/paperHeight';
 import {
+  applyParsedDimAltPost,
   CadDocument,
   createBlankDocument,
-  createDefaultDimStyle,
   createDefaultLayers,
   createDefaultLayouts,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  type DimStyle,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  normalizeLegacyAltPostOverride,
+  ordinateMeasurement,
   sanitizeCustomProperties,
+  sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
   withLayerTableSpelling,
+  sanitizeIsoLinks,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
-  let outDoc = doc;
+  let outDoc = withModelSizes(doc);
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
     const swapped = [...outDoc.entities];
     [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
@@ -35,11 +42,13 @@ function applySerializeMutants(doc: CadDocument): CadDocument {
  *   document so a restored tab keeps its name and save format. Older readers ignore the extra member.
  */
 export function serializeProject(doc: CadDocument, compact = false, sourceFileName?: string): string {
+  const { preIsolateLayers: _preIso, ...cleanDoc } = applySerializeMutants(doc);
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
-    document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
+    document: { ...cleanDoc, modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
 }
@@ -69,10 +78,11 @@ function* entityArrayChunks(entities: readonly unknown[]): Generator<string, voi
  * which would otherwise double peak memory or exceed the engine's maximum string length.
  */
 export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: string): Generator<string, void, void> {
-  const outDoc = applySerializeMutants(doc);
+  const { preIsolateLayers: _preIso, ...outDoc } = applySerializeMutants(doc);
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
   });
@@ -232,6 +242,13 @@ function isValidPointArray(arr: unknown): boolean {
   return Array.isArray(arr) && arr.every(isValidPoint);
 }
 
+function isValidAssociativeLoopGroups(value: unknown): boolean {
+  if (value === undefined) return true;
+  return Array.isArray(value) && value.every((g) =>
+    g === null || (Array.isArray(g) && g.every((id) => typeof id === 'string' && id.length > 0)),
+  );
+}
+
 function isValidAssociativeBoundary(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isPlainObject(value) || !Array.isArray(value.loops) || !Array.isArray(value.pieces)) return false;
@@ -293,8 +310,35 @@ function isValidLayerRecord(l: unknown): boolean {
   );
 }
 
+/**
+ * My Blocks (mine-blokke-vaek-01): a stored or loaded library entry is untrusted data. Its block, the blocks it
+ * holds and its layers pass the same checks as a .f2d drawing's blocks and layers, and its unit is a drawing unit.
+ */
+export function isValidBlockLibraryParts(blocks: unknown, layers: unknown, unit: unknown): boolean {
+  return (
+    isPlainObject(blocks) &&
+    Object.entries(blocks).every(([k, blk]) => isValidBlockDefinitionRecord(k, blk, 0)) &&
+    Array.isArray(layers) &&
+    layers.every(isValidLayerRecord) &&
+    typeof unit === 'string' &&
+    VALID_UNITS.has(unit)
+  );
+}
+
 function isValidClipPolygon(poly: unknown): boolean {
   return isValidPointArray(poly) && (poly as unknown[]).length >= 3;
+}
+
+/** A block clip as the file had it (blok-beskaering-01): boundary points and the two 3×4 matrices. */
+function isValidClipFilter(f: unknown): boolean {
+  if (!isPlainObject(f)) return false;
+  const rows = (m: unknown) => Array.isArray(m) && m.length === 12 && m.every(isFiniteNum);
+  return isValidPointArray(f.points) && (f.points as unknown[]).length >= 2 && rows(f.inverse) && rows(f.transform) &&
+    (f.origin === undefined || (isPlainObject(f.origin) && isFiniteNum(f.origin.x) && isFiniteNum(f.origin.y))) &&
+    (f.normal === undefined || (isPlainObject(f.normal) && isFiniteNum(f.normal.x) && isFiniteNum(f.normal.y) && isFiniteNum(f.normal.z))) &&
+    (f.off === undefined || typeof f.off === 'boolean') &&
+    (f.front === undefined || isFiniteNum(f.front)) && (f.back === undefined || isFiniteNum(f.back)) &&
+    (f.inverted === undefined || isValidPointArray(f.inverted));
 }
 
 function isValidViewportRecord(vp: unknown): boolean {
@@ -316,6 +360,7 @@ function isValidViewportRecord(vp: unknown): boolean {
     return false;
   }
   if (vp.clipPolygon !== undefined && !isValidClipPolygon(vp.clipPolygon)) return false;
+  if (vp.viewTwistAngle !== undefined && !isFiniteNum(vp.viewTwistAngle)) return false;
   return true;
 }
 
@@ -328,7 +373,9 @@ function isValidLayerOverrideMap(ov: unknown): boolean {
     if (isForbiddenKey(k) || !isPlainObject(v)) return false;
     if (v.color !== undefined && !isValidColorString(v.color)) return false;
     if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
+    if (v.transparency !== undefined && (!isFiniteNum(v.transparency) || v.transparency < 0 || v.transparency > 1)) return false;
     if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
+    if (v.frozen !== undefined && typeof v.frozen !== 'boolean') return false;
   }
   return true;
 }
@@ -341,8 +388,18 @@ function isValidConnectionPin(p: unknown): boolean {
     typeof p.name === 'string' &&
     p.name.length > 0 &&
     isValidPoint(p.position) &&
-    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down')
+    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down') &&
+    (p.labelTag === undefined || (typeof p.labelTag === 'string' && p.labelTag.length > 0))
   );
+}
+
+function validPartsListBinding(binding: unknown): boolean {
+  const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
+  return isPlainObject(binding) && strings(binding.columns) &&
+    (binding.ids === undefined || strings(binding.ids)) &&
+    (binding.blockNames === undefined || strings(binding.blockNames)) &&
+    typeof binding.includeHidden === 'boolean' && typeof binding.blocksOnly === 'boolean' &&
+    typeof binding.nested === 'boolean';
 }
 
 function isValidEntityRecord(e: unknown, depth = 0): boolean {
@@ -369,6 +426,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
     return false;
   }
   if (e.clipPolygon !== undefined && !isValidClipPolygon(e.clipPolygon)) return false;
+  if (e.clipFilter !== undefined && !isValidClipFilter(e.clipFilter)) return false;
+  if (e.clipUnreadable !== undefined && typeof e.clipUnreadable !== 'boolean') return false;
   if (
     e.filletMemory !== undefined &&
     (!isPlainObject(e.filletMemory) ||
@@ -478,6 +537,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         typeof e.pattern === 'string' &&
         !isForbiddenKey(e.pattern) &&
         isFiniteNum(e.scale) &&
@@ -489,6 +549,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         isValidColorString(e.color1) &&
         isValidColorString(e.color2) &&
         typeof e.gradientStyle === 'string' &&
@@ -509,11 +570,16 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.textPos) &&
         (e.p3 === undefined || isValidPoint(e.p3)) &&
         (e.jogPoint === undefined || isValidPoint(e.jogPoint)) &&
+        (e.userTextPos === undefined || isValidPoint(e.userTextPos)) &&
+        (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
+        (e.extensionAngle === undefined || isFiniteNum(e.extensionAngle)) &&
+        (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
         (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.styleOverrides === undefined || isValidDimStyleFields(e.styleOverrides, false)) &&
         (e.textOverride === undefined || typeof e.textOverride === 'string') &&
         (e.breaks === undefined || isValidPointArray(e.breaks))
       );
@@ -553,8 +619,15 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         typeof e.text === 'string' &&
         isFiniteNum(e.textHeight) &&
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
+        (e.textRotation === undefined || isFiniteNum(e.textRotation)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
-        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
+        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray))) &&
+        (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.fontFamily === undefined || e.fontFamily === 'sans' || e.fontFamily === 'mono' || e.fontFamily === 'serif') &&
+        (e.widthFactor === undefined || (isFiniteNum(e.widthFactor) && e.widthFactor > 0)) &&
+        (e.obliqueDeg === undefined || isFiniteNum(e.obliqueDeg)) &&
+        (e.bold === undefined || typeof e.bold === 'boolean') &&
+        (e.italic === undefined || typeof e.italic === 'boolean')
       );
     case 'insert':
       return (
@@ -609,7 +682,10 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.position) &&
         Number.isInteger(e.rows) &&
         (e.rows as number) >= 0 &&
-        (e.rows as number) <= 5000 &&
+        (e.bomBinding === undefined ? (e.rows as number) <= 5000 :
+          // A complete grouped list may exceed the static table limit. Require real, dense rows.
+          validPartsListBinding(e.bomBinding) && Array.isArray(e.cells) && e.cells.length === e.rows &&
+          e.cells.every(row => Array.isArray(row) && row.length === e.cols)) &&
         Number.isInteger(e.cols) &&
         (e.cols as number) >= 0 &&
         (e.cols as number) <= 1000 &&
@@ -638,6 +714,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.width) &&
         typeof e.closed === 'boolean' &&
         typeof e.caps === 'boolean' &&
+        (e.joints === undefined || (Array.isArray(e.joints) && e.joints.every((j: unknown) =>
+          isPlainObject(j) && typeof j.branch === 'string' && typeof j.host === 'string' &&
+          (j.end === 0 || j.end === 1) && isFiniteNum(j.segment) && Number.isInteger(j.segment) && j.segment >= 0))) &&
         (e.openings === undefined ||
           (Array.isArray(e.openings) &&
             e.openings.every(
@@ -670,6 +749,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.sourceUnit === undefined || (typeof e.sourceUnit === 'string' && VALID_UNITS.has(e.sourceUnit))) &&
+        (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&
         isValidPoint(e.position) &&
@@ -744,11 +825,13 @@ function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boole
     blk.entities.every((ent: unknown) => isValidEntityRecord(ent, depth + 1)) &&
     isValidPoint(blk.basePoint) &&
     (blk.attDefs === undefined || (Array.isArray(blk.attDefs) && blk.attDefs.every(isValidBlockAttDef))) &&
+    (blk.suppressAttributes === undefined || typeof blk.suppressAttributes === 'boolean') &&
     (blk.dynamicParams === undefined ||
       (Array.isArray(blk.dynamicParams) && blk.dynamicParams.every(isValidDynamicParam))) &&
     (blk.connectionPins === undefined ||
       (Array.isArray(blk.connectionPins) && blk.connectionPins.every(isValidConnectionPin))) &&
     (blk.autoWipeout === undefined || typeof blk.autoWipeout === 'boolean') &&
+    (blk.units === undefined || (typeof blk.units === 'string' && VALID_UNITS.has(blk.units))) &&
     (blk.visibilityStates === undefined ||
       (Array.isArray(blk.visibilityStates) && blk.visibilityStates.every((s: unknown) => typeof s === 'string')))
   );
@@ -821,6 +904,9 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.altUnits !== undefined && typeof ds.altUnits !== 'boolean') return false;
   if (ds.altScale !== undefined && (!isFiniteNum(ds.altScale) || ds.altScale <= 0)) return false;
   if (ds.altSuffix !== undefined && typeof ds.altSuffix !== 'string') return false;
+  if (ds.altPrecision !== undefined && (typeof ds.altPrecision !== 'number' || !Number.isInteger(ds.altPrecision) || ds.altPrecision < 0 || ds.altPrecision > 8)) return false;
+  if (ds.altPost !== undefined && typeof ds.altPost !== 'string') return false;
+  if (ds.dimPost !== undefined && typeof ds.dimPost !== 'string') return false;
   if (
     ds.toleranceMode !== undefined &&
     ds.toleranceMode !== 'none' &&
@@ -832,10 +918,47 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   }
   if (ds.toleranceUpper !== undefined && !isFiniteNum(ds.toleranceUpper)) return false;
   if (ds.toleranceLower !== undefined && !isFiniteNum(ds.toleranceLower)) return false;
+  if (ds.tolerancePrecision !== undefined && (typeof ds.tolerancePrecision !== 'number' || !Number.isInteger(ds.tolerancePrecision) || ds.tolerancePrecision < 0 || ds.tolerancePrecision > 8)) return false;
+  if (ds.angularUnitFormat !== undefined && ds.angularUnitFormat !== 0 && ds.angularUnitFormat !== 1 && ds.angularUnitFormat !== 2 && ds.angularUnitFormat !== 3) return false;
+  if (ds.angularPrecision !== undefined && (typeof ds.angularPrecision !== 'number' || !Number.isInteger(ds.angularPrecision) || ds.angularPrecision < -1 || ds.angularPrecision > 8)) return false;
+  if (ds.angularZeroSuppression !== undefined && (typeof ds.angularZeroSuppression !== 'number' || !Number.isInteger(ds.angularZeroSuppression) || ds.angularZeroSuppression < 0 || ds.angularZeroSuppression > 3)) return false;
   if (ds.linearFactor !== undefined && !isFiniteNum(ds.linearFactor)) return false;
   if (ds.roundOff !== undefined && (!isFiniteNum(ds.roundOff) || ds.roundOff < 0)) return false;
   if (ds.unitFormat !== undefined && (typeof ds.unitFormat !== 'number' || !Number.isInteger(ds.unitFormat) || ds.unitFormat < 1 || ds.unitFormat > 6)) return false;
   if (ds.zeroSuppression !== undefined && (typeof ds.zeroSuppression !== 'number' || !Number.isInteger(ds.zeroSuppression) || ds.zeroSuppression < 0 || ds.zeroSuppression > 31)) return false;
+  if (ds.decimalSeparator !== undefined && ds.decimalSeparator !== '.' && ds.decimalSeparator !== ',') return false;
+  // Where a moved or narrow value goes (maal-tekst-udenfor-01)
+  if (ds.textMove !== undefined && ds.textMove !== 0 && ds.textMove !== 1 && ds.textMove !== 2) return false;
+  if (ds.fit !== undefined && ds.fit !== 0 && ds.fit !== 1 && ds.fit !== 2 && ds.fit !== 3) return false;
+  if (ds.textInside !== undefined && typeof ds.textInside !== 'boolean') return false;
+  if (ds.lineInside !== undefined && typeof ds.lineInside !== 'boolean') return false;
+  return true;
+}
+
+/** DXF groups as a file wrote them: `[code, text]`, at most `max`. */
+function isValidRawPairs(v: unknown, max: number): boolean {
+  return Array.isArray(v) && v.length <= max && v.every((p) => Array.isArray(p) && p.length === 2
+    && typeof p[0] === 'number' && Number.isInteger(p[0]) && p[0] >= 0 && p[0] <= 1071
+    && typeof p[1] === 'string' && p[1].length <= 4096);
+}
+
+/** `DrawingSettings.linetypeDefinitions` (linjetyper-bevares-01). */
+function isValidLinetypeDefinitions(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  const entries = Object.entries(v);
+  if (entries.length > 4096) return false;
+  for (const [k, d] of entries) {
+    if (isForbiddenKey(k) || k.length > 255 || !isPlainObject(d)) return false;
+    if (d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 255)) return false;
+    if (d.description !== undefined && (typeof d.description !== 'string' || d.description.length > 4096)) return false;
+    if (d.complex !== undefined) {
+      const c = d.complex;
+      if (!isPlainObject(c)) return false;
+      if (c.pairs !== undefined && !isValidRawPairs(c.pairs, 2048)) return false;
+      if (c.styles !== undefined && !(Array.isArray(c.styles) && c.styles.length <= 64 && c.styles.every((st) =>
+        isPlainObject(st) && typeof st.name === 'string' && st.name.length <= 255 && isValidRawPairs(st.pairs, 256)))) return false;
+    }
+  }
   return true;
 }
 
@@ -884,6 +1007,7 @@ function isValidDrawingSettings(s: unknown): boolean {
       if (isForbiddenKey(k) || k.length > 255 || !Array.isArray(v) || v.length > 64 || !v.every((x) => isFiniteNum(x))) return false;
     }
   }
+  if (s.linetypeDefinitions !== undefined && !isValidLinetypeDefinitions(s.linetypeDefinitions)) return false;
   if (s.pdmode !== undefined && (typeof s.pdmode !== 'number' || !Number.isInteger(s.pdmode) || s.pdmode < 0 || s.pdmode > 100)) return false;
   if (s.pdsize !== undefined && (!isFiniteNum(s.pdsize) || s.pdsize < -1000 || s.pdsize > 1e6)) return false;
   for (const k of ['filletRadius', 'chamferDist1', 'chamferDist2', 'offsetDist', 'donutInner', 'donutOuter']) {
@@ -900,6 +1024,7 @@ function isValidDrawingSettings(s: unknown): boolean {
   if (s.mlineJustification !== undefined && s.mlineJustification !== 'top' && s.mlineJustification !== 'zero' && s.mlineJustification !== 'bottom') return false;
   if (s.annotativeScale !== undefined && (!isFiniteNum(s.annotativeScale) || s.annotativeScale <= 0 || s.annotativeScale > 1e6)) return false;
   if (s.defaultTransparency !== undefined && (!isFiniteNum(s.defaultTransparency) || s.defaultTransparency < 0 || s.defaultTransparency > 1)) return false;
+  if (s.currentLinetype !== undefined && (typeof s.currentLinetype !== 'string' || s.currentLinetype.length > 64)) return false;
   if (s.osmode !== undefined && (typeof s.osmode !== 'number' || !Number.isInteger(s.osmode) || s.osmode < 0 || s.osmode > 32767)) return false;
   if (s.autosnap !== undefined && (typeof s.autosnap !== 'number' || !Number.isInteger(s.autosnap) || s.autosnap < 0 || s.autosnap > 63)) return false;
   if (s.dynmode !== undefined && (typeof s.dynmode !== 'number' || !Number.isInteger(s.dynmode) || s.dynmode < -3 || s.dynmode > 3)) return false;
@@ -958,18 +1083,21 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.paperSize !== undefined && (typeof lay.paperSize !== 'string' || !VALID_PAPER_SIZES.has(lay.paperSize))) ||
           (lay.orientation !== undefined && lay.orientation !== 'landscape' && lay.orientation !== 'portrait') ||
           (lay.scale !== undefined && (!isFiniteNum(lay.scale) || lay.scale < 0)) ||
+          (lay.templateScale !== undefined && (!isFiniteNum(lay.templateScale) || lay.templateScale <= 0)) ||
           (lay.monochrome !== undefined && typeof lay.monochrome !== 'boolean') ||
           (lay.showTitleBlock !== undefined && typeof lay.showTitleBlock !== 'boolean') ||
           (lay.title !== undefined && typeof lay.title !== 'string') ||
           (lay.author !== undefined && typeof lay.author !== 'string') ||
           (lay.drawingNumber !== undefined && typeof lay.drawingNumber !== 'string') ||
           (lay.revision !== undefined && typeof lay.revision !== 'string') ||
+          (lay.material !== undefined && typeof lay.material !== 'string') ||
           (lay.includeLayers !== undefined && typeof lay.includeLayers !== 'boolean') ||
           (lay.pdfA !== undefined && typeof lay.pdfA !== 'boolean') ||
           (lay.tiledPrint !== undefined && typeof lay.tiledPrint !== 'boolean') ||
           (lay.tileOverlapMm !== undefined && (!isFiniteNum(lay.tileOverlapMm) || lay.tileOverlapMm < 0 || lay.tileOverlapMm > 100)) ||
           (lay.tileCropMarks !== undefined && typeof lay.tileCropMarks !== 'boolean') ||
           (lay.tileScale !== undefined && (!isFiniteNum(lay.tileScale) || lay.tileScale <= 0)) ||
+          (lay.pageMargin !== undefined && lay.pageMargin !== 'standard' && lay.pageMargin !== 'full') ||
           (lay.paperEntities !== undefined &&
             (!Array.isArray(lay.paperEntities) || !lay.paperEntities.every((ent: unknown) => isValidEntityRecord(ent, 0)))) ||
           (lay.viewports !== undefined &&
@@ -1293,9 +1421,83 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const rawUcs = isPlainObject(src.ucs) && isValidPoint(src.ucs.origin) && isFiniteNum(src.ucs.rotation)
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
-  // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
+  // Attribute keys of a repeated field saved by beta.38 or a development build after it (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
-  return withLayerTableSpelling(upgradeLegacyAttributeKeys({
+  // Sanitize optional RegionEntity.curves helper metadata so empty/invalid/stale curves are stripped without losing regions.
+  const cleanLegacyDimStyleAltPost = (ds: DimStyle): DimStyle => {
+    if (!ds.altPost || ds.altPost.includes('[]') || !/^<>\s+\S/.test(ds.altPost)) return ds;
+    const next: DimStyle = { ...ds };
+    applyParsedDimAltPost(next, ds.altPost);
+    return next;
+  };
+  const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
+    let changed = false;
+    const out = list.map((ent) => {
+      if (ent.paperHeightMm !== undefined && (!validPaperHeight(ent.paperHeightMm) || !acceptsPaperHeight(ent))) {
+        ent = { ...ent };
+        delete ent.paperHeightMm;
+        changed = true;
+      }
+      if (ent.type === 'dimension') {
+        let nextDim = ent;
+        if (nextDim.dimType === 'ordinate' && nextDim.ordinateAxis === undefined) {
+          nextDim = { ...nextDim, ordinateAxis: ordinateMeasurement(nextDim).isY ? ('y' as const) : ('x' as const) };
+        }
+        const rawAltOv = nextDim.styleOverrides?.altPost;
+        if (rawAltOv) {
+          const cleanAltOv = normalizeLegacyAltPostOverride(rawAltOv);
+          if (cleanAltOv !== rawAltOv) {
+            nextDim = { ...nextDim, styleOverrides: { ...nextDim.styleOverrides, altPost: cleanAltOv } };
+          }
+        }
+        if (nextDim !== ent) {
+          changed = true;
+          return nextDim;
+        }
+        return ent;
+      }
+      if (ent.type === 'region' && 'curves' in ent && ent.curves !== undefined) {
+        const clean = sanitizeRegionCurves(ent.curves, ent.loops);
+        changed = true;
+        if (clean) return { ...ent, curves: clean };
+        const { curves: _drop, ...rest } = ent;
+        void _drop;
+        return rest;
+      }
+      if (ent.type === 'xref' && Array.isArray(ent.entities)) {
+        const nextChildren = sanitizeEntityList(ent.entities);
+        if (nextChildren !== ent.entities) {
+          changed = true;
+          return { ...ent, entities: nextChildren };
+        }
+      }
+      return ent;
+    });
+    return changed ? out : list;
+  };
+  const sanitizeBlockMap = (blocks: CadDocument['blocks']): CadDocument['blocks'] => {
+    let changed = false;
+    const next: CadDocument['blocks'] = {};
+    for (const [k, blk] of Object.entries(blocks)) {
+      const ents = sanitizeEntityList(blk.entities);
+      if (ents !== blk.entities) {
+        changed = true;
+        next[k] = { ...blk, entities: ents };
+      } else {
+        next[k] = blk;
+      }
+    }
+    return changed ? next : blocks;
+  };
+
+  const rawUnits =
+    rawSettings.units === 'in' || rawSettings.units === 'ft' || rawSettings.units === 'cm' || rawSettings.units === 'm'
+      ? rawSettings.units
+      : 'mm';
+  const legacyDim = createLegacyImportDimStyle(rawUnits);
+  const legacySettings = createLegacyImportSettings(rawUnits);
+  const backfillRepeatedTags = !(isPlainObject(raw) && raw.attributeKeyFormat === 2);
+  const doc = withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
     name: typeof src.name === 'string' && src.name.trim() ? src.name : blank.name,
@@ -1303,11 +1505,27 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     currentLayer: typeof src.currentLayer === 'string' && src.currentLayer.trim() ? src.currentLayer : blank.currentLayer,
     layers: Array.isArray(src.layers) && src.layers.length > 0 ? (src.layers as CadDocument['layers']) : createDefaultLayers(),
     blocks: isPlainObject(src.blocks) ? (src.blocks as CadDocument['blocks']) : {},
-    dimStyle: { ...createDefaultDimStyle(), ...(rawDimStyle as Partial<CadDocument['dimStyle']>) },
-    dimStyles: Array.isArray(src.dimStyles) && src.dimStyles.length > 0 ? (src.dimStyles as CadDocument['dimStyles']) : blank.dimStyles,
+    dimStyle: cleanLegacyDimStyleAltPost({ ...legacyDim, ...(rawDimStyle as Partial<CadDocument['dimStyle']>) }),
+    dimStyles:
+      Array.isArray(src.dimStyles) && src.dimStyles.length > 0
+        ? (src.dimStyles as DimStyle[]).map(cleanLegacyDimStyleAltPost)
+        : [legacyDim],
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
+    layerIsolation:
+      isPlainObject(src.layerIsolation) &&
+      Array.isArray(src.layerIsolation.layers) &&
+      src.layerIsolation.layers.every(isValidLayerRecord) &&
+      typeof src.layerIsolation.previousCurrentLayer === 'string' &&
+      typeof src.layerIsolation.isolatedCurrentLayer === 'string'
+        ? ({
+            layers: src.layerIsolation.layers as CadDocument['layers'],
+            previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
+            ...(src.layerIsolation.previousLayerDeleted === true ? { previousLayerDeleted: true } : {}),
+            isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
+          })
+        : undefined,
     groups: isPlainObject(src.groups) ? (src.groups as CadDocument['groups']) : {},
     constraints: Array.isArray(src.constraints) ? (src.constraints as CadDocument['constraints']) : [],
     parameters: Array.isArray(src.parameters) ? (src.parameters as CadDocument['parameters']) : [],
@@ -1320,10 +1538,10 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     customAliases: isPlainObject(src.customAliases) ? (src.customAliases as CadDocument['customAliases']) : {},
     tiledVports: (src.tiledVports as CadDocument['tiledVports']) ?? 'single',
     settings: {
-      ...createDefaultSettings(),
+      ...legacySettings,
       ...(rawSettings as Partial<CadDocument['settings']>),
       osnapModes: {
-        ...createDefaultSettings().osnapModes,
+        ...legacySettings.osnapModes,
         ...(rawOsnapModes as Partial<CadDocument['settings']['osnapModes']>),
       },
     },
@@ -1336,6 +1554,55 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           return Object.keys(clean).length > 0 ? clean : undefined;
         })()
       : undefined,
+    // ISOLINK: keep only well-formed linked iso views; their members are plain entities.
+    isoLinks: sanitizeIsoLinks(src.isoLinks),
     camera: validCamera,
-  }));
+  }, { backfillRepeatedTags }));
+  const cleanEntities = sanitizeEntityList(doc.entities);
+  const cleanBlocks = sanitizeBlockMap(doc.blocks);
+  let layoutsChanged = false;
+  const cleanLayouts = doc.layouts.map((lay) => {
+    if (!lay.paperEntities) return lay;
+    const pe = sanitizeEntityList(lay.paperEntities);
+    if (pe !== lay.paperEntities) {
+      layoutsChanged = true;
+      return { ...lay, paperEntities: pe };
+    }
+    return lay;
+  });
+  let tracesChanged = false;
+  const cleanTraces = doc.traces?.map((tr) => {
+    const te = sanitizeEntityList(tr.entities);
+    if (te !== tr.entities) {
+      tracesChanged = true;
+      return { ...tr, entities: te };
+    }
+    return tr;
+  });
+  let foldersChanged = false;
+  const cleanFolders = doc.paletteFolders?.map((f) => {
+    const fb = sanitizeBlockMap(f.blocks);
+    if (fb !== f.blocks) {
+      foldersChanged = true;
+      return { ...f, blocks: fb };
+    }
+    return f;
+  });
+  if (
+    cleanEntities === doc.entities &&
+    cleanBlocks === doc.blocks &&
+    !layoutsChanged &&
+    !tracesChanged &&
+    !foldersChanged
+  ) {
+    return doc;
+  }
+  return {
+    ...doc,
+    entities: cleanEntities,
+    blocks: cleanBlocks,
+    ...(layoutsChanged ? { layouts: cleanLayouts } : {}),
+    ...(tracesChanged && cleanTraces ? { traces: cleanTraces } : {}),
+    ...(foldersChanged && cleanFolders ? { paletteFolders: cleanFolders } : {}),
+  };
 }

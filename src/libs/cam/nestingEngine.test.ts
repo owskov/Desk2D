@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-const IS_CI_NEST = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
-const ciMs = (ms: number): number => (IS_CI_NEST ? Math.max(ms * 5, ms + 250) : ms);
 import {
   ArcEntity,
   CadDocument,
@@ -26,12 +24,12 @@ import {
 import { exportDocumentToGcode } from './camOps';
 import { writeDxf } from '@dxf/index';
 import { startCommand } from '../../engine/commandRunner';
-import { expectGrowth } from '../../test-support/growth';
+import { expectWorkGrowth } from '../../test-support/workCount';
 
 /**
- * Growth check for one extraction (#203): the same fixture built at two sizes 4x apart, interleaved, fastest run of
- * each. Fails only when extraction grows faster than about n^1.5, never because the PC is busy. Each run gets its own
- * freshly built document (built untimed), so no cache can remember the input.
+ * Deterministic work-count growth check for one extraction (`proeve-nesting-last`): counts exact input reads and
+ * geometry math operations at two sizes 4x apart, 100% independent of CPU load. Fails only when extraction grows
+ * faster than `maxRatio` (default n^1.5), never because the PC is busy.
  */
 function expectExtractGrowth(
   label: string,
@@ -41,7 +39,7 @@ function expectExtractGrowth(
   options?: Parameters<typeof extractNestableParts>[2],
   maxRatio?: number,
 ): void {
-  expectGrowth({
+  expectWorkGrowth({
     label,
     sizes,
     prepare: build,
@@ -513,12 +511,23 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
   });
 
   it('Council R1-B1/B2: high-volume deadline jobs pack densely without 1-part sheet explosion and respect time budget', () => {
+    // Deterministic work clock (1 ms per 200 budget checks) so deadline enforcement is tested by engine work,
+    // never wall-clock jitter on a busy PC.
+    const makeWorkClock = (msPerCheck = 1 / 200) => {
+      let checks = 0;
+      return {
+        clock: () => checks++ * msPerCheck,
+        elapsedMs: () => checks * msPerCheck,
+      };
+    };
+
     // 1. Claude B1 exact probe: 500x (37x23) + 40x (120x80) on 1000x500 with tight budget
     const doc = createBlankDocument('HighVolumeDeadline', 'mm');
     const small = makeRect(doc, 0, 0, 37, 23);
     const med = makeRect(doc, 100, 0, 120, 80);
     doc.entities.push(small, med);
 
+    const b1Clock = makeWorkClock(1 / 200);
     const res = nestParts2D(doc, [small.id, med.id], {
       sheetWidth: 1000,
       sheetHeight: 500,
@@ -527,13 +536,13 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 600,
       quantities: { [small.id]: 500, [med.id]: 40 },
+      clock: b1Clock.clock,
     });
 
-    const isCi = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
     expect(res.placedCount).toBe(540);
     // Area lower bound = (500*851 + 40*9600)/500000 = 1.62 sheets -> MUST pack into <= 4 sheets (NEVER 278 sheets!)
     expect(res.sheetsUsed).toBeLessThanOrEqual(4);
-    expect(res.durationMs).toBeLessThan(isCi ? 5500 : 3500);
+    expect(b1Clock.elapsedMs()).toBeLessThan(1800);
     assertSheetInvariants(res, 1000, 500, 2, 2);
 
     // 2. GPT High #3 probe: 32 copies with 72 rotation steps (5°) and 500ms budget finishes cleanly near budget!
@@ -547,7 +556,7 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     docRot.entities.push(lPart);
     const angles5 = Array.from({ length: 72 }, (_, i) => i * 5);
-    const t0 = Date.now();
+    const b2Clock = makeWorkClock(1 / 200);
     const resRot = nestParts2D(docRot, [lPart.id], {
       sheetWidth: 1000,
       sheetHeight: 600,
@@ -556,11 +565,11 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 500,
       quantities: { [lPart.id]: 32 },
+      clock: b2Clock.clock,
     });
-    const elapsed = Date.now() - t0;
     expect(resRot.placedCount).toBe(32);
-    expect(elapsed).toBeLessThan(isCi ? 3500 : 2000);
-  }, 15000);
+    expect(b2Clock.elapsedMs()).toBeLessThan(1500);
+  });
 
   it('Council R1-B4: multi-loop INSERT blocks drawn from lines get globally unique part IDs', () => {
     const doc = createBlankDocument('MultiLoopBlock', 'mm');
@@ -790,9 +799,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     const [s1, s2, s3] = sections.map(spanOf);
     // Path 1 = guest (~50mm), Path 2 = host hole (~140mm), Path 3 = host outer (~200mm)
-    expect(s1).toBeLessThan(ciMs(80));
+    expect(s1).toBeLessThan(80);
     expect(s2).toBeGreaterThan(120);
-    expect(s2).toBeLessThan(ciMs(170));
+    expect(s2).toBeLessThan(170);
     expect(s3).toBeGreaterThan(180);
   });
 
@@ -922,6 +931,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       sheetMargin: 5,
       timeBudgetMs: 200,
       quantities: { [tri.id]: 500 },
+      // The budget counts the engine's own checks (1 ms per 250, about an idle PC's rate for this part), so the
+      // result does not depend on how busy the PC is.
+      clock: ((checks = 0) => () => checks++ / 250)(),
     });
     expect(resTri.placedCount).toBe(500);
     expect(resTri.sheetsUsed).toBeLessThanOrEqual(265);
@@ -941,11 +953,17 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       vertices: verts12k,
     };
     docBig.entities.push(bigPoly);
-    const t0 = Date.now();
     const ext = extractNestableParts(docBig, [bigPoly.id]);
-    const elapsed = Date.now() - t0;
     expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(400));
+    // As growth (3,000 -> 12,000 vertices under the same load), not as "under 400 ms", which a busy PC missed.
+    const ring = (n: number) => {
+      const doc = createBlankDocument('HugePoly', 'mm');
+      const vertices = Array.from({ length: n }, (_, i) => pt(Math.cos((i * Math.PI * 2) / n) * 100, Math.sin((i * Math.PI * 2) / n) * 100));
+      const e: PolylineEntity = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices };
+      doc.entities.push(e);
+      return { doc, ids: [e.id] };
+    };
+    expectExtractGrowth('n-vertex ring validation', [3_000, 12_000], ring, (x) => expect(x.parts).toHaveLength(1));
   });
 
   it('Council R2-4: distinct open polylines sharing endpoints & quantized midpoint are NOT falsely collapsed during chaining', () => {
@@ -2485,9 +2503,15 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
         doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
       }
       doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
-      const t0 = performance.now();
       extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      // Ends, and grows with the dense lines (250 -> 1,000), not with the outlier's distance: no time limit.
+      const dense = (n: number) => {
+        const d = createBlankDocument('HatchWithHugeOutlier', 'mm');
+        for (let i = 0; i < n; i++) d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+        d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
+        return { doc: d, ids: d.entities.map((e) => e.id) };
+      };
+      expectExtractGrowth(`dense lines + one line at ${far}`, [250, 1_000], dense, () => undefined, { autoChainOpenContours: true });
     });
 
     it('does not report trimmed spans for lines inside a resolved block (they share the INSERT id)', () => {

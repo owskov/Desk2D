@@ -2,7 +2,8 @@
  * Wire and pipe connections (FR-044 `wireNets`) in DXF and DWG.
  *
  * The connection is kept as `DESK2D` XDATA on the objects themselves, so nothing depends on handles or entity ids:
- * - the wire polyline carries `WIRE_NET` + JSON `{v,id,n,f,t,s?,g?}` (net id, wire number, from pin, to pin, signal, gauge);
+ * - the wire polyline carries `WIRE_NET` + JSON `{v,id,n,f,t,s?,g?,m?}` (net id, wire number, from pin, to pin, signal,
+ *   gauge, 1 when the user set the number);
  * - the wire-number TEXT carries `WIRE_LABEL` + the net id;
  * - the symbols keep their pins in the block's own Desk2D data.
  *
@@ -24,6 +25,8 @@ export interface WireNetXdata {
   toPin: string;
   signalName?: string;
   gauge?: string;
+  /** Whether the user set the number (`m`: 1 or 0); missing in files from before. */
+  numberSetByUser?: boolean;
   /** The wire's vertices when it was saved: a wire another program has redrawn is not Desk2D's route any more. */
   route?: { x: number; y: number }[];
 }
@@ -45,8 +48,26 @@ export function jsonXdataChunks(value: unknown, maxLength = 15000): string[] | n
  * The connection pins of a block as `DESK2D` XDATA strings: JSON `{v:1,connectionPins}`, the same block data the DWG
  * writer stores (and AutoCAD carries between DWG and DXF). Null when the block has no pins or they are too large.
  */
-export function blockPinsXdataStrings(block: Pick<BlockDefinition, 'connectionPins'>): string[] | null {
-  return block.connectionPins?.length ? jsonXdataChunks({ v: 1, connectionPins: block.connectionPins }) : null;
+export function blockPinsXdataStrings(block: Pick<BlockDefinition, 'connectionPins' | 'units'>): string[] | null {
+  // The block's own unit rides along (indsaet-tommer-rest-01): a standard part stays in mm after a save and open.
+  if (!block.connectionPins?.length && !block.units) return null;
+  return jsonXdataChunks({
+    v: 1,
+    ...(block.connectionPins?.length ? { connectionPins: block.connectionPins } : {}),
+    ...(block.units ? { units: block.units } : {}),
+  });
+}
+
+const BLOCK_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
+
+/** The block's own unit in Desk2D block data (`{v:1,units}`, from a DXF or DWG), or undefined. */
+export function parseBlockUnitsXdata(strings: readonly string[]): BlockDefinition['units'] {
+  try {
+    const meta = JSON.parse(strings.join('')) as { v?: unknown; units?: unknown };
+    return meta?.v === 1 && typeof meta.units === 'string' && BLOCK_UNITS.has(meta.units) ? (meta.units as BlockDefinition['units']) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The pins in Desk2D block data (`{v:1,connectionPins}`, from a DXF or DWG), or undefined. */
@@ -65,6 +86,7 @@ export function wireNetXdataStrings(net: WireNet, vertices: readonly { x: number
   const data: Record<string, unknown> = { v: 1, id: net.id, n: net.wireNumber, f: net.from.pinId, t: net.to.pinId };
   if (net.signalName) data.s = net.signalName;
   if (net.gauge) data.g = net.gauge;
+  if (net.numberSetByUser !== undefined) data.m = net.numberSetByUser ? 1 : 0;
   data.r = vertices.map((p) => [p.x, p.y]);
   return jsonXdataChunks(data) ?? [];
 }
@@ -81,6 +103,7 @@ export function parseWireNetXdata(strings: readonly string[]): WireNetXdata | nu
     const signalName = text(data.s), gauge = text(data.g);
     if (signalName) out.signalName = signalName;
     if (gauge) out.gauge = gauge;
+    if (data.m === 1 || data.m === 0) out.numberSetByUser = data.m === 1;
     if (!Array.isArray(data.r) || data.r.length < 2) return null;
     const route = (data.r as unknown[]).map((p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : null));
     if (route.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
@@ -218,9 +241,12 @@ function matchConnections(doc: CadDocument, candidates: readonly Candidate[], la
     const labelText = label?.length === 1 ? label[0] : undefined;
     // The number on the drawing is what the user sees and edits, also in another program.
     const shown = labelText?.text.trim();
+    // A number changed on the drawing (also in another program) is the user's own, as in Desk2D.
+    const numberSetByUser = shown && shown !== meta.wireNumber ? true : meta.numberSetByUser;
     nets.push({
       id: meta.id,
       wireNumber: shown || meta.wireNumber,
+      ...(numberSetByUser !== undefined ? { numberSetByUser } : {}),
       entityId: wire.id,
       from,
       to,

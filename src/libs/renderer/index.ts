@@ -6,8 +6,14 @@ export {
   screenToWorld,
   computeWheelZoomFactor,
   computeTiledViewportRects,
+  listPaperViewportTransforms,
+  resolvePaperViewportAtScreen,
   paperSheetPlacement,
+  placeClampedMarkerLabel,
   renderPlotPreview,
+  subscribeRasterImageReady,
+  getRasterImageReadyRev,
+  type PaperViewportScreenTransform,
   type PlotPreviewTileGrid,
   type RenderOverlayState,
   type SelectionBoxState,
@@ -17,5 +23,6 @@ export {
   type UxCanvasOverlay,
   type UxInspectMarker,
   type UxOutcomeFlash,
+  type UxSafeInsets,
 } from './canvasRenderer';
 export * from './advancedDraw';

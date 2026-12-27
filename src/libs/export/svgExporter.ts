@@ -1,4 +1,12 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
+import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
+import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
+import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
+import { isEntityPlotted, lowerLayerSet, plotExtents } from '@core/plotExtents';
+import { viewportDocument } from '@core/xrefLayerTable';
+import type { LayoutConfig, PaperViewport } from '@core/types';
 import {
+  bboxCenter,
   angleBetweenPoints,
   arcEndpoints,
   arcSweepCCW,
@@ -22,6 +30,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import {
   arctextGlyphs,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
@@ -33,12 +42,22 @@ import {
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
+  effectiveLeaderTextHeight,
+  effectiveTextHeight,
+  resolveLeaderTextStyle,
+  gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
+  getLayer,
+  isAdaptiveColor7,
   isEntityVisible,
+  toGrayscaleHex,
+  layoutToleranceCell,
   parseRichMText,
+  parseToleranceCellTokens,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -51,6 +70,13 @@ import {
   resolveDynamicInsertEntities,
   xrefChildDoc,
   resolveEntityColor,
+  regionFillPaint,
+  resolvePlotEntityAlpha,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientPaint,
+  resolvePlotSectionFillPaint,
+  type SheetPlotColorContext,
+  inlineRunObject,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -64,7 +90,23 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  leaderTextPlacement,
+  isDrawingNoteLayer,
 } from '@core/index';
+import {
+  ARIAL_CAP_EM,
+  CJK_SVG_FACE_EM,
+  CJK_TEXT_RE,
+  MTEXT_STACK_BOTTOM,
+  MTEXT_STACK_CAP,
+  MTEXT_STACK_TOP,
+  mtextLinePitch,
+  splitCjkRuns,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  tableTextBaseline,
+  TEXT_LINE_PITCH,
+} from '@core/textMetrics';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -95,6 +137,8 @@ export interface SvgExportOptions {
    * dashed: a cutter would cut the dashes as dashes. Only bend, score and engrave layers keep their pattern.
    */
   cutFile?: boolean;
+  /** Vinyl cutters follow even the dashes on marking layers. Nest exports keep their marking patterns. */
+  solidMarks?: boolean;
   /**
    * A margin around the drawing (default true: 5 % of the larger side). False for a file for a cutter or plotter: the
    * frame is the drawing's own extent, so width, height and viewBox give its true size.
@@ -170,8 +214,11 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 }
 
 type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
+  /** File fills use the paper palette. Screen snapshots and cutting contours do not. */
+  plot?: SheetPlotColorContext;
   underlays?: boolean;
   cutFile?: boolean;
+  solidMarks?: boolean;
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
@@ -181,7 +228,53 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
 // glyphs, descenders and round line caps, including rows above the text point.
-const DIM_FONT = 'Inter, Arial, sans-serif';
+// Fonts are listed so the first one an SVG viewer has is a known font: font-size is the text height divided
+// by that font's capital height, so capitals are the text height. Arial is on Windows and macOS.
+const SVG_SANS = 'Arial, Helvetica, sans-serif';
+const SVG_SERIF = 'Georgia, Times New Roman, serif';
+const SVG_MONO = 'Consolas, monospace';
+const SVG_CJK = 'Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif';
+const GEORGIA_CAP_EM = 0.6924;
+const CONSOLAS_CAP_EM = 0.6387;
+const DIM_FONT = SVG_SANS;
+
+/**
+ * `textLength` that squeezes a table text into its cell when it would be wider (as the screen and the PDF do),
+ * so it never runs over the cell's border; empty when it fits.
+ */
+function svgFitLength(text: string, fontSize: number, room: number, bold: boolean): string {
+  if (!(room > 0) || CJK_TEXT_RE.test(text)) return '';
+  const width = helveticaAdvanceEm(text, bold) * fontSize;
+  return width > room ? ` textLength="${fmt(room)}" lengthAdjust="spacingAndGlyphs"` : '';
+}
+
+/** Font list and capital height (em) of a Desk2D font family in SVG. */
+function svgFontOf(fam: string | undefined): { family: string; capEm: number } {
+  if (fam === 'mono') return { family: SVG_MONO, capEm: CONSOLAS_CAP_EM };
+  if (fam === 'serif') return { family: SVG_SERIF, capEm: GEORGIA_CAP_EM };
+  return { family: SVG_SANS, capEm: ARIAL_CAP_EM };
+}
+
+/** Capital height (em) matching the SVG font families Desk2D writes (and Arial for foreign SVGs). */
+export function svgCapEm(fontFamily: string | undefined): number {
+  const first = (fontFamily ?? '').split(',')[0]?.trim().replace(/^['"]|['"]$/g, '').toLowerCase() ?? '';
+  if (first === 'consolas' || first === 'monospace' || first === 'mono' || first === 'courier new' || first === 'courier') {
+    return CONSOLAS_CAP_EM;
+  }
+  if (first === 'georgia' || first === 'serif' || first === 'times new roman' || first === 'times') {
+    return GEORGIA_CAP_EM;
+  }
+  return ARIAL_CAP_EM;
+}
+
+/** Text content of a <text> or <tspan>: Chinese, Japanese and Korean runs become tspans sized by their character height. */
+function svgTextBody(text: string, capHeight: number): string {
+  if (!CJK_TEXT_RE.test(text)) return escXml(text);
+  const cjkSize = fmt(capHeight / CJK_SVG_FACE_EM);
+  return splitCjkRuns(text)
+    .map((r) => (r.cjk ? `<tspan font-family="${SVG_CJK}" font-size="${cjkSize}">${escXml(r.text)}</tspan>` : `<tspan>${escXml(r.text)}</tspan>`))
+    .join('');
+}
 
 // One centred dimension label row in drawing units (baseline at x, y). A row with ⌒
 // draws the symbol as a stroke, like the PDF stroke font, so viewers without the
@@ -236,7 +329,8 @@ function arcLabelBoxes(rows: string[], pos: Point2D, step: number, em: number, l
     const half = advance * em / 2 + pad;
     const y = pos.y + (rows.length - 1 - i) * step;
     const minX = pos.x - half, maxX = pos.x + half;
-    const minY = y - em * 0.3 - pad, maxY = y + em + pad;
+    // A row under another reaches up to that row's box, so no sliver of the arc shows between the rows.
+    const minY = y - em * 0.22 - pad, maxY = i > 0 ? y + step - em * 0.22 - pad : y + em * 0.8 + pad;
     if (opts.autoFrame) opts.autoFrame = bboxUnion(opts.autoFrame, { minX, minY, maxX, maxY });
     boxes.push([{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }]);
   });
@@ -261,6 +355,11 @@ function outsideArcText(a: Point2D, b: Point2D, boxes: Point2D[][]): [Point2D, P
   return pieces;
 }
 
+function ringPath(loop: Point2D[]): string {
+  return `M ${fmt(loop[0].x)} ${fmt(-loop[0].y)} ` +
+    loop.slice(1).map((p) => `L ${fmt(p.x)} ${fmt(-p.y)}`).join(' ') + ' Z';
+}
+
 function renderEntitySvg(
   entity: CadEntity,
   doc: CadDocument,
@@ -269,6 +368,7 @@ function renderEntitySvg(
   parentColor?: string,
   clipDefs?: string[],
   depth = 0,
+  parentInk?: { color: string; adaptive: boolean },
 ): string[] {
   if (depth > 8) return [];
   const out: string[] = [];
@@ -276,13 +376,13 @@ function renderEntitySvg(
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
   const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, opts.theme, parentColor);
-  const fallbackCol = opts.theme === 'light' ? '#111827' : '#f8fafc';
+  const fallbackCol = opts.monochrome ? (opts.theme === 'light' ? '#000000' : '#ffffff') : (opts.theme === 'light' ? '#111827' : '#f8fafc');
   const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
   // A cutting file draws every cut solid (laser-keep-felt-01); a bend or engrave layer may stay dashed.
-  const dashes = opts.cutFile && !isMarkLayerName(entity.layer) ? [] : entityLinetypeDashes(entity, doc, lt);
+  const dashes = opts.cutFile && (opts.solidMarks || !isMarkLayerName(entity.layer)) ? [] : entityLinetypeDashes(entity, doc, lt);
   // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
   const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =
@@ -291,11 +391,30 @@ function renderEntitySvg(
       : '';
 
   const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;
-  // A cutting file holds clean strokes only: no section fill either.
-  const secFillCol = !opts.monochrome && !opts.cutFile && secStyle?.fillColor && (secStyle.fillOpacity ?? 1) > 1e-4 ? safeSvgColor(secStyle.fillColor, color) : null;
-  const secFillOp = secStyle?.fillOpacity !== undefined ? Math.max(0, Math.min(1, secStyle.fillOpacity)) : 1;
-  const closedStrokeAttrs = secFillCol
-    ? `stroke="${color}" stroke-width="${fmt(lw)}" fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
+  const plot = opts.plot;
+  const container = entity.type === 'xref' || entity.type === 'insert';
+  const needsPen = entity.type === 'region' || (entity.type === 'hatch' && entity.pattern === 'SOLID');
+  const plotAlpha = plot && (needsPen || entity.type === 'gradient' || entity.type === 'xref' || secStyle?.fillColor)
+    ? resolvePlotEntityAlpha(entity, getLayer(doc, entity.layer)?.transparency, plot.pdfA) : 1;
+  // Keep the original BYBLOCK colour separate from SVG's screen-adjusted stroke.
+  const objectColor = plot && (container || needsPen)
+    ? secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentInk?.color) : rawColor;
+  const childInk = plot && container ? {
+    color: objectColor,
+    adaptive: !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, parentInk?.color, parentInk?.adaptive),
+  } : undefined;
+  const plotPen = plot && needsPen ? safeSvgColor(resolvePlotEntityColorAndWeight(
+    entity, doc, plot, objectColor, lw, parentInk?.color, parentInk?.adaptive,
+  ).color, color) : color;
+  const section = !opts.cutFile && secStyle?.fillColor && entity.type !== 'region'
+    ? resolvePlotSectionFillPaint(secStyle, plot ?? { monochrome: opts.monochrome, grayscale: false })
+    : null;
+  // A translucent PDF section replaces the current alpha, whereas a solid one inherits it.
+  const sectionAttrs = section
+    ? `fill="${safeSvgColor(section.color, color)}" fill-opacity="${fmt(plot && section.alpha >= 0.999 ? plotAlpha : section.alpha)}"`
+    : 'fill="none"';
+  const closedStrokeAttrs = section
+    ? `stroke="${color}" stroke-width="${fmt(lw)}" ${sectionAttrs} stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
     : strokeAttrs;
 
   // Note: CAD Y is up; SVG Y is down -> flip Y with -y!
@@ -333,7 +452,7 @@ function renderEntitySvg(
         }
       }
       if (entity.closed) d += ' Z';
-      const fillPart = entity.closed && secFillCol ? `fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}"` : 'fill="none"';
+      const fillPart = entity.closed ? sectionAttrs : 'fill="none"';
       const wAttr = entity.width
         ? `stroke="${color}" stroke-width="${fmt(entity.width)}" ${fillPart} stroke-linejoin="round"${dashAttr}`
         : entity.closed
@@ -426,13 +545,10 @@ function renderEntitySvg(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity);
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
-      const svgFont =
-        effFam === 'mono'
-          ? 'Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, Times New Roman, serif'
-            : 'Inter, Arial, sans-serif';
+      const { family: svgFont, capEm } = svgFontOf(effFam);
+      const fontSize = effH / capEm;
       const weightAttr = (entity.bold ?? tStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? tStyle?.italic) ? ' font-style="italic"' : '';
       const rotDeg = -(entity.rotation * RAD2DEG);
@@ -442,12 +558,12 @@ function renderEntitySvg(
       const hasWf = Math.abs(wf - 1) > 1e-4;
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           resolvedText,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           wf,
@@ -467,7 +583,7 @@ function renderEntitySvg(
         if (hasRot) tfParts.push(`rotate(${fmt(rotDeg)})`);
         if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
-        out.push(svgTextWithArcSymbol(resolvedText, 0, 0, entity.height * 1.15, color, entity.align,
+        out.push(svgTextWithArcSymbol(resolvedText, 0, 0, fontSize, color, entity.align,
           `font-family="${svgFont}"${weightAttr}${italicAttr}`, tfParts.join(' ')));
         break;
       }
@@ -477,29 +593,27 @@ function renderEntitySvg(
         if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
         out.push(
-          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${escXml(resolvedText)}</text>`,
+          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${svgTextBody(resolvedText, effH)}</text>`,
         );
       } else {
         const tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
         out.push(
-          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}"${tf}>${escXml(resolvedText)}</text>`,
+          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}"${tf}>${svgTextBody(resolvedText, effH)}</text>`,
         );
       }
       break;
     }
 
     case 'mtext': {
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effFam = entity.fontFamily ?? mStyle?.fontFamily ?? 'sans';
-      const svgFont =
-        effFam === 'mono'
-          ? 'Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, Times New Roman, serif'
-            : 'Inter, Arial, sans-serif';
+      const { family: svgFont, capEm } = svgFontOf(effFam);
+      const h = effectiveTextHeight(doc, entity);
+      const fontSize = h / capEm;
+      const lh = mtextLinePitch(h, entity.lineSpacing);
       const weightAttr = (entity.bold ?? mStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? mStyle?.italic) ? ' font-style="italic"' : '';
       if (hasRichMTextCodes(resolvedText)) {
@@ -508,14 +622,16 @@ function renderEntitySvg(
           italic: Boolean(entity.italic ?? mStyle?.italic),
           height: entity.height,
         });
-        const lh = entity.height * (entity.lineSpacing || 1.35);
         const rotDeg = -(entity.rotation * RAD2DEG);
         const gTf = `transform="translate(${fmt(entity.position.x)} ${Y(entity.position.y)})${Math.abs(rotDeg) > 1e-3 ? ` rotate(${fmt(rotDeg)})` : ''}"`;
         const parts: string[] = [];
         for (let idx = 0; idx < richLines.length; idx++) {
           const line = richLines[idx];
-          const yBase = entity.height + idx * lh;
-          const xIndent = (line.indentEm ?? 0) * entity.height;
+          // Capitals hang from the top: the first baseline is one text height below it.
+          const yBase = h + idx * lh;
+          const xIndent = ((line.indentEm ?? 0) + (line.isBullet ? 0.25 : 0)) * fontSize;
+          // dy carried to the next span so it is back on the line's baseline after a stacked fraction.
+          let backDy = 0;
           const tspanStr = line.spans
             .map((sp) => {
               const fw = sp.bold ? ' font-weight="700"' : '';
@@ -528,79 +644,73 @@ function renderEntitySvg(
                     ? ' text-decoration="overline"'
                     : '';
               const isLightBg = opts.theme !== 'dark';
-              let resolvedSpanColor = opts.monochrome ? '#000000' : (sp.color ?? '');
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              let resolvedSpanColor = sp.colorBy
+                ? (opts.monochrome ? color : safeSvgColor(resolveEntityColor(inlineRunObject(entity, sp.colorBy), doc, opts.theme, parentColor), fallbackCol))
+                : opts.monochrome ? '#000000' : (sp.color ?? '');
               if (!opts.monochrome && isLightBg && (resolvedSpanColor.toLowerCase() === '#e6edf3' || resolvedSpanColor.toLowerCase() === '#ffffff')) {
                 resolvedSpanColor = '#111827';
               }
               const fl = resolvedSpanColor ? ` fill="${resolvedSpanColor}"` : '';
               const ff = sp.fontFamily ? ` font-family="${escXml(sp.fontFamily)}, ${svgFont}"` : '';
-              const fs = Math.abs(sp.heightScale - 1) > 1e-3 ? ` font-size="${fmt(entity.height * 1.15 * sp.heightScale)}"` : '';
+              const runH = h * sp.heightScale;
+              const back = backDy ? ` dy="${fmt(backDy)}"` : '';
+              backDy = 0;
               if (sp.stack) {
-                const fSz = fmt(entity.height * 0.72 * sp.heightScale);
+                const fSz = fmt((runH * MTEXT_STACK_CAP) / capEm);
                 const div = sp.stack.divider === '^' ? ' ' : sp.stack.divider;
-                return `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(-entity.height * 0.25)}">${escXml(sp.stack.top)}</tspan><tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(entity.height * 0.25)}">${escXml(div)}${escXml(sp.stack.bottom)}</tspan>`;
+                backDy = -runH * MTEXT_STACK_BOTTOM;
+                return `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(backDy - runH * MTEXT_STACK_TOP)}">${escXml(sp.stack.top)}</tspan>` +
+                  `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(runH * (MTEXT_STACK_TOP + MTEXT_STACK_BOTTOM))}">${escXml(div)}${escXml(sp.stack.bottom)}</tspan>`;
               }
-              return `<tspan${fw}${fi}${td}${fl}${ff}${fs}>${escXml(sp.text)}</tspan>`;
+              const fs = Math.abs(sp.heightScale - 1) > 1e-3 ? ` font-size="${fmt(runH / capEm)}"` : '';
+              return `<tspan${back}${fw}${fi}${td}${fl}${ff}${fs}>${svgTextBody(sp.text, runH)}</tspan>`;
             })
             .join('');
-          parts.push(`<text x="${fmt(xIndent)}" y="${fmt(yBase)}" fill="${color}" font-family="${svgFont}" font-size="${fmt(entity.height * 1.15)}">${tspanStr}</text>`);
+          parts.push(`<text x="${fmt(xIndent)}" y="${fmt(yBase)}" fill="${color}" font-family="${svgFont}" font-size="${fmt(fontSize)}">${tspanStr}</text>`);
         }
         out.push(`<g ${gTf}>${parts.join('')}</g>`);
         break;
       }
       const lines = resolvedText.split('\n');
-      const lh = entity.height * (entity.lineSpacing || 1.35);
       const rotDeg = -(entity.rotation * RAD2DEG);
       const wf = mStyle?.widthFactor && mStyle.widthFactor > 0 ? mStyle.widthFactor : 1;
       const oblDeg = mStyle?.obliqueDeg ?? 0;
       const hasWf = Math.abs(wf - 1) > 1e-4;
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
+      const own = hasWf || hasObl;
+      const x0 = own ? 0 : entity.position.x;
       let tf = '';
-      if (hasWf || hasObl) {
+      if (own) {
         const parts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
         if (hasRot) parts.push(`rotate(${fmt(rotDeg)})`);
         if (hasObl) parts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) parts.push(`scale(${fmt(wf)} 1)`);
         tf = ` transform="${parts.join(' ')}"`;
-        out.push(
-          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
-            lines
-              .map(
-                (line, idx) =>
-                  `<tspan x="0" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
-              )
-              .join('') +
-            `</text>`,
-        );
-      } else {
-        tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
-        out.push(
-          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
-            lines
-              .map(
-                (line, idx) =>
-                  `<tspan x="${fmt(entity.position.x)}" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
-              )
-              .join('') +
-            `</text>`,
-        );
+      } else if (hasRot) {
+        tf = ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"`;
       }
+      out.push(
+        `<text x="${fmt(x0)}" y="${own ? '0' : Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}"${tf}>` +
+          lines
+            .map((line, idx) => `<tspan x="${fmt(x0)}" dy="${fmt(idx === 0 ? h : lh)}">${CJK_TEXT_RE.test(line) ? svgTextBody(line, h) : escXml(line)}</tspan>`)
+            .join('') +
+          `</text>`,
+      );
       break;
     }
 
     case 'hatch': {
       if (entity.pattern === 'SOLID') {
-        const d = entity.loops
-          .filter((l) => l.length >= 3)
-          .map(
-            (l) =>
-              `M ${fmt(l[0].x)} ${Y(l[0].y)} ` +
-              l.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-              ' Z',
-          )
-          .join(' ');
-        out.push(`<path d="${d}" fill="${color}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+        // A hatch has no stroke. Never turn its fill into an extra cut.
+        if (opts.cutFile) break;
+        const d = entity.loops.filter((l) => l.length >= 3).map(ringPath).join(' ');
+        const solidFillCol = plot ? plotPen : opts.monochrome
+          ? (isAdaptiveColor7(entity, doc, parentColor) ? color : toGrayscaleHex(safeSvgColor(rawColor, color)))
+          : color;
+        const alpha = plot ? plotAlpha : entity.solidOpacity ?? 0.35;
+        out.push(`<path d="${d}" fill="${solidFillCol}" fill-opacity="${fmt(alpha)}" fill-rule="evenodd" stroke="none"/>`);
       } else if (entity.customPatternName) {
         const customDef = doc.customHatchPatterns?.find(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
@@ -620,12 +730,15 @@ function renderEntitySvg(
           }
         }
       } else {
-        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, strokeScale * 0.5) : entity.scale;
+        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale);
         if (segs.length > 0) {
           const d = segs
             .map((s) => `M ${fmt(s.p1.x)} ${Y(s.p1.y)} L ${fmt(s.p2.x)} ${Y(s.p2.y)}`)
             .join(' ');
-          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw * 0.75)}" fill="none"/>`);
+          const width = dots ? Math.min(lw * 0.75, scale * 0.8) : lw * 0.75;
+          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(width)}"${dots ? ' stroke-linecap="round"' : ''} fill="none"/>`);
         }
       }
       break;
@@ -644,9 +757,10 @@ function renderEntitySvg(
       const tpos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
+      const lineStep = th * TEXT_LINE_PITCH;
+      const dimEm = th / ARIAL_CAP_EM;
       const boxes = entity.dimType === 'arcLength' && g.arc
-        ? arcLabelBoxes(wrappedLines, tpos, lineStep, th * 1.1, lw, opts) : [];
+        ? arcLabelBoxes(wrappedLines, tpos, lineStep, dimEm, lw, opts) : [];
       if (hasBreaks) {
         const segments = boxes.length
           ? dimensionStrokeBreaks(entity, g, doc).flatMap(cut => {
@@ -672,8 +786,12 @@ function renderEntitySvg(
           }
         }
         if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
+        // The leader to a moved value (maal-tekst-udenfor-01).
+        for (const [start, end] of g.extraLines ?? []) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
       } else {
-        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+        for (const [start, end] of openJogGap(dimensionLinePieces(g), jogLine)) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       }
@@ -704,12 +822,12 @@ function renderEntitySvg(
         const rows = wrappedLines.length ? wrappedLines : [g.label];
         parts.push(
           `<g transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">` +
-          rows.map((ln, li) => svgDimLabelRow(ln, tpos.x, tpos.y + (rows.length - 1 - li) * lineStep, th * 1.1, color)).join('') +
+          rows.map((ln, li) => svgDimLabelRow(ln, tpos.x, tpos.y + (rows.length - 1 - li) * lineStep, dimEm, color)).join('') +
           '</g>',
         );
       } else if (wrappedLines.length <= 1) {
         parts.push(
-          `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
+          `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(dimEm)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
         );
       } else {
         const tspans = wrappedLines
@@ -719,17 +837,17 @@ function renderEntitySvg(
           )
           .join('');
         parts.push(
-          `<text fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
+          `<text fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(dimEm)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
         );
       }
       // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
       const inspection = dimensionInspectionFrame(entity, g, doc);
       if (inspection) {
         for (const path of inspection.strokes) parts.push(svgPath(path));
-        const size = (inspection.fontHeight / 1.05) * 1.1;
+        const size = inspection.fontHeight / ARIAL_CAP_EM;
         const deg = -(inspection.angle * RAD2DEG);
         for (const t of inspection.texts) {
-          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
+          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
         }
       }
       out.push(`<g>${parts.join('')}</g>`);
@@ -754,11 +872,41 @@ function renderEntitySvg(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
-        const lText = evaluateFieldText(entity.text, doc, entity);
-        out.push(
-          `<text x="${fmt(last.x + entity.textHeight * 0.4)}" y="${Y(last.y - entity.textHeight * 0.3)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight * 1.1)}">${escXml(lText)}</text>`,
-        );
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity);
+        const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
+        const { position: at, rotation: rot } = leaderTextPlacement(entity, effH)!;
+        const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(lText, at, effH, rot, rs.strokeFont, rs.widthFactor, 'left');
+          if (strokes.length > 0) {
+            const d = strokes
+              .filter((s) => s.length >= 2)
+              .map((s) => `M ${fmt(s[0].x)} ${Y(s[0].y)} ` + s.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' '))
+              .join(' ');
+            if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+          }
+          break;
+        }
+        const { family: svgFont, capEm } = svgFontOf(rs.fontFamily);
+        const fontSize = effH / capEm;
+        const weightAttr = rs.bold ? ' font-weight="700"' : '';
+        const italicAttr = rs.italic ? ' font-style="italic"' : '';
+        const hasWf = Math.abs(rs.widthFactor - 1) > 1e-4;
+        const hasObl = Math.abs(rs.obliqueDeg) > 1e-3;
+        if (hasWf || hasObl) {
+          const tfParts = [`translate(${fmt(at.x)} ${Y(at.y)})`];
+          if (rot) tfParts.push(`rotate(${fmt(-rot * (180 / Math.PI))})`);
+          if (hasObl) tfParts.push(`skewX(${fmt(-rs.obliqueDeg)})`);
+          if (hasWf) tfParts.push(`scale(${fmt(rs.widthFactor)} 1)`);
+          out.push(
+            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
+          );
+        } else {
+          out.push(
+            `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
+          );
+        }
       }
       break;
     }
@@ -777,7 +925,7 @@ function renderEntitySvg(
       const childSvg: string[] = [];
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        childSvg.push(...renderEntitySvg(ch, doc, opts, strokeScale, color, clipDefs, depth + 1));
+        childSvg.push(...renderEntitySvg(paperBlockChild(doc, ch), doc, opts, strokeScale, color, clipDefs, depth + 1, childInk));
       }
       if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
         const clipId = `clip-${clipDefs.length + 1}`;
@@ -800,8 +948,8 @@ function renderEntitySvg(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           out.push(`<line x1="${fmt(p1.x)}" y1="${Y(p1.y)}" x2="${fmt(p2.x)}" y2="${Y(p2.y)}" ${strokeAttrs}/>`);
         }
       } else {
@@ -811,7 +959,7 @@ function renderEntitySvg(
           out.push(`<path d="${d}" ${strokeAttrs}/>`);
         }
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
         out.push(`<line x1="${fmt(left[left.length - 1].x)}" y1="${Y(left[left.length - 1].y)}" x2="${fmt(right[right.length - 1].x)}" y2="${Y(right[right.length - 1].y)}" ${strokeAttrs}/>`);
       }
@@ -820,13 +968,15 @@ function renderEntitySvg(
 
     case 'table': {
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
       let cy = entity.position.y;
       out.push(`<rect x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" width="${fmt(totalW)}" height="${fmt(totalH)}" ${strokeAttrs}/>`);
       if (entity.title) {
-        const titleText = evaluateFieldText(entity.title, doc, entity);
-        out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(cy - titleH * 0.65)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="${fmt(entity.textHeight * 1.1)}" text-anchor="middle">${escXml(titleText)}</text>`);
+        const titleText = evaluateFieldText(entity.title, doc, entity, { space: 'model' });
+        const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
+        const titleFit = svgFitLength(titleText, titleCap / ARIAL_CAP_EM, totalW - 2 * tableCellInset(titleCap, totalW), true);
+        out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(tableTextBaseline(cy, titleH, titleCap))}" fill="${color}" font-family="${SVG_SANS}" font-weight="700" font-size="${fmt(titleCap / ARIAL_CAP_EM)}" text-anchor="middle"${titleFit}>${svgTextBody(titleText, titleCap)}</text>`);
         cy -= titleH;
         out.push(`<line x1="${fmt(entity.position.x)}" y1="${Y(cy)}" x2="${fmt(entity.position.x + totalW)}" y2="${Y(cy)}" ${strokeAttrs}/>`);
       }
@@ -836,9 +986,11 @@ function renderEntitySvg(
         for (let c = 0; c < entity.cols; c++) {
           const cw = entity.colWidths[c] ?? 60;
           const rawVal = entity.cells[r]?.[c] ?? '';
-          const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
+          const val = rawVal ? evaluateFieldText(rawVal, doc, entity, { space: 'model' }) : '';
           if (val) {
-            out.push(`<text x="${fmt(cx + tableCellInset(entity.textHeight, cw))}" y="${Y(cy - rh * 0.68)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight)}">${escXml(val)}</text>`);
+            const inset = tableCellInset(entity.textHeight, cw);
+            const fit = svgFitLength(val, entity.textHeight / ARIAL_CAP_EM, cw - 2 * inset, false);
+            out.push(`<text x="${fmt(cx + inset)}" y="${Y(tableTextBaseline(cy, rh, entity.textHeight))}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}"${fit}>${svgTextBody(val, entity.textHeight)}</text>`);
           }
           cx += cw;
         }
@@ -875,13 +1027,29 @@ function renderEntitySvg(
 
     case 'gradient':
     case 'region': {
+      if (plot) {
+        // Fill rings together so holes and islands survive, just like PDF's f*.
+        const gradient = entity.type === 'gradient';
+        const paint = gradient ? resolvePlotGradientPaint(entity, doc, plot) : regionFillPaint(entity, plotPen, secStyle, plot);
+        const fill = paint
+          ? `fill="${safeSvgColor(paint.color, color)}" fill-opacity="${fmt(plotAlpha * paint.alpha)}" fill-rule="evenodd"`
+          : 'fill="none"';
+        const stroke = gradient ? 'stroke="none"' : `stroke="${plotPen}" stroke-width="${fmt(lw)}" stroke-opacity="${fmt(plotAlpha)}"`;
+        const d = entity.loops.filter((l) => l.length >= (gradient ? 3 : 2)).map(ringPath).join(' ');
+        if (d) out.push(`<path d="${d}" ${fill} ${stroke}/>`);
+        break;
+      }
       for (const loop of entity.loops) {
         if (loop.length < 3) continue;
-        const d =
-          `M ${fmt(loop[0].x)} ${Y(loop[0].y)} ` +
-          loop.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-          ' Z';
-        const fillCol = entity.type === 'gradient' ? safeSvgColor(entity.color1, color) : color;
+        const d = ringPath(loop);
+        if (opts.cutFile) {
+          out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
+          continue;
+        }
+        const fillCol =
+          entity.type === 'gradient'
+            ? (opts.monochrome ? toGrayscaleHex(safeSvgColor(entity.color1, color)) : safeSvgColor(entity.color1, color))
+            : color;
         const op = entity.type === 'gradient' ? entity.opacity ?? 0.45 : entity.fillOpacity ?? 0.16;
         out.push(`<path d="${d}" fill="${fillCol}" fill-opacity="${fmt(op)}" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
       }
@@ -890,20 +1058,66 @@ function renderEntitySvg(
 
     case 'tolerance': {
       const allRows = getToleranceDisplayRows(entity);
-      const h = entity.height * 2;
-      const fontSize = entity.height * 1.15;
+      const eh = entity.height;
+      const boxH = eh * 2;
+      const fontSize = eh / ARIAL_CAP_EM;
+      const modFontSize = fontSize * 0.82;
       const rotDeg = -((entity.rotation ?? 0) * RAD2DEG);
       const cellParts: string[] = [];
+      const measureSvgText = (t: string) => helveticaAdvanceEm(t) * fontSize;
       allRows.forEach((rowCells, rIdx) => {
-        const rowY = entity.position.y - rIdx * h;
+        const rowY = entity.position.y - rIdx * boxH;
+        const rowMidY = rowY + eh;
         let cx = entity.position.x;
         for (const cell of rowCells) {
-          const cw = Math.max(h, Array.from(cell).length * entity.height * 0.72 + entity.height * 0.9);
-          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + h)}" width="${fmt(cw)}" height="${fmt(h)}" ${strokeAttrs}/>`);
-          if (cell) {
-            cellParts.push(
-              `<text x="${fmt(cx + cw * 0.5)}" y="${Y(rowY + h * 0.32)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(fontSize)}" text-anchor="middle">${escXml(cell)}</text>`,
-            );
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureSvgText);
+          const cw = layout.cellWidth;
+          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + boxH)}" width="${fmt(cw)}" height="${fmt(boxH)}" ${strokeAttrs}/>`);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = cx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                cellParts.push(
+                  `<circle cx="${fmt(scx + c.cx * sr)}" cy="${Y(rowMidY + c.cy * sr)}" r="${fmt(c.r * sr)}" ${strokeAttrs}/>`,
+                );
+              }
+              for (const pl of prims.polylines) {
+                if (pl.pts.length === 2 && !pl.closed) {
+                  cellParts.push(
+                    `<line x1="${fmt(scx + pl.pts[0][0] * sr)}" y1="${Y(rowMidY + pl.pts[0][1] * sr)}" x2="${fmt(scx + pl.pts[1][0] * sr)}" y2="${Y(rowMidY + pl.pts[1][1] * sr)}" ${strokeAttrs}/>`,
+                  );
+                } else {
+                  const ptsStr = pl.pts.map(([px, py]) => `${fmt(scx + px * sr)},${Y(rowMidY + py * sr)}`).join(' ');
+                  if (pl.fill) {
+                    cellParts.push(`<polygon points="${ptsStr}" fill="${color}" stroke="none"/>`);
+                  } else {
+                    cellParts.push(`<${pl.closed ? 'polygon' : 'polyline'} points="${ptsStr}" ${strokeAttrs}/>`);
+                  }
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcR = sc.r * sr;
+                const acx = scx + sc.cx * sr;
+                const acy = rowMidY + sc.cy * sr;
+                const d = `M ${fmt(acx - arcR)} ${Y(acy)} A ${fmt(arcR)} ${fmt(arcR)} 0 0 1 ${fmt(acx + arcR)} ${Y(acy)}${sc.closed ? ' Z' : ''}`;
+                cellParts.push(`<path d="${d}" ${strokeAttrs}/>`);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = cx + item.x + layout.modRadius;
+              cellParts.push(`<circle cx="${fmt(mx)}" cy="${Y(rowMidY)}" r="${fmt(layout.modRadius)}" ${strokeAttrs}/>`);
+              cellParts.push(
+                `<text x="${fmt(mx)}" y="${Y(rowMidY - eh * 0.41)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(modFontSize)}" text-anchor="middle">${tok.letter}</text>`,
+              );
+            } else if (tok.text) {
+              cellParts.push(
+                `<text x="${fmt(cx + item.x)}" y="${Y(rowY + eh * 0.5)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(fontSize)}" text-anchor="start">${escXml(tok.text)}</text>`,
+              );
+            }
           }
           cx += cw;
         }
@@ -917,12 +1131,12 @@ function renderEntitySvg(
     }
 
     case 'arctext': {
-      const aText = evaluateFieldText(entity.text, doc, entity);
+      const aText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
       for (const glyph of arctextGlyphs(entity, aText)) {
         const rotDeg = -(glyph.rotation * RAD2DEG);
         const tf = Math.abs(rotDeg) > 1e-3 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(glyph.pos.x)} ${Y(glyph.pos.y)})"` : '';
         out.push(
-          `<text x="${fmt(glyph.pos.x)}" y="${Y(glyph.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.height * 1.15)}" text-anchor="middle"${tf}>${escXml(glyph.char)}</text>`,
+          `<text x="${fmt(glyph.pos.x)}" y="${Y(glyph.pos.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.height / (CJK_TEXT_RE.test(glyph.char) ? CJK_SVG_FACE_EM : ARIAL_CAP_EM))}" text-anchor="middle"${tf}>${escXml(glyph.char)}</text>`,
         );
       }
       break;
@@ -937,9 +1151,10 @@ function renderEntitySvg(
         for (const ch of entity.entities) {
           if (!isEntityVisible(ch, xrefDoc)) continue;
           const worldCh = transformEntityByMatrix(ch, m);
-          childSvg.push(...renderEntitySvg(worldCh, xrefDoc, opts, strokeScale, color, clipDefs, depth + 1));
+          childSvg.push(...renderEntitySvg(worldCh, xrefDoc, opts, strokeScale, color, clipDefs, depth + 1, childInk));
         }
-        const opAttr = entity.opacity < 0.99 ? ` opacity="${fmt(entity.opacity)}"` : '';
+        const alpha = plot ? plotAlpha : entity.opacity;
+        const opAttr = alpha < 0.99 ? ` opacity="${fmt(alpha)}"` : '';
         if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
           const clipId = `clip-${clipDefs.length + 1}`;
           const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
@@ -1000,7 +1215,65 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
 /**
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
+function paperSvg(doc: CadDocument, sheet: LayoutConfig, options: SvgExportOptions): string {
+  const { pw, ph } = paperSheetSizeMm(sheet);
+  const defs: string[] = [];
+  const content: string[] = [];
+  const opts: RenderOptions = {
+    theme: options.theme ?? 'light', monochrome: options.monochrome ?? sheet.monochrome,
+    plot: buildSheetPlotColorContext(doc, { ...sheet, monochrome: options.monochrome ?? sheet.monochrome }),
+    padding: 0, background: options.background ?? true,
+  };
+  if (opts.background) content.push(`<rect width="${pw}" height="${ph}" fill="white"/>`);
+  const area = paperDrawingArea(sheet);
+  const box = plotExtents(doc, doc.entities);
+  const center = box ? bboxCenter(box) : { x: 0, y: 0 };
+  const views: PaperViewport[] = sheet.viewports?.length ? sheet.viewports : [{
+    ...area, id: 'default', scale: sheet.scale, camera: { ...center, zoom: 1 }, locked: false, frozenLayers: [],
+  }];
+  for (const [i, source] of views.entries()) {
+    const vp = fitPlotViewport(sheet, source);
+    if (!(vp.width > 0 && vp.height > 0)) continue;
+    const local = viewportDocument(doc, vp);
+    const t = viewTransform(local, vp);
+    const ratio = t.paperMmPerModelUnit;
+    const view = forPaper(local, ratio);
+    const frozen = lowerLayerSet(vp.frozenLayers);
+    const boundary = vp.clipPolygon && vp.clipPolygon.length >= 3
+      ? `<polygon points="${vp.clipPolygon.map(p => fmt(p.x)+','+fmt(ph-p.y)).join(' ')}"/>`
+      : `<rect x="${fmt(vp.x)}" y="${fmt(ph-vp.y-vp.height)}" width="${fmt(vp.width)}" height="${fmt(vp.height)}"/>`;
+    defs.push(`<clipPath id="view-${i}">${boundary}</clipPath>`);
+    const transform = `translate(${t.paperCx} ${ph-t.paperCy}) rotate(${-t.twistRad * RAD2DEG}) scale(${ratio}) translate(${-t.modelCx} ${t.modelCy})`;
+    content.push(`<g clip-path="url(#view-${i})"><g transform="${transform}">`);
+    for (const e of view.entities) {
+      if (isEntityPlotted(e, view, frozen)) content.push(...renderEntitySvg(e, view, opts, 1 / ratio, undefined, defs));
+    }
+    content.push('</g></g>');
+  }
+  const paper = paperSpaceView(doc);
+  if (paper) {
+    content.push(`<g transform="translate(0 ${ph})">`);
+    for (const e of paper.entities) {
+      if (isEntityPlotted(e, paper)) content.push(...renderEntitySvg(e, paper, opts, 1, undefined, defs));
+    }
+    content.push('</g>');
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}"><defs>${defs.join('')}</defs>${content.join('\n')}</svg>`;
+}
+
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  // Model previews and manufacturing exports must retain their original 1:1 coordinate space.
+  const layout = activePaperLayout(doc);
+  if (layout && !options.cutFile && options.constructionLines !== false && !options.viewportBBox &&
+      !options.underlays && hasPaperHeight(doc)) return paperSvg(doc, layout, options);
+  // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isDrawingNoteLayer(e.layer))) {
+    return exportDocumentToSvg({
+      ...doc,
+      entities: doc.entities.filter((e) => !isDrawingNoteLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isDrawingNoteLayer(l.name)),
+    }, options);
+  }
   const opts: RenderOptions = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,
@@ -1008,8 +1281,11 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     background: options.background ?? true,
     underlays: options.underlays ?? false,
     cutFile: options.cutFile ?? options.constructionLines === false,
+    solidMarks: options.solidMarks,
   };
+  if (opts.cutFile) doc = withoutIsoIllustrations(doc);
   const usePhysicalUnits = options.physicalUnits ?? true;
+  if (!opts.cutFile && !opts.underlays) opts.plot = buildSheetPlotColorContext(doc, { monochrome: opts.monochrome });
 
   // The page fits what the file holds: without PDF underlays (also in blocks and XREFs) unless they are drawn, and
   // without construction lines, which never make the frame larger.
@@ -1043,22 +1319,30 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 
   try {
-    // Group visible entities by layer
-    const byLayer = new Map<string, CadEntity[]>();
+    // Preserve exact CAD draw order across interleaved layers by emitting contiguous layer runs.
+    const layerRuns: { layerName: string; ents: CadEntity[] }[] = [];
     for (const e of doc.entities) {
       if (!isEntityVisible(e, doc)) continue;
-      const arr = byLayer.get(e.layer) ?? [];
-      arr.push(e);
-      byLayer.set(e.layer, arr);
+      const prev = layerRuns[layerRuns.length - 1];
+      if (prev && prev.layerName === e.layer) {
+        prev.ents.push(e);
+      } else {
+        layerRuns.push({ layerName: e.layer, ents: [e] });
+      }
     }
 
     const bgFill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
     const layerGroups: string[] = [];
     const clipDefs: string[] = [];
+    const seenLayerCount = new Map<string, number>();
 
-    for (const [layerName, ents] of byLayer.entries()) {
+    for (const { layerName, ents } of layerRuns) {
+      const runNum = (seenLayerCount.get(layerName) ?? 0) + 1;
+      seenLayerCount.set(layerName, runNum);
+      const idAttr = runNum === 1 ? `layer-${escXml(layerName)}` : `layer-${escXml(layerName)}-${runNum}`;
+      const dataLayerAttr = runNum === 1 ? '' : ` data-layer="${escXml(layerName)}"`;
       const items = ents.flatMap((e) => renderEntitySvg(e, doc, opts, strokeScale, undefined, clipDefs));
-      layerGroups.push(`  <g id="layer-${escXml(layerName)}">\n    ${items.join('\n    ')}\n  </g>`);
+      layerGroups.push(`  <g id="${idAttr}"${dataLayerAttr}>\n    ${items.join('\n    ')}\n  </g>`);
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)

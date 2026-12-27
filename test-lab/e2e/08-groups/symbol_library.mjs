@@ -17,7 +17,7 @@ const ptNear = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);
 export default {
   id: 'symbol_library',
   title: 'Symbol Library & Smart Domain Tools: palette, wall openings, room tags, wires & wire list',
-  commands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
+  commands: ['STDPART', 'TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -163,9 +163,9 @@ export default {
       await page.locator('.modal-card .modal-footer .btn-primary').last().click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
     };
-    // Wall Opening and Room Tag sit in Home › Floor Plan; the wire tools stay in Annotate › Wiring.
+    // Wall Opening and Room Area Tag sit in Home › Floor Plan; the wire tools stay in Annotate › Wiring.
     const annotateTool = async (label) => {
-      if (/Wall Opening|Room Tag/.test(String(label))) {
+      if (/Wall Opening|Room Area Tag/.test(String(label))) {
         await clickRibbonTab(page, 'Home');
         const tool = page.getByTestId('ribbon-group-floor-plan').locator('.cad-tool-btn', { hasText: label }).first();
         await tool.waitFor({ state: 'visible', timeout: 4000 });
@@ -180,7 +180,85 @@ export default {
     };
 
     try {
+      await recordStep('Steel sections (STDPART)', 'Insert -> Parts & Steel', 'Snap, rotate, stamp, undo and redo', async () => {
+        await startBlankViaRibbon(page);
+        for (const input of ['LINE', '-250,0', '0,0', '']) await submitCli(page, input);
+        await zoomWindow(-450, -300, 650, 300);
+        await esc();
+        const choose = async (family, size) => {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, /^Parts & Steel$/);
+          const dialog = page.locator('[role="dialog"]').filter({ has: page.getByTestId('stdpart-place-canvas-btn') });
+          await dialog.getByLabel('Part Type').selectOption(family);
+          await dialog.getByLabel('Section size (mm)').selectOption(size);
+          await waitRaf(page);
+          assert((await dialog.innerText()).includes(family + ' ' + size), 'Missing steel designation');
+          assert(await dialog.locator('svg path[d*=" A "]').count() > 0, 'No curved section preview');
+          await dialog.getByTestId('stdpart-place-canvas-btn').click();
+          await waitRaf(page);
+          assert(await activeName() === 'PLACEBLOCK', 'Placement did not start');
+        };
+        await choose('HEA', '200');
+        await moveWorld(50, 50);
+        assert(await ghostPixels() > 25, 'Missing section ghost');
+        const before = await sceneSnapshot();
+        const end = await worldToPagePoint(page, 0, 0);
+        await page.mouse.move(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        await page.mouse.click(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        assert(await changedScenePixels(before, { x: 0, y: 95 }) > 10, 'Missing top flange');
+        await moveWorld(300, 0);
+        await page.keyboard.press('r');
+        await waitRaf(page);
+        await clickWorld(300, 0);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        const parts = inserts(await getActiveDoc(page));
+        assert(parts.length === 2 && parts[0].blockName === 'HEA_200_EN10365' && parts[0].blockName === parts[1].blockName, 'Wrong blocks');
+        assert(ptNear(parts[0].position, { x: 0, y: 0 }) && near(parts[1].rotation, Math.PI / 2), 'Snap or rotation failed');
+        assert(!await activeName(), 'Enter did not finish stamping');
+        await undo();
+        assert(inserts(await getActiveDoc(page)).length === 1, 'Undo must remove one stamp');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(inserts(await getActiveDoc(page)).length === 2, 'Redo must restore the second stamp');
+        await clickWorld(-175, 0);
+        assert((await summary()).selectionIds.length === 1, 'Select the original line first');
+        await choose('RHS', '100x50x5');
+        await clickWorld(150, 150);
+        await esc();
+        const doc = await getActiveDoc(page);
+        assert(!await activeName() && inserts(doc).length === 3 && doc.entities.some(e => e.type === 'line'), 'Noun-first placement lost geometry');
+        assert(doc.blocks[inserts(doc)[2].blockName].entities.length === 2, 'Missing hollow bore');
+      });
+
       // ------------------------------------------------------------------------------------------
+      await recordStep('Site plan', 'Insert -> Symbol Library', 'Parking row, north arrow and scale bar', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-10000, -7000, 18000, 12000);
+        await openPalette();
+        await page.getByTestId('symbol-cat-Site').click();
+        await page.getByTestId('site-count').fill('3');
+        await page.getByTestId('site-count').press('Tab');
+        await pickTile('SITE-PARKING');
+        await clickWorld(0, 0);
+        await esc();
+        assert(inserts(await getActiveDoc(page)).some(e => e.blockName === 'SITE-PARKING-3'), 'Parking row missing');
+        await closePalette();
+        for (const [label, command, x] of [[/^North arrow$/i, 'NORTHARROW', -5000], [/^Scale bar$/i, 'SCALEBAR', 0]]) {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, label);
+          await moveWorld(x, -3500);
+          await capture(command);
+          await clickWorld(x, -3500);
+          await esc();
+          await closePalette();
+        }
+        const rows = inserts(await getActiveDoc(page));
+        assert(rows.some(e => e.blockName === 'NORTH-ARROW') && rows.some(e => e.blockName.startsWith('D2D-SCALE-')), 'Annotations missing');
+      });
+
       // 1. TOOLPALETTES: search, verb/noun-first, ghost + OSNAP, R/F, multi-stamp, Esc, Undo, units
       // ------------------------------------------------------------------------------------------
       await recordStep('Symbol Library (TOOLPALETTES)', 'Ribbon Insert -> Symbol Library', 'Verb-First + Canvas-First stamping', async () => {
@@ -221,6 +299,13 @@ export default {
           const txt = await page.locator('[data-testid="symbol-grid"]').innerText().catch(() => '');
           assert((await tileIds()).length >= 1 && new RegExp(q, 'i').test(txt), `Search "${q}" found nothing useful: ${txt.slice(0, 120)}`);
         }
+        await page.getByTestId('symbol-cat-Plumbing').click();
+        await search.fill('NF');
+        for (const id of ['CONTACT-NC', 'PUSHBUTTON-NC']) {
+          assert(await page.getByTestId('symbol-place-ELEC-' + id).isVisible(), 'Search hid ' + id + ' outside Electrical');
+        }
+        await search.fill('HPFI');
+        assert(await page.getByTestId('symbol-place-ELEC-RCD').isVisible(), 'Missing residual current device');
         // Actionable empty result
         await search.fill('zzqx');
         await waitRaf(page);
@@ -335,9 +420,7 @@ export default {
         await clickWorld(1500, 40);
         await esc();
         await closePalette();
-        await annotateTool(/^Wall Opening$/i);
-        await clickWorld(1950, 120);
-        await esc();
+        // The door has already cut its opening in the placement step.
         let doc = await getActiveDoc(page);
         const door = inserts(doc)[0];
         const wall = doc.entities.find((e) => e.type === 'mline');
@@ -404,8 +487,8 @@ export default {
         await esc();
         await openPalette();
         await pickTile('DOOR-SINGLE-90');
-        await clickWorld(1000, 30); // D1, slightly off the wall centre
-        await clickWorld(3500, -30); // D2
+        await clickWorld(1000, 155); // D1 outside the wall: the manual tool must still work
+        await clickWorld(3500, -155); // D2 outside for noun-first
         await clickWorld(2000, -2925); // D3 in the LINE wall
         await pickTile('SOFA-3SEAT');
         await clickWorld(3800, 450);
@@ -429,7 +512,7 @@ export default {
 
         // One click on D1: wall found, door centred in the wall, opening jamb to jamb
         const beforeCut = await sceneSnapshot();
-        await clickWorld(d1.position.x + 450, 400);
+        await clickWorld(d1.position.x + 450, d1.position.y + 400);
         doc = await getActiveDoc(page);
         assert(mline().openings?.length === 1, 'Door click did not cut an MLINE opening');
         const d1a = byId(doc, d1.id);
@@ -441,9 +524,12 @@ export default {
         await capture('WALLOPENING');
         assert((await activeName()) === 'WALLOPENING', 'Tool did not stay active for the next door');
         await esc();
+        await submitCli(page, 'DXFOUT');
+        const warning = await page.getByTestId('confirm-dialog').innerText({ timeout: 5000 });
+        assert(warning.includes('Walls with openings or joints are saved as fixed lines.'), `Missing wall opening warning: ${warning}`);
         const [cutWallDxf] = await Promise.all([
           page.waitForEvent('download', { timeout: 12000 }),
-          submitCli(page, 'DXFOUT'),
+          page.getByRole('button', { name: 'Create DXF copy', exact: true }).click(),
         ]);
         // Undo: one step reverts cut + alignment
         await undo();
@@ -567,16 +653,16 @@ export default {
         doc = await getActiveDoc(page);
         const [dCav, dWork, dRect, wFace] = inserts(doc);
         assert(inserts(doc).length === 4, `Expected 3 doors + 1 window placed, got ${inserts(doc).length}`);
-        // OSNAP must put the window exactly on the face. A click merely near the line lands where the pixel grid
-        // happens to put it (8 mm off at 1920 px), and WALLOPENING then rightly treats the window as beside the wall.
-        assert(near(wFace.position.y, 3000, 1e-6), `WINDOW-120 was not snapped onto the wall face y=3000: y=${wFace.position.y}`);
+        // The two unambiguous walls now open at placement. The cavity must still wait for the user.
+        assert(doc.entities.filter(e => e.type === 'line' && e.wallJamb).length === 4, 'Expected automatic openings in both two-face walls');
+        assert(near(wFace.position.y, 2900, 1e-6), `WINDOW-120 was not centred from the snapped wall face: y=${wFace.position.y}`);
         // 1) Cavity wall: pick door -> pick y=0 -> pick y=300 -> middle y=150 is also cut cleanly
         await annotateTool(/^Wall Opening$/i);
         { const p = onArc(dCav); await clickWorld(p.x, p.y); }
         await clickWorld(500, 0);
         await clickWorld(500, 300);
         doc = await getActiveDoc(page);
-        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb);
+        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb && e.p1.x < 4500 && e.p1.y <= 300);
         assert(cavJambs.length === 2, `Expected 2 cavity jambs, got ${cavJambs.length}`);
         const [cavLeft, cavRight] = cavJambs.map((j) => j.p1.x).sort((a, b) => a - b);
         const midLines = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 150, 1e-6) && near(e.p2.y, 150, 1e-6));
@@ -596,7 +682,7 @@ export default {
         const worktopIntact = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 2000, 1e-6) && near(e.p2.y, 2000, 1e-6));
         assert(worktopIntact.length === 1 && near(Math.abs(worktopIntact[0].p2.x - worktopIntact[0].p1.x), 4500, 1e-6), 'Worktop 600 mm away should stay untouched');
         assert(
-          doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 4,
+          doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 6,
           `Worktop-nearby wall did not cut in 1 click (dWork=${JSON.stringify(dWork.position)}, jambs=${doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length}, logs=${await lastLogs(4)})`,
         );
         // 3) Single-line RECTANG: clicking directly on the door hinge (overlapping y=0) cuts in 1 click
@@ -616,7 +702,7 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 4. ROOMTAG: L-shaped room with a column, readable tag, errors, Undo, noun-first outline
       // ------------------------------------------------------------------------------------------
-      await recordStep('Room Tag (ROOMTAG)', 'Ribbon Home -> Floor Plan -> Room Tag', 'Verb-First + Noun-First', async () => {
+      await recordStep('Room Area Tag (ROOMTAG)', 'Ribbon Home -> Floor Plan -> Room Area Tag', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
         await submitCli(page, 'PLINE');
         for (const p of ['0,0', '6000,0', '6000,3000', '3000,3000', '3000,5000', '0,5000']) await submitCli(page, p);
@@ -628,7 +714,7 @@ export default {
         await esc();
         const n0 = (await getActiveDoc(page)).entities.length;
 
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         let st = (await summary()).activeCommand;
         assert(st?.name === 'ROOMTAG' && /Click inside a room/i.test(st.prompt), `Verb-first prompt wrong: ${st?.prompt}`);
         await submitCli(page, 'Kitchen');
@@ -660,10 +746,10 @@ export default {
         doc = await getActiveDoc(page);
         assert(doc.entities.length === n0, `One Undo did not remove the whole tag (${doc.entities.length - n0} left)`);
 
-        // Noun-first: select the room outline, run Room Tag, type the name -> tagged with its net area
+        // Noun-first: select the room outline, run Room Area Tag, type the name -> tagged with its net area
         await clickWorld(4500, 0);
         assert((await summary()).selectionIds.length === 1, 'Could not select the room outline');
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         st = (await summary()).activeCommand;
         assert(st?.name === 'ROOMTAG' && /Type the room name/i.test(st.prompt), `Noun-first ROOMTAG should ask for the name: ${st?.prompt}`);
         await submitCli(page, 'Office');
@@ -679,7 +765,7 @@ export default {
         await submitCli(page, '1500,5000');
         await submitCli(page, '');
         await clickWorld(4500, 0);
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         await page.getByRole('button', { name: 'Use outline area', exact: true }).click();
         const beforeOutline = await sceneSnapshot();
         await submitCli(page, 'Floor area');
@@ -693,6 +779,28 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 5. WIRECONNECT / AUTOWIRENUM / WIREREPORT on an 8-component schematic
       // ------------------------------------------------------------------------------------------
+      await recordStep('Shared relay reference', 'Insert -> Symbol Library', 'Continuous placement', async () => {
+        await startBlankViaRibbon(page);
+        await openPalette();
+        await zoomWindow(-100, -120, 180, 90);
+        await pickTile('ELEC-RELAY-COIL');
+        await clickWorld(-50, 0);
+        await page.getByTestId('symbol-placing-bar').getByRole('button', { name: /Rotate 90/i }).click();
+        await pickTile('ELEC-CONTACT-NC');
+        await page.getByTestId('symbol-reference').selectOption({ label: 'K1' });
+        await clickWorld(10, 0);
+        await pickTile('ELEC-MAIN-SWITCH');
+        await clickWorld(65, 0);
+        await clickWorld(130, 0);
+        await esc();
+        const devices = inserts(await getActiveDoc(page));
+        assert(devices.map(e => e.attributes?.TAG).join() === 'K1,K1,Q1,Q2', 'Wrong shared reference or stamp sequence');
+        assert(devices.slice(1).every(e => near(e.rotation, Math.PI / 2, 1e-6)), 'Working angle lost');
+        await capture('shared-contact');
+        await closePalette();
+        return 'K1 shared by relay and NC contact, Q1 and Q2 at the chosen angle';
+      });
+
       let f2dPath = null;
       await recordStep('Wires (WIRECONNECT, AUTOWIRENUM, WIREREPORT)', 'Ribbon Annotate -> Connect Wire / Renumber / Wire List', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
@@ -785,12 +893,23 @@ export default {
         const [, from, fromPin, to, toPin] = await list.locator('tbody tr').nth(1).locator('td').allTextContents();
         const endpoints = `${from}:${fromPin} → ${to}:${toPin}`;
         const beforeHover = await ghostPixels();
+        const waitOverlayPixels = (minExclusive, exact, errMsg) =>
+          page.waitForFunction(({ minExclusive, exact }) => {
+            const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+            if (!ov) return false;
+            const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data;
+            let n = 0;
+            for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
+            return exact !== null ? n === exact : n > minExclusive;
+          }, { minExclusive, exact }, { timeout: 5000 }).catch(async () => {
+            const cur = await ghostPixels();
+            const rowClass = await secondWire.evaluate((el) => el.closest('tr')?.className ?? '');
+            throw new Error(`${errMsg} (overlay pixels=${cur}, before=${beforeHover}, rowClass="${rowClass}")`);
+          });
         await secondWire.hover();
-        await waitRaf(page);
-        assert(await ghostPixels() > beforeHover + 20, 'No visible wire highlight before click');
+        await waitOverlayPixels(beforeHover + 20, null, 'No visible wire highlight before click');
         await page.locator('.modal-header h3').hover();
-        await waitRaf(page);
-        assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await waitOverlayPixels(null, beforeHover, 'Wire highlight remained after leaving row');
         await secondWire.click();
         await secondWire.click();
         const selectedWire = page.locator('.modal-header [role="status"]');
@@ -955,7 +1074,7 @@ export default {
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the placed table');
 
-        // Duplicate designators after COPY: warning + one-click fix
+        // COPY allocates H10. An explicit duplicate still gets the warning and one-click fix.
         await esc();
         await clickWorld(tag('H9').position.x, tag('H9').position.y + 3);
         await submitCli(page, 'COPY');
@@ -963,6 +1082,16 @@ export default {
         await submitCli(page, '0,-60');
         await submitCli(page, '');
         await esc();
+        const copied = inserts(await getActiveDoc(page)).find(e => e.attributes?.TAG === 'H10');
+        assert(copied, 'COPY failed to allocate H10');
+        await submitCli(page, 'ATTEDIT');
+        await clickWorld(copied.position.x, copied.position.y + 3);
+        const field = page.locator('.modal-card [data-testid="attr-value-TAG"]');
+        await field.fill('H9');
+        await field.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await esc(); // ATTEDIT keeps its insert selected. Start the wire-list and deletion checks with no selection.
+        assert((await summary()).selectionIds.length === 0, 'Esc did not clear the edited lamp');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-fix-designators"]', { timeout: 3000 });
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
@@ -1064,6 +1193,7 @@ export default {
         await esc();
         const checkLabels = async (beforePlacement) => {
           const current = await getActiveDoc(page);
+          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 3.5), 'Wire numbers should match component label height');
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);
@@ -1127,6 +1257,30 @@ export default {
         await esc();
         await closePalette();
         return 'Both opening orders work; Escape ends placement first; WIREREPORT starts from active placement';
+      });
+
+      await recordStep('Weld dimensions', 'Insert -> Symbol Library', 'Fields on the cursor', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-100, -80, 120, 80);
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('welding');
+        await page.getByTestId('symbol-place-WELD-FILLET').click();
+        await page.getByTestId('weld-size').fill('4');
+        await page.getByTestId('weld-length').fill('60');
+        await page.getByTestId('weld-both').check();
+        await page.getByTestId('weld-around').check();
+        await clickWorld(-50, 0);
+        await page.getByTestId('weld-size').fill('3');
+        await clickWorld(10, 0);
+        await esc();
+        const doc = await getActiveDoc(page);
+        const [first, second] = inserts(doc);
+        assert(first?.attributes?.A === 'a4' && second?.attributes?.A === 'a3', 'A copy changed an earlier throat size');
+        assert(second.attributes.A_OTHER === 'a3' && second.attributes.LENGTH === '60' && second.attributes.LENGTH_OTHER === '60',
+          'Missing reverse side or length');
+        assert(doc.blocks[first.blockName].entities.some(e => e.type === 'circle'), 'Missing all-around ring');
+        await closePalette();
+        return 'Two copies keep their own weld dimensions on both sides and the ring';
       });
 
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {

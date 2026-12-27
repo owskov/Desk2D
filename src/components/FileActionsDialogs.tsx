@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 import {
   AppLanguage,
+  BLANK_DRAWING_TEMPLATES,
+  defaultBatchExportFileName,
   DefaultDrawingFormat,
+  DrawingTemplateId,
   mixedMonochromeText,
   nothingToPrintInDrawingsText,
   openLayersLabel,
   PAPER_SIZES_MM,
   PaperSizeName,
+  SAMPLE_DRAWING_TEMPLATES,
   sheetsPrintNothingText,
   untouchedSheetsLeftOutText,
 } from '@core/index';
@@ -42,6 +47,8 @@ export interface FileTabSummary {
 
 export interface FileMenuActions {
   onNewBlank: () => void;
+  onNewFromTemplate?: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
   onOpenFiles: () => void;
   onRestoreAutosave?: () => void;
   onDrawingVersions?: () => void;
@@ -68,12 +75,17 @@ export interface FileMenuActions {
   onCloseOtherTabs: () => void;
   onCloseSavedTabs: () => void;
   onCloseAllTabs: () => void;
+  /** Recent Drawings under Open (browser edition; renders nothing while the list is empty). */
+  renderRecent?: (close: () => void) => React.ReactNode;
+  /** The user's own templates under New from Template (browser edition). */
+  renderMyTemplates?: (close: () => void) => React.ReactNode;
 }
 
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export interface FileMenuDropdownProps extends FileMenuActions {
   open: boolean;
+  defaultTemplatesOpen?: boolean;
   anchorRect: DOMRect | null;
   onClose: () => void;
   uiLang?: AppLanguage;
@@ -103,6 +115,7 @@ function clampMenuPos(
 
 export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   open,
+  defaultTemplatesOpen = false,
   anchorRect,
   onClose,
   uiLang = 'en',
@@ -114,8 +127,13 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(defaultTemplatesOpen);
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
+
+  useEffect(() => {
+    if (!open) setTemplatesOpen(defaultTemplatesOpen);
+  }, [open, defaultTemplatesOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -147,7 +165,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 
   if (!open) return null;
 
-  const pos = clampMenuPos(anchorRect, 276, 560, false);
+  const pos = clampMenuPos(anchorRect, 316, 560, false);
   const run = (fn: () => void) => () => {
     onClose();
     fn();
@@ -170,10 +188,69 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{tr("New Blank Drawing")}</span>
         <span className="file-menu-shortcut">Ctrl+N</span>
       </button>
+      {actions.onNewFromTemplate && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="file-menu-new-from-template"
+            aria-expanded={templatesOpen}
+            onClick={() => setTemplatesOpen((prev) => !prev)}
+          >
+            <span className="file-menu-item-label">{tr("New from Template")}</span>
+            <span className="file-menu-shortcut" aria-hidden="true">{templatesOpen ? '▾' : '▸'}</span>
+          </button>
+          {templatesOpen && (
+            <div className="file-menu-submenu" data-testid="file-menu-templates-list" role="group" aria-label={tr("New from Template")}>
+              <div className="file-menu-section-label">{tr("Blank Templates")}</div>
+              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  className="template-menu-item"
+                  data-testid={`file-menu-template-${tpl.id}`}
+                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
+                >
+                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
+                </button>
+              ))}
+              <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
+              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  className="template-menu-item"
+                  data-testid={`file-menu-template-${tpl.id}`}
+                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
+                >
+                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
+                </button>
+              ))}
+              {actions.renderMyTemplates?.(onClose)}
+              {actions.onOpenTemplateFile && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="file-menu-template-open-file"
+                  className="file-menu-submenu-action"
+                  onClick={run(actions.onOpenTemplateFile)}
+                >
+                  <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
       <button type="button" role="menuitem" data-testid="file-menu-open" data-help-cmd="OPEN" onClick={run(actions.onOpenFiles)}>
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
+      {actions.renderRecent?.(onClose)}
       {actions.onDrawingVersions && (
         <button type="button" role="menuitem" data-testid="file-menu-versions" data-help-cmd="VERSIONS" onClick={run(actions.onDrawingVersions)}>
           <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
@@ -322,6 +399,124 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       >
         <span className="file-menu-item-label">{trFmt("Close All Tabs ({v0})", { v0: tabCount }, uiLang)}</span>
         <span className="file-menu-shortcut">{da ? 'LUK ALLE' : 'CLOSEALL'}</span>
+      </button>
+    </div>
+  );
+};
+
+/* ---------- NEW FROM TEMPLATE MENU (NEXT TO + TAB BUTTON) ---------- */
+
+export interface NewTemplateMenuProps {
+  open: boolean;
+  anchorRect: DOMRect | null;
+  position: { x: number; y: number } | null;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onSelectTemplate: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile: () => void;
+}
+
+export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
+  open,
+  anchorRect,
+  position,
+  onClose,
+  onSelectTemplate,
+  onOpenTemplateFile,
+}) => {
+  const { tr } = useUiI18n();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('[data-testid="tabs-new-template-menu"]')) return;
+      onClose();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+      if (e.key === 'F1') onClose();
+    };
+    const onResize = () => onClose();
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const menuWidth = Math.min(316, vw - 16);
+  const pos = position
+    ? {
+        left: Math.max(8, Math.min(position.x, vw - menuWidth - 8)),
+        top: Math.max(8, Math.min(position.y, vh - 360)),
+      }
+    : clampMenuPos(anchorRect, menuWidth, 380, false);
+
+  const run = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+
+  return (
+    <div
+      ref={menuRef}
+      className="cad-file-menu cad-template-menu"
+      data-testid="new-template-menu"
+      role="menu"
+      aria-label={tr("New from Template")}
+      style={{ top: pos.top, left: pos.left, width: menuWidth }}
+    >
+      <div className="file-menu-section-label">{tr("Blank Templates")}</div>
+      {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+        <button
+          key={tpl.id}
+          type="button"
+          role="menuitem"
+          className="template-menu-item"
+          data-testid={`new-template-${tpl.id}`}
+          onClick={run(() => onSelectTemplate(tpl.id))}
+        >
+          <span className="file-menu-item-label">{tr(tpl.label)}</span>
+          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
+        </button>
+      ))}
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
+      {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+        <button
+          key={tpl.id}
+          type="button"
+          role="menuitem"
+          className="template-menu-item"
+          data-testid={`new-template-${tpl.id}`}
+          onClick={run(() => onSelectTemplate(tpl.id))}
+        >
+          <span className="file-menu-item-label">{tr(tpl.label)}</span>
+          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
+        </button>
+      ))}
+      <div className="ctx-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="new-template-open-file"
+        onClick={run(onOpenTemplateFile)}
+      >
+        <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
       </button>
     </div>
   );
@@ -595,22 +790,29 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
   const [r2018, setR2018] = useState(false);
   const [renameTab, setRenameTab] = useState(true);
+  const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Counted only once SVG is chosen: it runs Text to Lines over every text object.
   const svgCount = useMemo(() => (open && format === 'svg' && svgText ? svgText() : { lines: 0, kept: 0 }), [open, format, svgText]);
 
-  useEffect(() => {
-    if (!open) return;
-    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
-    setFormat(initialFormat);
-    setR2018(false);
-    setRenameTab(true);
-    const id = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 10);
-    return () => window.clearTimeout(id);
-  }, [open, initialName, initialFormat]);
+  // Sync fields before paint and focus/select synchronously on open (never via a delayed timer that
+  // can fire mid-typing and overwrite the user's filename or steal focus back from format buttons).
+  const openKey = open ? `${initialName}\0${initialFormat}` : null;
+  if (openKey !== syncedOpenKey) {
+    setSyncedOpenKey(openKey);
+    if (open) {
+      setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+      setFormat(initialFormat);
+      setR2018(false);
+      setRenameTab(true);
+    }
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    if (!openKey) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [openKey]);
 
   if (!open) return null;
 
@@ -776,23 +978,6 @@ const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; label: string; t
 
 const PAPER_KEYS = Object.keys(PAPER_SIZES_MM) as PaperSizeName[];
 
-function defaultArchiveNameForFormat(format: BatchExportFormat): string {
-  switch (format) {
-    case 'pdf-merged':
-      return 'Desk2D_All_Drawings';
-    case 'pdf-zip':
-      return 'Desk2D_All_PDFs';
-    case 'dwg-zip':
-      return 'Desk2D_All_DWG';
-    case 'dxf-zip':
-      return 'Desk2D_All_DXF';
-    case 'f2d-zip':
-      return 'Desk2D_All_F2D';
-    case 'svg-zip':
-      return 'Desk2D_All_SVG';
-  }
-}
-
 export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   open,
   initialFormat,
@@ -806,7 +991,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const da = uiLang === 'da';
   const [format, setFormat] = useState<BatchExportFormat>(initialFormat);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(tabs.map((t) => t.tabId)));
-  const [archiveBaseName, setArchiveBaseName] = useState(() => defaultArchiveNameForFormat(initialFormat));
+  const [archiveBaseName, setArchiveBaseName] = useState(() =>
+    defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)),
+  );
   const [userEditedName, setUserEditedName] = useState(false);
 
   // PDF options
@@ -820,6 +1007,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [includeAllLayouts, setIncludeAllLayouts] = useState(BATCH_PDF_DEFAULTS.includeAllLayouts);
   const [failed, setFailed] = useState(false);
   const wasOpen = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
     const opening = open && !wasOpen.current;
@@ -828,12 +1016,18 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     setFailed(false);
     setFormat(initialFormat);
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
-    setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
+    setArchiveBaseName(defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)));
     setUserEditedName(false);
+    // The keyboard starts on the chosen format, inside this dialog (the shared dialog host draws nothing for it).
+    cardRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="tab"]')?.focus();
   }, [open, initialFormat, tabs]);
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
   const selectedTabs = useMemo(() => tabs.filter(t => selectedIds.has(t.tabId)), [tabs, selectedIds]);
+  React.useEffect(() => {
+    if (!open || userEditedName) return;
+    setArchiveBaseName(defaultBatchExportFileName(format, selectedTabs.map((t) => t.docName)));
+  }, [open, userEditedName, format, selectedTabs]);
   const missing = selectedTabs.length !== selectedIds.size;
   // Every selected sheet would be an empty page: say why before the click instead of writing an empty PDF.
   const pdfPrintsNothing = useMemo(
@@ -865,12 +1059,13 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   }
   const totalSheets = pdfPlan?.pages.length ?? 0;
   const outExt = format === 'pdf-merged' ? 'pdf' : 'zip';
-  const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format))}.${outExt}`;
+  const fallbackBaseName = defaultBatchExportFileName(format, selectedTabs.map((t) => t.docName));
+  const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName)}.${outExt}`;
 
   const handleSelectFormat = (next: BatchExportFormat) => {
     setFormat(next);
     if (!userEditedName) {
-      setArchiveBaseName(defaultArchiveNameForFormat(next));
+      setArchiveBaseName(defaultBatchExportFileName(next, selectedTabs.map((t) => t.docName)));
     }
   };
 
@@ -897,9 +1092,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         pdfA,
         useDocLayoutSettings,
         includeAllLayouts,
-        archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+        archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName),
       },
-      sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+      sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName),
     );
     setFailed(!exported);
   };
@@ -907,6 +1102,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={cardRef}
         className="modal-card modal-batch-export"
         data-testid="batch-export-dialog"
         role="dialog"
@@ -1064,7 +1260,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     onChange={(e) => setUseDocLayoutSettings(e.target.checked)}
                   />
                   <span>
-                    {tr("Use each drawing's own layout & paper settings")}
+                    {tr("Also use each sheet's own colour and title block")}
                   </span>
                 </label>
 
@@ -1094,7 +1290,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       </select>
                     </label>
                     <span className="prop-hint" style={{ gridColumn: '1 / -1' }} data-testid="batch-own-paper-hint">
-                      {tr('Sheets you have set up keep their own paper size and orientation. This paper is for drawings without their own sheets.')}
+                      {tr('Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.')}
                     </span>
                   </div>
                 )}
@@ -1277,6 +1473,193 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
   );
 };
 
+/* ---------- DESKTOP WINDOW CLOSE UNSAVED CONFIRMATION DIALOG ---------- */
+
+export interface WindowCloseConfirmDialogProps {
+  open: boolean;
+  unsavedTabs: ReadonlyArray<FileTabSummary & { readonly beditDirty?: boolean }>;
+  hasDirtyBedit?: boolean;
+  scriptRunning?: boolean;
+  focusNonce?: number;
+  uiLang?: AppLanguage;
+  onStay: () => void;
+  onSaveAndClose: () => void;
+  onDiscardAndClose: () => void;
+}
+
+export const WindowCloseConfirmDialog: React.FC<WindowCloseConfirmDialogProps> = ({
+  open,
+  unsavedTabs,
+  hasDirtyBedit = false,
+  scriptRunning = false,
+  focusNonce = 0,
+  uiLang = 'en',
+  onStay,
+  onSaveAndClose,
+  onDiscardAndClose,
+}) => {
+  const { tr } = useUiI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const stayBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setTimeout(() => {
+      stayBtnRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [open, focusNonce]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onStay();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusables = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) {
+          const prev = idx <= 0 ? focusables[focusables.length - 1] : focusables[idx - 1];
+          prev.focus();
+        } else {
+          const next = idx < 0 || idx >= focusables.length - 1 ? focusables[0] : focusables[idx + 1];
+          next.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onStay]);
+
+  if (!open) return null;
+
+  const count = unsavedTabs.length;
+  const title =
+    count > 1
+      ? trFmt("Save changes in {v0} drawings before closing?", { v0: count }, uiLang)
+      : count === 1
+        ? tr("Save changes before closing?")
+        : tr("Close Desk2D while a script is running?");
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onStay();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal-card modal-file-action"
+        data-testid="window-close-confirm-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="window-close-dialog-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3 id="window-close-dialog-title">{title}</h3>
+          <button type="button" className="dock-close" onClick={onStay} aria-label={tr("Close dialog")}>
+            ×
+          </button>
+        </div>
+        <div className="modal-body">
+          {count > 0 && (
+            <>
+              <p className="file-action-summary">
+                {count === 1
+                  ? tr("This drawing has unsaved changes:")
+                  : trFmt("{v0} drawings have unsaved changes:", { v0: count }, uiLang)}
+              </p>
+              <ul className="unsaved-tab-list" data-testid="window-close-unsaved-list">
+                {unsavedTabs.map((t) => (
+                  <li key={t.tabId}>
+                    <strong>{t.displayFileName}</strong>
+                    {t.beditBlockName && (
+                      <span className="unsaved-bedit-badge">
+                        {trFmt("BEDIT: {v0}", { v0: t.beditBlockName }, uiLang)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {hasDirtyBedit && (
+            <div
+              className="file-action-notice"
+              role="status"
+              data-testid="window-close-bedit-notice"
+              style={count > 0 ? { marginTop: 10 } : undefined}
+            >
+              {tr("Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.")}
+            </div>
+          )}
+          {scriptRunning && (
+            <div
+              className="file-action-notice"
+              role="status"
+              data-testid="window-close-script-notice"
+              style={count > 0 || hasDirtyBedit ? { marginTop: 10 } : undefined}
+            >
+              {tr("A script is currently running. Closing now will stop it before its result is added.")}
+            </div>
+          )}
+        </div>
+        <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+          <button
+            ref={stayBtnRef}
+            type="button"
+            className="btn-secondary"
+            data-testid="window-close-stay-btn"
+            onClick={onStay}
+          >
+            {tr("Stay")}
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-danger"
+              data-testid="window-close-discard-btn"
+              onClick={onDiscardAndClose}
+            >
+              {tr("Close without saving")}
+            </button>
+            {count > 0 && (
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="window-close-save-btn"
+                onClick={onSaveAndClose}
+              >
+                {count > 1 ? tr("Save All") : tr("Save")}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /* ---------- RENAME DRAWING DIALOG ---------- */
 
 export interface RenameDrawingDialogProps {
@@ -1299,17 +1682,20 @@ export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
-    const id = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 10);
-    return () => window.clearTimeout(id);
-  }, [open, initialName]);
+  const openKey = open ? initialName : null;
+  if (openKey !== syncedOpenKey) {
+    setSyncedOpenKey(openKey);
+    if (open) setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    if (!openKey) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [openKey]);
 
   if (!open) return null;
 

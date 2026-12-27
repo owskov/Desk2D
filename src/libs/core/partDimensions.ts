@@ -6,6 +6,7 @@ import { isCenterGeometry, isCenterLine, planCenters } from './partCenters';
 import { estimateExpandedLeaves } from './spatialIndex';
 import { insideBlank, inspectHoles, inspectProfile, recogniseRoundFeatures, selectionCoverage } from './partReferences';
 import { getLayer } from './colors';
+import { TEXT_CHAR_WIDTH } from './textMetrics';
 import { annotationLayerFor, dimLayerNote } from './annotationLayer';
 
 /**
@@ -46,6 +47,12 @@ export interface AutoDimensionOptions {
 export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
+  /** Separate closed profiles cannot share a single dimension layout. */
+  multipleParts?: boolean;
+  /** True when the user passed a selection containing no measurable geometry while the drawing has measurable parts. */
+  noMeasurableSelection?: boolean;
+  /** True when running on the whole drawing (no selection) encountered extra/inner/open contours or loose details. */
+  ambiguousWholeDrawing?: boolean;
   partBounds?: BBox;
   sheetFeatures?: {
     geometry: CadEntity[];
@@ -92,7 +99,7 @@ export function fitTextHeight(size: number): number {
 }
 
 /** Rendered width of one dimension-text character, as a share of the text height (digits in the UI and plot fonts). */
-const CHAR_WIDTH = 0.62;
+const CHAR_WIDTH = TEXT_CHAR_WIDTH;
 
 function labelWidth(value: number, precision: number, textHeight: number, prefixChars = 0): number {
   const digits = Math.abs(value).toFixed(Math.max(0, Math.min(8, Math.round(precision) || 0))).length;
@@ -266,7 +273,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     if (smart && e.type !== 'circle' && e.type !== 'insert') profile = profile ? bboxUnion(profile, b) : b;
   }
   if (!bbox) {
-    if (options.selection && doc.entities.some(measurable)) return empty('Select the part outline and its holes.', true);
+    if (options.selection && doc.entities.some(measurable)) {
+      return { ...empty('Select the part outline and its holes.', true), noMeasurableSelection: true };
+    }
     return empty(smart ? 'Draw or open a part first. Make sure its layers are visible and printable.' :
       'No visible geometry (lines, polylines, circles, arcs) to dimension.');
   }
@@ -344,8 +353,12 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
   let skipLinear = false;
+  let ambiguousWholeDrawing = false;
   if (smart && profile && (circles.length || options.overall !== false || options.holePositions !== false)) {
     const shape = inspectProfile(doc, geometry, bbox, tol, circles, !!circularBlank);
+    if (shape.multipleParts) {
+      return { ...empty('Select the part outline and its holes.', true), multipleParts: true };
+    }
     if (shape.disconnected) return empty('Separate outlines or gaps. Select one part or extend the edges to meet at the corners.', true);
     if (shape.unverified) return empty('Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.', true);
     if (shape.outside) return empty('A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.', true);
@@ -354,6 +367,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       if (!circles.length || options.replaceExisting) return empty(message);
       warn(message);
       skipLinear = true;
+    }
+    if (!options.selection && (shape.inner > 0 || shape.open || shape.details)) {
+      ambiguousWholeDrawing = true;
     }
     if (shape.inner) warn(`${shape.inner} internal or disconnected contour${shape.inner === 1 ? ' was' : 's were'} not dimensioned. Check the outline.`);
     if (shape.duplicates) warn('Duplicate or overlapping edges counted once. Check them with OVERKILL.');
@@ -395,7 +411,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       : null;
   const currentHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
   const readable = currentHeight >= size / (circularBlank ? 36 : 100) && currentHeight <= size / 25;
-  if (wantedHeight !== null || !readable) {
+  // Interactive SMARTDIM always follows the active dimension style and drawing scale (never shrinks to mini-text).
+  if (wantedHeight !== null || (!options.interactive && !readable)) {
     let nextHeight = wantedHeight ?? fitTextHeight(size);
     if (circularBlank && wantedHeight === null) nextHeight = Math.max(nextHeight, size / 34);
     if (wantedHeight === null) {
@@ -404,7 +421,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         (!xChainWanted || chainRows(xs, dimStyle.precision, h) === 1) && (!yChainWanted || chainRows(ys, dimStyle.precision, h) === 1);
       if (!chainsFit(nextHeight)) {
         const smaller = NICE_TEXT_HEIGHTS.filter((h) => h < nextHeight && h >= size / 100).reverse();
-        const fitting = smaller.find(chainsFit);
+        const chainsReadable = (h: number) =>
+          (!xChainWanted || chainRows(xs, dimStyle.precision, h) > 0) && (!yChainWanted || chainRows(ys, dimStyle.precision, h) > 0);
+        const fitting = smaller.find(chainsFit) ?? smaller.find(chainsReadable);
         if (fitting !== undefined) nextHeight = fitting;
       }
     }
@@ -464,6 +483,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     for (let n = 2; reserved.has(name.toLowerCase()); n++) name = 'SmartDim-' + textHeight + '-' + n;
     dimStyle = { ...dimStyle, name };
     dimStyles = [...(dimStyles ?? []), dimStyle];
+  } else if (dimStyle !== doc.dimStyle && dimStyles) {
+    const activeKey = dimStyle.name.toLowerCase();
+    dimStyles = dimStyles.map((s) => (s.name.toLowerCase() === activeKey ? dimStyle : s));
   }
   const baseDoc: CadDocument = { ...doc, entities, layers, dimStyles, dimStyle: separateStyle ? doc.dimStyle : dimStyle };
   const created: DimensionEntity[] = [];
@@ -482,6 +504,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const push = (dim: Omit<DimensionEntity, keyof ReturnType<typeof makeBaseProps>>): void => {
     const candidate = { ...makeBaseProps(baseDoc), layer: layerName, ...dim } as DimensionEntity;
     if (separateStyle) candidate.styleName = dimStyle.name;
+    else if (options.interactive && dimStyle === doc.dimStyle && dimStyle.name) candidate.styleName = dimStyle.name;
     const axis = candidate.linearDir === 'vertical' ? 'y' : 'x';
     const sameSpan = smart && candidate.dimType === 'linear' && existing[axis].some(d =>
         Math.abs(Math.min(d.p1[axis], d.p2[axis]) - candidate.p1[axis]) <= tol &&
@@ -768,6 +791,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   return {
     quality,
     ...(options.interactive && { fitBounds }),
+    ...(ambiguousWholeDrawing && { ambiguousWholeDrawing: true }),
     partialSelection: partial,
     addedHoleCounts,
     partBounds: bbox,

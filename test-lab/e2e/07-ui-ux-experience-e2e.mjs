@@ -99,6 +99,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'ALIASEDIT',
   'CAM',
   'NEST',
+  'UNFOLD',
   'WIREREPORT',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -110,6 +111,8 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'STDPART',
   'TILEDPLOT',
   'AILASER',
+  // Laser-Heal (Preview): the same studio with the plan; opened with Preview on like FINGERBOX.
+  'LASERHEAL',
   'FINGERBOX',
 ];
 
@@ -249,8 +252,8 @@ async function auditThemeContrast(page, themeLabel) {
   }, themeLabel);
 }
 
-async function auditModalContrast(page, themeLabel, extraSelectors = []) {
-  return page.evaluate(({ label, extra }) => {
+async function auditModalContrast(page, themeLabel, extraSelectors = [], { modalHeader = true } = {}) {
+  return page.evaluate(({ label, extra, modalHeader }) => {
     const parseRgba = (str) => {
       const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
       if (!m) return null;
@@ -283,7 +286,7 @@ async function auditModalContrast(page, themeLabel, extraSelectors = []) {
     };
     const contrast = (c1, c2) => (Math.max(lum(c1), lum(c2)) + 0.05) / (Math.min(lum(c1), lum(c2)) + 0.05);
     const probes = [
-      { name: 'modal_header_title', sel: '.modal-card .modal-header h3', min: 4.5 },
+      ...(modalHeader ? [{ name: 'modal_header_title', sel: '.modal-card .modal-header h3', min: 4.5 }] : []),
       ...extra,
     ];
     const results = [];
@@ -317,7 +320,7 @@ async function auditModalContrast(page, themeLabel, extraSelectors = []) {
       }
     }
     return { results, failures, elementsChecked };
-  }, { label: themeLabel, extra: extraSelectors });
+  }, { label: themeLabel, extra: extraSelectors, modalHeader });
 }
 
 export async function runUiUxExperienceSuite({ recordHistory = false, releaseCandidate = false } = {}) {
@@ -504,6 +507,16 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
         await submitCliAllowPreview(page, cmd);
+        if (cmd === 'MTEXT') {
+          // mtext-placering-01: MTEXT asks for placement point first; Esc cancels with no modal, then a point opens the modal.
+          const earlyModal = await page.locator('.modal-card').count();
+          assert(earlyModal === 0, 'MTEXT must ask for a placement point before opening .modal-card');
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          assert((await page.locator('.modal-card').count()) === 0, 'Escape at MTEXT point prompt must cancel cleanly');
+          await submitCliAllowPreview(page, 'MTEXT');
+          await submitCli(page, '10,10');
+        }
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {
@@ -706,7 +719,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.4 Keyboard x Input-Focus safety (DEFECT-09 gate): Ctrl+F/1/8, checkbox Ctrl+Z undo & side-dock Escape', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
 
-      // Select all floorplan entities first so we can verify side-dock Escape does NOT wipe canvas selection!
+      // Select all entities first so we can verify side-dock Escape does NOT wipe canvas selection! A new user starts on
+      // a blank sheet (nybegynder-emne-02), so draw two lines to select.
+      for (const t of ['LINE', '0,0', '100,0', '100,50', '']) await submitCli(page, t);
       await submitCli(page, 'SELECTALL');
       const selectedBefore = await page.evaluate(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds || []).length);
       assert(selectedBefore > 0, 'Expected selected entities before side-dock input Escape test');
@@ -794,6 +809,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // Ensure at least one .cli-log-line is present and at least one .st-btn:not(.on) exists
       await submitCli(page, 'AUDIT');
+      // CAM below needs a closed part for its status message; a new user starts on a blank sheet (nybegynder-emne-02).
+      for (const t of ['RECTANG', '0,0', '200,100']) await submitCli(page, t);
 
       const sampleCanvasPixel = () =>
         page.evaluate(() => {
@@ -1422,6 +1439,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           'A failed Import PDF should be offered as the file that failed to open');
         await closeFeedback(page);
         await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        // Page and scale are asked first (pdf-import-side-01).
+        await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-ok').click();
+        const fill = page.getByTestId('fill-import-dialog');
+        await fill.waitFor({ state: 'visible', timeout: 15000 });
+        assert(await fill.locator('input[value="fills"]').isChecked(), 'A drawing keeps the PDF fills by default');
+        await fill.getByTestId('fill-import-ok').click();
         await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
@@ -1748,6 +1772,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await open();
         await page.getByTestId('feedback-description').fill('Mocked send while asking.');
         await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        // No email typed: "Add your email?" comes first (7.32); this case sends anonymously on purpose.
+        await page.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         await backdropClick();
         await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
@@ -1782,6 +1808,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await confirm.waitFor({ state: 'detached', timeout: 2000 });
         await layer.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await layer.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         assert((await confirm.count()) === 0 && (await layer.count()) === 1, 'While sending, Esc must neither ask nor close the in-tool layer');
         await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
@@ -2233,7 +2260,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // The canvas keeps its own wheel handling: it swallows a mostly horizontal wheel without moving the view
       // (computeWheelZoomFactor), and a vertical wheel still zooms.
-      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(0, 0, 0));
+      // A world point away from the cursor: a wheel zoom keeps the point under the cursor in place, and on a blank start
+      // sheet (nybegynder-emne-02) that point is the origin.
+      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(100, 100, 0));
       const moved = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 0.5;
       await runCase('canvas, 5 x left', at1280, origin, '[data-testid="cad-viewport"]', LEFT5, async (page, before) => {
         const afterLeft = await origin(page);
@@ -2311,7 +2340,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
           await submitCli(page, 'AISCRIPT');
           await page.waitForSelector('[data-testid="script-ai-setup"]', { timeout: 5000 });
-          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-preset', null, { timeout: 3000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-request', null, { timeout: 3000 });
           const audit = async () => page.evaluate(() => {
             const dock = document.querySelector('[data-testid="script-console"]');
             const ai = document.querySelector('[data-testid="script-ai"]');
@@ -2786,16 +2815,184 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return notes.join('; ');
     });
 
-    // 7.33 Insert -> Find Blocks (FINDBLOCKS, Preview): the Ribbon button has an accessible name, the name step's
+    await runner.test('7.35 Message to selected versions: WCAG AA contrast Dark/Light, 24 px targets, floats over the drawing at 1280x720 & 1920x1080 without moving it, accessible name, never takes focus, Alt+M and Esc return focus', async () => {
+      const fixture = JSON.parse(fs.readFileSync(new URL('../fixtures/app-messages/test-message.json', import.meta.url), 'utf8'));
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+        const context = await browser.newContext({ viewport });
+        const page = await context.newPage();
+        const guards = await attachDesk2dPageGuards(page);
+        let version = '0.0.1';
+        try {
+          // The portable launcher is answered locally and serves the synthetic test message. Nothing leaves the machine.
+          await page.route('**/__file-associations', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: false, updateCheckSupported: true, items: [] }) }));
+          await page.route('**/__check-update', (route) => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ schemaVersion: 1, version, date: '2026-12-22', status: 'released', headlineEn: 'T', headlineDa: 'T', summaryEn: '', summaryDa: '', changelogUrl: 'https://desk2d.com/changelog/', changelogUrlDa: 'https://desk2d.com/da/changelog/', highlights: [], downloads: {}, messages: fixture.messages }),
+          }));
+          await page.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          version = /Desk2D v(\S+)$/.exec(await page.title())?.[1] ?? version;
+          const start = page.locator('.quick-setup').getByRole('button', { name: 'Start drawing' });
+          await start.click();
+          await page.reload({ waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          await start.click();
+          const msg = page.getByTestId('app-message');
+          await msg.waitFor({ timeout: 10000 });
+          const label = `${viewport.width}x${viewport.height}`;
+
+          const layout = await page.evaluate(() => {
+            const el = document.querySelector('[data-testid="app-message"]');
+            const r = el.getBoundingClientRect();
+            const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+            const overlaps = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            const buttons = Array.from(el.querySelectorAll('button')).map((b) => {
+              const br = b.getBoundingClientRect();
+              return { name: (b.textContent || '').trim(), w: br.width, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 || br.right > r.right + 0.5 };
+            });
+            const title = document.getElementById(el.getAttribute('aria-labelledby') || '');
+            // The card floats: hiding it must not change the drawing area at all.
+            const canvasWith = rect('[data-testid="cad-viewport"]');
+            el.style.display = 'none';
+            const canvasWithout = rect('[data-testid="cad-viewport"]');
+            el.style.display = '';
+            const v = rect('[data-testid="cad-viewport"]');
+            return {
+              canvasMoved: !canvasWith || !canvasWithout || canvasWith.top !== canvasWithout.top || canvasWith.height !== canvasWithout.height || canvasWith.width !== canvasWithout.width,
+              overCanvasOnly: !!v && r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom,
+              shortcut: el.getAttribute('aria-keyshortcuts'),
+              hint: el.querySelector('.app-message-notice__keys')?.textContent ?? null,
+              rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+              inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+              overflowX: el.scrollWidth > el.clientWidth + 1,
+              overRibbon: !!overlaps(r, rect('.cad-ribbon-strip')),
+              overInput: !!overlaps(r, rect('[data-testid="cli-input"]')),
+              overStatus: !!overlaps(r, rect('.cad-statusbar') || rect('.status-coords')),
+              canvasH: rect('[data-testid="cad-viewport"]')?.height ?? 0,
+              buttons,
+              accessibleName: title?.textContent ?? null,
+              live: !!el.querySelector('[role="status"][aria-live="polite"]'),
+              focusInside: el.contains(document.activeElement),
+              docHScroll: document.documentElement.scrollWidth > innerWidth + 1,
+            };
+          });
+          const problems = [];
+          if (!layout.inside) problems.push(`not fully inside the window ${JSON.stringify(layout.rect)}`);
+          if (layout.overflowX || layout.docHScroll) problems.push('horizontal overflow');
+          if (layout.overRibbon || layout.overInput || layout.overStatus) problems.push(`covers ribbon/input/status (${layout.overRibbon}/${layout.overInput}/${layout.overStatus})`);
+          if (layout.canvasH < viewport.height * 0.4) problems.push(`drawing area only ${Math.round(layout.canvasH)} px high`);
+          if (layout.canvasMoved) problems.push('the drawing area moves or shrinks when the message appears');
+          if (!layout.overCanvasOnly) problems.push(`not inside the drawing area ${JSON.stringify(layout.rect)}`);
+          if (layout.shortcut !== 'Alt+M' || layout.hint !== 'Alt+M') problems.push(`shortcut ${layout.shortcut} / hint ${layout.hint}`);
+          for (const b of layout.buttons) if (b.w < 24 || b.h < 24 || b.clipped || !b.name) problems.push(`button "${b.name}" ${b.w}x${b.h}${b.clipped ? ' clipped' : ''}`);
+          if (layout.buttons.length !== 3) problems.push(`expected 3 buttons, got ${layout.buttons.length}`);
+          if (layout.accessibleName !== fixture.messages[0].titleEn) problems.push(`accessible name "${layout.accessibleName}"`);
+          if (!layout.live) problems.push('no polite live region');
+          if (layout.focusInside) problems.push('took focus');
+
+          const probes = [
+            { name: 'app_message_from', sel: '.app-message-notice__from', min: 4.5 },
+            { name: 'app_message_title', sel: '.app-message-notice__title', min: 4.5 },
+            { name: 'app_message_body', sel: '[data-testid="app-message"] .sw-update-banner__text > div', min: 4.5 },
+            { name: 'app_message_buttons', sel: '[data-testid="app-message"] button', min: 4.5 },
+          ];
+          const dark = await auditModalContrast(page, 'dark', probes, { modalHeader: false });
+          await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const light = await auditModalContrast(page, 'light', probes, { modalHeader: false });
+          problems.push(...dark.failures, ...light.failures);
+          const worst = [...dark.results, ...light.results].reduce((m, r) => Math.min(m, r.ratio), Infinity);
+
+          const link = page.getByTestId('app-message-link');
+          await link.hover();
+          const hovered = await auditModalContrast(page, 'light', [
+            { name: 'app_message_link_hover', sel: '[data-testid="app-message-link"]:hover', min: 4.5 },
+          ], { modalHeader: false });
+          problems.push(...hovered.failures);
+
+          await page.getByTestId('cli-input').click();
+          await page.keyboard.press('F2');
+          await page.locator('.cli-history-drawer').waitFor({ timeout: 3000 });
+          if (await msg.isVisible()) problems.push('message must wait while command history is open');
+          await page.keyboard.press('F2');
+          await msg.waitFor({ timeout: 3000 });
+
+          // 1280x800 at 200% zoom leaves 640x400 CSS pixels. The two edge tabs now float
+          // over the viewport, so a canvas-only bounds check cannot detect obscured text.
+          if (viewport.width === 1280) {
+            await page.getByTestId('dock-tab-props').click();
+            const panel = page.locator('[data-side-panel="props"]');
+            await panel.waitFor({ timeout: 3000 });
+            await page.waitForFunction(() => {
+              const props = document.querySelector('[data-side-panel="props"]')?.getBoundingClientRect();
+              const card = document.querySelector('[data-testid="app-message"]')?.getBoundingClientRect();
+              return props && card && card.width > 0 && card.left >= props.right;
+            }, null, { timeout: 3000 });
+            await page.getByTestId('app-message-link').click({ trial: true, timeout: 3000 });
+            await panel.getByRole('button', { name: /Close Properties/i }).click();
+            await panel.waitFor({ state: 'hidden', timeout: 3000 });
+            await page.setViewportSize({ width: 640, height: 400 });
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const compact = await msg.evaluate((el) => {
+              const card = el.getBoundingClientRect();
+              const canvas = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+              const rails = [...document.querySelectorAll('.dock-edge-rail')].map((e) => e.getBoundingClientRect());
+              return {
+                visible: card.width > 0 && card.height > 0 && card.top >= canvas.top && card.bottom <= canvas.bottom,
+                overlaps: rails.some((r) => card.left < r.right && card.right > r.left && card.top < r.bottom && card.bottom > r.top),
+                horizontal: el.scrollWidth > el.clientWidth + 1,
+              };
+            });
+            if (!compact.visible || compact.overlaps || compact.horizontal) problems.push('narrow viewport: ' + JSON.stringify(compact));
+            // A trial click scrolls its target into view. Test visibility before any such click.
+            const actionsInView = () => msg.evaluate((el) => {
+              const card = el.getBoundingClientRect();
+              const buttons = [...el.querySelectorAll('button')];
+              return buttons.length === 3 && buttons.every((button) => {
+                const r = button.getBoundingClientRect();
+                return r.top >= card.top && r.bottom <= card.bottom &&
+                  button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+              });
+            });
+            if (!await actionsInView()) problems.push('clipped message actions at 200% zoom');
+            await page.getByTestId('dock-tab-props').click();
+            await panel.waitFor({ timeout: 3000 });
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            if (!await actionsInView()) problems.push('clipped message actions with Properties at 200% zoom');
+            await page.getByTestId('app-message-dismiss').click({ trial: true, timeout: 3000 });
+            await panel.getByRole('button', { name: /Close Properties/i }).click();
+            await page.setViewportSize(viewport);
+          }
+
+          // Keyboard: Alt+M from the command line moves into the message, Esc closes it and focus is back in the command line.
+          await page.getByTestId('cli-input').click();
+          await page.keyboard.press('Alt+M');
+          if (!(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]')))) problems.push('Alt+M did not move focus into the message');
+          if (await link.evaluate((el) => getComputedStyle(el).outlineStyle === 'none')) problems.push('Alt+M has no visible focus ring');
+          await page.keyboard.press('Escape');
+          await msg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => problems.push('Esc did not close it'));
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 2000 })
+            .catch(() => problems.push('focus did not return to the command line'));
+          if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
+            problems.push(`errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+          }
+          assert(problems.length === 0, `${label}: ${problems.join('; ')}`);
+          notes.push(`${label}: ${Math.round(layout.rect.w)}x${Math.round(layout.rect.h)} px card, canvas ${Math.round(layout.canvasH)} px, min contrast ${worst.toFixed(2)}:1`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join('; ');
+    });
+
+    // 7.33 Insert -> Find Blocks (FINDBLOCKS, standard with Preview off): the Ribbon button has an accessible name, the name step's
     // prompt and option chips fit and pass AA contrast in both themes at 1280 and 1920 px, the 0-found message is
     // readable, and Escape leaves every step without touching the drawing.
     await runner.test('7.33 Find Blocks: Ribbon name, prompt + chips fit and AA contrast (dark/light, 1280/1920), 0-found message, Escape without change', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
       try {
-        await page.locator('[data-testid="ribbon-settings"]').click();
-        await page.getByTestId('settings-preview-features-toggle').check();
-        await page.locator('.modal-footer .btn-primary').click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
         // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
         await page.locator('[data-testid="ribbon-new"]').click();
@@ -2895,6 +3092,271 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       } finally {
         await context.close();
       }
+    });
+
+    // 7.34 Send without an email first asks "Add your email?" (FeedbackDialog only): alertdialog over the inert form like
+    // "Discard your feedback?", "Add email" focused, Tab stays inside, Esc/backdrop go back with nothing lost, "Add email"
+    // puts the cursor in the field, "Send without email" sends anonymously, an invalid email is sent and rejected as
+    // before. Fits 1280x720 & 900x700, AA contrast Dark/Light, EN/DA, and the in-tool layer. Nothing leaves the machine.
+    await runner.test('7.34 Feedback without email asks "Add your email?": alertdialog, focus, Tab trap, Esc & backdrop keep the text, Add email focuses the field, Send without email, invalid email as before, fit 1280x720 & 900x700, AA contrast, EN/DA, in-tool', async () => {
+      const notes = [];
+      const TEXT = {
+        en: { title: 'Add your email?', add: 'Add email', send: 'Send without email', text: /^Include your email so we can contact you/, invalid: 'Check the email address, or leave the field empty.', sent: /^Your bug report \(\d+ items packaged\) has been sent\.$/ },
+        da: { title: 'Vil du tilføje din e-mail?', add: 'Tilføj e-mail', send: 'Send uden e-mail', text: /^Husk din e-mail, så vi kan kontakte dig/, invalid: 'Tjek e-mailadressen, eller lad feltet stå tomt.', sent: /^Din fejlrapport \(\d+ elementer pakket\) er sendt\.$/ },
+      };
+      for (const lang of ['en', 'da']) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        const sent = [];
+        try {
+          if (lang === 'da') {
+            await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'da'));
+            await page.reload({ waitUntil: 'load' });
+            await waitForDesk2dReady(page, { requireTestHooks: true });
+          }
+          // Local receiver only: the real server's answers (200, or 400 for an invalid contact email).
+          await page.route('**/api/feedback**', async (route) => {
+            const body = route.request().postDataBuffer()?.toString('utf8') ?? '';
+            sent.push(body);
+            const email = /name="contactEmail"\r\n\r\n([^\r]*)/.exec(body)?.[1];
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              return route.fulfill({ status: 400, contentType: 'application/json', body: '{"ok":false,"error":"Contact email does not look valid."}' });
+            }
+            await new Promise((r) => setTimeout(r, 300));
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0032","delivered":["test"]}' });
+          });
+          const t = TEXT[lang];
+          const question = page.getByTestId('feedback-email-question');
+          const sendBtn = page.getByTestId('feedback-submit');
+          const desc = page.getByTestId('feedback-description');
+          const emailField = page.locator('.modal-card input[inputmode="email"]');
+          const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          const active = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
+          const insideQuestion = () => page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-email-question"]')?.contains(document.activeElement)));
+          // Focus moves one animation frame after a question closes: wait for it instead of reading it at once.
+          const waitFocus = (fn, arg, msg) => page.waitForFunction(fn, arg, { timeout: 2000 })
+            .catch(async () => { throw new Error(`${msg}, got ${await active()}`); });
+          const testIdFocused = (id) => document.activeElement?.getAttribute('data-testid') === id;
+          const bannerInView = () => page.evaluate(() => {
+            const b = document.querySelector('[data-testid="feedback-error"]');
+            const r = b?.getBoundingClientRect();
+            const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+            return Boolean(r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && top && b.contains(top));
+          });
+          const open = async (text) => {
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await desc.fill(text);
+          };
+          const ask = async () => {
+            await sendBtn.click();
+            await question.waitFor({ timeout: 2000 });
+          };
+          const discard = async () => {
+            await page.keyboard.press('Escape');
+            await page.getByTestId('feedback-discard-confirm').waitFor({ timeout: 2000 });
+            await page.getByTestId('feedback-discard-yes').click();
+            await closed();
+          };
+
+          const sizes = lang === 'en' ? [[1280, 720], [900, 700]] : [[1280, 720]];
+          const themes = lang === 'en' ? ['dark', 'light'] : ['dark'];
+          for (const [width, height] of sizes) {
+            await page.setViewportSize({ width, height });
+            for (const theme of themes) {
+              const label = `${lang} ${width}x${height} ${theme}`;
+              const typed = `Synthetic report ${label}: hatch preview flickers.`;
+              await open(typed);
+              await ask();
+              const st = await page.evaluate(() => {
+                const c = document.querySelector('[data-testid="feedback-email-question"]');
+                const card = document.querySelector('.modal-card');
+                const r = c.getBoundingClientRect();
+                const btns = [...c.querySelectorAll('button')].map((b) => {
+                  const br = b.getBoundingClientRect();
+                  return { text: b.textContent, inside: br.left >= r.left - 1 && br.right <= r.right + 1 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 };
+                });
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + 8);
+                return {
+                  role: c.getAttribute('role'),
+                  modal: c.getAttribute('aria-modal'),
+                  title: document.getElementById(c.getAttribute('aria-labelledby') || '')?.textContent,
+                  text: document.getElementById(c.getAttribute('aria-describedby') || '')?.textContent,
+                  focus: document.activeElement?.getAttribute('data-testid'),
+                  formInert: Boolean(card.querySelector('form')?.inert) && Boolean(card.querySelector('.modal-header')?.inert),
+                  fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 200,
+                  onTop: Boolean(top && c.contains(top)),
+                  btns,
+                };
+              });
+              assert(st.role === 'alertdialog' && st.modal === 'true', `${label}: question ARIA ${JSON.stringify(st)}`);
+              assert(st.title === t.title && t.text.test(st.text || ''), `${label}: question text "${st.title}" / "${st.text}"`);
+              assert(st.focus === 'feedback-email-add', `${label}: "${t.add}" must be focused, got ${st.focus}`);
+              assert(st.formInert, `${label}: the form and header behind the question must be inert`);
+              assert(st.fits && st.onTop, `${label}: question must sit on top and fit the window ${JSON.stringify(st)}`);
+              assert(st.btns.length === 2 && st.btns.every((b) => b.inside && !b.clipped && b.h >= 24), `${label}: buttons clipped ${JSON.stringify(st.btns)}`);
+              assert(st.btns.map((b) => b.text).join('|') === `${t.send}|${t.add}`, `${label}: button labels ${JSON.stringify(st.btns.map((b) => b.text))}`);
+              const contrast = await auditModalContrast(page, theme, [
+                { name: 'email_q_title', sel: '[data-testid="feedback-email-question"] h4', min: 4.5 },
+                { name: 'email_q_text', sel: '[data-testid="feedback-email-question"] p', min: 4.5 },
+                { name: 'email_q_add', sel: '[data-testid="feedback-email-add"]', min: 4.5 },
+                { name: 'email_q_send', sel: '[data-testid="feedback-email-send-anyway"]', min: 4.5 },
+              ]);
+              assert(contrast.failures.length === 0, `${label}: contrast ${contrast.failures.join('; ')}`);
+              // Tab / Shift+Tab never leave the question; a click on its text keeps focus on its buttons.
+              for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} left the "${t.title}" question`);
+              }
+              await page.locator('#feedback-email-question-desc').click();
+              for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} after clicking the question text left the question`);
+              }
+              // Esc goes back to the form: still open, text intact, focus back on Send, nothing sent.
+              await page.keyboard.press('Escape');
+              await question.waitFor({ state: 'detached', timeout: 2000 });
+              await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-submit', null, { timeout: 2000 })
+                .catch(async () => { throw new Error(`${label}: Esc must return focus to Send, got ${await active()}`); });
+              assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === typed, `${label}: Esc lost the dialog or the text`);
+              assert(sent.length === 0, `${label}: Esc on the question must send nothing`);
+              await discard();
+              if (lang === 'en') await page.getByTitle('Toggle Dark/Light Canvas Theme').click();
+              notes.push(label);
+            }
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // Backdrop click on the question = back to the form (like Esc); the dialog stays open.
+          await open('Backdrop keeps my text.');
+          await ask();
+          await page.mouse.click(8, 360);
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === 'Backdrop keeps my text.', 'Backdrop click on the question closed the dialog or lost the text');
+          await waitFocus(testIdFocused, 'feedback-submit', 'Backdrop click on the question must return focus to Send (never behind the dialog)');
+
+          // Closing a question moves focus to its target at once, never via <body> or the card (User Test R3 and R4):
+          // click "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
+          for (const how of ['add', 'esc']) {
+            await ask();
+            const at = await page.evaluate(async (h) => {
+              if (h === 'add') document.querySelector('[data-testid="feedback-email-add"]').click();
+              else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              await new Promise((r) => setTimeout(r, 0));
+              const a = document.activeElement;
+              return a?.matches?.('input[inputmode="email"]') ? 'email' : a?.getAttribute?.('data-testid') || a?.tagName || 'none';
+            }, how);
+            const want = how === 'add' ? 'email' : 'feedback-submit';
+            assert(at === want, `${how}: right after the question closed focus was on ${at}, not ${want}`);
+            await question.waitFor({ state: 'detached', timeout: 2000 });
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          }
+          await emailField.fill('');
+          // "Add email" closes the question and puts the cursor in the email field; then Send goes straight through.
+          await ask();
+          await page.getByTestId('feedback-email-add').click();
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          await page.waitForFunction(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`"${t.add}" must focus the email field, got ${await active()}`); });
+          assert((await desc.inputValue()) === 'Backdrop keeps my text.', `"${t.add}" lost the text`);
+          await page.keyboard.type('reply@example.com');
+          await sendBtn.click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          assert(sent.length === 1 && /name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[0]), 'Report with the added email must carry it');
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // An invalid email is not "empty": no question, it is sent and the server's answer is shown as before, now in
+          // view above the buttons with the cursor in the email field (User Test R1 #1, #2); Tab stays in the dialog.
+          for (const [w, h] of [[1280, 720], [900, 700]]) {
+            await page.setViewportSize({ width: w, height: h });
+            const before = sent.length;
+            await open(`Invalid email is handled as before ${w}.`);
+            await emailField.fill('not-an-email');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 4000 });
+            assert((await question.count()) === 0, 'An invalid email must not trigger the "no email" question');
+            const shown = await page.getByTestId('feedback-error').innerText();
+            assert(shown === t.invalid, `Rejected email message must be in the app language: "${shown}"`);
+            assert(sent.length === before + 1, `Invalid email: expected one more request, got ${sent.length - before}`);
+            assert(await bannerInView(), `${w}x${h}: the rejected email message must be visible without scrolling`);
+            await waitFocus(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, `${w}x${h}: after the rejected email the cursor must be in the email field`);
+            assert((await emailField.getAttribute('aria-invalid')) === 'true', 'The rejected email field must be marked invalid');
+            for (let i = 0; i < 6; i++) {
+              await page.keyboard.press('Tab');
+              assert(await page.evaluate(() => Boolean(document.querySelector('.modal-card')?.contains(document.activeElement))), `${w}x${h}: Tab after a failed send left the dialog`);
+            }
+            await discard();
+            // Empty description: the hint is visible and the cursor goes to the description box; nothing is sent.
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await page.keyboard.press('Tab');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 2000 });
+            assert(await bannerInView(), `${w}x${h}: the empty-description hint must be visible without scrolling`);
+            await waitFocus(testIdFocused, 'feedback-description', `${w}x${h}: empty description must put the cursor in the description box`);
+            assert((await question.count()) === 0 && sent.length === before + 1, 'Empty description must neither ask nor send');
+            await page.keyboard.press('Escape');
+            await closed();
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // "Send without email" sends anonymously as before; focus ends on the success screen's Back button.
+          await open('Anonymous report on purpose.');
+          await ask();
+          await page.getByTestId('feedback-email-send-anyway').click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back', null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`After "${t.send}" focus must end on Back, got ${await active()}`); });
+          const summary = await page.getByTestId('feedback-success-summary').innerText();
+          assert(t.sent.test(summary), `${lang}: thank-you line "${summary}" (User Test R1 #4)`);
+          assert(sent.length === 4 && !/name="contactEmail"/.test(sent[3]) && /Anonymous report on purpose\./.test(sent[3]), `"${t.send}" must send once, without contactEmail`);
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // In-tool layer (Nesting Studio): Esc on the question goes back to the form, not to the tool.
+          if (lang === 'en') {
+            await submitCli(page, 'NEST');
+            await page.getByTestId('nest-apply-btn').waitFor({ timeout: 4000 });
+            await page.getByTestId('ctx-feedback-btn').click();
+            const layer = page.getByTestId('ctx-feedback-overlay');
+            await layer.getByTestId('feedback-description').fill('In-tool report without email.');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-question').waitFor({ timeout: 2000 });
+            await waitFocus(testIdFocused, 'feedback-email-add', 'In-tool: "Add email" must be focused');
+            for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+              await page.keyboard.press(key);
+              assert(await insideQuestion(), `In-tool: ${key} left the question`);
+            }
+            await page.keyboard.press('Escape');
+            await layer.getByTestId('feedback-email-question').waitFor({ state: 'detached', timeout: 2000 });
+            assert((await layer.count()) === 1 && (await layer.getByTestId('feedback-description').inputValue()) === 'In-tool report without email.', 'In-tool: Esc on the question must keep the layer and text');
+            await waitFocus(testIdFocused, 'feedback-submit', 'In-tool: Esc must return focus to Send');
+            // "Add email" puts the cursor in the field at once: keys typed straight after the click land there (User Test R4).
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-add').click();
+            await page.keyboard.type('fast@example.com');
+            const inToolEmail = layer.locator('input[inputmode="email"]');
+            assert((await inToolEmail.inputValue()) === 'fast@example.com', `In-tool: "Add email" must focus the email field at once; it got "${await inToolEmail.inputValue()}"`);
+            await inToolEmail.fill('');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-send-anyway').click();
+            await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+            assert(await page.evaluate(testIdFocused, 'feedback-success-back'), `In-tool: the thank-you must focus "Back to …" at once, got ${await active()}`);
+            assert(sent.length === 5 && !/name="contactEmail"/.test(sent[4]), 'In-tool: Send without email must send once without contactEmail');
+            await page.keyboard.press('Enter');
+            await layer.waitFor({ state: 'detached', timeout: 3000 });
+            assert((await page.getByTestId('nest-apply-btn').count()) === 1, 'Nesting Studio must stay open');
+            await page.keyboard.press('Escape');
+            await closed();
+            notes.push('in-tool');
+          }
+          await page.unroute('**/api/feedback**');
+          assert(guards.telemetry.pageErrors.length === 0, `${lang}: page errors ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join(', ');
     });
   } finally {
     await browser.close();

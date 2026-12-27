@@ -30,7 +30,7 @@ const FLOWS: Record<string, Act[][]> = {
   ROTATE: [[[50, 0], '', [0, 0], '30'], [[50, 0], '', [0, 0], 'C', '30'], [[50, 0], '', [0, 0], 'R', [0, 0], [10, 0], [0, 10]]],
   SCALE: [[[50, 0], '', [0, 0], '2'], [[50, 0], '', [0, 0], 'C', 'R', '2', '3'], [[50, 0], '', [0, 0], 'R', [0, 0], [10, 0], '5']],
   TRIM: [[[50, 0], ''], ['B', [50, 10], [70, 0], '']],
-  EXTEND: [[[5, 50], '']],
+  EXTEND: [[[5, 50], ''], ['B', [60, 0], [35, 50], '']],
   OFFSET: [['5', [50, 0], [50, 5], ''], [[50, 0], [50, 5], ''], ['L', 'S', '5', [50, 0], [50, 5]]],
   FILLET: [[[50, 0], [0, 50]], ['R', '3', [50, 0], [0, 50]], ['P', [400, 0]]],
   ERASE: [[[50, 0], ''], ['ALL', '']],
@@ -155,8 +155,8 @@ describe('command prompts follow the UI language (UT bank-f-033-02 F9)', () => {
     expect(byPrompt('OFFSET (Dist=5) Click side to offset:', 'da')).toBe('OFFSET (5) Klik på den ønskede side:');
     expect(byPrompt('SCALE (Ref=2) Enter new length:', 'da')).toBe('SCALE (Ref=2) Angiv ny længde:');
     expect(byPrompt('DIMLINEAR Specify first extension line origin:', 'da')).toBe('DIMLINEAR Angiv første målepunkt:');
-    expect(byPrompt('FILLET (R=10) Select second line or arc:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Select second line or arc:' }, 'da'));
-    expect(byPrompt('FILLET (R=10) Select second line or arc:', 'tr')).not.toContain('Select');
+    expect(byPrompt('FILLET (R=10) Second line/arc/circle:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Second line/arc/circle:' }, 'da'));
+    expect(byPrompt('FILLET (R=10) Second line/arc/circle:', 'tr')).not.toContain('Second');
   });
 
   it('shows the Polish prompt from the user test in Polish', () => {

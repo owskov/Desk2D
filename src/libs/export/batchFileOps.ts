@@ -3,6 +3,7 @@ import {
   createDefaultLayouts,
   DefaultDrawingFormat,
   formatDrawingFileName,
+  isoCutNotice,
   LayoutConfig,
   nothingToPrintText,
   PaperSizeName,
@@ -14,7 +15,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { isPristineDefaultLayout } from '@core/paperSheet';
+import { isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
 import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
@@ -34,10 +35,8 @@ export interface BatchTabSource {
   readonly doc: CadDocument;
   readonly sourceFileName?: string;
   readonly dirty?: boolean;
-  /** Export All as PDF: the choices of the last PDF dialog on this sheet of this drawing (`PlotChoiceMemory`), if any. */
-  readonly plotChoices?: (sheet: LayoutConfig) => PlotChoiceFields | null;
-  /** Desk2D's title block on a drawing without sheets, as last ticked in the PDF dialog or Publish PDF. */
-  readonly modelTitleBlock?: boolean;
+  /** Last completed PDF in this tab, for drawings without sheets only. */
+  readonly modelOutput?: PlotChoiceFields;
 }
 
 export interface SerializedDrawingFile {
@@ -128,6 +127,8 @@ export function deduplicateBatchFileNames(
 export interface SvgFileOptions {
   purpose?: SvgPurpose;
   textToLines?: boolean;
+  /** Existing callers can override the automatic nesting mode when no purpose is specified. */
+  cutFile?: boolean;
 }
 
 /**
@@ -138,11 +139,11 @@ export function buildSvgFile(
   doc: CadDocument,
   options: SvgFileOptions,
   lang: AppLanguage,
-): { svg: string; notices: string[]; construction: string | null; text: string | null } {
+): { svg: string; notices: string[]; construction: string | null; text: string | null; omitIso: string | null } {
   const purpose = options.purpose ?? 'view';
   const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(doc) : null;
   const fileDoc = lines?.doc ?? doc;
-  const svgOptions = svgExportOptions(purpose, doc);
+  const svgOptions = svgExportOptions(purpose, doc, options.purpose === undefined ? options.cutFile : undefined);
   const svg = exportDocumentToSvg(fileDoc, svgOptions);
   const construction = svgConstructionLinesNotice(doc, Boolean(svgOptions.cutFile), lang);
   let inFile = 0;
@@ -151,7 +152,8 @@ export function buildSvgFile(
     inFile = lines ? lines.kept : found!.lines + found!.kept;
   }
   const text = svgCutTextNotice(inFile, lang);
-  return { svg, notices: [construction, text].filter((n): n is string => Boolean(n)), construction, text };
+  const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
+  return { svg, notices: [construction, text, omitIso].filter((n): n is string => Boolean(n)), construction, text, omitIso };
 }
 
 /** Serialize a single CAD document into any supported Desk2D save/export format. */
@@ -182,7 +184,7 @@ export function serializeDrawingForFormat(
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
     const dxf = writeDxf(dxfDoc, { xrefsAsBlocks: true });
-    const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
+    const { notes: notices, info, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
       bytes: textEncoder.encode(dxf),
@@ -190,6 +192,7 @@ export function serializeDrawingForFormat(
       mimeType: 'application/dxf',
       format: 'dxf',
       notices,
+      info,
     };
   }
   if (format === 'svg') {
@@ -257,12 +260,14 @@ export async function serializeDrawingBlobForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
   if (format === 'dxf') {
+    const { notes, info } = inspectDxfExport(named, opts.lang);
     return {
       fileName: `${baseName}.dxf`,
       blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted, xrefsAsBlocks: true }),
       mimeType: 'application/dxf',
       format: 'dxf',
-      notices: summarizeDxfExportSimplifications(named, opts.lang),
+      notices: notes,
+      info,
     };
   }
   if (format === 'f2d') {
@@ -410,20 +415,15 @@ export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, '
   return sheets > 0;
 }
 
-function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
+function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, config: BatchPdfConfig): LayoutConfig {
   const doc = tab.doc;
-  // The last PDF dialog on this sheet of this drawing (also a drawing without sheets): those are its own choices.
-  const remembered = tab.plotChoices?.(layout) ?? null;
+  const remembered = doc.layouts.length ? undefined : tab.modelOutput;
   const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
-  const title = base.title && base.title !== 'Desk2D Drawing'
-    ? base.title
-    : count > 1
-      ? `${doc.name} — ${base.name || `Sheet ${idx + 1}`}`
-      : doc.name;
+  const title = resolveSheetTitle(base, doc.name);
   // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
   // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
   const tbDefault = titleBlockIsDefault(doc, layout);
-  const chosenTitleBlock = tbDefault ? tab.modelTitleBlock : undefined;
+  const chosenTitleBlock = remembered?.showTitleBlock;
   const ownTitleOff = tbDefault && chosenTitleBlock === undefined && findOwnTitleBlock(doc, layout).status === 'found';
   const titleBlock = chosenTitleBlock ?? (!ownTitleOff && base.showTitleBlock !== false);
   if (config.useDocLayoutSettings) {
@@ -478,8 +478,8 @@ export function planBatchPdf(tabs: ReadonlyArray<BatchTabSource>, config: BatchP
   for (const tab of tabs) {
     const { sheets, untouchedLeftOut: untouched } = batchSheetsOf(tab.doc, config.includeAllLayouts);
     untouchedLeftOut += untouched;
-    sheets.forEach((sheet, idx) => {
-      const layout = resolveBatchSheet(tab, sheet, idx, sheets.length, config);
+    sheets.forEach((sheet) => {
+      const layout = resolveBatchSheet(tab, sheet, config);
       const baseName =
         sheets.length > 1
           ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
@@ -553,7 +553,6 @@ export function buildBatchPdfExport(
     data: exportDocumentToPdf(s.doc, s.layout, {
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
-      title: s.layout.title || s.doc.name,
       lang: config.lang,
     }),
   }));

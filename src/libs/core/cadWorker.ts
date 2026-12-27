@@ -1,12 +1,18 @@
 /// <reference lib="webworker" />
+import { type PdfImportOptions, importPdfToCadDocument } from '../export/pdfImporter';
+import { importSvgToCadDocument, type SvgImportOptions } from '../export/svgImporter';
 import type { CadDocument } from './types';
 import { compareDrawings } from './analysisOps';
 import { runGeometryDoctor, type GeometryDoctorOptions } from './v4ModifyOps';
 import { nestParts2D, type NestOptions } from '@cam/index';
 import { installUiCatalogs, type AppLanguage, type UiCatalogs } from './i18n';
-import { prepareAiForLaser, type AiLaserOptions, type AiLaserProgress } from '../laser/aiToLaser';
+import type { AiLaserOptions, AiLaserProgress } from '../laser/aiToLaser';
+import { prepareAiForLaserWithText } from '../laser/aiLaserText';
+import { checkCutPaths } from '../laser/cutPathCheck';
 
 export type CadWorkerRequest =
+  | { id: number; kind: 'pdfImport'; data: ArrayBuffer; name: string; options?: PdfImportOptions }
+  | { id: number; kind: 'svgImport'; text: string; name: string; options: SvgImportOptions }
   | { id: number; kind: 'geomDoctor'; doc: CadDocument; options?: GeometryDoctorOptions }
   | { id: number; kind: 'compare'; docA: CadDocument; docB: CadDocument; tol?: number }
   | { id: number; kind: 'nest'; doc: CadDocument; entityIds: string[]; options: NestOptions }
@@ -19,7 +25,8 @@ export type CadWorkerRequest =
       lang: AppLanguage;
       /** UI strings for `lang` (the worker bundle has none of its own). */
       catalogs?: UiCatalogs;
-    };
+    }
+  | { id: number; kind: 'cutPathCheck'; doc: CadDocument; scopeIds: string[] | null };
 
 export type CadWorkerResponse =
   | { id: number; ok: true; result: unknown }
@@ -30,11 +37,15 @@ export type CadWorkerResponse =
 /** Within one step, at most one progress message per this many ms (a new step is always posted). */
 const PROGRESS_INTERVAL_MS = 100;
 
-self.onmessage = (ev: MessageEvent<CadWorkerRequest>) => {
+self.onmessage = async (ev: MessageEvent<CadWorkerRequest>) => {
   const msg = ev.data;
   try {
     let result: unknown;
-    if (msg.kind === 'geomDoctor') {
+    if (msg.kind === 'pdfImport') {
+      result = await importPdfToCadDocument(msg.data, msg.name, msg.options);
+    } else if (msg.kind === 'svgImport') {
+      result = importSvgToCadDocument(msg.text, msg.name, msg.options);
+    } else if (msg.kind === 'geomDoctor') {
       result = runGeometryDoctor(msg.doc, msg.options);
     } else if (msg.kind === 'compare') {
       result = compareDrawings(msg.docA, msg.docB, msg.tol);
@@ -51,7 +62,9 @@ self.onmessage = (ev: MessageEvent<CadWorkerRequest>) => {
         lastStep = p.step;
         self.postMessage({ id: msg.id, progress: p } satisfies CadWorkerResponse);
       };
-      result = prepareAiForLaser(msg.doc, msg.options, msg.scopeIds ? new Set(msg.scopeIds) : null, msg.lang, onProgress);
+      result = prepareAiForLaserWithText(msg.doc, msg.options, msg.scopeIds ? new Set(msg.scopeIds) : null, msg.lang, onProgress);
+    } else if (msg.kind === 'cutPathCheck') {
+      result = checkCutPaths(msg.doc, msg.scopeIds ? new Set(msg.scopeIds) : null);
     } else {
       throw new Error('Unknown CAD worker task kind');
     }

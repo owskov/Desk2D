@@ -1,9 +1,15 @@
+import { barDimensions, parkingRow, siteAnnotation, siteScale, siteSheet } from '@core/siteSymbols';
+import { weldBlock, weldOptions } from '@core/tradeSymbols';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { NumberInput } from './NumberInput';
+import { createPortal } from 'react-dom';
+import { CommitNumberInput, NumberInput } from './NumberInput';
 import {
   BlockDefinition,
   CadDocument,
   CadUnit,
+  createId,
+  computeBlockLocalBounds,
+  getAllBuiltInSymbols,
   describeSymbolSize,
   ExpandedSymbolCategory,
   ExpandedSymbolItem,
@@ -11,6 +17,10 @@ import {
   readRecentSymbolIds,
   recordRecentSymbolIds,
   searchSymbolLibrary,
+  contactReference,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   splitSymbolNameAndSize,
   symbolUnitScale,
   toggleFavoriteSymbolId,
@@ -24,9 +34,28 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { SymbolSvgPreview } from './SymbolPreview';
-import { formatUi } from '../libs/core/i18n';
+import { formatUi, tUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { dockCloseTitle } from './dockCloseTitle';
+import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
+import { useMyBlocks } from './useMyBlocks';
+import {
+  applySave,
+  deleteEntry,
+  entryFromDrawing,
+  MY_BLOCKS_FILE_NAME,
+  myBlocksFileText,
+  parseMyBlocksFile,
+  planSave,
+  previewBlock,
+  readMyBlocks,
+  renameEntry,
+  savableBlockNames,
+  writeMyBlocks,
+  type MyBlockEntry,
+  type MyBlocksWriteResult,
+} from '@export/myBlocks';
+import { downloadBlob } from '@core/fileDownload';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -45,6 +74,7 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
   { key: 'Favorites', label: '★ Favorites' },
   { key: 'All', label: 'All' },
   { key: 'Architectural', label: 'Doors & Windows' },
+  { key: 'Site', label: 'Site plan' },
   { key: 'Interior', label: 'Furniture' },
   { key: 'Plumbing', label: 'Plumbing' },
   { key: 'Electrical', label: 'Electrical' },
@@ -56,6 +86,8 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
 ];
 
 const ISO_NATIVE: CadUnit = 'mm';
+const isSiteAnnotation = (id: string) => ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id);
+const isParking = (id?: string | null) => id?.startsWith('SITE-PARKING') || id?.startsWith('SITE-ACCESSIBLE');
 
 /**
  * A category asked for by an entry point such as Home › Floor Plan › Door / Window. The request is
@@ -76,7 +108,7 @@ function peekSymbolCategoryRequest(): CatKey | null {
 }
 
 /** Open the Symbol Library on a given category (call before running TOOLPALETTES). */
-export function requestSymbolLibraryCategory(cat: 'Architectural'): void {
+export function requestSymbolLibraryCategory(cat: 'Architectural' | 'Site'): void {
   pendingSymbolCategory = { cat, at: Date.now() };
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYMBOL_CATEGORY_EVENT));
 }
@@ -97,11 +129,13 @@ export interface SymbolLibraryBrowserProps {
   /** `scale` already includes the unit conversion (true real-world size) and the Size % factor */
   onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onSaveFolder?: (folderName: string) => void;
+  /** Shows "Save this drawing's blocks as My Blocks"; told the outcome of each save (for the history line). */
+  onSaveFolder?: (result: MyBlocksSaveResult) => void;
   /** Enter or Space on the tile of the symbol on the cursor (keyboard): end placing, as the prompt says (Esc/Enter done). */
   onDoneActive?: () => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
+  activeScale?: number;
   /**
    * Size % changed while a symbol is on the cursor: `scale` = the absolute stamp scale for the new size
    * (replaces a typed S scale too); `ratio` only when the symbol is not a library tile.
@@ -114,6 +148,23 @@ export interface SymbolLibraryBrowserProps {
   autoFocusSearch?: boolean;
   /** Kept for API compatibility with the Studio tab */
   showPreviewZoomSlider?: boolean;
+}
+
+export type MyBlocksSaveResult = { ok: true; count: number } | { ok: false; reason: 'quota' | 'unavailable' };
+
+/** Library id of a My Blocks tile (`my:<entry id>`). */
+export const MY_BLOCK_ID_PREFIX = 'my:';
+
+function myBlockItem(e: MyBlockEntry): ExpandedSymbolItem {
+  return {
+    id: `${MY_BLOCK_ID_PREFIX}${e.id}`,
+    category: 'Custom',
+    name: e.name,
+    tags: [e.name.toLowerCase(), 'my blocks', 'custom'],
+    description: e.block.description ?? '',
+    block: previewBlock(e),
+    nativeUnit: e.unit,
+  };
 }
 
 function readStarred(): string[] {
@@ -138,6 +189,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   onOpenStandardParts,
   onSaveFolder,
   activeBlockName,
+  activeScale,
   onActiveSizeChange,
   onDoneActive,
   previewRotationDeg = 0,
@@ -148,6 +200,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const units = doc.settings.units;
   // Built-in symbol names in the UI language ("symbol::" keys). Names of the user's own blocks stay as typed.
   const symbolTitle = (item: ExpandedSymbolItem): string => {
+    if (item.id.startsWith(MY_BLOCK_ID_PREFIX)) return item.name;
     const { title } = splitSymbolNameAndSize(item.name);
     if (item.category === 'Custom') return title;
     const key = `symbol::${title}`;
@@ -164,28 +217,50 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       if (!requested) return;
       pendingSymbolCategory = null;
       setCat(requested);
+      if (requested === 'Site') { setViewport(0); setModelScale(undefined); }
       setQuery('');
     };
     apply();
     window.addEventListener(SYMBOL_CATEGORY_EVENT, apply);
     return () => window.removeEventListener(SYMBOL_CATEGORY_EVENT, apply);
   }, []);
+  const paper = doc.activeSpace !== 'model';
+  const sheet = siteSheet(doc);
+  const [viewport, setViewport] = useState(0);
+  const [modelScale, setModelScale] = useState<number>();
+  const [spaces, setSpaces] = useState(1);
+  const vp = sheet?.viewports?.[viewport] ? viewport : 0;
+  const denominator = paper ? siteScale(doc, vp) : modelScale ?? siteScale(doc);
+  const isBar = activeBlockName?.startsWith('D2D-SCALE-');
+  const isNorth = activeBlockName === 'NORTH-ARROW' || activeBlockName === 'SITE-NORTH';
   const [sizePct, setSizePct] = useState(100);
   const [isoSize, setIsoSize] = useState<MetricSize>('M10');
   const [isoView, setIsoView] = useState<'top' | 'side'>('top');
   const [isoLen, setIsoLen] = useState(30);
-  const [customFolderName, setCustomFolderName] = useState('My Blocks');
+  const myBlocks = useMyBlocks();
+  const myItems = useMemo(() => myBlocks.map(myBlockItem), [myBlocks]);
+  const myById = useMemo(() => new Map(myBlocks.map((e) => [`${MY_BLOCK_ID_PREFIX}${e.id}`, e])), [myBlocks]);
+  const [myStatus, setMyStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [question, setQuestion] = useState<ConfirmDialogRequest | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; value: string; error?: string } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (autoFocusSearch) searchRef.current?.focus();
   }, [autoFocusSearch]);
 
+  useEffect(() => {
+    const current = placedUnitScaleRef.current;
+    if (!isBar && !isNorth && activeScale && current && current.blockName === activeBlockName) {
+      setSizePct(Number((100 * activeScale / symbolUnitScale(current.nativeUnit, units)).toPrecision(8)));
+    }
+  }, [activeScale, activeBlockName, units, isBar, isNorth]);
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
   const allStatic = useMemo(() => {
-    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders);
+    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders, myItems, lang);
     const q = query.trim().toLowerCase();
     if (!q || lang === 'en') return hits;
     // Also find built-in symbols by their translated name ("puerta", "Tür").
@@ -193,23 +268,36 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const translated = searchSymbolLibrary('', 'All', doc.paletteFolders)
       .filter((it) => !found.has(it.id) && it.category !== 'Custom' && symbolTitle(it).toLowerCase().includes(q));
     return [...hits, ...translated];
-  }, [query, doc.paletteFolders, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, doc.paletteFolders, myItems, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const isoSearch = useMemo(
     () => searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen }),
     [query, isoSize, isoView, isoLen],
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
-    const size = describeSymbolSize(item, units, sizeFactor);
+    if (isSiteAnnotation(item.id)) {
+      const { block } = siteAnnotation(doc, item.id, vp, denominator);
+      const sizeReal = item.id === 'SITE-BAR'
+        ? denominator ? barDimensions(units, denominator).labels.join(' – ') : '1 : ?'
+        : '25 mm';
+      return { id: item.id, title: symbolTitle(item), block, sizeReal: paper ? sizeReal : sizeReal + ' · 1:' + denominator, subtitle: item.category,
+        sizeInDrawing: null, description: symbolTitle(item) };
+    }
+    if (item.id === 'SITE-PARKING' || item.id === 'SITE-ACCESSIBLE') {
+      item = { ...item, block: parkingRow(item.id === 'SITE-ACCESSIBLE', spaces) };
+    }
+    const size = describeSymbolSize(item, units, activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor);
     return {
       id: item.id,
       title: symbolTitle(item),
-      subtitle: item.category === 'Custom' ? 'My block · drawing units' : item.category,
+      subtitle: item.category !== 'Custom' ? item.category : item.nativeUnit ? formatUi(tr('My block · {unit}', TF), { unit: item.nativeUnit }) : 'My block · drawing units',
       block: item.block,
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.description,
+      description: item.category === 'Site' ? symbolTitle(item)
+        : item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description)
+        : item.description,
     };
   };
 
@@ -232,7 +320,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(
+    () => allStatic.filter(it => !paper || isSiteAnnotation(it.id)).map(toTile),
+    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -274,6 +365,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const byId = new Map<string, Tile>();
     for (const t of staticTiles) byId.set(t.id, t);
     for (const t of isoTiles) byId.set(t.id, t);
+    if (paper) return staticTiles;
     if (cat === 'Recent') return recent.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
     if (cat === 'Favorites') return favorites.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
     if (cat === 'ISOParts') return isoTiles;
@@ -281,7 +373,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const catIds = new Set(allStatic.filter((it) => it.category === cat).map((it) => it.id));
     const list = staticTiles.filter((t) => catIds.has(t.id));
     return cat === 'Mechanical' ? [...list, ...isoTiles] : list;
-  }, [cat, staticTiles, isoTiles, allStatic, recent, favorites]);
+  }, [cat, staticTiles, isoTiles, allStatic, recent, favorites, paper]);
 
   /** Native unit of the symbol last picked here (kept while a search filter hides its tile; the scale is
    *  worked out for the drawing units at the time of the change, so a units change in between is honoured) */
@@ -291,21 +383,35 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const rec = placedUnitScaleRef.current;
     if (rec && rec.blockName === activeBlockName) return symbolUnitScale(rec.nativeUnit, units);
     // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
-    const item = searchSymbolLibrary('', 'All', doc.paletteFolders).find((it) => it.block.name === activeBlockName);
+    const item = searchSymbolLibrary('', 'All', doc.paletteFolders, myItems).find((it) => it.block.name === activeBlockName);
     if (item) return symbolUnitScale(item.nativeUnit, units);
     const iso = isoTiles.find((t) => t.block.name === activeBlockName);
     return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
   };
 
-  const place = (t: Tile) => {
+  const place = (t: Tile, n = denominator, index = vp, count = spaces) => {
+    if (isSiteAnnotation(t.id)) {
+      const { block, scale } = siteAnnotation(doc, t.id, index, n);
+      placedUnitScaleRef.current = null;
+      setSizePct(100);
+      try { setRecent(recordRecentSymbolIds([t.id])); } catch { /* storage unavailable */ }
+      onPlaceSymbol(block, t.title, scale, 0, t.id);
+      return;
+    }
+    if (t.id === 'SITE-PARKING' || t.id === 'SITE-ACCESSIBLE') {
+      t = { ...t, block: parkingRow(t.id === 'SITE-ACCESSIBLE', count) };
+    }
+    const resetSize = placedUnitScaleRef.current && placedUnitScaleRef.current.blockName !== t.block.name;
     placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
-    const scale = Number((symbolUnitScale(t.nativeUnit, units) * sizeFactor).toPrecision(10));
+    if (resetSize) setSizePct(100);
+    const scale = Number((symbolUnitScale(t.nativeUnit, units) * (resetSize ? 1 : sizeFactor)).toPrecision(10));
     try {
       setRecent(recordRecentSymbolIds([t.id]));
     } catch {
       // storage unavailable — placement still works
     }
-    onPlaceSymbol(t.block, t.title, scale, 0, t.id);
+    // A symbol drawn in real units keeps that unit on its block, so INSERT by name later gives the same size.
+    onPlaceSymbol(t.nativeUnit && !t.block.units ? { ...t.block, units: t.nativeUnit } : t.block, t.title, scale, 0, t.id);
   };
 
   const toggleStar = (id: string) => {
@@ -315,6 +421,120 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     }
   };
+
+  // ---- My Blocks: save the drawing's blocks, rename, delete, file (kept on this computer, see @export/myBlocks)
+  const writeFailedText = (reason: 'quota' | 'unavailable') =>
+    reason === 'quota'
+      ? tr('Not saved: there is no room left for My Blocks on this computer. Delete blocks you no longer use from My Blocks, or save them to a file.', TF)
+      : tr('Not saved: this browser does not allow My Blocks to be stored on this computer.', TF);
+  const write = (next: MyBlockEntry[]): MyBlocksWriteResult => writeMyBlocks(next);
+  const askReplaceOrKeep = (title: string, names: string[], onChoice: (choice: 'replace' | 'keep') => void) =>
+    setQuestion({
+      title,
+      message: formatUi(tr('My Blocks already has a different block called {names}.', TF), { names: names.map((n) => `“${n}”`).join(', ') }),
+      detail: tr('Replace puts the new block in its place. Keep both adds the new block under a new name.', TF),
+      confirmLabel: tr('Keep both', TF),
+      secondaryLabel: tr('Replace'),
+      cancelLabel: tr('Cancel'),
+      onConfirm: () => onChoice('keep'),
+      onSecondary: () => onChoice('replace'),
+    });
+  const saveDrawingBlocks = () => {
+    const now = new Date().toISOString();
+    const incoming = savableBlockNames(doc).map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
+    const finish = (choice: 'replace' | 'keep') => {
+      const library = readMyBlocks();
+      const plan = planSave(library, incoming);
+      const count = plan.fresh.length + plan.conflicts.length;
+      if (count === 0) {
+        setMyStatus({ text: tr('These blocks are already in My Blocks.', TF), error: false });
+        return;
+      }
+      const result = write(applySave(library, plan, choice));
+      if (!result.ok) {
+        setMyStatus({ text: writeFailedText(result.reason), error: true });
+        onSaveFolder?.({ ok: false, reason: result.reason });
+        return;
+      }
+      setMyStatus({
+        text: count === 1 ? tr('Saved 1 block to My Blocks. It is now in every drawing on this computer.', TF)
+          : formatUi(tr('Saved {count} blocks to My Blocks. They are now in every drawing on this computer.', TF), { count }),
+        error: false,
+      });
+      onSaveFolder?.({ ok: true, count });
+    };
+    const plan = planSave(readMyBlocks(), incoming);
+    if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
+    else finish('keep');
+  };
+  const commitRename = () => {
+    if (!renaming) return;
+    const out = renameEntry(readMyBlocks(), renaming.id, renaming.value);
+    if ('error' in out) {
+      const text =
+        out.error === 'empty' ? tr('Type a name.', TF)
+          : out.error === 'long' ? tr('Use a name with 1 to 255 characters that does not start with *.', TF)
+            : out.error === 'taken' ? tr('My Blocks already has a block with that name.', TF)
+              : tr('A block inside this block already has that name.', TF);
+      setRenaming({ ...renaming, error: text });
+      return;
+    }
+    const result = write(out.entries);
+    if (!result.ok) {
+      setRenaming({ ...renaming, error: writeFailedText(result.reason) });
+      return;
+    }
+    setRenaming(null);
+  };
+  const askDelete = (entry: MyBlockEntry) =>
+    setQuestion({
+      title: tr('Delete from My Blocks?', TF),
+      message: formatUi(tr('Delete “{name}” from My Blocks?', TF), { name: entry.name }),
+      detail: tr('Drawings that already use it keep their own copy.', TF),
+      confirmLabel: tr('Delete'),
+      confirmTone: 'danger',
+      cancelLabel: tr('Cancel'),
+      onConfirm: () => {
+        const result = write(deleteEntry(readMyBlocks(), entry.id));
+        if (!result.ok) setMyStatus({ text: writeFailedText(result.reason), error: true });
+      },
+    });
+  const exportMyBlocks = () => {
+    const blob = new Blob([myBlocksFileText(readMyBlocks())], { type: 'application/json' });
+    void downloadBlob(blob, MY_BLOCKS_FILE_NAME).then((r) => {
+      if (r.saved) setMyStatus({ text: formatUi(tr('Saved My Blocks to {file}.', TF), { file: r.path ?? MY_BLOCKS_FILE_NAME }), error: false });
+      else if (!r.cancelled) setMyStatus({ text: tr('My Blocks could not be saved to a file.', TF), error: true });
+    });
+  };
+  const importMyBlocks = async (file: File) => {
+    let incoming: MyBlockEntry[];
+    try {
+      incoming = parseMyBlocksFile(await file.text(), () => createId('myblk'));
+    } catch {
+      setMyStatus({ text: formatUi(tr('{file} holds no My Blocks that Desk2D can read.', TF), { file: file.name }), error: true });
+      return;
+    }
+    const finish = (choice: 'replace' | 'keep') => {
+      const library = readMyBlocks();
+      const plan = planSave(library, incoming);
+      const count = plan.fresh.length + plan.conflicts.length;
+      if (count === 0) {
+        setMyStatus({ text: tr('These blocks are already in My Blocks.', TF), error: false });
+        return;
+      }
+      const result = write(applySave(library, plan, choice));
+      setMyStatus(
+        result.ok
+          ? { text: count === 1 ? tr('Loaded 1 block into My Blocks.', TF) : formatUi(tr('Loaded {count} blocks into My Blocks.', TF), { count }), error: false }
+          : { text: writeFailedText(result.reason), error: true },
+      );
+      if (result.ok) setCat('Custom');
+    };
+    const plan = planSave(readMyBlocks(), incoming);
+    if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
+    else finish('keep');
+  };
+  const savable = onSaveFolder ? savableBlockNames(doc).length : 0;
 
   const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
   const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
@@ -333,10 +553,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          if (e.target.value.trim() && (cat === 'Recent' || cat === 'Favorites')) setCat('All');
+          if (e.target.value.trim()) setCat('All');
         }}
       />
-      <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
+      {!paper && <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
         {CATEGORY_TABS.filter((c) => c.key !== 'Custom' || (counts.Custom ?? 0) > 0).map((c) => (
           <button
             key={c.key}
@@ -351,8 +571,46 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
           </button>
         ))}
-      </div>
-      <div className="symlib-size-row">
+      </div>}
+      {(paper || cat === 'Site' || isNorth || isBar || (hasQuery && shown.some(t => t.id === 'SITE-BAR'))) && (
+        <div className="symlib-iso-bar site-options">
+          {paper ? (sheet?.viewports?.length ? (
+            <label>{tr('Viewport', 'site')}
+              <select data-testid="site-viewport" value={vp} onChange={e => {
+                const index = Number(e.target.value);
+                setViewport(index);
+                const bar = staticTiles.find(t => t.id === 'SITE-BAR');
+                if (isBar && bar && siteScale(doc, index)) place(bar, siteScale(doc, index), index);
+                else if (isBar) onDoneActive?.();
+              }}>
+                {sheet.viewports.map((v, i) => <option key={v.id} value={i}>{i+1} · {v.scale ? '1:' + v.scale : '1 : ?'}</option>)}
+              </select>
+            </label>
+          ) : <strong>{tr('Plot scale', 'site')} 1:{denominator || '?'}</strong>) : (
+            <label>{tr('Plot scale', 'site')} 1:
+              <CommitNumberInput data-testid="site-scale" min={0.01} max={10000000} step="any" value={denominator}
+                onCommit={n => {
+                  if (!n || n < .01 || n > 10000000) return;
+                  setModelScale(n);
+                  const tile = staticTiles.find(t => t.block.name === activeBlockName);
+                  if ((isNorth || isBar) && tile) place(tile, n);
+                }} />
+            </label>
+          )}
+          {!denominator && <span role="status">{tr('Set a fixed scale on the sheet first.', 'site')}</span>}
+        </div>
+      )}
+      {!paper && (cat === 'Site' || (hasQuery && shown.some(t => isParking(t.id))) || isParking(activeBlockName)) && (
+        <label className="symlib-size-row site-options">{tr('Parking spaces in a row', 'site')}
+          <CommitNumberInput value={spaces} min={1} max={100} data-testid="site-count" onCommit={v => {
+            const count = Math.min(100, Math.max(1, Math.floor(v || 1)));
+            setSpaces(count);
+            const tile = staticTiles.find(t => t.block.name === activeBlockName);
+            if (tile && ['SITE-PARKING','SITE-ACCESSIBLE'].includes(tile.id)) place(tile, denominator, vp, count);
+          }} />
+        </label>
+      )}
+      {!paper && !isNorth && !isBar && <div className="symlib-size-row">
         <label title={tr("100% = real size. Symbols are converted to your drawing units automatically.")}>
           {tr("Size")}
           <select
@@ -370,6 +628,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
               setSizePct(next);
             }}
           >
+            {![50,75,100,125,150,200].includes(sizePct) && <option value={sizePct}>{Number(sizePct.toFixed(3))}%</option>}
             {[50, 75, 100, 125, 150, 200].map((p) => (
               <option key={p} value={p}>
                 {p === 100 ? tr('100% (real size)') : `${p}%`}
@@ -380,8 +639,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         <span className="symlib-units" data-testid="symbol-drawing-units" title={tr("Drawing units (change with UNITS)")}>
           {tr("Drawing in")} <strong>{units}</strong>
         </span>
-      </div>
-      {showIsoBar && (
+      </div>}
+      {!paper && showIsoBar && (
         <div className="symlib-iso-bar" data-testid="symbol-iso-parts-bar">
           {hasMetric && (
             <>
@@ -435,6 +694,47 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           )}
         </div>
       )}
+      {!paper && onSaveFolder && (
+        <details className="symlib-save">
+          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
+          <div className="symlib-save-body">
+            <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
+            <div className="symlib-save-row">
+              {savable > 0 ? (
+                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
+                  {tr("Save blocks")}
+                </button>
+              ) : (
+                <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
+              )}
+            </div>
+            <div className="symlib-save-row">
+              <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
+                {tr('Save My Blocks to a file…', TF)}
+              </button>
+              <button type="button" className="mini-btn" data-testid="my-blocks-import-btn" onClick={() => importRef.current?.click()}>
+                {tr('Load My Blocks from a file…', TF)}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importMyBlocks(file);
+                }}
+              />
+            </div>
+            {myStatus && (
+              <p data-testid="my-blocks-status" role={myStatus.error ? 'alert' : 'status'} className={myStatus.error ? 'symlib-my-error' : 'symlib-save-hint'}>
+                {myStatus.text}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       {shown.length === 0 ? (
         <div className="symlib-empty" data-testid="symbol-empty-state">
           <span>
@@ -463,13 +763,17 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           {shown.map((t) => {
             const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
             const starred = favorites.includes(t.id);
+            const favoriteAction = starred ? tr('Remove from favorites') : tr('Add to favorites');
             return (
               <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
                 <button
                   type="button"
                   className="symlib-tile-main"
+                  disabled={t.id === 'SITE-BAR' && !denominator}
                   data-testid={`symbol-place-${t.id}`}
-                  aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
+                  aria-label={formatUi(tr('Place {name}, {size}'), { name: t.title, size: t.sizeInDrawing
+                    ? `${t.sizeReal} (${formatUi(tr('{size} in this drawing'), { size: t.sizeInDrawing })})`
+                    : t.sizeReal })}
                   aria-pressed={isActive}
                   onClick={(e) => {
                     // A key press (Enter/Space, detail 0) on the pressed tile ends placing; a mouse click keeps placing it.
@@ -477,7 +781,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                     else place(t);
                   }}
                 >
-                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
+                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={schematicRotation(activeBlockName, t.block.name, previewRotationDeg)} />
                   <span className="symlib-tile-title">{t.title}</span>
                   <span className="symlib-tile-size">
                     {t.sizeReal}
@@ -487,50 +791,87 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                 <button
                   type="button"
                   className={`symlib-star${starred ? ' on' : ''}`}
-                  aria-label={starred ? `Remove ${t.title} from favorites` : `Add ${t.title} to favorites`}
+                  aria-label={`${favoriteAction} · ${t.title}`}
                   aria-pressed={starred}
-                  title={starred ? 'Remove from favorites' : 'Add to favorites'}
+                  title={favoriteAction}
                   onClick={() => toggleStar(t.id)}
                 >
                   {starred ? '★' : '☆'}
                 </button>
+                {myById.has(t.id) && renaming?.id === myById.get(t.id)!.id ? (
+                  <div className="symlib-my-rename">
+                    <input
+                      type="text"
+                      autoFocus
+                      data-testid="my-block-rename-input"
+                      aria-label={formatUi(tr('New name for {name}', TF), { name: t.title })}
+                      value={renaming.value}
+                      maxLength={255}
+                      aria-invalid={Boolean(renaming.error)}
+                      onChange={(e) => setRenaming({ ...renaming, value: e.target.value, error: undefined })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitRename();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setRenaming(null);
+                        }
+                      }}
+                      onBlur={() => setRenaming((r) => (r && !r.error ? null : r))}
+                    />
+                    {renaming.error && <span role="alert" className="symlib-my-error">{renaming.error}</span>}
+                  </div>
+                ) : myById.has(t.id) && cat === 'Custom' ? (
+                  <div className="symlib-my-actions">
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="my-block-rename-btn"
+                      aria-label={formatUi(tr('Rename {name}', TF), { name: t.title })}
+                      title={tr('Rename')}
+                      onClick={() => setRenaming({ id: myById.get(t.id)!.id, value: t.title })}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="my-block-delete-btn"
+                      aria-label={formatUi(tr('Delete {name} from My Blocks', TF), { name: t.title })}
+                      title={tr('Delete from My Blocks', TF)}
+                      onClick={() => askDelete(myById.get(t.id)!)}
+                    >
+                      🗑
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
         </div>
       )}
-      {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
-        <details className="symlib-save">
-          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
-            <input
-              type="text"
-              aria-label={tr("Custom palette folder name")}
-              style={{ width: 150 }}
-              value={customFolderName}
-              onChange={(e) => setCustomFolderName(e.target.value)}
-              placeholder={tr("Folder name")}
-            />
-            <button type="button" className="mini-btn" onClick={() => onSaveFolder(customFolderName.trim() || 'My Blocks')}>
-              {tr("Save blocks")}
-            </button>
-          </div>
-        </details>
-      )}
+      {question && typeof document !== 'undefined' && createPortal(<ConfirmDialog request={question} onDismiss={() => setQuestion(null)} />, document.body)}
     </div>
   );
 };
 
 export interface SymbolPalettePanelProps {
   doc: CadDocument;
+  onRelayTagChange?: (tag: string) => void;
   /** Active PLACEBLOCK info (null when not placing) */
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
-  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; flipped: boolean } | null;
+  placing: { relayTag?: string; blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
+  onWeldChange?: (block: BlockDefinition, values: Record<string, string>) => void;
+  weldValues?: Record<string, string>;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onSaveFolder?: (folderName: string) => void;
+  onSaveFolder?: (result: MyBlocksSaveResult) => void;
   onRotate: (deltaDeg: number) => void;
+  onNorthAngle?: (angle?: number) => void;
+  pickingNorth?: boolean;
   onFlip: () => void;
   onDone: () => void;
   onClose: () => void;
@@ -540,7 +881,7 @@ export interface SymbolPalettePanelProps {
 
 const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title: string }> = [
   { cmd: 'WALLOPENING', label: 'Wall Opening', title: 'Click placed doors/windows to cut their opening in the wall (WALLOPENING)' },
-  { cmd: 'ROOMTAG', label: 'Room Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
+  { cmd: 'ROOMTAG', label: 'Room Area Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
   { cmd: 'WIRECONNECT', label: 'Connect Wire', title: 'Click two pin ends of Electrical symbols to draw a numbered wire (WIRECONNECT)' },
   { cmd: 'WIREREPORT', label: 'Wire List', title: 'Wire list with CSV download — place it as a table on the drawing (WIREREPORT)' },
 ];
@@ -549,17 +890,41 @@ const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title
 export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   doc,
   placing,
+  onRelayTagChange,
+  onWeldChange,
+  weldValues = {},
   onPlaceSymbol,
   onActiveSizeChange,
   onOpenStandardParts,
   onSaveFolder,
   onRotate,
+  onNorthAngle,
+  pickingNorth,
   onFlip,
   onDone,
   onClose,
   onRunCommand,
 }) => {
   const { tr, lang } = useUiI18n();
+  const symbol = placing?.sourceName;
+  const relays = useMemo(() => symbol && isAuxiliaryContact(symbol) ? relayReferences(doc) : [], [doc, symbol]);
+  const weld = weldOptions(symbol);
+  const sizeTag = weld?.id === 'WELD-FILLET' ? 'A' : 'S';
+  const sizePrefix = sizeTag.toLowerCase();
+  const updateWeld = (size: string, length: string, both: boolean, around: boolean) => {
+    if (!weld || !onWeldChange) return;
+    const values = { [sizeTag]: size, LENGTH: length };
+    if (both) Object.assign(values, { [sizeTag + '_OTHER']: size, LENGTH_OTHER: length });
+    onWeldChange(weldBlock(weld.id, both, around), values);
+  };
+  const door = useMemo(() => {
+    if (symbol !== 'DOOR-SINGLE-90' && symbol !== 'DOOR-DOUBLE-180') return null;
+    const block = getAllBuiltInSymbols().find(item => item.id === symbol)?.block;
+    if (!block) return null;
+    const bounds = computeBlockLocalBounds(block);
+    // The jambs extend beyond the leaf on both sides by the same amount.
+    return { leaf: bounds.minX + bounds.maxX, opening: bounds.width };
+  }, [symbol]);
   return ((
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
@@ -576,18 +941,79 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
             {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
+          {relays.length > 0 && onRelayTagChange && (
+            <label>
+              {tr('Relay reference')} {' '}
+              <select data-testid="symbol-reference" value={contactReference(doc, symbol ?? '', placing.relayTag) ?? ''}
+                onChange={event => onRelayTagChange(event.target.value)}>
+                <option value="">{tr('Next free number')}</option>
+                {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+              </select>
+            </label>
+          )}
+          {weld && onWeldChange && (
+            <div className="symbol-weld-fields">
+              <label>{sizeTag === 'A' ? tr('Throat a') : tr('Weld size s')}
+                <input data-testid="weld-size" inputMode="decimal" maxLength={5}
+                  value={(weldValues[sizeTag] ?? '').replace(/^[as]/, '')}
+                  onChange={e => {
+                    const value = e.target.value.replace(/^[as]/i, '');
+                    if (/^\d*(?:[.,]\d*)?$/.test(value)) updateWeld(value && sizePrefix + value, weldValues.LENGTH ?? '', weld.both, weld.around);
+                  }} />
+              </label>
+              <label>{tr('Length')}
+                <input data-testid="weld-length" inputMode="decimal" maxLength={6} value={weldValues.LENGTH ?? ''}
+                  onChange={e => {
+                    if (/^\d*(?:[.,]\d*)?$/.test(e.target.value)) updateWeld(weldValues[sizeTag] ?? '', e.target.value, weld.both, weld.around);
+                  }} />
+              </label>
+              <label><input type="checkbox" data-testid="weld-both" checked={weld.both}
+                onChange={e => updateWeld(weldValues[sizeTag] ?? '', weldValues.LENGTH ?? '', e.target.checked, weld.around)} />{tr('Both sides')}</label>
+              <label><input type="checkbox" data-testid="weld-around" checked={weld.around}
+                onChange={e => updateWeld(weldValues[sizeTag] ?? '', weldValues.LENGTH ?? '', weld.both, e.target.checked)} />{tr('All around')}</label>
+            </div>
+          )}
+          {door && placing.scale && onActiveSizeChange && (
+            <div className="symbol-door-sizes" key={symbol}>
+              {(['leaf', 'opening'] as const).map(kind => (
+                <label key={kind}>
+                  {kind === 'leaf' ? tr('Door width') : tr('Opening width')} ({doc.settings.units})
+                  <CommitNumberInput
+                    cancelOnEscape
+                    data-testid={`door-${kind}-width`}
+                    value={Number((door[kind] * placing.scale!).toFixed(6))}
+                    min={0.000001}
+                    step="any"
+                    onCommit={width => {
+                      if (width && width > 0) onActiveSizeChange({ scale: width / door[kind] });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          {onNorthAngle && (symbol === 'NORTH-ARROW' || symbol === 'SITE-NORTH') && (
+            <div className="symlib-size-row site-options">
+              <label>{tr('Angle', 'site')} °
+                <CommitNumberInput data-testid="site-angle" value={placing.rotDeg} step="any"
+                  onCommit={v => { if (v !== null) onNorthAngle(v); }} />
+              </label>
+              <button type="button" className="mini-btn" aria-pressed={pickingNorth}
+                onClick={() => onNorthAngle()}>{tr('Point north', 'site')}</button>
+            </div>
+          )}
           <div className="symbol-palette-actions">
             <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>
               ⟲ 90° <kbd>R</kbd>
             </button>
-            <button type="button" className="mini-btn" onClick={onFlip} title={tr("Flip / mirror (F)")} aria-label={tr("Flip (F)")}>
+            {!symbol?.startsWith('D2D-SCALE-') && <button type="button" className="mini-btn" onClick={onFlip} title={tr("Flip / mirror (F)")} aria-label={tr("Flip (F)")}>
               {tr("⇋ Flip")} <kbd>F</kbd>
-            </button>
+            </button>}
             <button type="button" className="mini-btn accent" onClick={onDone} title={tr("Finish placing (Enter or Esc)")}>
               {tr("Done")} <kbd>Esc</kbd>
             </button>
           </div>
-          <div className="symbol-palette-hint">{tr("Click the drawing to stamp. Click another symbol to switch.")}</div>
+          <div className="symbol-palette-hint">{pickingNorth ? tr('Click the base, then the north direction.', 'site') : tr("Click the drawing to stamp. Click another symbol to switch.")}</div>
         </>
       ) : (
         <div className="symbol-palette-hint">
@@ -600,8 +1026,9 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         doc={doc}
         docked
         autoFocusSearch
-        activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
-        previewRotationDeg={0}
+        activeBlockName={placing ? (weld?.id ?? placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
+        activeScale={placing?.scale}
+        previewRotationDeg={placing?.rotDeg ?? 0}
         onPlaceSymbol={onPlaceSymbol}
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}
@@ -609,7 +1036,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         onDoneActive={onDone}
       />
     </div>
-    {onRunCommand && (
+    {doc.activeSpace === 'model' && onRunCommand && (
       <div className="symbol-palette-tools" data-testid="symbol-palette-tools" role="group" aria-label={tr("Next steps after placing symbols")}>
         <span className="symbol-palette-tools-label">{tr("Next:")}</span>
         {PALETTE_FOLLOW_UP_TOOLS.map((t) => (

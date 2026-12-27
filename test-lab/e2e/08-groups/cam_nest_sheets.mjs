@@ -112,7 +112,7 @@ function readDxf(dxf) {
   let cur = null;
   const flush = () => {
     if (!cur) return;
-    if (cur.type === 'LWPOLYLINE' && cur.xs.length >= 3) {
+    if (cur.type === 'LWPOLYLINE' && cur.layer !== 'NEST_SHEET' && cur.xs.length >= 3) {
       // Bulges only occur on the slot (a hole): its outer box never sets the sheet extent.
       boxes.push({ minX: Math.min(...cur.xs), maxX: Math.max(...cur.xs), minY: Math.min(...cur.ys), maxY: Math.max(...cur.ys) });
     } else if (cur.type === 'CIRCLE' && cur.r !== undefined) {
@@ -128,6 +128,7 @@ function readDxf(dxf) {
       cur = { type: v, xs: [], ys: [] };
     } else if (cur && c === '10') cur.xs.push(Number(v));
     else if (cur && c === '20') cur.ys.push(Number(v));
+    else if (cur && c === '8') cur.layer = v;
     else if (cur && c === '40' && cur.type === 'CIRCLE') cur.r = Number(v);
   }
   flush();
@@ -170,6 +171,13 @@ export default {
   title: 'CNC / CAM after 2D Nesting: one G-code / DXF / SVG file per sheet, zeroed at the sheet corner; a selection on two sheets is split too; without a nest nothing changes',
   commands: ['NEST', 'GCODEOUT'],
   async run(ctx) {
+    // Existing file comparisons intentionally keep drawing coordinates and release the waste.
+    const reviewTravelAndWaste = async () => {
+      const release = page.getByTestId('cam-release-inner');
+      if (await release.count() && await release.getAttribute('aria-pressed') !== 'true') await release.click();
+      const travel = page.getByTestId('cam-check-travel');
+      if (await travel.count()) await travel.check();
+    };
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, worldToPagePoint, getActiveDoc, startBlankViaRibbon } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage();
     await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
@@ -259,6 +267,8 @@ export default {
       });
 
       await recordStep('Export G-code', 'CNC / CAM › Export G-code (.nc)', 'One program per sheet in a ZIP, zeroed at the sheet corner', async () => {
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
         if (files.length === 1) {
@@ -362,6 +372,8 @@ export default {
         assert(await page.getByTestId('cam-scope-selection').isChecked(), 'the studio starts on the selection');
         const note = await originNote();
         assert(/2 sheets/.test(note) && /2 files/.test(note), `the note says the selection is on 2 sheets: "${note}"`);
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
         assert(files.length === 2, `2 programs for a selection on 2 sheets: ${out.name}`);
@@ -389,6 +401,52 @@ export default {
         return `"${note}"`;
       });
 
+      await recordStep('Ambiguous second sheet', 'Open two frames for sheet 2 › review drawing coordinates', 'No partial ZIP or automatic download after changing the origin', async () => {
+        const doc = await getActiveDoc(page);
+        const frame = doc.entities.find(e => e.nestCopy?.role === 'sheet' && e.nestCopy.sheet === 1);
+        assert(frame, 'sheet 2 has a frame');
+        const name = 'unsafe-sheets.f2d';
+        const payload = JSON.stringify({ format: 'Free2dCad', schemaVersion: 4, document: {
+          ...doc, id: 'unsafe-sheets', name, entities: [...doc.entities, { ...frame, id: 'ambiguous-frame' }],
+        } });
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+        await chooser.setFiles([{ name, mimeType: 'application/json', buffer: Buffer.from(payload) }]);
+        await page.waitForFunction(n => document.querySelector('.doc-tab.active')?.title.startsWith(n), name);
+        await openCam();
+        const travel = page.getByTestId('cam-travel');
+        const confirm = page.getByTestId('cam-confirm-tool-depth');
+        const change = page.getByTestId('cam-use-drawing-coords');
+        const downloads = [];
+        const onDownload = dl => downloads.push(dl);
+        page.on('download', onDownload);
+        for (const key of [true, false]) {
+          assert(await travel.count() === 2, 'both sheets visible before review');
+          assert(!await confirm.isChecked(), 'returning to the sheets cannot restore approval');
+          await reviewTravelAndWaste();
+          await confirm.check();
+          await page.getByTestId('cam-export-gcode').click();
+          await page.waitForFunction(() => document.activeElement?.dataset.testid === 'cam-use-drawing-coords');
+          assert(!downloads.length, 'an unsafe second sheet blocks even the first program');
+          if (key) await page.keyboard.press('Enter');
+          else await change.click();
+          await page.getByTestId('cam-back-to-sheets').waitFor();
+          assert(await travel.count() === 1 && /drawing/i.test(await travel.innerText()), 'one new program at drawing zero');
+          assert(!await confirm.isChecked() && !await page.getByTestId('cam-check-travel').isChecked(), 'fresh approval required');
+          assert(!downloads.length, 'switching coordinates only previews the program');
+          if (key) await page.getByTestId('cam-back-to-sheets').click();
+        }
+        await reviewTravelAndWaste();
+        await confirm.check();
+        const out = await download('cam-export-gcode');
+        page.off('download', onDownload);
+        const nc = out.bytes.toString('utf8');
+        assert(downloads.length === 1 && /\.nc$/i.test(out.name) && nc.includes('XY zero: drawing 0,0'), 'one approved drawing file');
+        const { box } = readGcode(nc);
+        assert(box.maxX > SHEET.w || box.maxY > SHEET.h, 'program retains drawing positions across sheets');
+        await closeModal();
+        return fmtBox(box);
+      });
+
       await recordStep('Without nesting', 'New drawing › rectangle › CNC / CAM', 'One program as before; the dialog says drawing coordinates', async () => {
         await startBlankViaRibbon(page);
         await ctx.submitCli(page, 'RECTANG');
@@ -399,6 +457,8 @@ export default {
         await openCam();
         const note = await originNote();
         assert(/drawing's coordinates/i.test(note) && /1 file/.test(note), `note without a nest: "${note}"`);
+        await reviewTravelAndWaste();
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/\.nc$/.test(out.name) && !/sheet/.test(out.name), `one .nc file as before: ${out.name}`);
         const g = readGcode(out.bytes.toString('utf8'));

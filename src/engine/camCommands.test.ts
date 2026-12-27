@@ -19,7 +19,8 @@ import {
   isContourInsideAnother,
   simulateGcodeToolpath,
 } from '@cam/index';
-import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, isCommandTextStep, startCommand } from './commandRunner';
+import { promptTemplate } from '@core/commandPromptText';
 import { getCamDoctorOptions } from './camCommands';
 
 function poly(doc: CadDocument, pts: Array<[number, number]>, closed = true, layer = doc.currentLayer): PolylineEntity {
@@ -92,7 +93,7 @@ describe('CUTLIST', () => {
     const tbl = out.entities[out.entities.length - 1] as TableEntity;
     expect(tbl.type).toBe('table');
     expect(tbl.position).toEqual(pt(1000, 500));
-    expect(tbl.layer).toBe(doc.currentLayer);
+    expect(tbl.layer).toBe('CUTLIST-NOTES');
     expect(tbl.rows).toBe(3); // header + 2 panels
     expect(tbl.cells[1][1]).toBe('Birch');
     expect(tbl.cells[1][2]).toBe('9');
@@ -114,6 +115,49 @@ describe('CUTLIST', () => {
     const again = startCommand('CUTLIST', fixed, new Set());
     expect(again.nextState?.mode).toBe('MATERIAL');
     expect(again.nextState?.prompt).toContain('1 panel');
+  });
+
+  it('treats CUTLIST material prompt as a text step (spaces allowed) and uses unit-appropriate examples', () => {
+    const mmDoc = createBlankDocument('d-mm', 'mm');
+    mmDoc.entities.push(rect(mmDoc, 0, 0, 300, 200));
+    const sMm = startCommand('CUTLIST', mmDoc, new Set());
+    expect(sMm.nextState?.mode).toBe('MATERIAL');
+    expect(isCommandTextStep(sMm.nextState!)).toBe(true);
+    expect(sMm.nextState?.prompt).toContain('e.g. "Birch 9"');
+    expect(promptTemplate(sMm.nextState!.prompt)?.key).toBe('prompt.cutlist.materialThicknessBirch');
+
+    const afterMat = handleCommandInput(sMm.nextState!, 'Birch 9', mmDoc, null, 2);
+    expect(afterMat.nextState?.mode).toBe('PLACE');
+    expect(isCommandTextStep(afterMat.nextState!)).toBe(false);
+
+    const inDoc = createBlankDocument('d-in', 'in');
+    inDoc.entities.push(rect(inDoc, 0, 0, 12, 8));
+    const sIn = startCommand('CUTLIST', inDoc, new Set());
+    expect(isCommandTextStep(sIn.nextState!)).toBe(true);
+    expect(sIn.nextState?.prompt).toContain('<Plywood 0.75>, e.g. "Birch 0.5"');
+    expect(promptTemplate(sIn.nextState!.prompt)?.key).toBe('prompt.cutlist.materialThicknessBirch');
+
+    const afterInMat = handleCommandInput(sIn.nextState!, 'Oak 0.5', inDoc, null, 2);
+    expect(afterInMat.nextState?.prompt).toContain('CUTLIST (Oak 0.5 in)');
+  });
+
+  it('treats ROOMTAG opening width prompt as a space-tolerant text step and accepts its unit example', () => {
+    const doc = createBlankDocument('room-mm', 'mm');
+    const s0 = startCommand('ROOMTAG', doc, new Set());
+    const sW = handleCommandInput(s0.nextState!, 'W', doc, null, 2);
+    expect(sW.nextState?.mode).toBe('WIDTH');
+    expect(isCommandTextStep(sW.nextState!, '')).toBe(false);
+    expect(isCommandTextStep(sW.nextState!, '1200')).toBe(true);
+    const sDone = handleCommandInput(sW.nextState!, '1200 mm', doc, null, 2);
+    expect(sDone.nextState?.mode).toBe('PICK');
+    expect(sDone.logs?.join(' ')).toContain('1200 mm');
+
+    const inDoc = createBlankDocument('room-in', 'in');
+    const sIn0 = startCommand('ROOMTAG', inDoc, new Set());
+    const sInW = handleCommandInput(sIn0.nextState!, 'W', inDoc, null, 2);
+    const sInDone = handleCommandInput(sInW.nextState!, '36 in', inDoc, null, 2);
+    expect(sInDone.nextState?.mode).toBe('PICK');
+    expect(sInDone.logs?.join(' ')).toContain('36 in');
   });
 });
 
@@ -402,7 +446,7 @@ describe('CNC / CAM council round 2 regressions', () => {
     const d = { ...doc, entities: [rect(doc, 0, 0, 300, 200)] };
     const report = generateWoodworkingCutList(d, undefined, { material: 'Birk', thickness: 18.5 });
     const table = cutListToTableEntity(report, d, pt(0, 0), 'da');
-    expect(table.title).toBe('Skæreliste — Birk 18,5 mm · 1 emne · 0,06 m²');
+    expect(table.title).toBe('Skæreliste — Birk 18,5 mm · 1 emne · Nettoareal 0,06 m²');
     expect(table.cells[0]).toContain('Huller');
     expect(table.cells[1][2]).toBe('18,5');
     expect(table.cells[1][8]).toBe('0,06');
@@ -478,14 +522,14 @@ describe('CNC / CAM council round 3 regressions', () => {
 
   it('DOGBONE on loose lines offers a 1-click Geometry Doctor repair of exactly those lines', () => {
     const doc = createBlankDocument('d', 'mm');
-    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0), line(doc, 0, 0, 100, 0)];
     const other = rect(doc, 300, 0, 50, 50);
     const d = { ...doc, entities: [...ls, other] };
     const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
     expect(s0.nextState?.options.some((o) => o.keyword === 'GEOMDOCTOR')).toBe(true);
     const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);
     expect(s1.nextState?.name).toBe('GEOMDOCTOR');
-    expect(s1.nextState?.prompt).toContain('4 selected objects');
+    expect(s1.nextState?.prompt).toContain('5 selected objects');
     expect(s1.nextState?.prompt).toContain('join loose lines into 1 closed outline');
   });
 });
@@ -572,7 +616,7 @@ describe('CNC / CAM council round 4 regressions', () => {
 
   it('DOGBONE → repair loose lines → continues straight into DOGBONE on the joined outline', () => {
     const doc = createBlankDocument('d', 'mm');
-    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0), line(doc, 0, 0, 100, 0)];
     const d = { ...doc, entities: ls };
     const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
     const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);

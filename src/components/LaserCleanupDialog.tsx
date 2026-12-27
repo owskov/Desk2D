@@ -1,16 +1,21 @@
+import { isoCutNotice } from '@core/isoLinkText';
+import { commandHistoryLine } from '@core/commandDisplay';
+import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
  */
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
+import { BatchFileStudio, type BatchColumn, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
 import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { appendLaserCleanupToDocument } from '../libs/batch/batchApply';
 import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
-  applyLaserCleanupToDocument,
+  prepareLaserApply,
   cleanDocumentForLaser,
   collectLaserSourceLayers,
   cloneLaserProfile,
@@ -23,16 +28,23 @@ import {
   type LaserBendNotesChoice,
   type LaserCategory,
   type LaserCleanupProfile,
+  type LaserLayerChoice,
+  type LaserEngraveTextChoice,
+  type LaserOutputOptions,
   type LaserCleanupResult,
   type LaserRuleId,
 } from '../libs/laser/laserCleanup';
 import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
+import { laserLayerPlanView } from '../libs/laser/laserLayerPlanView';
+import { LayerRoleButtons } from './LaserLayerRoleButtons';
+import { laserDrawingScope, laserNestScope, laserNestSelectionDoubles, laserNestTagsMissing, type LaserNestScope } from '../libs/laser/laserNestScope';
+import { nestExportQuestionText } from '../libs/cam/nestExport';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
-import { CommitNumberInput } from './NumberInput';
-import { trFmt } from '@core/i18n';
+import { CommitNumberInput, NumberInput } from './NumberInput';
+import { trFmt, type AppLanguage } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
@@ -45,7 +57,68 @@ interface LaserItemResult {
 
 interface DrawingSourceData {
   doc: CadDocument;
-  scopeIds: string[] | null;
+  /** The objects the user picked before opening the studio (empty: none). */
+  selected: ReadonlySet<string>;
+  /** Packed parts after 2D Nesting (no selection): cleaned »Sheets only« unless the user chooses Whole drawing. */
+  nest: LaserNestScope | null;
+  /** Originals picked together with their packed copies, and the remnant, when the user picked the objects. */
+  doubles: { doubled: number; stock: number } | null;
+  /** Nest sheets without their tags (a DXF or DWG opened again): said, never guessed. */
+  tagsMissing: boolean;
+}
+
+/**
+ * What the open drawing's cutting file holds after 2D Nesting: the Sheets only / Whole drawing choice in the same words
+ * as Export DXF, the number of parts and what is left out; for a selection, the parts it holds twice.
+ */
+function LaserNestNotice({ data, sheetsOnly, onChange }: { data: DrawingSourceData; sheetsOnly: boolean; onChange: (v: boolean) => void }) {
+  const { lang } = useUiI18n();
+  if (data.selected.size > 0) {
+    const d = data.doubles;
+    if (!d || (d.doubled === 0 && d.stock === 0)) return null;
+    return (
+      <div className="file-action-notice warning" role="status" data-testid="laser-nest-selection">
+        {d.doubled > 0 && <div>{lcCount(d.doubled, ...LC_STUDIO.nestSelectionDoubled, lang)}</div>}
+        {d.stock > 0 && <div>{lcText(LC_STUDIO.nestSelectionRemnant, lang)}</div>}
+      </div>
+    );
+  }
+  const nest = data.nest;
+  if (nest && (nest.info.ask || nest.leftOut.remnant > 0)) {
+    const text = nestExportQuestionText(nest.info, lang);
+    const left = [
+      nest.info.originals > 0 ? lcCount(nest.info.originals, ...LC_STUDIO.nestLeftOriginals, lang) : '',
+      nest.leftOut.sheets > 0 ? lcCount(nest.leftOut.sheets, ...LC_STUDIO.nestLeftFrames, lang) : '',
+      nest.leftOut.remnant > 0 ? lcText(LC_STUDIO.nestLeftRemnant, lang) : '',
+    ].filter(Boolean);
+    return (
+      <div className="file-action-notice warning" role="group" aria-label={text.title} data-testid="laser-nest-choice">
+        {(nest.info.doubled || nest.info.sheetMarks > 0) && <div>{text.message}</div>}
+        <label className="check-inline">
+          <input type="radio" name="laser-nest" data-testid="laser-nest-sheets" checked={sheetsOnly} onChange={() => onChange(true)} />
+          {text.sheets}
+        </label>
+        <label className="check-inline">
+          <input type="radio" name="laser-nest" data-testid="laser-nest-whole" checked={!sheetsOnly} onChange={() => onChange(false)} />
+          {text.whole}
+        </label>
+        {sheetsOnly && (
+          <div className="prop-hint" data-testid="laser-nest-detail">
+            {lcCount(nest.info.packedParts, ...LC_STUDIO.nestCleaned, lang)}
+            {left.length > 0 && ` ${lcText(LC_STUDIO.nestLeftOut, lang, { list: left.join(', ') })}`} {lcText(LC_STUDIO.nestApplyNote, lang)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (data.tagsMissing) {
+    return (
+      <div className="file-action-notice warning" role="status" data-testid="laser-nest-tags-missing">
+        {lcText(LC_STUDIO.nestTagsMissing, lang)}
+      </div>
+    );
+  }
+  return null;
 }
 
 /** What Apply to Drawing leaves for the user to check: selected and shown after the studio closes. */
@@ -95,8 +168,9 @@ function loadInitialProfile(custom: LaserCleanupProfile[]): LaserCleanupProfile 
   return getDefaultLaserProfile();
 }
 
-const CAT_COLORS: Record<LaserCategory | 'keep', string> = {
+const CAT_COLORS: Record<LaserCategory | 'keep' | 'engrave', string> = {
   keep: 'var(--text-main)',
+  engrave: '#34d399',
   titleblock: '#a78bfa',
   text: '#f472b6',
   dimension: '#38bdf8',
@@ -117,45 +191,125 @@ const OTHER_CATS: LaserCategory[] = ['construction', 'duplicates', 'tiny', 'cust
 type PreviewFit = 'sheet' | 'part';
 
 /** Memoised: the list re-renders on every queue tick / note keystroke, results stay the same objects. */
+/** Largest join tolerance (mm) the studio takes. */
+const LASER_MAX_TOLERANCE_MM = 1;
+
+/**
+ * Join tolerance (mm). The preview follows while you type (after a short pause, so 100 files are not re-processed on
+ * every key). A value above the limit is never cut short silently: the limit is used and the field says so
+ * (laserclean-rester-01, K4).
+ */
+function LaserToleranceInput({ value, lang, onChange }: { value: number; lang: AppLanguage; onChange: (mm: number) => void }) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<number | null>(null);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const v = pending.current;
+    pending.current = null;
+    if (v !== null) changeRef.current(v);
+  }, []);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const show = (n: number) => String(Math.round(n * 1e6) / 1e6);
+  return (
+    <>
+      <NumberInput
+        className="laser-short"
+        data-testid="laser-tolerance"
+        min={0}
+        max={LASER_MAX_TOLERANCE_MM}
+        step={0.001}
+        value={value}
+        aria-describedby={notice ? 'laser-tolerance-limit' : undefined}
+        onChange={(e) => {
+          const typed = Number(e.target.value);
+          if (!Number.isFinite(typed) || typed < 0) return;
+          const mm = Math.min(typed, LASER_MAX_TOLERANCE_MM);
+          setNotice(typed > LASER_MAX_TOLERANCE_MM
+            ? trFmt('Max {max} mm: {typed} mm was changed to {max} mm.', { max: show(LASER_MAX_TOLERANCE_MM), typed: show(typed) }, lang)
+            : null);
+          pending.current = mm;
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(flush, 250);
+        }}
+        onBlur={flush}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') flush();
+        }}
+      />{' '}
+      mm
+      {notice && (
+        <span id="laser-tolerance-limit" className="laser-tolerance-limit" role="status" data-testid="laser-tolerance-limit">
+          {notice}
+        </span>
+      )}
+    </>
+  );
+}
+
+function laserFrame(result: LaserCleanupResult, fit: PreviewFit) {
+  const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
+  if (!bb) return null;
+  const w = Math.max(bb.maxX - bb.minX, 1e-6);
+  const h = Math.max(bb.maxY - bb.minY, 1e-6);
+  const pad = Math.max(w, h) * 0.04;
+  return { width: w + 2 * pad, height: h + 2 * pad, bb, pad, dot: Math.max(w, h) * 0.008 };
+}
+
 const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   result,
   side,
   fit,
   thumb = false,
+  viewport,
   activeLayer,
 }: {
   result: LaserCleanupResult;
   side: 'before' | 'after';
   fit: PreviewFit;
   thumb?: boolean;
+  viewport?: BatchPreviewViewport;
   activeLayer?: string | null;
 }) {
   const { tr, lang } = useUiI18n();
   // Both sides always share one view box so side-by-side and the slider stay aligned.
   const layer = activeLayer == null ? undefined : result.preview.layers.get(activeLayer);
-  const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
-  if (!bb) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
-  const w = Math.max(bb.maxX - bb.minX, 1e-6);
-  const h = Math.max(bb.maxY - bb.minY, 1e-6);
-  const pad = Math.max(w, h) * 0.04;
-  const viewBox = `${bb.minX - pad} ${-(bb.maxY + pad)} ${w + pad * 2} ${h + pad * 2}`;
   const paths = side === 'before' ? result.preview.before : result.preview.after;
-  const dotR = Math.max(w, h) * 0.008;
+  // Only the view box and open-end marker size change during a gesture.
+  const geometry = useMemo(() => paths.map((p, i) => (
+    <path
+      key={`${p.cat}-${i}`}
+      d={p.d}
+      data-cat={p.cat}
+      stroke={CAT_COLORS[p.cat]}
+      strokeWidth={p.cat === 'keep' ? 1.4 : 1}
+      strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
+      strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
+      vectorEffect="non-scaling-stroke"
+    />
+  )), [paths, side, layer]);
+  const frame = laserFrame(result, fit);
+  if (!frame) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
+  const { width, height, bb, pad } = frame;
+  let viewBox = [bb.minX - pad, -(bb.maxY + pad), width, height].join(' ');
+  let dotR = frame.dot;
+  if (!thumb && viewport && viewport.aspect > 0.05) {
+    const viewW = Math.max(width, height * viewport.aspect) / viewport.zoom;
+    const viewH = viewW / viewport.aspect;
+    const cx = (bb.minX + bb.maxX) / 2 + viewport.panX * width;
+    const cy = (bb.minY + bb.maxY) / 2 + viewport.panY * height;
+    viewBox = [cx - viewW / 2, -cy - viewH / 2, viewW, viewH].join(' ');
+    dotR = Math.min(viewW, viewH) * 0.011;
+  }
   return (
     <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={lcText(side === 'before' ? LC_STUDIO.beforeAria : LC_STUDIO.afterAria, lang)} data-paths={paths.length}>
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
-        {paths.map((p, i) => (
-          <path
-            key={`${p.cat}-${i}`}
-            d={p.d}
-            data-cat={p.cat}
-            stroke={CAT_COLORS[p.cat]}
-            strokeWidth={p.cat === 'keep' ? 1.4 : 1}
-            strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
-            strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
+        {geometry}
         {side === 'after' && result.preview.uncertain && result.uncertainChoice === null && (
           <path d={result.preview.uncertain} stroke="#f59e0b" strokeWidth={3} vectorEffect="non-scaling-stroke" data-testid={thumb ? undefined : 'laser-uncertain-bend'} />
         )}
@@ -170,6 +324,96 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
     </svg>
   );
 });
+
+/**
+ * Which layers are cut, engraved, kept as bend lines or left out — for the open drawing or the whole batch, always in
+ * view above the file list, so Save never cuts a layer the user has not seen (laser-lagnavne-01, K3).
+ */
+function LaserLayerPlan({
+  items, out, removedLayers, choose, engraveText, chooseEngraveText,
+}: {
+  items: readonly BatchItem<LaserItemResult>[];
+  out: LaserOutputOptions;
+  removedLayers: ReadonlySet<string>;
+  choose: (key: string, role: LaserLayerChoice | 'remove') => void;
+  engraveText: LaserEngraveTextChoice;
+  chooseEngraveText: (choice: LaserEngraveTextChoice) => void;
+}) {
+  const { lang } = useUiI18n();
+  const view = useMemo(
+    () => laserLayerPlanView(items.flatMap((it) => (it.result?.res ? [it.result.res.layerPlan] : [])), out, removedLayers),
+    [items, out, removedLayers],
+  );
+  const engravedText = useMemo(() => items.reduce((sum, it) => {
+    const t = it.result?.res?.engraveText;
+    return t ? { removed: sum.removed + t.removed, kept: sum.kept + t.kept } : sum;
+  }, { removed: 0, kept: 0 }), [items]);
+  if (view.rows.length === 0) return null;
+  const unknown = new Set(view.unknown);
+  const names = (list: string[]) => list.join(', ');
+  return (
+    <div className="laser-layer-plan" data-testid="laser-layer-plan" role="group" aria-label={lcText(LC_STUDIO.planAria, lang)}>
+      {/* Short lists share a line; a long one wraps onto its own. */}
+      <div className="laser-plan-groups">
+        {view.cut.length > 0 && (
+          <span data-testid="laser-plan-cut">
+            {lcText(LC_STUDIO.planCut, lang, { layers: names(view.cut.map((n) => (unknown.has(n.toLowerCase()) ? `${n} ⚠` : n))) })}
+          </span>
+        )}
+        {view.engrave.length > 0 && <span data-testid="laser-plan-engrave">{lcText(LC_STUDIO.planEngrave, lang, { layers: names(view.engrave) })}</span>}
+        {view.bend.length > 0 && <span data-testid="laser-plan-bend">{lcText(LC_STUDIO.planBend, lang, { layers: names(view.bend) })}</span>}
+        {view.removed.length > 0 && <span data-testid="laser-plan-removed">{lcText(LC_STUDIO.planRemoved, lang, { layers: names(view.removed) })}</span>}
+      </div>
+      {view.rows.filter((r) => unknown.has(r.key)).map((r) => (
+        <div key={r.key} className="laser-plan-unknown" data-testid="laser-plan-unknown" data-layer={r.name}>
+          <span>⚠ {lcText(LC_STUDIO.planUnknown, lang, { name: r.name })}</span>{' '}
+          <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />
+        </div>
+      ))}
+      {engravedText.removed + engravedText.kept > 0 && (
+        <div className="laser-plan-engrave-text" data-testid="laser-plan-engrave-text" data-choice={engraveText}>
+          <span>
+            {engravedText.removed > 0
+              ? lcCount(engravedText.removed, ...LC_STUDIO.planEngraveTextRemoved, lang)
+              : lcCount(engravedText.kept, ...LC_STUDIO.planEngraveTextKept, lang)}
+          </span>{' '}
+          <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.planEngraveTextAria, lang)}>
+            {(['keep', 'remove'] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                className={`bfs-seg-btn ${engraveText === choice ? 'active' : ''}`}
+                aria-pressed={engraveText === choice}
+                data-testid={`laser-engrave-text-${choice}`}
+                onClick={() => chooseEngraveText(choice)}
+              >
+                {lcText(choice === 'keep' ? LC_STUDIO.planEngraveTextKeep : LC_STUDIO.planEngraveTextRemove, lang)}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
+      {/* »Change a layer« shares its line with the notes on the saved file while it is folded. */}
+      <div className="laser-plan-foot">
+      {view.merged && <span className="bfs-dim" data-testid="laser-plan-merged">{lcText(LC_STUDIO.planMerged, lang, { layer: out.layerName || 'CUT' })}</span>}
+      {view.renamed.map((r) => (
+        <span key={r.name} className="bfs-dim" data-testid="laser-plan-renamed">{lcText(LC_STUDIO.planRenamed, lang, { name: r.name, file: r.file })}</span>
+      ))}
+      <details className="laser-plan-change" data-testid="laser-plan-change">
+        <summary>{lcText(LC_STUDIO.planChange, lang)}</summary>
+        <ul>
+          {view.rows.map((r) => (
+            <li key={r.key} data-testid="laser-plan-row" data-layer={r.name}>
+              <span title={r.name}>{r.name}</span>
+              <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />
+            </li>
+          ))}
+        </ul>
+      </details>
+      </div>
+    </div>
+  );
+}
 
 function BatchLayers({
   items, activeLayer, removedLayers, selectLayer, toggleLayer, resetRemovals,
@@ -317,14 +561,35 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const langRef = useRef(lang);
   langRef.current = lang;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
-  const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
-  const [baseProfileId, setBaseProfileId] = useState(profile.id);
+  const [profile, setProfile] = usePanelState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
+  const [baseProfileId, setBaseProfileId] = usePanelState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
+  const { askFill, fillDialog } = useFillPrompt(true);
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
-  const [removedLayers, setRemovedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const [removedLayers, setRemovedLayers] = usePanelState<ReadonlySet<string>>(() => new Set());
+  // The user's role for a layer, for every file in the batch (Leave out is a removal above).
+  const [layerChoices, setLayerChoices] = usePanelState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
+  // Texts on engraving layers (a part number on GRABADO): engraved with their layer, or removed by the Texts rule.
+  const [engraveText, setEngraveText] = usePanelState<LaserEngraveTextChoice>('keep');
+  // After 2D Nesting the open drawing is cleaned »Sheets only« (the packed parts) unless the user chooses Whole drawing.
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(true);
+  const chooseLayerRole = useCallback((key: string, role: LaserLayerChoice | 'remove') => {
+    setLayerChoices((cur) => {
+      const next = new Map(cur);
+      if (role === 'remove') next.delete(key);
+      else next.set(key, role);
+      return next;
+    });
+    setRemovedLayers((cur) => {
+      const next = new Set(cur);
+      if (role === 'remove') next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const allProfiles = useMemo(() => [...BUILTIN_LASER_PROFILES, ...customProfiles], [customProfiles]);
   const baseProfile = allProfiles.find((p) => p.id === baseProfileId);
@@ -378,12 +643,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // ---- initial source: the open drawing (or the selection when noun-first) ----
   const initialSources = useMemo<BatchSource[]>(() => {
     if (doc.entities.length === 0) return [];
-    const scope = selectedIds.size > 0 ? [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id)) : null;
-    const label = scope && scope.length > 0
-      ? trFmt('Selection ({v0}) — {v1}', { v0: scope.length, v1: doc.name }, lang)
+    const selected = new Set(selectedIds.size > 0 ? doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => e.id) : []);
+    const label = selected.size > 0
+      ? trFmt('Selection ({v0}) — {v1}', { v0: selected.size, v1: doc.name }, lang)
       : trFmt('Current drawing — {v0}', { v0: doc.name }, lang);
+    const data: DrawingSourceData = {
+      doc,
+      selected,
+      nest: selected.size > 0 ? null : laserNestScope(doc),
+      doubles: selected.size > 0 ? laserNestSelectionDoubles(doc, selected) : null,
+      tagsMissing: laserNestTagsMissing(doc),
+    };
     // The list says »Current drawing — Tegning1«; the saved file is named after the drawing (Tegning1_laser.dxf).
-    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data }];
     // The studio snapshots the drawing when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -392,6 +664,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   profileRef.current = profile;
   const removedLayersRef = useRef(removedLayers);
   removedLayersRef.current = removedLayers;
+  const layerChoicesRef = useRef(layerChoices);
+  layerChoicesRef.current = layerChoices;
+  const engraveTextRef = useRef(engraveText);
+  engraveTextRef.current = engraveText;
+  const nestSheetsOnlyRef = useRef(nestSheetsOnly);
+  nestSheetsOnlyRef.current = nestSheetsOnly;
 
   const process = useCallback(async (item: BatchItem<LaserItemResult>) => {
     const l = langRef.current;
@@ -403,7 +681,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });
+        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true, lang: l, askFill });
+        if (!res.ok && res.unreadableDwg) return { error: res.error };
         parsed = !res.ok
           ? { error: res.error }
           : res.doc.entities.length === 0
@@ -415,7 +694,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if ('error' in parsed) return { error: lcText(LC_STUDIO.readError, l, { error: readerUnitsMessage(parsed.error, l) }) };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
-    const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+    const drawing = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
+    const scopeIds = drawing ? laserDrawingScope(drawing.doc, drawing.selected, nestSheetsOnlyRef.current) : null;
     const scope = scopeIds ? new Set(scopeIds) : null;
     if (badUnits && !correctUnits) {
       return {
@@ -427,6 +707,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
+      layerChoices: layerChoicesRef.current,
+      engraveText: engraveTextRef.current,
       uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
       bendNotes: item.fields[BEND_NOTES] === 'remove' ? 'remove' : 'keep',
     });
@@ -483,7 +765,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
   // The language too: warnings are written in it when a file is processed.
-  const configKey = `${laserCleanupConfigKey(profile, removedLayers)}|${lang}`;
+  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}`;
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -494,8 +776,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           {tr("One drawing with many parts? Split it first with")} <b>{tr("Split Parts")}</b> {tr("(SPLITPARTS), save the parts as DXF files and drop them here.")}
         </>
       ),
-      accept: '.dxf,.dwg',
-      acceptLabel: '.DXF/.DWG',
+      accept: '.dxf,.dwg,.svg,.pdf',
+      acceptLabel: '.DXF · .DWG · .SVG · .PDF',
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
@@ -516,13 +798,23 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       columns,
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
-      canSave: (item) => Boolean(item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format))),
+      canSave: (item) =>
+        Boolean(
+          item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format)) ||
+            item.result?.res?.engraveItems?.some((b) => laserWritable(b.entity, profile.output.format) || b.entity.type === 'mtext'),
+        ),
       // A line that may be a bend line or a cut is never saved until the user has said which (K1).
       saveBlocker: (item) => (bendChoicePending(item.result?.res) ? lcText(LC_STUDIO.uncertainBlocker, lang) : null),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
-      renderListTools: (items) => <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
+      // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
+      renderListTools: (items, selected) => <div className="laser-list-tools">
+        {selected?.source.kind === 'custom' && (
+          <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} />
+        )}
+        <LaserLayerPlan items={items} out={profile.output} removedLayers={removedLayers} choose={chooseLayerRole} engraveText={engraveText} chooseEngraveText={setEngraveText} />
+        <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
         selectLayer={(key) => {
           setActiveLayer(key);
           if (key !== null) setFit('sheet');
@@ -536,9 +828,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             if (!next.delete(key)) next.add(key);
             return next;
           });
-        }} />,
+        }} />
+      </div>,
       isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.sourceLayers.has(activeLayer)),
-      renderPreview: (item, side) => (item.result?.res ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
+      previewZoomPan: true,
+      previewResetKey: fit,
+      getPreviewSize: item => item.result?.res ? laserFrame(item.result.res, fit) : null,
+      renderPreview: (item, side, _api, viewport) => (item.result?.res ? <LaserPreviewSvg viewport={viewport} result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
       renderDetails: (item, api) => {
         if (!item.result?.res) return null;
         const r = item.result.res;
@@ -546,6 +842,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         const undecided = new Set(r.uncertainChoice === null ? r.uncertainBends : []);
         const bends = r.bendLines.filter((b) => !undecided.has(b.entity));
         const bendLayers = [...new Set(bends.map((b) => b.layer))].join(', ');
+        const engraves = r.engraveItems ?? [];
+        const engraveLayers = [...new Set(engraves.map((b) => b.layer))].join(', ');
         const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
         // The bend-note counts stand in their own choice below, not twice.
         const infoNotes = r.notes.filter((n) => !/^\d+ bend note\(s\) /.test(n));
@@ -560,6 +858,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               {r.joinedSegments > 0 ? ` · ${lcCount(r.joinedSegments, ...LC_STUDIO.joined, lang)}` : ''}
               {bends.length > 0 && (
                 <span data-testid="laser-bend-count"> · {lcCount(bends.length, ...LC_STUDIO.bendLines, lang, { layers: bendLayers })}</span>
+              )}
+              {engraves.length > 0 && (
+                <span data-testid="laser-engrave-count"> · {lcCount(engraves.length, ...LC_STUDIO.engraveItems, lang, { layers: engraveLayers })}</span>
               )}{' '}
               · {lcText(LC_STUDIO.removed, lang, { count: r.removedTotal })}{' '}
               {laserCountsSummary(r.counts, LASER_RULES, lang)}
@@ -617,10 +918,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             )}
             <div className="laser-legend" aria-label={tr("Legend")}>
               <span className="bfs-seg" role="group" aria-label={tr("Preview zoom")}>
-                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => setFit('sheet')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => { setFit('sheet'); api.resetPreview?.(); }}>
                   {tr("Fit sheet")}
                 </button>
-                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => setFit('part')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => { setFit('part'); api.resetPreview?.(); }}>
                   {tr("Fit part")}
                 </button>
               </span>
@@ -644,13 +945,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                   {lcText(LC_STUDIO.legendBend, lang)}
                 </span>
               )}
+              {(r.engraveItems?.length ?? 0) > 0 && (
+                <span className="laser-legend-item" data-testid="laser-legend-engrave-kept">
+                  <span className="laser-swatch" style={{ background: CAT_COLORS.engrave }} />
+                  {lcText(LC_STUDIO.legendEngrave, lang)}
+                </span>
+              )}
             </div>
           </div>
         );
       },
       buildOutput: (item) => {
         if (!item.result?.res) return null;
-        if (item.result.res.kept.length === 0) return null;
+        if (item.result.res.kept.length === 0 && (item.result.res.engraveItems?.length ?? 0) === 0) return null;
         const { text } = writeLaserDxf(item.result.res, profile.output, batchItemOutputName(item).replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
@@ -665,6 +972,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           bendNotesKept: r.bendNotes.length,
           bendNotesRemoved: r.bendNotesRemoved,
           bendLayers: [...new Set(r.bendLines.map((b) => b.layer))].join(', '),
+          engraveObjectsKept: r.engraveItems?.length ?? 0,
+          engraveLayers: [...new Set((r.engraveItems ?? []).map((b) => b.layer))].join(', '),
+          cutLayers: r.layerPlan.filter((l) => l.cut > 0).map((l) => l.name).join(', '),
+          unknownCutLayers: r.layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name).join(', '),
+          leftOutLayers: r.layerPlan.filter((l) => l.cut + l.engrave + l.bend === 0 && l.removed > 0).map((l) => l.name).join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
@@ -674,25 +986,57 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         };
       },
       // Closes over THIS profile: one Save = one operation object = one set of settings.
-      reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort() }),
+      reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort(), layerChoices: Object.fromEntries([...layerChoices].sort(([a], [b]) => a.localeCompare(b))), engraveText }),
       applyToDrawing: {
         label: tr('Apply to Drawing'),
-        canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
-            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? [])].some((b) => b.entity.layer !== b.layer)) ||
-            (item.result?.res?.joinedSources.length ?? 0) > 0 ||
-            (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
-            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
+        allowUploadedFiles: true,
+        canApply: (item) => {
+          const r = item.result?.res;
+          if (!r || bendChoicePending(r)) return false;
+          if (item.source.kind !== 'custom') return r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          return (
+            r.removedTotal > 0 ||
+            Boolean([...(r.bendLines ?? []), ...(r.bendNotes ?? []), ...(r.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
+            r.joinedSources.length > 0 ||
+            r.joinedCreated.length > 0 ||
+            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)
+          );
+        },
         apply: (item) => {
           if (!item.result?.res) return;
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
+          if (item.source.kind !== 'custom') {
+            const srcDoc = parsedCache.current.get(item.id)?.doc;
+            if (!srcDoc) return false;
+            const effectiveSrc = item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits ? withCorrectedUnits(srcDoc) : srcDoc;
+            onApplyDoc(
+              (d) => appendLaserCleanupToDocument(d, effectiveSrc, r),
+              laserCleanApplySummary({
+                removed: r.removedTotal,
+                joined: r.joinedSources.length,
+                bridged: bridgeOnly,
+                unitsCorrected: Boolean(item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits),
+                bends: r.bendLines.length,
+                open: r.openContours,
+                overlaps: r.overlaps,
+                selected: false,
+              }),
+              { ids: [], openEnds: [] },
+            );
+            return;
+          }
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];
+          const next = prepareLaserApply(unitCorrection ? withCorrectedUnits(doc) : doc, r, plan.childIds);
+          if (typeof next === 'string') {
+            onLog(next);
+            return commandHistoryLine(next, lang);
+          }
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r, plan.childIds),
+            () => next,
             laserCleanApplySummary({
               removed: r.removedTotal,
               joined: r.joinedSources.length,
@@ -802,18 +1146,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
             <label title={tr("End points closer than this are treated as touching (mm). Kept geometry is never moved more than this.")}>
               {tr("tolerance")}{' '}
-              <CommitNumberInput
-                className="laser-short"
-                min={0}
-                max={1}
-                step={0.001}
+              <LaserToleranceInput
                 value={profile.joinToleranceMm}
                 key={`tol-${baseProfileId}`}
-                onCommit={(v) => {
-                  if (v !== null && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
-                }}
-              />{' '}
-              mm
+                lang={lang}
+                onChange={(joinToleranceMm) => patchProfile({ joinToleranceMm })}
+              />
             </label>
             <span className="laser-sep" />
             <label>
@@ -859,17 +1197,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, lang],
+    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, layerChoices, chooseLayerRole, engraveText, nestSheetsOnly, lang],
   );
 
   return (
-    <BatchFileStudio<LaserItemResult>
+    <>{fillDialog}<BatchFileStudio<LaserItemResult>
       operation={operation}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(lang) : undefined}
       initialSources={initialSources}
       onClose={onClose}
       onDownload={onDownload}
       onLog={onLog}
       uiLang={lang}
-    />
+     /></>
   );
 }

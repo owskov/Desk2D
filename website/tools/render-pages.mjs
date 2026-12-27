@@ -6,6 +6,9 @@ import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+// Every "Open in browser" button links to demo.startUrl (/start/), a counted redirect to the app (F-073), and
+// falls back to the app's own address when no start link is configured. Change the address only here.
+export const startHref = (config) => (config.demo?.url ? config.demo.startUrl || config.demo.url : '');
 const getPath = (obj, key) => key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 export function interpolate(str, vars) {
@@ -180,9 +183,9 @@ const CHECK_ICON = `<svg class="lang-menu__check" viewBox="0 0 20 20" aria-hidde
 // languageLinks(), the same list as the footer, and the current language is marked with aria-current="page".
 // summaryClass/visible: the EN/DA pages show only the globe next to their EN/DA link; the introduction pages
 // show the globe with the current language code, because the menu is their only language control in the top bar.
-function renderLanguageMenu({ currentPath, slug = '', label, summaryClass = 'topbar__lang topbar__lang--more', visible = '' }) {
+function renderLanguageMenu({ currentPath, slug = '', selfHref = '', label, summaryClass = 'topbar__lang topbar__lang--more', visible = '' }) {
   const links = languageLinks(currentPath, slug).map((l) => (l.current
-    ? `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-current="page">${esc(l.nativeName)}${CHECK_ICON}</a>`
+    ? `<a href="${esc(selfHref || l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-current="page">${esc(l.nativeName)}${CHECK_ICON}</a>`
     : `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a>`));
   const name = visible
     ? `${GLOBE_ICON}<span class="sr-only">${esc(label)}: </span><span class="lang-menu__code">${esc(visible)}</span>`
@@ -227,7 +230,7 @@ function pageUrl(lang, slug) {
   return slug ? `${p}/${slug}/` : `${p || ''}/`;
 }
 
-function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag, canonicalPath }) {
+function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag, canonicalPath, englishOnly = false }) {
   const canonical = `${config.siteUrl}${canonicalPath || pageUrl(lang, slug)}`;
   const enUrl = `${config.siteUrl}${pageUrl('en', slug)}`;
   const daUrl = `${config.siteUrl}${pageUrl('da', slug)}`;
@@ -242,8 +245,8 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${esc(canonical)}">
-  <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
-  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? INTRO_LANGUAGES.map((l) => `\n  <link rel="alternate" hreflang="${esc(l.hreflang)}" href="${esc(config.siteUrl)}/${esc(l.path)}/">`).join('') : ''}
+  <link rel="alternate" hreflang="en" href="${esc(enUrl)}">${englishOnly ? '' : `
+  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">`}${!slug ? INTRO_LANGUAGES.map((l) => `\n  <link rel="alternate" hreflang="${esc(l.hreflang)}" href="${esc(config.siteUrl)}/${esc(l.path)}/">`).join('') : ''}
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
@@ -252,8 +255,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Desk2D">
   <meta property="og:locale" content="${esc(t.locale)}">
-  <meta property="og:locale:alternate" content="${esc(t.otherLocale)}">
-  <meta property="og:title" content="${esc(title)}">
+${englishOnly ? '' : `  <meta property="og:locale:alternate" content="${esc(t.otherLocale)}">\n`}  <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:url" content="${esc(canonical)}">
   <meta property="og:image" content="${esc(config.siteUrl)}${esc(t.ogImage)}">
@@ -268,14 +270,14 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
 </head>`;
 }
 
-function renderHeader({ t, lang, slug, config }) {
+function renderHeader({ t, lang, slug, config, otherSlug = slug }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
   const tradesHref = pageUrl(lang, 'trades');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
-  const otherHref = pageUrl(t.otherLang, slug);
+  const otherHref = pageUrl(t.otherLang, otherSlug);
   const isHome = slug === '';
   const anc = (id) => (isHome ? `#${id}` : `${home}#${id}`);
   const hasDl = Boolean(config.downloads?.primary?.url);
@@ -285,11 +287,11 @@ function renderHeader({ t, lang, slug, config }) {
   let mobileCtaLink = '';
   if (hasDemo && hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>
-      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
+      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDemo) {
-    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>`;
   } else {
@@ -318,7 +320,7 @@ function renderHeader({ t, lang, slug, config }) {
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
-        ${renderLanguageMenu({ currentPath: lang === 'en' ? '' : lang, slug, label: t.footer.languages })}
+        ${renderLanguageMenu({ currentPath: lang === 'en' ? '' : lang, slug: otherSlug, selfHref: pageUrl(lang, slug), label: t.footer.languages })}
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -340,7 +342,7 @@ function renderHeader({ t, lang, slug, config }) {
   </header>`;
 }
 
-function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '' }) {
+function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '', otherSlug = slug }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
   const tradesHref = pageUrl(lang, 'trades');
@@ -352,10 +354,10 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const hasDemo = Boolean(config.demo?.url);
   let startLinks = '';
   if (hasDemo && hasDl) {
-    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>
+    startLinks = `<li><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>
         <li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else if (hasDemo) {
-    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>`;
+    startLinks = `<li><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>`;
   } else if (hasDl) {
     startLinks = `<li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else {
@@ -432,7 +434,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
         <nav class="site-footer__col" id="languages" aria-label="${esc(t.footer.languages)}">
           <h2 class="site-footer__heading mono">${esc(t.footer.languages)}</h2>
           <ul class="site-footer__list">
-            ${renderFooterLanguageItems(lang === 'en' ? '' : lang, slug).join('\n            ')}
+            ${renderFooterLanguageItems(lang === 'en' ? '' : lang, otherSlug).join('\n            ')}
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
@@ -479,10 +481,10 @@ function renderSubpageCta({ t, lang, config, vars }) {
 
   let actions = '';
   if (hasDemo && hasDl) {
-    actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+    actions = `<a class="btn btn--primary" href="${esc(startHref(config))}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
       <a class="btn btn--quiet" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else if (hasDemo) {
-    actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>`;
+    actions = `<a class="btn btn--primary" href="${esc(startHref(config))}">${APP_ICON} ${I(t.hero.ctaTry)}</a>`;
   } else if (hasDl) {
     actions = `<a class="btn btn--primary" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else {
@@ -512,6 +514,11 @@ function renderContinueBand({ href, title, cta, t }) {
           <span class="btn btn--primary continue-band__btn" id="continue-band-cta" aria-hidden="true">${esc(cta)}</span>
           <span class="continue-band__progress" aria-hidden="true"><span></span></span>
         </a>`;
+}
+
+// Optional "read more" link under a trade tab's text (e.g. the English /nesting/ page under CNC, laser & sheet metal).
+function renderTabLink(link) {
+  return link ? `\n              <p class="tab-more"><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : '';
 }
 
 function bandIndex(num, tag, titleId, title, lede, extra = '') {
@@ -576,7 +583,7 @@ function renderYtCard(v, { lang, t, isFeatured = false, compact = false, heading
           </article>`;
 }
 
-export function renderHomePage({ t, lang, config, vars, featuresData, releasesData = { releases: [] }, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
+export function renderHomePage({ t, lang, config, vars, featuresData, releasesData = { releases: [] }, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag, tabLinks = {} }) {
   const I = (s) => esc(interpolate(s, vars));
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
@@ -621,11 +628,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
       secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}" data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="#download" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-icon="dl" data-linux-href="#download" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
     }
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           ${secondaryHeroCta}`;
   } else if (hasDemo) {
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   } else if (hasDl) {
     heroActions = `
@@ -674,7 +681,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <div class="studio-panel__body">
               <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h3>${esc(tab.title)}</h3>
-              <p>${esc(tab.body)}</p>
+              <p>${esc(tab.body)}</p>${renderTabLink(tabLinks[tab.id])}
               <h4 class="label mono">${esc(t.s2.typicalLabel)}</h4>
               <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
               <h4 class="label mono">${esc(t.s2.cmdsLabel)}</h4>
@@ -758,7 +765,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
 
   const woodBody = (config.media?.woodCaptureReady || isLive) ? t.s2.woodBodyLive : t.s2.woodBodyPre;
   const occasionalBody = hasDemo ? t.s2.occasionalBodyDemo : t.s2.occasionalBodyNoDemo;
-  const occasionalHref = hasDemo ? config.demo.url : '#download';
+  const occasionalHref = hasDemo ? startHref(config) : '#download';
   const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
 
   const soloLinks = [];
@@ -852,7 +859,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.browserPlatformDa : config.release.browserPlatform)}</p>
               <p>${esc(t.s7.browserBody)}</p>
             </div>
-            <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-section">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
+            <div><a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-section">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
           </div>
           <div class="download-card download-card--spec">
             <div class="spec-grid">${demoOnlyCells.join('')}</div>
@@ -883,7 +890,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
                 ${downloadNotice}
                 <div class="download-rec__fallback-actions">
                   ${installerLink}
-                  ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
+                  ${hasDemo ? `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
                 </div>
                 ${safetyHelp}
                 <a href="${esc(feedbackHref)}">${esc(t.s7.recWinStoreReport)}</a>
@@ -902,7 +909,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </div>
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="${esc(storeAppHref || storeHref)}"${storeAppHref ? '' : ' target="_blank" rel="noopener"'} data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
-              ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
+              ${hasDemo ? `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
             </div>
             ${winStoreFallbackHtml}
           </div>`
@@ -919,7 +926,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <div class="download-rec__action">
               ${downloadNotice}
               <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup">${DL_ICON} ${I(t.s7.recWinExeBtn)}</a>
-              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recWinExeAltPrefix)} <a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-rec-alt">${esc(t.s7.recWinExeAltLink)}</a></p>` : ''}
+              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recWinExeAltPrefix)} <a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-rec-alt">${esc(t.s7.recWinExeAltLink)}</a></p>` : ''}
             </div>
           </div>`;
 
@@ -935,7 +942,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </div>
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="/dl/macos-dmg" download data-track-event="cta_download" data-track-label="macos-dmg-rec">${DL_ICON} ${esc(t.s7.recMacBtn)}</a>
-              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recAltBrowserPrefix)} <a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-rec-mac-alt">${esc(t.s7.recAltBrowserLink)}</a></p>` : ''}
+              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recAltBrowserPrefix)} <a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-rec-mac-alt">${esc(t.s7.recAltBrowserLink)}</a></p>` : ''}
             </div>
           </div>`
       : '';
@@ -963,7 +970,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             ${linuxRecPanel}
             ${hasDemo ? `<div class="download-rec__panel" data-os-panel="browser" hidden>
               <div class="download-rec__copy"><h3>${esc(t.s7.installBrowser)}</h3><p class="download-rec__trust">${esc(t.s7.installBrowserHint)}</p></div>
-              <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-guide">${APP_ICON} ${esc(t.s7.guideBrowserPick)}</a>
+              <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-guide">${APP_ICON} ${esc(t.s7.guideBrowserPick)}</a>
             </div>` : ''}
           </section>`;
 
@@ -974,7 +981,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <span class="download-guide__num mono">01</span>
               <div class="download-guide__item">
                 <p class="download-guide__when">${esc(t.s7.guideBrowserWhen)}</p>
-                <p class="download-guide__pick"><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-guide">${esc(t.s7.guideBrowserPick)}</a></p>
+                <p class="download-guide__pick"><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-guide">${esc(t.s7.guideBrowserPick)}</a></p>
                 <p class="download-guide__note">${esc(t.s7.guideBrowserNote)}</p>
               </div>
             </li>`);
@@ -1474,7 +1481,7 @@ ${renderHeader({ t, lang, slug: '', config })}
             <div class="privacy-panel__cols">
               <div>
                 <h4 class="label mono">${esc(t.s6.privacySiteTitle)}</h4>
-                <ul class="tick-list tick-list--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
+                <ul class="tick-list tick-list--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}${t.s6.privacySiteCount ? `<li data-site-count>${esc(t.s6.privacySiteCount)}</li>` : ''}</ul>
               </div>
               <div>
                 <h4 class="label mono">${esc(t.s6.privacyAppTitle)}</h4>
@@ -1616,7 +1623,7 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
 ${renderFooter({ t, lang, slug: 'videos', config, vars, includeLightbox: false })}`;
 }
 
-export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
+export function renderTradesPage({ t, lang, config, vars, jsonLdTag, tabLinks = {} }) {
   const I = (s) => esc(interpolate(s, vars));
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
@@ -1654,7 +1661,7 @@ export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
             <div class="studio-panel__body">
               <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h2>${esc(tab.title)}</h2>
-              <p>${esc(tab.body)}</p>
+              <p>${esc(tab.body)}</p>${renderTabLink(tabLinks[tab.id])}
               <h3 class="label mono">${esc(t.s2.typicalLabel)}</h3>
               <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
               <h3 class="label mono">${esc(t.s2.cmdsLabel)}</h3>
@@ -1665,7 +1672,7 @@ export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
 
   const woodBody = (config.media?.woodCaptureReady || isLive) ? t.s2.woodBodyLive : t.s2.woodBodyPre;
   const occasionalBody = hasDemo ? t.s2.occasionalBodyDemo : t.s2.occasionalBodyNoDemo;
-  const occasionalHref = hasDemo ? config.demo.url : `${home}#download`;
+  const occasionalHref = hasDemo ? startHref(config) : `${home}#download`;
   const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
 
   return `${renderHead({
@@ -2182,7 +2189,14 @@ ${renderHeader({ t, lang, slug: 'cookies', config })}
             </ul>
           </article>
 
-          <article class="editorial-card">
+          ${cp.siteCountItems ? `<article class="editorial-card" data-site-count>
+            <h2>${esc(cp.siteCountHeading)}</h2>
+            <ul class="tick-list tick-list--tight">
+              ${cp.siteCountItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
+            </ul>
+          </article>
+
+` : ''}          <article class="editorial-card">
             <h2>${esc(cp.neverHeading)}</h2>
             <ul class="tick-list tick-list--tight">
               ${cp.neverItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
@@ -2273,6 +2287,102 @@ export function renderCookieUi(t, config, cookiesHref) {
       <button type="button" class="btn btn--sm btn--primary" data-cookie-settings-save>${esc(cb.saveBtn)}</button>
     </div>
   </dialog>`;
+}
+
+// English-only landing page about 2D Nesting (NEST, Core) at /nesting/. Text comes from content/nesting.json.
+// There is no Danish version yet: hreflang lists only en + x-default, and the language switch goes to /da/.
+export function renderNestingPage({ t, config, vars, youtubeData = { videos: [] }, page, jsonLdTag }) {
+  const lang = 'en';
+  const slug = page.slug;
+  const home = pageUrl(lang, '');
+  const tradesHref = pageUrl(lang, 'trades');
+  const videosHref = pageUrl(lang, 'videos');
+  const demoUrl = startHref(config);
+  const videos = page.videoIds
+    .map((id) => (youtubeData.videos || []).find((v) => v.id === id && v.status === 'live' && v.youtubeId))
+    .filter(Boolean);
+  const firstVideo = videos[0];
+  const firstVideoHref = firstVideo ? `https://www.youtube.com/watch?v=${encodeURIComponent(firstVideo.youtubeId)}` : '';
+  const openApp = (label, cls) => (demoUrl
+    ? `<a class="btn ${cls}" href="${esc(demoUrl)}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${esc(label)}">${APP_ICON} ${esc(page.ctaOpen)}<span class="sr-only"> ${esc(page.ctaOpenNewTab)}</span></a>`
+    : `<a class="btn ${cls}" href="${esc(home)}#download">${DL_ICON} ${esc(t.hero.ctaDownload)}</a>`);
+  const watchVideo = firstVideo
+    ? `<a class="btn btn--quiet" href="${esc(firstVideoHref)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="${esc(firstVideo.id)}">${esc(page.ctaVideo)} (${esc(firstVideo.duration)})<span class="sr-only"> ${esc(page.ctaVideoNewTab)}</span></a>`
+    : '';
+  const cta = (label) => `
+        <aside class="page-cta">
+          <div>
+            <h2>${esc(page.ctaTitle)}</h2>
+            <p>${esc(page.ctaBody)}</p>
+          </div>
+          <div class="page-cta__actions">${openApp(label, 'btn--primary')}
+            ${watchVideo}</div>
+        </aside>`;
+
+  return `${renderHead({
+    t,
+    lang,
+    slug,
+    title: page.title,
+    description: page.description,
+    config,
+    preloadHero: false,
+    jsonLdTag,
+    englishOnly: true,
+  })}
+<body>
+${renderHeader({ t, lang, slug, config, otherSlug: '' })}
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.tradesPage.backHome)}</a> · <a href="${esc(tradesHref)}#trade-cnc">${esc(t.nav.trades)}</a> · <a href="${esc(videosHref)}">${esc(t.nav.videos)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono">${esc(page.kicker)}</p>
+            <h1>${esc(page.h1)}</h1>
+          </div>
+          <p class="page-hero__lede">${esc(page.lede)}</p>
+        </div>
+        ${cta('nesting-hero')}
+        <div class="split-panels nest-page__panels">
+          <article class="split-panel" aria-labelledby="nest-what">
+            <div>
+              <h2 id="nest-what">${esc(page.whatTitle)}</h2>
+              <p>${esc(page.whatIntro)}</p>
+              <ul class="nest-page__list">${page.whatItems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            </div>
+          </article>
+          <article class="split-panel" aria-labelledby="nest-out">
+            <div>
+              <h2 id="nest-out">${esc(page.outTitle)}</h2>
+              <p>${esc(page.outBody)}</p>
+              <ul class="nest-page__list">${page.outItems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}"><li>NEST</li><li>DXF</li></ul>
+            </div>
+          </article>
+        </div>
+        <section class="nest-page__section" id="steps" aria-labelledby="nest-steps">
+          <h2 id="nest-steps">${esc(page.stepsTitle)}</h2>
+          <p class="nest-page__intro">${esc(page.stepsIntro)}</p>
+          <ol class="step-list">${page.steps.map((x, i) => `<li><span class="mono" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><p class="nest-page__step">${esc(x)}</p></li>`).join('')}</ol>
+        </section>
+        ${videos.length ? `<section class="nest-page__section" id="video" aria-labelledby="nest-video">
+          <h2 id="nest-video">${esc(page.videoTitle)}</h2>
+          <p class="nest-page__intro">${esc(page.videoIntro)}</p>
+          <div class="yt-grid">${videos.map((v) => renderYtCard(v, { lang, t, headingTag: 'h3' })).join('')}
+          </div>
+        </section>` : ''}
+        <section class="nest-page__section" id="faq" aria-labelledby="nest-faq">
+          <h2 id="nest-faq">${esc(page.faqTitle)}</h2>
+          <div class="faq-list">
+          ${page.faq.map((it) => `<details><summary>${esc(it.q)}</summary><p>${esc(it.a)}</p></details>`).join('\n          ')}
+          </div>
+        </section>
+        ${cta('nesting-bottom')}
+      </div>
+    </section>
+  </main>
+${renderFooter({ t, lang, slug, config, vars, includeLightbox: false, otherSlug: '' })}`;
 }
 
 export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu };

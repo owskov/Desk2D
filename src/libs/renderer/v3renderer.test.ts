@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderCadOverlay } from './canvasRenderer';
+import { BULK_SELECTION_DRAW_THRESHOLD, renderCadOverlay, renderCadScene, renderPaperSpaceLayout, renderPlotPreview } from './canvasRenderer';
+import { SEGOE_UI_CAP_EM } from '../core/textMetrics';
 import { STANDARD_SYMBOL_LIBRARY } from '../core/symbolLibrary';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
-import { renderCadScene } from './canvasRenderer';
 import { screenInkColor } from '../core/colors';
 import {
   ArcTextEntity,
   CadDocument,
   CadEntity,
   createBlankDocument,
+  getLayer,
+  makeBaseProps,
   computeDimensionGeometry,
   computeDimensionTicks,
   dimensionStrokeSegments,
@@ -626,6 +628,41 @@ describe('drawXrefFrame / applyClipPolygon', () => {
     expect(rec.texts()).toHaveLength(1);
   });
 
+  it('refreshes an unloaded XREF frame when a block inside it changes via BSAVE', () => {
+    const doc = createBlankDocument('mm');
+    doc.blocks.PART = {
+      name: 'PART',
+      basePoint: { x: 0, y: 0 },
+      entities: [line('b1', { x: 0, y: 0 }, { x: 20, y: 10 })],
+    };
+    const xr = make({
+      loaded: false,
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      entities: [{ ...base(), id: 'xi', type: 'insert', blockName: 'PART', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity],
+    });
+    run(() => drawXrefFrame(ctx, xr, toScreen, '#ccc', false, false, doc));
+    const beforePath = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
+    const updatedDoc: CadDocument = {
+      ...doc,
+      blocks: {
+        ...doc.blocks,
+        PART: {
+          name: 'PART',
+          basePoint: { x: 0, y: 0 },
+          entities: [line('b1', { x: 0, y: 0 }, { x: 80, y: 10 })],
+        },
+      },
+    };
+    run(() => drawXrefFrame(ctx, xr, toScreen, '#ccc', false, false, updatedDoc));
+    const afterPath = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(-4).map((c) => c.args);
+    // Corner 1 moves from world x=20 (screen 440) to world x=80 (screen 560).
+    expect(beforePath[1][0]).toBeCloseTo(440);
+    expect(afterPath[1][0]).toBeCloseTo(560);
+  });
+
   it('applyClipPolygon clips the current state without touching the stack', () => {
     expect(applyClipPolygon(ctx, square(10), toScreen)).toBe(true);
     expect(rec.count('clip')).toBe(1);
@@ -795,7 +832,8 @@ describe('drawDimensionExtras', () => {
     const doc = createBlankDocument();
     doc.dimStyle = { ...doc.dimStyle, textHeight: 40 };
     draw(make({ inspection: { shape: 'round', label: 'A' } }), 'dark', doc);
-    expect(rec.named('fillText')[0].state.font).toContain('84px');
+    // Capitals of 40 mm at 2 px/mm; the recording canvas has no measurable capitals, so Segoe UI's are used.
+    expect(rec.named('fillText')[0].state.font).toContain(`${80 / SEGOE_UI_CAP_EM}px`);
   });
 
   it('tolerates zero-length and non-finite dimensions', () => {
@@ -1235,5 +1273,443 @@ describe('drawIsometricGrid', () => {
     run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 0 }, 10, 'dark'));
     run(() => drawIsometricGrid(ctx, 0, 0, { x: NaN, y: 0, zoom: 2 }, 10, 'dark'));
     expect(rec.calls).toHaveLength(0);
+  });
+});
+
+// ---------- 15. STROKEBATCHER & LAYER LOOKUP FAST PATH ----------
+
+describe('StrokeBatcher per-layer bucket cache and exact getLayer lookup', () => {
+  const emptyOverlay = {
+    selectedIds: new Set<string>(),
+    hoveredId: null,
+    hoveredGrip: null,
+    activeGrip: null,
+    previewEntities: [],
+    rubberBands: [],
+    selectionBox: null,
+    snap: null,
+    cursorScreen: null,
+    cursorWorld: null,
+    basePoint: null,
+    activeCommand: null,
+    theme: 'dark' as const,
+    showCrosshair: false,
+  };
+
+  it('avoids repeated toLowerCase() calls during batched BYLAYER scene rendering and exact getLayer lookups', () => {
+    const doc = createBlankDocument('FastLayerBucketTest', 'mm');
+    for (let k = 0; k < 5; k++) {
+      doc.layers.push({
+        name: `L${k}`,
+        color: '#38bdf8',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      });
+    }
+    for (let i = 0; i < 600; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `ln_${i}`,
+        type: 'line',
+        layer: `L${i % 5}`,
+        p1: { x: (i % 30) * 10, y: Math.floor(i / 30) * 10 },
+        p2: { x: (i % 30) * 10 + 8, y: Math.floor(i / 30) * 10 },
+      });
+    }
+    doc.camera = { x: 150, y: 100, zoom: 2 };
+    // Warm scene index before counting render-time layer/bucket lookups.
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    resetCtx();
+
+    const lowerSpy = vi.spyOn(String.prototype, 'toLowerCase');
+    try {
+      renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+      expect(lowerSpy.mock.calls.length).toBeLessThan(120);
+
+      lowerSpy.mockClear();
+      for (let i = 0; i < 200; i++) {
+        expect(getLayer(doc, `L${i % 5}`)?.name).toBe(`L${i % 5}`);
+      }
+      expect(lowerSpy.mock.calls.length).toBe(0);
+    } finally {
+      lowerSpy.mockRestore();
+    }
+  });
+
+  it('preserves exact strokeStyle, lineWidth, alpha, and dashes for dashed+ltscale, locked, transparent, BYBLOCK, and mixed-case layers', () => {
+    const doc = createBlankDocument('BucketStyleParity', 'mm');
+    doc.settings.showLineweights = true;
+    doc.layers.push(
+      {
+        name: 'DASH_LAYER',
+        color: '#f97316',
+        linetype: 'DASHED',
+        lineweight: 0.35,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      },
+      {
+        name: 'LOCKED_TRANS',
+        color: '#14b8a6',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        locked: true,
+        frozen: false,
+        printable: true,
+        transparency: 0.3,
+      },
+      {
+        name: 'WALLS',
+        color: '#a855f7',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.5,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      },
+    );
+    doc.blocks.BYBLK = {
+      name: 'BYBLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: 'blk_line',
+          type: 'line',
+          layer: '0',
+          color: 'BYBLOCK',
+          p1: { x: 0, y: 0 },
+          p2: { x: 40, y: 0 },
+        },
+      ],
+    };
+    // Dashed layer: default ltscale=1, custom ltscale=0.5, and custom ltscale=2.0 MUST produce distinct dash patterns!
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'd_def1', type: 'line', layer: 'DASH_LAYER', ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...makeBaseProps(doc), id: 'd_def2', type: 'line', layer: 'DASH_LAYER', ltscale: 1, p1: { x: 0, y: 5 }, p2: { x: 100, y: 5 } },
+      { ...makeBaseProps(doc), id: 'd_half', type: 'line', layer: 'DASH_LAYER', ltscale: 0.5, p1: { x: 0, y: 10 }, p2: { x: 100, y: 10 } },
+      { ...makeBaseProps(doc), id: 'd_dbl', type: 'line', layer: 'DASH_LAYER', ltscale: 2.0, p1: { x: 0, y: 15 }, p2: { x: 100, y: 15 } },
+      // Locked + layer transparency vs entity transparency override
+      { ...makeBaseProps(doc), id: 'lk_1', type: 'line', layer: 'LOCKED_TRANS', p1: { x: 0, y: 25 }, p2: { x: 100, y: 25 } },
+      { ...makeBaseProps(doc), id: 'lk_tr', type: 'line', layer: 'LOCKED_TRANS', transparency: 0.6, p1: { x: 0, y: 30 }, p2: { x: 100, y: 30 } },
+      // Mixed-case layer reference ("walls" vs "WALLS")
+      { ...makeBaseProps(doc), id: 'mc_1', type: 'line', layer: 'walls', p1: { x: 0, y: 40 }, p2: { x: 100, y: 40 } },
+      { ...makeBaseProps(doc), id: 'mc_2', type: 'line', layer: 'WALLS', p1: { x: 0, y: 45 }, p2: { x: 100, y: 45 } },
+      // Block with BYBLOCK child inheriting insert's explicit color
+      {
+        ...makeBaseProps(doc),
+        id: 'ins_byblk',
+        type: 'insert',
+        layer: '0',
+        color: '#ef4444',
+        blockName: 'BYBLK',
+        position: { x: 0, y: 60 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      },
+    );
+    doc.camera = { x: 50, y: 30, zoom: 5 };
+    doc.settings.gridVisible = false;
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    const strokes = rec.named('stroke');
+
+    // Orange dashed strokes must have 3 distinct dash arrays (ltscale 1, 0.5, 2.0)
+    const orangeDashes = new Set(
+      strokes
+        .filter((s) => s.state.strokeStyle === '#f97316')
+        .map((s) => JSON.stringify(s.state.dash)),
+    );
+    expect(orangeDashes.size).toBe(3);
+
+    // Locked+transparent teal strokes: layer transparency 0.3 * 0.52 = 0.364, entity transparency 0.6 * 0.52 = 0.208
+    const tealAlphas = strokes
+      .filter((s) => s.state.strokeStyle === '#14b8a6')
+      .map((s) => Number(s.state.globalAlpha.toFixed(3)))
+      .sort((a, b) => a - b);
+    expect(tealAlphas).toEqual([0.208, 0.364]);
+
+    // Mixed-case "walls" and "WALLS" both resolve to WALLS purple (#a855f7) with 0.5mm weight
+    const wallStrokes = strokes.filter((s) => s.state.strokeStyle === '#a855f7');
+    expect(wallStrokes.length).toBeGreaterThanOrEqual(1);
+    expect(wallStrokes[0].state.lineWidth).toBeCloseTo(0.5 * 4.5, 2);
+
+    // BYBLOCK insert child inherits #ef4444 from parent insert
+    expect(strokes.some((s) => s.state.strokeStyle === '#ef4444')).toBe(true);
+  });
+});
+
+// ---------- 16. SUB-PIXEL LOD & BATCHER PRESERVATION (CAUSE 1) ----------
+
+describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking batching or visibility', () => {
+  const emptyOverlay = {
+    selectedIds: new Set<string>(),
+    hoveredId: null as string | null,
+    hoveredGrip: null,
+    activeGrip: null,
+    previewEntities: [],
+    rubberBands: [],
+    selectionBox: null,
+    snap: null,
+    cursorScreen: null,
+    cursorWorld: null,
+    basePoint: null,
+    activeCommand: null,
+    theme: 'dark' as const,
+    showCrosshair: false,
+  };
+
+  function makeMixedHeavyDoc(): CadDocument {
+    const doc = createBlankDocument('SubpixelLodTest', 'mm');
+    doc.settings.gridVisible = false;
+    for (let i = 0; i < 100; i++) {
+      const x = (i % 10) * 500;
+      const y = Math.floor(i / 10) * 500;
+      doc.entities.push(
+        { ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x, y }, p2: { x: x + 400, y } },
+        { ...makeBaseProps(doc), id: `tx_${i}`, type: 'text', position: { x, y: y + 20 }, text: `T${i}`, height: 2.5, rotation: 0, align: 'left' },
+        { ...makeBaseProps(doc), id: `mt_${i}`, type: 'mtext', position: { x, y: y + 40 }, text: `M${i}`, height: 2.5, width: 20, rotation: 0, lineSpacing: 1 },
+        {
+          ...makeBaseProps(doc),
+          id: `ht_${i}`,
+          type: 'hatch',
+          loops: [[
+            { x, y: y + 60 },
+            { x: x + 5, y: y + 60 },
+            { x: x + 5, y: y + 65 },
+            { x, y: y + 65 },
+          ]],
+          pattern: 'SOLID',
+          scale: 1,
+          angle: 0,
+        },
+        {
+          ...makeBaseProps(doc),
+          id: `dm_${i}`,
+          type: 'dimension',
+          dimType: 'linear',
+          p1: { x, y: y + 80 },
+          p2: { x: x + 10, y: y + 80 },
+          textPos: { x: x + 5, y: y + 85 },
+          styleOverrides: { textHeight: 2.5 },
+        },
+      );
+    }
+    return doc;
+  }
+
+  it('keeps batched stroke/fill/save/fillText counts O(1) when zoomed far out in Model Space', () => {
+    const doc = makeMixedHeavyDoc();
+    // zoom=0.1 -> text capPx=0.25 (<1.4), hatch spanPx=0.5 (<1.2), dim spanPx~1.0 (<4) & dimCapPx=0.25 (<1.4)
+    doc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+
+    expect(rec.count('stroke')).toBeLessThan(30);
+    expect(rec.count('fill')).toBe(0);
+    // Only the two origin axis labels ("X", "Y") may call fillText — none of the 200 tiny texts/mtexts or 100 tiny dims.
+    expect(rec.count('fillText')).toBeLessThanOrEqual(2);
+    expect(rec.count('save')).toBeLessThan(40);
+  });
+
+  it('always keeps selected and hovered tiny objects visible when zoomed far out (single and bulk selection)', () => {
+    const doc = makeMixedHeavyDoc();
+    doc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+
+    // Single selected tiny text must still emit a visible selection stroke (#60a5fa)
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, { ...emptyOverlay, selectedIds: new Set(['tx_0']) });
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+
+    // Single selected tiny hatch & dimension remain visible
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, { ...emptyOverlay, selectedIds: new Set(['ht_0', 'dm_0']) });
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+
+    // Single hovered tiny text on overlay remains visible
+    resetCtx();
+    renderCadOverlay(ctx, 800, 600, doc, { ...emptyOverlay, hoveredId: 'tx_0' });
+    expect(rec.count('stroke')).toBeGreaterThan(0);
+
+    // Bulk selection (>= BULK_SELECTION_DRAW_THRESHOLD entities) stays batched AND draws selection strokes
+    const bulkDoc = makeMixedHeavyDoc();
+    for (let i = bulkDoc.entities.length; i < BULK_SELECTION_DRAW_THRESHOLD + 20; i++) {
+      bulkDoc.entities.push({
+        ...makeBaseProps(bulkDoc),
+        id: `bulk_ln_${i}`,
+        type: 'line',
+        p1: { x: (i % 50) * 100, y: Math.floor(i / 50) * 100 },
+        p2: { x: (i % 50) * 100 + 80, y: Math.floor(i / 50) * 100 },
+      });
+    }
+    bulkDoc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+    const allIds = new Set(bulkDoc.entities.map((e) => e.id));
+    resetCtx();
+    renderCadScene(ctx, 800, 600, bulkDoc, { ...emptyOverlay, selectedIds: allIds });
+    expect(rec.count('stroke')).toBeLessThan(30);
+    expect(rec.count('fillText')).toBeLessThanOrEqual(2);
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+  });
+
+  it('never hides a dimension with large text and small measured span', () => {
+    const doc = createBlankDocument('LargeTextSmallSpanDim', 'mm');
+    doc.settings.gridVisible = false;
+    // Add 350 dummy lines so indexed fast path is active
+    for (let i = 0; i < 350; i++) {
+      doc.entities.push({ ...makeBaseProps(doc), id: `bg_${i}`, type: 'line', p1: { x: i * 10, y: -500 }, p2: { x: i * 10 + 5, y: -500 } });
+    }
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'big_text_dim',
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: 0, y: 0 },
+      p2: { x: 0.5, y: 0 },
+      textPos: { x: 0.25, y: 0.2 },
+      styleOverrides: { textHeight: 20 },
+      textOverride: 'BIG',
+    });
+    // zoom=0.5 -> measured distance is 0.25px, yet text height is 10px (>= 1.4px)!
+    doc.camera = { x: 0, y: 0, zoom: 0.5 };
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    expect(rec.named('fillText').some((c) => String(c.args[0]).includes('BIG'))).toBe(true);
+  });
+
+  it('keeps normal zoom, Paper Space, and Plot Preview rendering unchanged', () => {
+    const doc = createBlankDocument('NormalAndPaperParity', 'mm');
+    doc.settings.gridVisible = false;
+    for (let i = 0; i < 320; i++) {
+      doc.entities.push({ ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x: i * 2, y: 100 }, p2: { x: i * 2 + 1, y: 100 } });
+    }
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'tx_vis', type: 'text', position: { x: 0, y: 0 }, text: 'HELLO', height: 5, rotation: 0, align: 'left' },
+      {
+        ...makeBaseProps(doc),
+        id: 'ht_vis',
+        type: 'hatch',
+        loops: [[
+          { x: 10, y: 0 },
+          { x: 20, y: 0 },
+          { x: 20, y: 10 },
+          { x: 10, y: 10 },
+        ]],
+        pattern: 'SOLID',
+        scale: 1,
+        angle: 0,
+      },
+      {
+        ...makeBaseProps(doc),
+        id: 'dm_vis',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: -15 },
+        p2: { x: 30, y: -15 },
+        textPos: { x: 15, y: -25 },
+        styleOverrides: { textHeight: 4 },
+      },
+    );
+    // Normal zoom: everything >= 10px
+    doc.camera = { x: 15, y: 0, zoom: 5 };
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    expect(rec.named('fillText').some((c) => String(c.args[0]) === 'HELLO')).toBe(true);
+    expect(rec.named('fillText').some((c) => String(c.args[0]).includes('30'))).toBe(true);
+    expect(rec.count('fill')).toBeGreaterThanOrEqual(1);
+
+    // Paper Space / Plot Preview: even tiny hatches & dimensions stay rendered (never Model-Space LOD culled)
+    const layout = doc.layouts[0];
+    resetCtx();
+    renderPaperSpaceLayout(ctx, 800, 600, doc, layout);
+    const paperFills = rec.count('fill');
+    const paperTexts = rec.count('fillText');
+    expect(paperFills).toBeGreaterThanOrEqual(1);
+    expect(paperTexts).toBeGreaterThanOrEqual(1);
+
+    resetCtx();
+    renderPlotPreview(ctx, 800, 600, doc, layout);
+    expect(rec.count('fill')).toBe(paperFills);
+    expect(rec.count('fillText')).toBe(paperTexts);
+  });
+});
+
+// ---------- 17. A MOVED DIMENSION VALUE ZOOMED OUT AND ON LARGE DRAWINGS (maal-tekst-udenfor-01) ----------
+
+describe('a dimension value moved outside its dimension line, zoomed out and on large drawings', () => {
+  const overlay = {
+    selectedIds: new Set<string>(), hoveredId: null as string | null, hoveredGrip: null, activeGrip: null,
+    previewEntities: [], rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+    basePoint: null, activeCommand: null, theme: 'dark' as const, showCrosshair: false,
+  };
+  const W = 800;
+  const H = 600;
+
+  /** 2,000 short lines far away (a large drawing) and one 100 mm dimension whose value was moved to x 400. */
+  function largeDoc(): { doc: CadDocument; dim: DimensionEntity } {
+    const doc = createBlankDocument('MovedValueLarge', 'mm');
+    doc.settings.gridVisible = false;
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 2.5, arrowSize: 2.5 };
+    doc.dimStyles = [doc.dimStyle];
+    for (let i = 0; i < 2000; i++) {
+      const x = 5000 + (i % 50) * 40;
+      const y = 5000 + Math.floor(i / 50) * 40;
+      doc.entities.push({ ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x, y }, p2: { x: x + 20, y } } as CadEntity);
+    }
+    const dim = {
+      ...makeBaseProps(doc), id: 'moved', type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 10 }, userTextPos: { x: 400, y: 10 },
+    } as DimensionEntity;
+    doc.entities.push(dim);
+    return { doc, dim };
+  }
+  const toScreenX = (doc: CadDocument, x: number) => W / 2 + (x - doc.camera.x) * doc.camera.zoom;
+
+  it('draws the value at its moved place when only the value is in view (the dimension line itself is off screen)', () => {
+    const { doc, dim } = largeDoc();
+    const label = computeDimensionGeometry(dim, doc).label;
+    doc.camera = { x: 400, y: 10, zoom: 8 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, overlay);
+    const i = rec.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === label);
+    expect(i, `the moved value "${label}" is not drawn`).toBeGreaterThan(-1);
+    const at = rec.calls.slice(0, i).filter((c) => c.name === 'translate').pop()!;
+    // The value's middle stands on screen near the middle of the view, where x 400 is.
+    expect(Math.abs(at.args[0] - toScreenX(doc, 400))).toBeLessThan(40);
+  });
+
+  it('still draws the continued dimension line out to the moved value when zoomed out so far that the value itself is too small to draw', () => {
+    const { doc } = largeDoc();
+    // Lettering 2.5 mm at zoom 0.4 is 1 px: too small for text, but the dimension spans 160 px.
+    doc.camera = { x: 200, y: 10, zoom: 0.4 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, overlay);
+    // With the dimension line following the value, the stored place (y 10) lies on the dimension line.
+    const lineY = H / 2 - (10 - doc.camera.y) * doc.camera.zoom;
+    const xs = rec.calls
+      .filter((c) => (c.name === 'lineTo' || c.name === 'moveTo') && Math.abs((c.args[1] as number) - lineY) < 1)
+      .map((c) => c.args[0] as number);
+    // The dimension line is continued past the second extension line (x 100) to the value at x 400.
+    expect(xs.some((x) => x > toScreenX(doc, 380))).toBe(true);
+  });
+
+  it('keeps a tiny stub that reaches the moved value when the whole dimension is a few pixels wide', () => {
+    const { doc } = largeDoc();
+    doc.camera = { x: 200, y: 10, zoom: 0.008 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, { ...overlay, selectedIds: new Set(['moved']) });
+    const sel = rec.named('stroke').filter((s) => s.state.strokeStyle === '#60a5fa');
+    expect(sel.length).toBeGreaterThan(0);
   });
 });

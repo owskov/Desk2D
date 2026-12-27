@@ -1,4 +1,5 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
+import { LENGTHEN_EXACT_LOG_LINES } from './lengthenText';
 
 // #297: the fixed English result lines the command runner writes ("<CMD>: …") are shown in the UI language in the
 // command history and the outcome bar. The engine keeps writing English, so scripts, MCP and tests read the same
@@ -72,33 +73,77 @@ const LINES: ReadonlySet<string> = new Set([
   'ROTATE: Click a direction or enter the new absolute angle. Esc cancels.',
   'ROTATE: Click a direction or enter a relative angle. Esc cancels.',
   'SCALE: Pick a point away from the base point.',
+  'SCALE: Pick two different points.',
+  'SCALE: Length must be greater than 0.',
+  'SCALE: Pick the first reference point, or enter the reference length.',
+  'SCALE: Pick the second reference point, or enter the reference length.',
+  'SCALE: Enter the new length, click from the base point, or choose Points (P).',
+  'SCALE: Pick the first point of the new length.',
+  'SCALE: Pick the second point of the new length.',
+  'SCALE: First reference point cleared.',
+  'SCALE: Reference length cleared.',
+  'SCALE: Returned to scale factor.',
+  'SCALE: Returned to new length.',
+  'SCALE: First point of new length cleared.',
+  'SCALE: Base point cleared.',
   'SCALE: Copy mode active (originals will be preserved).',
   'SCALE: Scale factor must be greater than 0.',
+  'EXTEND: This is a block. Edit the block or use EXPLODE first.',
+  'OFFSET: This is a block. Edit the block or use EXPLODE first.',
+  'TRIM: This is a block. Edit the block or use EXPLODE first.',
   'OFFSET: No object at click point.',
   'OFFSET: Cannot offset this entity or distance too large.',
+  'OFFSET: Source shape crosses itself — offset skipped.',
+  'OFFSET: No room left at this distance.',
+  'TRIM: No object here — click a segment to trim.',
+  'TRIM: No object here — click a curve as the cutting boundary.',
+  'TRIM: Selection confirmed. Click the segment to trim.',
+  'EXTEND: Selection confirmed. Click near an open end.',
+  'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).',
   'TRIM: Pick a curve as the cutting boundary.',
+  'TRIM: Cutting boundary set — click the segment to trim.',
   'TRIM: Click a different object to trim against the boundary.',
   'TRIM: Object is on a locked layer.',
   'TRIM: Parametric FIX constraint prevents trimming anchored object.',
+  'TRIM: This object cannot be trimmed — click a line, arc, circle, ellipse, polyline, or spline.',
+  'TRIM: A closed curve needs two cutting intersections.',
+  'TRIM: Chosen boundary does not cross this object.',
   'TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.',
   'TRIM: No cutting intersections found on clicked entity.',
   'TRIM: Rejected because retained parametric constraints could not be satisfied.',
   'TRIM: Trimmed object.',
+  'TRIM: Split object into 2 pieces.',
+  'TRIM: Opened closed curve.',
+  'TRIM: Trimmed to chosen boundary.',
+  'TRIM: Nothing along the drag could be trimmed.',
+  'EXTEND: No object here — click near the end of an open curve to extend.',
+  'EXTEND: No object here — click a curve as the boundary.',
+  'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).',
+  'EXTEND: Pick a curve as the boundary.',
+  'EXTEND: Boundary set — click near an open end to extend.',
+  'EXTEND: Click a different object to extend to the boundary.',
   'EXTEND: Object is on a locked layer.',
   'EXTEND: Parametric FIX constraint prevents extending anchored object.',
+  'EXTEND: Closed objects have no open end to extend.',
+  'EXTEND: This object cannot be extended — click an open line, arc, ellipse arc, polyline, or spline.',
+  'EXTEND: This end does not reach the chosen boundary.',
   'EXTEND: No boundary edge found along extension path.',
   'EXTEND: Rejected because retained parametric constraints could not be satisfied.',
   'EXTEND: Extended object to boundary.',
+  'EXTEND: Extended to chosen boundary.',
+  'EXTEND: Nothing along the drag could be extended.',
   'FILLET: Object is on a locked layer.',
   'FILLET (Polyline): Click a Polyline to round all corners.',
   'FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.',
   'FILLET (Polyline): Rejected because retained parametric constraints could not be satisfied.',
-  'FILLET: Click a Line or Arc entity (or choose Polyline option).',
-  'FILLET: Already selected. Pick a different line or arc.',
+  'FILLET: Click a Line, Arc, or Circle entity (or choose Polyline option).',
+  'FILLET: Already selected. Pick a different line, arc, or circle.',
   'FILLET: Parametric FIX constraint prevents filleting anchored line.',
   'FILLET: Parametric FIX constraint prevents filleting anchored object.',
   'FILLET: Rejected because retained parametric constraints could not be satisfied.',
-  'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
+  'FILLET: Select two lines, arcs, or circles, or choose Polyline option.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
+  'FILLET: The arcs already meet — nothing changed.',
   'FILLET: Sharp corner created.',
   'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
   // FILLET / CHAMFER on two edges of one polyline, and Esc after the first pick (bank-f-049).
@@ -119,18 +164,32 @@ const LINES: ReadonlySet<string> = new Set([
   'STRETCH: No stretchable vertices inside crossing window. Drag a crossing window over vertices to stretch.',
   'BREAK: Object is on a locked layer.',
   'BREAK: Select a line, polyline, circle, or arc.',
+  'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
+  'BREAK: Pick two different points farther apart on the closed curve.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
-  'BREAK: Could not break entity.',
+  'BREAK: Object unchanged. Pick two different points or split between the endpoints.',
+  'BREAK: Select one object at a time — click the object to break.',
   'AREA: Click a closed circle, polyline, ellipse, region or hatch.',
   'AREA: Object is not a closed boundary.',
   'AREA: Pick at least three corners before pressing Enter, or Esc to cancel.',
+  'MEASUREGEOM: Done.',
+  'MEASUREGEOM (Radius): Click a circle, arc or curved segment.',
+  'MEASUREGEOM (Radius): That polyline segment is straight. Click a circle, arc or curved segment.',
+  'MEASUREGEOM (Angle): Click a line, polyline segment or arc, or choose Vertex (V).',
+  'MEASUREGEOM (Angle): Pick two points distinct from the vertex.',
   'LENGTHEN: Object is on a locked layer.',
   'LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.',
   'LENGTHEN: Click a Line or Arc.',
+  'LENGTHEN: Click an open line, arc, polyline, or spline.',
+  'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.',
+  'LENGTHEN: New length must be greater than zero.',
+  'LENGTHEN: Arc cannot be lengthened to a full circle.',
+  'LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.',
   'LENGTHEN: Rejected because retained parametric constraints could not be satisfied.',
+  ...LENGTHEN_EXACT_LOG_LINES,
   'CENTERMARK: Click a circle or arc, including one in a block.',
   'CENTERMARK: Added center cross lines.',
-  'CENTERLINE: Click a Line entity.',
+  'CENTERLINE: Click a line or straight polyline segment, including one in a block.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
   'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
@@ -170,6 +229,7 @@ const TEMPLATES: readonly Template[] = [
   [/^HATCH: (\d+) hatch\(es\) kept their new shape and are no longer associative: a boundary stayed in place \(locked, frozen, off or not selected\)\.$/,
     (m) => one(m[1], 'HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).',
       'HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).'), ['count']],
+  [/^HATCH: Active pattern set to (".*")\.$/s, 'HATCH: Active pattern set to {name}.', ['name']],
   [/^HATCH: Active custom \.PAT pattern set to (".*")\.$/s, 'HATCH: Active custom .PAT pattern set to {name}.', ['name']],
   [/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/s, 'PLACEBLOCK: Block {name} no longer exists in drawing.', ['name']],
   [re(`PLACEBLOCK: Placed (".*")(?: ([^"]+?))? at \\(${NUM}, ${NUM}\\), rot ${NUM}°, scale (.+)\\.`, 's'),
@@ -200,8 +260,14 @@ const TEMPLATES: readonly Template[] = [
   [/^ALIGN: Aligned (\d+) object\(s\)( with scaling)?\.$/,
     (m) => `ALIGN: Aligned ${one(m[1], '1 object', '{count} objects')}${m[2] ? ' with scaling' : ''}.`, ['count']],
   [/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Created offset copy at distance {distance}.', ['distance']],
+  [/^OFFSET: Created (\d+) offset parts at distance (.+)\.$/, 'OFFSET: Created {count} offset parts at distance {distance}.', ['count', 'distance']],
   [re(`TRIM: Trimmed object${REMOVED}\\.`), 'TRIM: Trimmed object ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
+  [re(`TRIM: Split object into 2 pieces${REMOVED}\\.`), 'TRIM: Split object into 2 pieces ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
+  [re(`TRIM: Opened closed curve${REMOVED}\\.`), 'TRIM: Opened closed curve ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
+  [re(`TRIM: Trimmed to chosen boundary${REMOVED}\\.`), 'TRIM: Trimmed to chosen boundary ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
   [re(`EXTEND: Extended object to boundary${REMOVED}\\.`), 'EXTEND: Extended object to boundary ({removed}).', ['removed'],
+    { removed: removedFragment('invalidated') }],
+  [re(`EXTEND: Extended to chosen boundary${REMOVED}\\.`), 'EXTEND: Extended to chosen boundary ({removed}).', ['removed'],
     { removed: removedFragment('invalidated') }],
   [re(`FILLET \\(Polyline\\): Radius ${NUM} is too large for polyline segments — no corners modified\\.`),
     'FILLET (Polyline): Radius {radius} is too large for polyline segments — no corners modified.', ['radius']],
@@ -211,9 +277,25 @@ const TEMPLATES: readonly Template[] = [
   [re(`FILLET: Cannot apply radius ${NUM} \\(radius too large for segments or lines are parallel\\)\\.`),
     'FILLET: Cannot apply radius {radius} (radius too large for segments or lines are parallel).', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} between selected line and arc\\.`), 'FILLET: Cannot apply radius {radius} between selected line and arc.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected line and circle\\.`), 'FILLET: Cannot apply radius {radius} between selected line and circle.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected arc and circle\\.`), 'FILLET: Cannot apply radius {radius} between selected arc and circle.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected circles\\.`), 'FILLET: Cannot apply radius {radius} between selected circles.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected arcs\\.`), 'FILLET: Cannot apply radius {radius} between selected arcs.', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} — it is too large for these edges\\.`), 'FILLET: Cannot apply radius {radius} — it is too large for these edges.', ['radius']],
   [re(`FILLET: Applied radius ${NUM} between line and arc(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and arc ({removed}).' : 'FILLET: Applied radius {radius} between line and arc.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between line and circle(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and circle ({removed}).' : 'FILLET: Applied radius {radius} between line and circle.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between arc and circle(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between arc and circle ({removed}).' : 'FILLET: Applied radius {radius} between arc and circle.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between circles(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between circles ({removed}).' : 'FILLET: Applied radius {radius} between circles.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between arcs(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between arcs ({removed}).' : 'FILLET: Applied radius {radius} between arcs.'),
     ['radius', 'removed'], { removed: removedFragment('invalidated') }],
   [re(`FILLET: Applied radius ${NUM}(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} ({removed}).' : 'FILLET: Applied radius {radius}.'), ['radius', 'removed'],
@@ -233,9 +315,21 @@ const TEMPLATES: readonly Template[] = [
   [/^BREAK: Resulting pieces: (\d+)\.$/, 'BREAK: Resulting pieces: {count}.', ['count']],
   [re(`DIST: Distance = ${NUM} (\\S*) \\| Angle = ${NUM}° \\| dX = ${NUM} \\| dY = ${NUM}`),
     'DIST: Distance = {distance} {unit} | Angle = {angle}° | dX = {dx} | dY = {dy}', ['distance', 'unit', 'angle', 'dx', 'dy']],
+  [re(`MEASUREGEOM \\(Distance\\): Distance = ${NUM} (\\S*) \\| Angle = ${NUM}° \\| dX = ${NUM} \\| dY = ${NUM}`),
+    'MEASUREGEOM (Distance): Distance = {distance} {unit} | Angle = {angle}° | dX = {dx} | dY = {dy}', ['distance', 'unit', 'angle', 'dx', 'dy']],
+  [re(`MEASUREGEOM \\(Radius\\): Radius = ${NUM} (\\S*) \\| Diameter = ${NUM} (\\S*)`),
+    'MEASUREGEOM (Radius): Radius = {radius} {unit} | Diameter = {diameter} {unit}', ['radius', 'unit', 'diameter']],
+  [re(`MEASUREGEOM \\(Angle\\): Angle = ${NUM}°`),
+    'MEASUREGEOM (Angle): Angle = {angle}°', ['angle']],
+  [re(`MEASUREGEOM \\(Angle\\): Lines are parallel \\(Angle = ${NUM}°\\)\\.`),
+    'MEASUREGEOM (Angle): Lines are parallel (Angle = {angle}°).', ['angle']],
+  [re(`MEASUREGEOM \\(Area\\): Area = ${NUM} (\\S*)² \\| Perimeter = ${NUM} (\\S*)`),
+    'MEASUREGEOM (Area): Area = {area} {unit}² | Perimeter = {perimeter} {unit}', ['area', 'unit', 'perimeter']],
+  [re(`MEASUREGEOM \\(Quick\\): Area = ${NUM} (\\S*)² \\| Perimeter = ${NUM} (\\S*)`),
+    'MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}', ['area', 'unit', 'perimeter']],
   [re(`AREA( \\(Object\\))?: Area = ${NUM} (\\S*)² \\| Perimeter = ${NUM} (\\S*)`),
     (m) => `AREA${m[1] ? ' (Object)' : ''}: Area = {area} {unit}² | Perimeter = {perimeter} {unit}`, ['', 'area', 'unit', 'perimeter']],
-  [/^LENGTHEN \((\w+)=([^)]*)\): Updated (line|arc)( \(removed (\d+) invalidated constraint\(s\)\))?\.$/,
+  [/^LENGTHEN \((\w+)=([^)]*)\): Updated (line|arc|polyline|spline)( \(removed (\d+) invalidated constraint\(s\)\))?\.$/,
     (m) => `LENGTHEN ({mode}={value}): Updated ${m[3]}${m[4] ? ' ({removed})' : ''}.`, ['mode', 'value', '', '', 'removed'],
     { removed: removedFragment('invalidated') }],
   [/^AUDIT: Deleted (\d+) broken objects?\. Ctrl\+Z restores (?:it|them)\.$/,
@@ -244,6 +338,7 @@ const TEMPLATES: readonly Template[] = [
     (m) => one(m[1], 'AUDIT: Selected 1 broken object — nothing deleted. Press Delete to remove it, or AUDIT again.',
       'AUDIT: Selected {count} broken objects — nothing deleted. Press Delete to remove them, or AUDIT again.'), ['count']],
   [/^-LAYER: Active layer set to (".*")\.$/s, '-LAYER: Active layer set to {name}.', ['name']],
+  [/^-LAYER: Created layer (".*") and made it current\.$/s, '-LAYER: Created layer {name} and made it current.', ['name']],
   [/^-LAYER: Created layer\(s\) (.+)\.$/s, '-LAYER: Created layer(s) {names}.', ['names']],
   [/^-LAYER: Layer (".*") not found\.$/s, '-LAYER: Layer {name} not found.', ['name']],
   [/^-LAYER: Layer (".*") already exists\. No layer created\.$/s, '-LAYER: Layer {name} already exists. No layer created.', ['name']],
@@ -271,6 +366,8 @@ const HATCH_SUMMARY_LINES: ReadonlySet<string> = new Set([
   'No closed boundary found around click point.',
 ]);
 const HATCH_SUMMARY: readonly Template[] = [
+  [re(`Boundary is open \\((\\d+) gaps, max ${NUM} (\\S*)\\) — gaps marked on canvas\\.`),
+    'Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.', ['count', 'gap', 'unit']],
   [re(`Boundary is open \\(~${NUM} (\\S*)\\) — gap marked on canvas\\.`), 'Boundary is open (~{gap} {unit}) — gap marked on canvas.', ['gap', 'unit']],
   [re(`Open gap \\(~${NUM} (\\S*)\\) is too wide to bridge automatically — close the opening first\\.`),
     'Open gap (~{gap} {unit}) is too wide to bridge automatically — close the opening first.', ['gap', 'unit']],
@@ -287,8 +384,8 @@ const OVERKILL_SUMMARY: readonly Template[] = [
   [/^Merged (\d+) overlapping lines?\.$/, (m) => one(m[1], 'Merged 1 overlapping line.', 'Merged {merged} overlapping lines.'), ['merged']],
 ];
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
@@ -296,7 +393,7 @@ export function fill(line: string, templates: readonly Template[], lang: AppLang
     const m = pattern.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => {
       if (name && m[i + 1] !== undefined) values[name] = fills?.[name] ? fills[name](m[i + 1], lang) : m[i + 1];
@@ -310,7 +407,7 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   const m = /^HATCH: Created (.+) hatch \((\d+) loops?(, gap-bridged)?(, associative)?\)\.$/s.exec(line);
   if (!m) return null;
   const key = `HATCH: Created {pattern} hatch (${one(m[2], '1 loop', '{count} loops')}{details}).`;
-  if (!inCatalog(key)) return null;
+  if (!inCatalog(key, lang)) return null;
   const details = [m[3] && hatchDetail('gap', lang), m[4] && hatchDetail('assoc', lang)].filter(Boolean).map((d) => `, ${d}`).join('');
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
@@ -320,13 +417,32 @@ const OVERKILL_HIDDEN: readonly Template[] = [
     (m) => one(m[1], '1 hidden object was skipped.', '{count} hidden objects were skipped.'), ['count']],
 ];
 
-/** An OVERKILL summary, with the optional " N hidden objects were skipped." sentence translated on its own. */
+const OVERKILL_Z_SKIPPED: readonly Template[] = [
+  [/^(\d+) objects? (?:was|were) skipped because of height \(Z\) — run FLATTEN first\.$/,
+    (m) => one(m[1], '1 object was skipped because of height (Z) — run FLATTEN first.', '{count} objects were skipped because of height (Z) — run FLATTEN first.'), ['count']],
+];
+
+/** An OVERKILL summary, with optional hidden-skipped and Z-height-skipped sentences translated on their own. */
 function overkillSummaryText(text: string, lang: AppLanguage): string | null {
-  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(text);
-  if (!hidden) return fill(text, OVERKILL_SUMMARY, lang);
-  const head = fill(text.slice(0, hidden.index), OVERKILL_SUMMARY, lang);
-  const tail = fill(hidden[1], OVERKILL_HIDDEN, lang);
-  return head === null || tail === null ? null : `${head} ${tail}`;
+  let rest = text;
+  const tails: string[] = [];
+  const zSkip = / (\d+ objects? (?:was|were) skipped because of height \(Z\) — run FLATTEN first\.)$/.exec(rest);
+  if (zSkip) {
+    const t = fill(zSkip[1], OVERKILL_Z_SKIPPED, lang);
+    if (t === null) return null;
+    tails.unshift(t);
+    rest = rest.slice(0, zSkip.index);
+  }
+  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(rest);
+  if (hidden) {
+    const t = fill(hidden[1], OVERKILL_HIDDEN, lang);
+    if (t === null) return null;
+    tails.unshift(t);
+    rest = rest.slice(0, hidden.index);
+  }
+  const head = fill(rest, OVERKILL_SUMMARY, lang);
+  if (head === null) return null;
+  return tails.length ? `${head} ${tails.join(' ')}` : head;
 }
 
 function overkillLine(line: string, lang: AppLanguage): string | null {
@@ -336,7 +452,7 @@ function overkillLine(line: string, lang: AppLanguage): string | null {
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');
-  return inCatalog(key) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
+  return inCatalog(key, lang) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
 }
 
 const RESTORECORNER = ' Use RESTORECORNER to restore the sharp corner.';
@@ -349,6 +465,8 @@ export function runnerResultLine(line: string, lang: AppLanguage): string | null
     const head = runnerResultLine(line.slice(0, -RESTORECORNER.length), lang);
     return head === null ? null : `${head} ${trUi(RESTORECORNER.trim(), lang, 'log')}`;
   }
+  const split = /^removed (\d+) invalidated constraint\(s\)$/.exec(line);
+  if (split) return removedFragment('invalidated')(split[1], lang);
   if (LINES.has(line)) return trUi(line, lang, 'log');
   const hatch = /^HATCH: (.+)$/s.exec(line);
   const text = hatch ? hatch[1] : line;
