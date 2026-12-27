@@ -21,6 +21,7 @@ export * from './drawingTemplates';
 export * from './analysisOps';
 export { REVISION_CLOUD_LAYER, isRevisionCloudLayer, addRevisionClouds } from './compareClouds';
 export { compareDocInUnits } from './compareUnits';
+export { CUT_LIST_LAYER, isDrawingNoteLayer } from './cutLayerNames';
 export * from './compareOrder';
 export * from './blockTally';
 export * from './compareDataQa';

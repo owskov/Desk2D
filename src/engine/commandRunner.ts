@@ -81,6 +81,10 @@ import {
 import {
   formatGapDistance,
   getDesignatorPrefix,
+  resolveBlockAttributeTexts,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   nextFreeDesignator,
   detectFillArea,
   pointInLoops,
@@ -237,6 +241,7 @@ import {
 } from '@core/offsetLayer';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
+import { canSkew, dimEdit, finishIso, isoEllipse, skewDimensions } from './isometric';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { historyJoin, historyLine, historyLineCount, historyPart, historyWordText } from '@core/historyMessage';
 import { layerNameMatches } from '@core/layerFilter';
@@ -482,6 +487,8 @@ export interface ActiveCommandState {
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /** Optional shared reference for an auxiliary contact on the cursor. */
+  relayTag?: string;
   /**
    * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
    * the last ones typed), and whether the value box asks for them at each further copy.
@@ -676,6 +683,25 @@ function northDirection(origin: Point2D, cursor: Point2D) {
   return Math.atan2(origin.x - cursor.x, cursor.y - origin.y);
 }
 
+// Turn the library TAG about its own centre without turning the pins. An ordinary world-space
+// ATTRIB also keeps the position and reading direction in exchange files. Only mutate fresh inserts.
+function orientLibraryTag(ins: InsertEntity, block: BlockDefinition): void {
+  if (!ins.blockName.startsWith('ELEC-') || block.attDefs?.[0]?.tag !== 'TAG' || !getDesignatorPrefix(block)) return;
+  // Mirrored text is already made readable by the attribute renderer. Skip the common upright preview.
+  if (ins.scaleX * ins.scaleY < 0) return;
+  const angle = normalizeAngle(ins.rotation + (ins.scaleX < 0 ? Math.PI : 0));
+  if (angle <= Math.PI / 2 + 1e-8 || angle > 3 * Math.PI / 2 + 1e-8) return;
+  const [tag] = resolveBlockAttributeTexts(ins, block);
+  if (!tag) return;
+  ins.attributeOverrides = {
+    TAG: {
+      position: polarPoint(tag.position, tag.height, tag.rotation + Math.PI / 2),
+      rotation: normalizeAngle(tag.rotation + Math.PI),
+      align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
+    },
+  };
+}
+
 export function createPlaceBlockCommandState(
   blockName: string,
   scaleX = 1,
@@ -792,7 +818,7 @@ function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number
   return `PLACEBLOCK "${siteBlockLabel(blockName)}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${displayNorthAngle(blockName, rot)}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
-// A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
+// Re-selecting the active tile keeps its complete transform.
 export function switchPlaceBlockSymbol(
   state: ActiveCommandState,
   blockName: string,
@@ -802,9 +828,10 @@ export function switchPlaceBlockSymbol(
   scaleY = scale,
 ): ActiveCommandState {
   const same = state.pendingText === blockName;
-  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,rotation];
+  const angle = schematicRotation(state.pendingText, blockName, state.numbers?.[2] ?? rotation, rotation);
+  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,angle];
   const next = createPlaceBlockCommandState(blockName, sx, sy, rot, pendingBlockDef);
-  return same ? { ...next, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
+  return same ? { ...next, relayTag: state.relayTag, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
 }
 
 export function createConstrainPickCommandState(
@@ -1333,6 +1360,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
+  if (state.name === 'DIMEDIT') return state.step === 0;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
@@ -2391,6 +2419,8 @@ function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: bo
 export interface StartCommandOptions {
   /** True when started from a `.scr` script or AutoLISP so interactive UI preferences do not override script defaults. */
   fromScript?: boolean;
+  /** F5 cycles only the three drawing planes during isocircle placement. */
+  keepIsometric?: boolean;
 }
 
 export function startCommand(
@@ -2451,7 +2481,7 @@ function startCommandInner(
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
-  const v3Start = tryStartV3Command(name, doc, selectedIds);
+  const v3Start = tryStartV3Command(name, doc, selectedIds, opts?.keepIsometric);
   if (v3Start) return v3Start;
   if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
   if (name === ARRAY_CLI_CMD) return startArrayPrompts(doc, selectedIds);
@@ -2468,6 +2498,8 @@ function startCommandInner(
   );
 
   switch (name) {
+    case 'DIMEDIT':
+      return dimEdit(selEntities.filter(e => canSkew(e, doc)).map(e => e.id));
     // ---- IMMEDIATE / DIALOG / VIEW COMMANDS ----
     case 'UNDO':
       return { nextState: null, undoRedo: 'undo' };
@@ -3520,8 +3552,8 @@ function startCommandInner(
         nextState: {
           name: 'ELLIPSE',
           step: 0,
-          prompt: 'ELLIPSE Specify center point:',
-          options: [],
+          prompt: doc.settings.isometricSnap ? 'ELLIPSE Specify center point or [Isocircle]:' : 'ELLIPSE Specify center point:',
+          options: doc.settings.isometricSnap ? [{ label: 'Isocircle', keyword: 'I' }] : [],
           points: [],
         },
       };
@@ -4194,6 +4226,7 @@ export type CursorValueKind = 'factor' | 'angle' | 'width' | 'count';
 export function cursorValueKind(state: ActiveCommandState | null | undefined): CursorValueKind | null {
   if (!state || state.pointModifier) return null;
   if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
+  if (state.name === 'DIMEDIT' && state.step === 1) return 'angle';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
   if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
@@ -5625,7 +5658,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
+    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
@@ -5638,6 +5672,7 @@ function handleCommandPointInner(
       rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
       ...(attributes ? { attributes } : {}),
     };
+    if (state.fromSymbolLibrary && designator) orientLibraryTag(ins, blockDef);
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
@@ -6632,7 +6667,25 @@ function handleCommandPointInner(
       };
     }
 
+    case 'DIMEDIT': {
+      if (state.step === 0) {
+        const hit = pickEntityAt(doc, worldPt, pickTol, e => canSkew(e, doc));
+        return hit ? dimEdit([hit.id], true) : { nextState: state, logs: [state.prompt] };
+      }
+      if (!state.points.length) return {
+        nextState: { ...state, step: 2, basePoint: worldPt, points: [worldPt], options: [], prompt: 'DIMEDIT Specify second point:' },
+      };
+      if (dist(state.points[0], worldPt) < 1e-9) return { nextState: state, logs: [state.prompt] };
+      return skewDimensions(state, doc, angleBetweenPoints(state.points[0], worldPt));
+    }
     case 'ELLIPSE': {
+      if (state.mode === 'ISO' || state.mode === 'ISO_D') {
+        if (!state.points.length) return {
+          nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt,
+            prompt: 'ELLIPSE (ISO) Specify radius or [Diameter]:', options: [{ label: 'Diameter', keyword: 'D' }] },
+        };
+        return finishIso(state, isoEllipse(doc, state.points[0], worldPt, state.mode === 'ISO_D'));
+      }
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
@@ -9127,9 +9180,9 @@ function handleCommandInputInner(
     }
     return handleMeasureGeomInput(state, rawInput, doc, resolvedPt, pickTol);
   }
-  // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
   if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
-    return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircle] };
+    if (!doc.settings.isometricSnap) return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircleWord] };
+    return { nextState: { ...state, mode: 'ISO', prompt: 'ELLIPSE (ISO) Specify center point:', options: [] } };
   }
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
@@ -10242,6 +10295,25 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  if (state.name === 'DIMEDIT') {
+    if (/^(O|OBLIQUE)$/.test(upper)) return dimEdit(state.entityIds ?? [], true);
+    if (state.step > 0) {
+      if (/^(P|PERPENDICULAR)$/.test(upper)) return skewDimensions(state, doc, null);
+      if (parsed.kind === 'number') return skewDimensions(state, doc, parsed.value * DEG2RAD + (doc.ucs?.rotation ?? 0));
+    }
+    if (parsed.kind !== 'point') return { nextState: state, logs: [state.prompt] };
+  }
+  if (state.name === 'ELLIPSE' && state.step === 1 && (state.mode === 'ISO' || state.mode === 'ISO_D')) {
+    if (/^(D|DIAMETER)$/.test(upper)) {
+      return { nextState: { ...state, mode: 'ISO_D', prompt: 'ELLIPSE (ISO) Specify diameter of circle:', options: [] } };
+    }
+    if (parsed.kind === 'number') {
+      const e = isoEllipse(doc, state.points[0], parsed.value, state.mode === 'ISO_D');
+      if (e && inspect) return inspect({ entity: e, point: polarPoint(e.center, e.rx, e.rotation) });
+      return finishIso(state, e);
+    }
+  }
 
   // DIMANGULAR step 0: Enter or V/VERTEX switches directly to 3-point vertex mode (allows reflex angles > 180°).
   if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
@@ -12050,8 +12122,15 @@ export function computeCommandPreview(
       }
       break;
 
+    case 'DIMEDIT':
+      if (state.points.length) rubberBands.push({ p1: state.points[0], p2: cursor });
+      break;
     case 'ELLIPSE':
       if (state.points.length === 1) {
+        if (state.mode === 'ISO' || state.mode === 'ISO_D') {
+          const e = isoEllipse(doc, state.points[0], cursor, state.mode === 'ISO_D');
+          if (e) entities.push(e);
+        }
         rubberBands.push({ p1: state.points[0], p2: cursor });
       } else if (state.points.length === 2) {
         const center = state.points[0];
@@ -12437,6 +12516,7 @@ export function computeCommandPreview(
           rotation: pivot ? northDirection(pivot, cursor) : rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
         };
+        if (state.fromSymbolLibrary && blockDef) orientLibraryTag(ghost, blockDef);
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;

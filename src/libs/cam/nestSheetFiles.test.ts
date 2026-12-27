@@ -127,7 +127,8 @@ describe('nest on several sheets: every sheet in the cutting files (nesting-alle
     expect(nestExportScopeNote(1, sheets, 'en')).toBe('Only sheet 2 of 2 is exported. Parts not in the file: 11.');
     expect(nestExportScopeNote('each', sheets, 'en')).toBe('2 sheets: the export holds all of them.');
     expect(nestExportScopeNote('each', [sheets[0]], 'en')).toBe('');
-    expect(nestExportButtonLabel('each', 2, 'en')).toBe('Export DXF (2 sheets)');
+    expect(nestExportButtonLabel('each', 2, 'en')).toMatch(/ZIP.*2 sheets/);
+    expect(nestExportButtonLabel('combined', 2, 'en')).toMatch(/DXF.*2 sheets/);
     expect(nestExportButtonLabel('each', 1, 'en')).toBe('Export Sheet DXF');
   });
 

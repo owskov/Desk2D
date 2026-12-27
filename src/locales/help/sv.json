@@ -244,7 +244,8 @@
         "Tryck på F8 för ORTHO (låser rörelsen till 0°/90°/180°/270°) eller F10 för POLAR-spårning med valbara vinkelsteg (15°, 30°, 45°, 90°).",
         "Tryck på F11 för OTRACK och hovra över befintliga snäppunkter för att hämta tillfälliga projektionslinjer för justering.",
         "Tryck på F7 för att visa/dölja rutnätet och F9 för rutnätssnap.",
-        "Tryck på F5 (eller Ctrl+E / ISOPLANE) för att aktivera isometriskt snap och växla mellan ovansida, höger och vänster isoplan."
+        "Tryck på F5 (eller Ctrl+E / ISOPLANE) för att aktivera isometriskt snap och växla mellan ovansida, höger och vänster isoplan.",
+        "Aktivera ISODRAFT och välj Isocirkel (I) i ELLIPSE. Välj centrum och ange radie eller välj diameter (D). F5 växlar plan medan du ritar."
       ],
       "tips": [
         "Du kan slå på och av rithjälpmedel transparent mitt i ett kommando med F3/F7/F8/F9/F10/F11/F12 eller genom att skriva 'ORTHO / 'OSNAP."
@@ -596,6 +597,7 @@
         "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Ett par B-rader anger ändpunkter för en linje på ett bockningslager. Verifiera bockningsuppgifter separat. Detaljförslag använder modellkoordinater.",
         "Anteckna → Bulthål (BOLTHOLES) lägger till centrummarkeringar och en delningscirkel för ett hålmönster i ett steg. På ett bultmönster ritar Båda delningscirkeln genom hålens centrum, en radiell centrumlinje genom varje hål och en vågrät och en lodrät huvudcentrumlinje genom mitten, som på en teknisk ritning. Centrummarkeringar sätter ett vanligt kors på varje hål. Flera mönster i samma markering, till exempel två flänsar, får var sin delningscirkel och sina centrumlinjer. Markera hålen först, eller starta verktyget och klicka på hålen eller dra en ruta, och tryck Enter. Förhandsvisningen visar resultatet: välj Båda, Centrummarkeringar eller Delningscirkel, klicka på ett hål för att ta med eller utesluta det och tryck Enter för att tillämpa. Ett centrumhål i mitten tas inte med i delningscirkeln. Om hålen inte ligger på en cirkel anger verktyget vilket hål som avviker och ritar ingen delningscirkel. Allt hamnar på lagret CENTER och Ctrl+Z ångrar det i ett steg.",
         "Skapa associativa måttsättningar med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) och DIMORDINATE (DOR). Med DIMANGULAR klickar du på två linjer (även polylinjesegment, linjer i block eller linjer som inte möts) och för muspekaren till önskad sektor för en vinkel under 180°, klickar på en båge för bågens vinkel, eller klickar i ett hörn med snap (eller trycker Enter) för tre punkter med tydlig förhandsvisning av värdet, även över 180°.",
+        "Välj mått före eller efter DIMEDIT → O. Ange en riktning, välj två punkter eller välj en axel (30°, 90°, 150°). P gör hjälplinjerna vinkelräta igen.",
         "Konfigurera textstilar, måttexthöjd, pil-/streckstil, toleranser och precision direkt i sidopanelen med STYLE och DIMSTYLE (nås även via Inställningar → Redigera måttstilar). Decimaltecken skriver måttexten som 12.5 eller 12,5; bara skrivsättet ändras, inte talet. En DXF- eller DWG-ritning som du öppnar behåller sitt eget val, även när du sparar den igen. Handskriven måttext står kvar som den skrevs.",
         "Kontrollera engelska ritningsnoter för stavfel med den öppna SPELL-panelen — den engelska ordlistan läses först in när du öppnar SPELL (och fungerar utan nät i den installerade appen). CAD-kommandon, material, mått, artikelnummer, förkortningar, tabeller och genererade fält hoppas över, och texter på andra språk meddelas i stället för att markeras som fel. Klicka på ett markerat ord för att zooma till det, välj ett förslag, skriv en egen rättelse, ignorera det eller lägg till det i din egen ordlista; objekt på låsta lager är skrivskyddade och Ctrl+Z ångrar varje rättelse.",
         "Placera enradig TEXT (DT), radbruten flerradig MTEXT (MT) eller hänvisningslinjer med LEADER / MLEADER. TEXT frågar efter startpunkt, höjd och rotation: Enter behåller varje förslag, och ord du skriver direkt blir texten. Nya hänvisningar använder den aktiva textstilen (STYLE) och kan ändras i Egenskaper eller från STYLE.",
@@ -1058,6 +1060,8 @@
       ],
       "steps": [
         "Öppna Utdata → Gravera namn (eller skriv ENGRAVETEXT / ENGRAVE). Markera en detalj först för att begränsa texten till den detaljen; annars används den största slutna konturen i den öppna ritningen.",
+        "En text per del — Skriv ett namn per rad eller klistra in en kolumn. Klicka på en del i förhandsvisningen för att ändra namnet. Pilarna ändrar ordningen.",
+        "Ordningen går från vänster till höger och uppifrån och ned. Välj största möjliga höjd eller ange en gemensam höjd. Ångra en gång för att ta bort alla namn. Ritningen minns höjd, placering, teckensnitt och utdataformat.",
         "Under Regler och utdata väljer du graveringslager, pennnummer (färg), enlinjesteckensnitt, placeringsregel (Auto eller valfritt hörn/kant som Nedre vänster), texthöjd, minimihöjd, underrad %, marginal och rotation. Spara som förinställning till nästa gång.",
         "Använd Filnamnsregler (+ Klipp vänster, + Klipp höger, + Ersätt) för att hämta ut en del av varje filnamn — t.ex. 1_1234-rev3_dex2.dxf → 1234-rev3 genom att klippa vänster vid 1:a ”_” från vänster och höger vid 1:a ”_” från höger. Använd ”Lägg till i alla filer” för att lägga till batchgemensam text före, efter eller under (t.ex. ”charge 41235”), eller anpassa mallen med platshållare som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klicka på + Lägg till filer eller + Lägg till mapp (eller släpp filer) för att lägga till en batch. Varje rad visar filnamnet, texten som ska graveras (redigera direkt i raden), underrad, höjd, passform och varningar.",
@@ -1068,7 +1072,7 @@
         "Text som inte får plats vid minimihöjden, eller som saknar sluten kontur, markeras \"Att granska\" och sparas inte förrän du flyttar den eller ändrar inställningarna. Ikryssade rader som inte kan sparas visas med orsak både före Spara (med knappen Visa första) och efter Spara.",
         "Välj ”Exploderade linjer” om laser-/CAM-programvaran inte läser TEXT-objekt. TEXT använder motsvarande SHX-enlinjesteckensnitt (simplex.shx, romans.shx …).",
         "Ersätt gammal gravering tar bort text och identifierade Desk2D-graveringsstreck i detaljen. Omärkta linjer och polylinjer behålls, inklusive streck från äldre exporter.",
-        "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager.",
+        "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager. En ram på ett lager vars namn säger gravering (ENGRAVE, GRAVYR …) är en markering, inte ett snitt, och blockerar inte raden. Graveringen får färgen från ett befintligt lager, om du inte skriver ett pennummer. Fältet H visar den höjd texten verkligen får, och raden säger om Spara skriver text eller linjer.",
         "De inbyggda enlinjesteckensnitten innehåller endast versaler, så texten visas och skrivs i versaler. Tecken som teckensnittet inte kan rita blockerar raden tills texten redigeras."
       ]
     },
@@ -1405,6 +1409,7 @@
         "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."
       ],
       "tips": [
+        "Markera hela delar med hål innan du delar upp ritningen. Bara deras texter visas. Varje flik får exportfilens namn. Vid ett delurval tar bekräftelsen bort de förbockade delarna och deras texter från originalet. Spara kopior först. Ctrl+Z återställer allt på en gång.",
         "När du öppnar en uppdelad DXF- eller F2D-fil i Desk2D utan markering visas dess fria egna egenskapsfält i Egenskaper under Egna egenskaper.",
         "Använd Spara som kundprofil och Exportera/Importera JSON för att standardisera uppdelningsregler för olika kunder.",
         "Dra avdelaren mellan kartan och detaljlistan (eller fokusera den och använd ←/→) för att ge kartan mer utrymme; dubbelklicka för att återställa. Avmarkera Närbild för att dölja närbildspanelen.",

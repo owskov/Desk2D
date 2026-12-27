@@ -17,6 +17,9 @@ import {
   readRecentSymbolIds,
   recordRecentSymbolIds,
   searchSymbolLibrary,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   splitSymbolNameAndSize,
   symbolUnitScale,
   toggleFavoriteSymbolId,
@@ -30,7 +33,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { SymbolSvgPreview } from './SymbolPreview';
-import { formatUi } from '../libs/core/i18n';
+import { formatUi, tUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { dockCloseTitle } from './dockCloseTitle';
 import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
@@ -291,7 +294,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.category === 'Site' ? symbolTitle(item) : item.description,
+      description: item.category === 'Site' ? symbolTitle(item)
+        : item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description)
+        : item.description,
     };
   };
 
@@ -547,7 +552,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          if (e.target.value.trim() && (cat === 'Recent' || cat === 'Favorites')) setCat('All');
+          if (e.target.value.trim()) setCat('All');
         }}
       />
       {!paper && <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
@@ -757,6 +762,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           {shown.map((t) => {
             const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
             const starred = favorites.includes(t.id);
+            const favoriteAction = starred ? tr('Remove from favorites') : tr('Add to favorites');
             return (
               <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
                 <button
@@ -764,7 +770,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                   className="symlib-tile-main"
                   disabled={t.id === 'SITE-BAR' && !denominator}
                   data-testid={`symbol-place-${t.id}`}
-                  aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
+                  aria-label={formatUi(tr('Place {name}, {size}'), { name: t.title, size: t.sizeInDrawing
+                    ? `${t.sizeReal} (${formatUi(tr('{size} in this drawing'), { size: t.sizeInDrawing })})`
+                    : t.sizeReal })}
                   aria-pressed={isActive}
                   onClick={(e) => {
                     // A key press (Enter/Space, detail 0) on the pressed tile ends placing; a mouse click keeps placing it.
@@ -772,7 +780,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                     else place(t);
                   }}
                 >
-                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
+                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={schematicRotation(activeBlockName, t.block.name, previewRotationDeg)} />
                   <span className="symlib-tile-title">{t.title}</span>
                   <span className="symlib-tile-size">
                     {t.sizeReal}
@@ -782,9 +790,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                 <button
                   type="button"
                   className={`symlib-star${starred ? ' on' : ''}`}
-                  aria-label={starred ? `Remove ${t.title} from favorites` : `Add ${t.title} to favorites`}
+                  aria-label={`${favoriteAction} · ${t.title}`}
                   aria-pressed={starred}
-                  title={starred ? 'Remove from favorites' : 'Add to favorites'}
+                  title={favoriteAction}
                   onClick={() => toggleStar(t.id)}
                 >
                   {starred ? '★' : '☆'}
@@ -850,9 +858,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
 export interface SymbolPalettePanelProps {
   doc: CadDocument;
+  onRelayTagChange?: (tag: string) => void;
   /** Active PLACEBLOCK info (null when not placing) */
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
-  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
+  placing: { relayTag?: string; blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
   onWeldChange?: (block: BlockDefinition, values: Record<string, string>) => void;
   weldValues?: Record<string, string>;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
@@ -880,6 +889,7 @@ const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title
 export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   doc,
   placing,
+  onRelayTagChange,
   onWeldChange,
   weldValues = {},
   onPlaceSymbol,
@@ -896,6 +906,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
 }) => {
   const { tr, lang } = useUiI18n();
   const symbol = placing?.sourceName;
+  const relays = useMemo(() => symbol && isAuxiliaryContact(symbol) ? relayReferences(doc) : [], [doc, symbol]);
   const weld = weldOptions(symbol);
   const sizeTag = weld?.id === 'WELD-FILLET' ? 'A' : 'S';
   const sizePrefix = sizeTag.toLowerCase();
@@ -929,6 +940,16 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
             {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
+          {relays.length > 0 && onRelayTagChange && (
+            <label>
+              {tr('Relay reference')} {' '}
+              <select data-testid="symbol-reference" value={placing.relayTag ?? ''}
+                onChange={event => onRelayTagChange(event.target.value)}>
+                <option value="">{tr('Next free number')}</option>
+                {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+              </select>
+            </label>
+          )}
           {weld && onWeldChange && (
             <div className="symbol-weld-fields">
               <label>{sizeTag === 'A' ? tr('Throat a') : tr('Weld size s')}
@@ -1006,7 +1027,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         autoFocusSearch
         activeBlockName={placing ? (weld?.id ?? placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
         activeScale={placing?.scale}
-        previewRotationDeg={0}
+        previewRotationDeg={placing?.rotDeg ?? 0}
         onPlaceSymbol={onPlaceSymbol}
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}

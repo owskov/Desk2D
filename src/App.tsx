@@ -687,7 +687,7 @@ import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { CamStudioDialog, type CamStudioScope } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
-import { EngraveDialog } from './components/EngraveDialog';
+import { EngraveDialog, type EngravePreferences } from './components/EngraveDialog';
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
@@ -715,6 +715,7 @@ import {
 } from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
+import { isLaserPreparedDoc, LASER_STUDIO_LABEL } from './libs/laser/laserPrepared';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -2234,6 +2235,12 @@ export const App: React.FC = () => {
   }, [symbolPaletteOpen]);
   const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string; sourceName: string } | null>(null);
   // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
+  const engravingSettings = useRef(new Map<string, EngravePreferences>());
+  useEffect(() => {
+    for (const id of engravingSettings.current.keys()) {
+      if (!tabs.some(tab => tab.tabId === id)) engravingSettings.current.delete(id);
+    }
+  }, [tabs]);
   const [engraveParked, setEngraveParked] = useState(false);
   // Illustrator → Laser studio stepped aside after Apply with other files still open: mounted, not modal, result visible.
   const [aiLaserParked, setAiLaserParked] = useState(false);
@@ -4541,7 +4548,7 @@ export const App: React.FC = () => {
           });
           return;
         }
-        // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
+        // Palette stays open: switch symbol without leaving placement
         setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
         return;
@@ -6424,8 +6431,15 @@ export const App: React.FC = () => {
         if (!result.cancelled) setFileNotice(saveFailedMessage(`${targetDoc.name}.dxf`, result, uiLang));
         return false;
       }
+      // graveringsramme-konflikt-01: the Ribbon's DXF is an ordinary drawing file; a drawing prepared for laser gets
+      // one short line pointing to the laser file (no new dialog, nothing blocked).
+      const laserHint = interactive && isLaserPreparedDoc(targetDoc)
+        ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: LASER_STUDIO_LABEL }, uiLang)
+        : null;
+      if (laserHint) setFileNotice(laserHint);
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
+        ...(laserHint ? [laserHint] : []),
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: dxfExportNotes(simplifications, uiLang) }, uiLang)]
           : []),
@@ -10422,7 +10436,9 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
+        keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
+      });
       if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
         if (doc.activeTraceId) {
           appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
@@ -15330,6 +15346,7 @@ export const App: React.FC = () => {
                         ? placingSymbol.label
                         : (activeCommand.pendingText ?? ''),
                     blockKey: activeCommand.pendingText ?? '',
+                    relayTag: activeCommand.relayTag,
                     sourceName:
                       placingSymbol && placingSymbol.key === activeCommand.pendingText ? placingSymbol.sourceName : (activeCommand.pendingText ?? ''),
                     count: activeCommand.step ?? 0,
@@ -15339,6 +15356,9 @@ export const App: React.FC = () => {
                   }
                 : null
             }
+            onRelayTagChange={(relayTag) => setActiveCommand(prev =>
+              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag: relayTag || undefined } : prev
+            )}
             onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
               else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
@@ -16074,6 +16094,10 @@ export const App: React.FC = () => {
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
         onUpdateSettings={(patch) => {
+          if (patch.isometricSnap === false && activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO')) {
+            updateSettings({ isometricSnap: true, isoplane: 'top' });
+            return;
+          }
           if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
           updateSettings(patch);
         }}
@@ -16995,6 +17019,8 @@ export const App: React.FC = () => {
       )}
       {(dialog === 'engrave' || engraveParked) && (
         <EngraveDialog
+          preferences={engravingSettings.current.get(engraveTabId ?? currentTab.tabId)}
+          remember={(settings) => engravingSettings.current.set(engraveTabId ?? currentTab.tabId, settings)}
           hidden={engraveParked}
           drawingActive={engraveTabId === null || engraveTabId === currentTab.tabId}
           doc={doc}

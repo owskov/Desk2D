@@ -1351,15 +1351,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
-                {feat('advanced_annotate_gdt') ? (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
-                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
-                  </div>
-                ) : (
-                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                  <ToolBtn cmd="DIMEDIT" label="Oblique" icon="DIMALIGNED" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />

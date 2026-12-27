@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "d8914f4ac0cda487c7a290fbfbe98a9e1db1c7c582c5c5de2753e874f5a06e68",
-    "featureRegistry.ts": "d0f58c0abe1ceb37ece0d47c79f079eb16d5b9e19650a33e79d325326397019f"
+    "commands.ts": "b61f986c2b8cd4ed3533cc635f9f83c3f15b3790cc2dc6d2f4b3997025a6b68d",
+    "featureRegistry.ts": "1f6d1ff0289d6682c9a61eaa016a2599c438c1a5bd9909380eacce9ec8544a96"
   },
   "cleanGroups": [
     {
@@ -162,16 +162,16 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T05:49:11.003Z",
+  "generatedAt": "2026-12-27T07:56:42.906Z",
   "totals": {
-    "declared": 311,
-    "v1Active": 308,
-    "v2Active": 311,
+    "declared": 312,
+    "v1Active": 309,
+    "v2Active": 312,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 47,
-      "annotate": 37,
+      "annotate": 38,
       "blocks": 26,
       "inquiry": 15,
       "view": 24,
@@ -183,7 +183,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 250,
+      "L1": 251,
       "L2": 33,
       "L3": 25
     }
@@ -1597,6 +1597,34 @@
         "cli_coords",
         "raw_pick",
         "osnap_pick"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMEDIT",
+      "aliases": [
+        "DED",
+        "DIMOBLIQUE"
+      ],
+      "label": "Oblique",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
       ],
       "oracleFamily": "annotate",
       "maturity": {
