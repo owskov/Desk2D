@@ -278,8 +278,22 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
+  const restoreFocusAfterClose = () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (manual) {
+        const trigger = document.querySelector<HTMLElement>('[aria-controls="quick-setup"]');
+        if (trigger && trigger.getClientRects().length > 0) {
+          trigger.focus({ preventScroll: true });
+          return;
+        }
+      }
+      document.querySelector<HTMLElement>('[data-testid="cli-input"]')?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
-    if (manual) box.current?.querySelector<HTMLElement>('button.quick-template-chip, select')?.focus();
+    const first = getQuickSetupFocusables(box.current)[0];
+    (first ?? box.current)?.focus({ preventScroll: true });
   }, [manual]);
   useEffect(() => {
     const outside = (e: Event) => !box.current?.contains(e.target as Node);
@@ -291,9 +305,10 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (e.key === 'Escape' && box.current?.querySelector('.recovery-row.confirming')) return;
       if (e.key === 'Escape') {
         // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
+        e.preventDefault();
         e.stopImmediatePropagation();
-        if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
+        restoreFocusAfterClose();
         return;
       }
       if (e.key === 'Tab') {
@@ -319,7 +334,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       window.removeEventListener('keydown', key, true);
     };
   }, [manual, onDismiss]);
-  return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
+  return <div id="quick-setup" className="quick-setup" role="dialog" aria-modal="true" aria-labelledby="quick-title" tabIndex={-1} ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       {recovery}
       {returning && !manual ? (
@@ -354,8 +369,8 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       {returning && !manual && onShowSetup && (
         <button type="button" className="quick-setup-link" data-testid="welcome-show-setup" onClick={onShowSetup}>{tr('Quick setup…')}</button>
       )}
-      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : returning ? tr('Close') : tr('Skip')}</button>
-      <button className="btn-primary" onClick={() => onAccept()}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
+      <button type="button" className="btn-secondary" onClick={() => { if (manual) onDismiss('cancel'); else onSkip(); restoreFocusAfterClose(); }}>{manual ? tr('Cancel') : returning ? tr('Close') : tr('Skip')}</button>
+      <button type="button" className="btn-primary" onClick={() => { onAccept(); restoreFocusAfterClose(); }}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;
 }

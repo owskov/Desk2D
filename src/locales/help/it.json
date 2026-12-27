@@ -44,7 +44,8 @@
         "Attiva o disattiva gli aiuti al disegno (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e passa tra Spazio modello e i layout di Spazio carta nella Barra di stato in basso."
       ],
       "tips": [
-        "Ctrl+1 mostra o nasconde Proprietà; la disposizione dei pannelli (lato, fissato o nascondi automaticamente) viene memorizzata su questo computer.",
+        "Ctrl+1 mostra o nasconde Proprietà e sposta il focus della tastiera nel pannello all’apertura; il layout dei pannelli (lato, fissato o nascondi automaticamente) viene ricordato su questo computer.",
+        "Usa i tasti freccia, Home e Fine per spostarti tra le schede della barra multifunzione, le schede di disegno aperte e i menu File o della barra di stato; premi Esc per chiudere un menu e riportare il focus sul pulsante.",
         "Premi Invio o la barra spaziatrice a comando inattivo per ripetere l'ultimo comando CAD.",
         "Premi Esc in qualsiasi momento per annullare il comando attivo o deselezionare gli oggetti."
       ]
@@ -1817,7 +1818,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Mostra / nascondi Proprietà",
+      "action": "Mostra / nascondi Proprietà (sposta il focus in Proprietà all’apertura)",
       "context": "Pannelli",
       "keywords": [
         "proprietà",
@@ -1882,6 +1883,17 @@
         "intersezione",
         "seleziona",
         "riquadro"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviga tra schede della barra multifunzione, schede di disegno e menu aperti",
+      "context": "Navigazione",
+      "keywords": [
+        "tastiera",
+        "schede",
+        "menu",
+        "frecce",
+        "accessibilità"
       ]
     }
   },

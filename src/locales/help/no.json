@@ -44,7 +44,8 @@
         "Slå av og på tegnehjelpemidler (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og bytt mellom Modellrom og Papirrom-layouter langs statuslinjen nederst."
       ],
       "tips": [
-        "Ctrl+1 viser eller skjuler Egenskaper; paneloppsettet ditt (side, festet eller autoskjul) huskes på denne datamaskinen.",
+        "Ctrl+1 viser eller skjuler Egenskaper og flytter tastaturfokus inn i panelet ved åpning; panellayouten din (side, festet eller auto-skjul) huskes på denne datamaskinen.",
+        "Bruk piltastene, Home og End til å navigere mellom båndfaner, åpne tegningsfaner og åpne Fil- eller statuslinjemenyer; trykk Esc for å lukke en meny og flytte fokus tilbake til knappen.",
         "Trykk Enter eller mellomromstasten når ingen kommando er aktiv for å gjenta den siste CAD-kommandoen.",
         "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg."
       ]
@@ -1873,7 +1874,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Vis / skjul Egenskaper",
+      "action": "Vis / skjul Egenskaper (flytter fokus inn i Egenskaper ved åpning)",
       "context": "Paneler",
       "keywords": [
         "egenskaper",
@@ -1941,6 +1942,17 @@
         "velg",
         "utvalg",
         "ramme"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviger mellom båndfaner, tegningsfaner og åpne menyer",
+      "context": "Navigasjon",
+      "keywords": [
+        "tastatur",
+        "faner",
+        "meny",
+        "piltaster",
+        "tilgjengelighet"
       ]
     }
   },

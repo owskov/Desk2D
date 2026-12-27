@@ -192,13 +192,19 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
                 // Guard the synchronous blur against re-committing the same drafts before React flushes setDrafts({}).
                 if (commitOnBlur) cancelBlurRef.current = true;
                 commit();
-                if (commitOnBlur) (e.currentTarget as HTMLInputElement).blur();
+                if (commitOnBlur) {
+                  const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                  if (cli) cli.focus({ preventScroll: true });
+                  else (e.currentTarget as HTMLInputElement).blur();
+                }
               } else if (e.key === 'Escape' && (dirtyTags.length > 0 || commitOnBlur)) {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelBlurRef.current = true;
                 cancel();
-                (e.currentTarget as HTMLInputElement).blur();
+                const cli = commitOnBlur ? document.querySelector<HTMLElement>('[data-testid="cli-input"]') : null;
+                if (cli) cli.focus({ preventScroll: true });
+                else (e.currentTarget as HTMLInputElement).blur();
               }
             }}
           />

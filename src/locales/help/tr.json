@@ -44,7 +44,8 @@
         "Alttaki Durum çubuğunda çizim yardımcılarını (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) açıp kapatın ve Model alanı ile Kâğıt alanı sayfa düzenleri arasında geçiş yapın."
       ],
       "tips": [
-        "Ctrl+1 Özellikler panelini gösterir veya gizler; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizleme) bu bilgisayarda hatırlanır.",
+        "Ctrl+1 Özellikler panelini gösterir veya gizler ve açıldığında klavye odağını panele taşır; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizle) bu bilgisayarda hatırlanır.",
+        "Şerit sekmeleri, açık çizim sekmeleri ve açık Dosya veya durum çubuğu menüleri arasında gezinmek için ok tuşlarını, Home ve End tuşlarını kullanın; bir menüyü kapatıp odağı düğmesine döndürmek için Esc tuşuna basın.",
         "Son CAD komutunuzu yinelemek için boştayken Enter'a veya Ara çubuğuna basın.",
         "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın."
       ]
@@ -1816,7 +1817,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Özellikleri göster / gizle",
+      "action": "Özellikleri Göster / Gizle (açıldığında odağı Özelliklere taşır)",
       "context": "Paneller",
       "keywords": [
         "özellikler",
@@ -1881,6 +1882,17 @@
         "kesişen",
         "seçim",
         "kutu"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Şerit sekmeleri, çizim sekmeleri ve açık menüler arasında gezin",
+      "context": "Gezinme",
+      "keywords": [
+        "klavye",
+        "sekmeler",
+        "menü",
+        "ok",
+        "erişilebilirlik"
       ]
     }
   },

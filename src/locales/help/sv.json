@@ -44,7 +44,8 @@
         "Slå på/av rithjälpmedel (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) och växla mellan Modellrymd och layouter i Pappersrymd längs statusfältet längst ned."
       ],
       "tips": [
-        "Ctrl+1 visar eller döljer Egenskaper; din panellayout (sida, fastnålad eller dölj automatiskt) sparas på den här datorn.",
+        "Ctrl+1 visar eller döljer Egenskaper och flyttar tangentbordsfokus till panelen vid öppning; din panellayout (sida, fäst eller dölj automatiskt) sparas på denna dator.",
+        "Använd piltangenterna, Home och End för att flytta mellan menyflikar, öppna ritningsflikar samt öppna Arkiv- och statusfältmenyer; tryck Esc för att stänga en meny och återställa fokus till knappen.",
         "Tryck på Enter eller mellanslag i viloläge för att upprepa ditt senaste CAD-kommando.",
         "Tryck på Esc när som helst för att avbryta aktivt kommando eller rensa den aktuella markeringen."
       ]
@@ -1885,7 +1886,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Visa / dölj Egenskaper",
+      "action": "Visa / dölj Egenskaper (flyttar fokus till Egenskaper vid öppning)",
       "context": "Paneler",
       "keywords": [
         "egenskaper",
@@ -1957,6 +1958,17 @@
         "ram",
         "window",
         "crossing"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navigera mellan menyflikar, ritningsflikar och öppna menyer",
+      "context": "Navigering",
+      "keywords": [
+        "tangentbord",
+        "flikar",
+        "meny",
+        "piltangenter",
+        "tillgänglighet"
       ]
     }
   },

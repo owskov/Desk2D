@@ -1484,6 +1484,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
 
 const StylesPanel: React.FC<{
   initialTab?: string;
+  focusSeq?: number;
   doc: CadDocument;
   selectedIds: Set<string>;
   uiLang: AppLanguage;
@@ -1501,6 +1502,7 @@ const StylesPanel: React.FC<{
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
 }> = ({
   initialTab,
+  focusSeq,
   doc,
   selectedIds,
   uiLang,
@@ -1641,6 +1643,7 @@ const StylesPanel: React.FC<{
   return (
     <ToolDock
       id="styles"
+      focusSeq={`${focusSeq ?? 0}:${tab}`}
       title={tr('Text & Dim Styles', 'Tekst- & målstile')}
       commandBadge={tab === 'dim' ? 'DIMSTYLE' : tab === 'section' ? 'SECTIONSTYLE' : 'STYLE'}
       subtitle={tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}
@@ -2370,7 +2373,7 @@ const SpellPanel: React.FC<{
 };
 
 export interface ToolDockHostProps {
-  panel: { id: ToolPanelId; tab?: string };
+  panel: { id: ToolPanelId; tab?: string; openSeq?: number };
   doc: CadDocument;
   /** The drawing (tab) `doc` belongs to. Forms copied from the drawing start over when it changes. */
   drawingKey?: string;
@@ -2465,6 +2468,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
       <StylesPanel
         key={drawingKey}
         initialTab={panel.tab}
+        focusSeq={panel.openSeq}
         doc={doc}
         selectedIds={selectedIds}
         uiLang={uiLang}
@@ -2535,6 +2539,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="trace"
+        focusSeq={panel.openSeq}
         title={tr("Review Trace")}
         commandBadge="TRACE"
         uiLang={uiLang}
@@ -2597,6 +2602,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="count"
+        focusSeq={panel.openSeq}
         title={tr("Count Objects & Blocks")}
         commandBadge="COUNT"
         uiLang={uiLang}
@@ -2626,6 +2632,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="preflight"
+        focusSeq={panel.openSeq}
         title={tr("Check Drawing Before Export")}
         commandBadge="PREEXPORTAUDIT"
         uiLang={uiLang}

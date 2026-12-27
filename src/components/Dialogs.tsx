@@ -522,6 +522,22 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
   const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
+  const [modalTitleId, setModalTitleId] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!isOwnedDialog || !cardRef.current) {
+      setModalTitleId(undefined);
+      return;
+    }
+    const heading = cardRef.current.querySelector<HTMLElement>(
+      '.modal-header h1, .modal-header h2, .modal-header h3, h1, h2, h3',
+    );
+    if (!heading) {
+      setModalTitleId(undefined);
+      return;
+    }
+    if (!heading.id) heading.id = 'desk2d-modal-title';
+    setModalTitleId(heading.id);
+  }, [isOwnedDialog, dialog, props.dialogTab]);
   useEffect(() => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
@@ -689,7 +705,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={modalTitleId ?? (dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined)}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -5802,6 +5818,7 @@ const TableModal: React.FC<{
                     <td key={ci} style={{ padding: 2 }}>
                       <input
                         type="text"
+                        aria-label={trFmt('Row {r}, Column {c}', { r: ri + 1, c: ci + 1 }, uiLang)}
                         style={{ width: '100%', padding: '3px 5px', fontSize: 11 }}
                         value={val}
                         onChange={(e) => {

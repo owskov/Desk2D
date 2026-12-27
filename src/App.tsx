@@ -1892,7 +1892,7 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const workspaceRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const { tier: workspaceTier } = useWorkspaceLayout(workspaceRef);
   // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
   // Until the user pins/unpins, Properties docks only on wide screens (Wave 1A laptop space budget).
@@ -1932,13 +1932,16 @@ export const App: React.FC = () => {
   );
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
-  const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string; openSeq?: number } | null>(null);
+  const toolPanelSeqRef = useRef(0);
   /** Read by the window-width handler: does a tool panel / the Symbol Library hold the right column? */
   const toolPanelOpenRef = useRef(false);
   toolPanelOpenRef.current = toolPanel !== null;
   const symbolPaletteOpenRef = useRef(false);
   const showLayersPanelRef = useRef(showLayersPanel);
   showLayersPanelRef.current = showLayersPanel;
+  const showPropsPanelRef = useRef(showPropsPanel);
+  showPropsPanelRef.current = showPropsPanel;
   // The PDF dialog's choices per drawing while the app runs (plotChoices.ts): every way back to the dialog shows them
   // again on the same drawing, and another drawing never gets them without being told.
   const [plotMemory] = useState(() => new PlotChoiceMemory());
@@ -2075,14 +2078,27 @@ export const App: React.FC = () => {
   const setUserAliases = useCallback((next: Record<string, string>) => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
-  const openPropsPanel = useCallback(() => {
+  const focusSidePanel = useCallback((id: 'props' | 'layers') => {
+    requestAnimationFrame(() => {
+      const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
+      if (!panel) return;
+      // Focus the first non-text control (e.g. Layer <select> when objects are selected) or the panel container
+      // itself when empty, so a second Ctrl+1 immediately toggles Properties closed instead of hitting a text input.
+      const preferred = panel.querySelector<HTMLElement>(
+        '.dock-body select:not([disabled]), .dock-body button:not([disabled])',
+      );
+      (preferred ?? panel).focus({ preventScroll: true });
+    });
+  }, []);
+  const openPropsPanel = useCallback((focus = false) => {
     rememberPropsOpen(true);
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
       setShowLayersPanel(false);
       setShowAiPanel(false);
     }
-  }, [rememberPropsOpen]);
+    if (focus) focusSidePanel('props');
+  }, [rememberPropsOpen, focusSidePanel]);
   /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
   const clearLayersParking = useCallback(() => {
     layersHiddenForAiRef.current = false;
@@ -3374,7 +3390,8 @@ export const App: React.FC = () => {
         }
         setShowAiPanel(false);
       }
-      setToolPanel({ id, tab });
+      toolPanelSeqRef.current += 1;
+      setToolPanel({ id, tab, openSeq: toolPanelSeqRef.current });
     },
     [],
   );
@@ -3394,6 +3411,11 @@ export const App: React.FC = () => {
       rightDockBeforeToolRef.current = { layers: false, symbols: false };
       if (panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) {
+        cliInputRef.current?.focus({ preventScroll: true });
+      }
+    });
   }, [stopArrayPick]);
 
   // Save As always knows the tab it saves (#176): this is the only place that opens it, and it takes the tab.
@@ -10042,7 +10064,7 @@ export const App: React.FC = () => {
       }
 
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
-      if (res.togglePanel === 'properties') openPropsPanel();
+      if (res.togglePanel === 'properties') openPropsPanel(true);
       else if (res.togglePanel === 'layers') openLayersPanel();
 
       if (res.textScreenAction === 'open') setCliHistoryExpanded(true);
@@ -13853,6 +13875,7 @@ export const App: React.FC = () => {
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
+              target.getAttribute('role') === 'tab' ||
               (target.tagName === 'TR' && target.hasAttribute('tabindex')) ||
               isNonTextInput),
         );
@@ -13874,7 +13897,7 @@ export const App: React.FC = () => {
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && (isTextInput || (isSelectInput && !target?.closest('.tool-dock'))) && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
@@ -13883,6 +13906,8 @@ export const App: React.FC = () => {
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
+          } else if (cliInputRef.current && target.closest('[data-side-panel="layers"], [data-side-panel="props"]')) {
+            cliInputRef.current.focus({ preventScroll: true });
           } else {
             target.blur();
           }
@@ -13949,7 +13974,15 @@ export const App: React.FC = () => {
         // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
         // from its fields too (User Test R3 B-1). Fields the user types in (Layers, Properties ...) keep the
         // DEFECT-09 guard: Ctrl+F/1/8 never take over while typing there.
-        if (k === '1' && (!blockedByInput || inQuickCalcDock)) { e.preventDefault(); togglePropsPanel(); return; }
+        if (k === '1' && (!blockedByInput || inQuickCalcDock)) {
+          e.preventDefault();
+          const willOpen = !showPropsPanelRef.current;
+          const wasInProps = Boolean(target?.closest('[data-side-panel="props"]'));
+          togglePropsPanel();
+          if (willOpen) focusSidePanel('props');
+          else if (wasInProps || !target || target === document.body) cliInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();
@@ -15140,7 +15173,25 @@ export const App: React.FC = () => {
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
       <div className="cad-doc-tabs">
-        <div className="cad-doc-tabs-scroll">
+        <div
+          className="cad-doc-tabs-scroll"
+          role="tablist"
+          aria-label={trUi('Open drawings', uiLang)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+            const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.doc-tab-btn'));
+            if (list.length === 0) return;
+            const cur = list.indexOf(e.target as HTMLButtonElement);
+            if (cur < 0) return;
+            e.preventDefault();
+            let nextIdx = cur;
+            if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + list.length) % list.length;
+            else if (e.key === 'ArrowRight') nextIdx = (cur + 1) % list.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = list.length - 1;
+            list[nextIdx]?.focus();
+          }}
+        >
           {tabs.map((t, i) => {
             const tabFileName = tabLabels[i];
             const beditSuffix = t.beditSession ? ` [BEDIT: ${t.beditSession.blockName}]` : '';
@@ -15171,10 +15222,21 @@ export const App: React.FC = () => {
                   });
                 }}
               >
-                <span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={i === safeIdx}
+                  tabIndex={i === safeIdx ? 0 : -1}
+                  className="doc-tab-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveTabIdx(i);
+                    clearAllCommands();
+                  }}
+                >
                   {tabFileName}{dirtyMark}
                   {beditSuffix}
-                </span>
+                </button>
                 {(Boolean(t.fromTemplate) || /\.(dwt|f2dt)$/i.test(tabFileName)) && (
                   <span className="doc-tab-template" title={t.fromTemplate}>{trBi("From template", "Fra skabelon", uiLang)}</span>
                 )}
@@ -15185,6 +15247,7 @@ export const App: React.FC = () => {
                     e.stopPropagation();
                     closeTab(i);
                   }}
+                  aria-label={trFmt('Close {v0}', { v0: tabFileName }, uiLang)}
                   title={trUi("Close Drawing Tab", uiLang)}
                 >
                   ×
@@ -15259,6 +15322,9 @@ export const App: React.FC = () => {
                     },
               );
             }}
+            aria-label={
+              trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
+            }
             title={
               trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
             }
@@ -15289,7 +15355,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Docked Workspace */}
-      <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
+      <main ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`} aria-label={trUi('Drawing workspace', uiLang)}>
         {(['left', 'right'] as const).map((side) => (
           <SidePanelEdgeRail
             key={side}
@@ -15321,7 +15387,7 @@ export const App: React.FC = () => {
                 : { props: !panelAutoHide.props, layers: !panelAutoHide.layers }
             }
             uiLang={uiLang}
-            onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
+            onOpen={(id, viaKeyboard) => (id === 'props' ? openPropsPanel(Boolean(viaKeyboard)) : (openLayersPanel(), viaKeyboard && focusSidePanel('layers')))}
           />
         ))}
         {showPropsPanel && !(activeCommand?.name === 'ISOLINK' &&
@@ -16098,7 +16164,7 @@ export const App: React.FC = () => {
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
         )}
-      </div>
+      </main>
 
       {ENABLE_MCP && agentStatus && (
         <div
@@ -17694,6 +17760,7 @@ export const App: React.FC = () => {
         closableSavedTabCount={closableSavedTabCount}
         uiLang={uiLang}
         onClose={() => setTabMenuState({ open: false, position: null, anchorRect: null, targetTabIdx: null })}
+        returnFocusRef={tabsMenuBtnRef}
         onSaveTab={(idx) => handleSaveTabByIndex(idx)}
         onSaveAsTab={(idx) => handleOpenSaveAs(idx)}
         onExportPdfTab={(idx) => {

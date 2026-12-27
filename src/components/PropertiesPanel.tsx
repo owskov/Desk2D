@@ -192,12 +192,16 @@ const DraftTextField: React.FC<{
         flushNow();
       } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         cancelRef.current = true;
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       }
     },
   };
@@ -856,7 +860,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -871,11 +877,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Enter' && newPropKey.trim()) {
                         e.preventDefault();
                         tryAddCustomProp();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -1023,6 +1033,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Color")}</label>
                 <select
+                  aria-label={tr("Color")}
                   disabled={allLocked}
                   value={colorShown}
                   onChange={(e) => {
@@ -1047,6 +1058,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Linetype")}</label>
                 <select
+                  aria-label={tr("Linetype")}
                   disabled={allLocked}
                   value={String(commonVal((e) => e.linetype))}
                   onChange={(e) => {
@@ -1067,6 +1079,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-row">
                   <label>{tr("Plot Style")}</label>
                   <select
+                    aria-label={tr("Plot Style")}
                     disabled={allLocked}
                     value={String(commonVal((e) => e.plotStyleName ?? 'BYLAYER'))}
                     onChange={(e) => {
@@ -1087,6 +1100,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Lineweight")}</label>
                 <select
+                  aria-label={tr("Lineweight")}
                   disabled={allLocked}
                   value={String(commonVal((e) => e.lineweight))}
                   onChange={(e) => {
@@ -1296,6 +1310,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Part name")}</label>
                     <DraftTextField
                       key={`${single.id}:cutPartName`}
+                      ariaLabel={tr("Part name")}
                       placeholder={tr("Panel 1, 2, …")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.partName ?? ''}
@@ -1309,6 +1324,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Quantity")}</label>
                     <DraftNumberInput
+                      label={tr("Quantity")}
                       value={single.cutListMeta?.quantity ?? 1}
                       step={1}
                       disabled={singleLocked}
@@ -1325,6 +1341,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <DraftTextField
                       key={`${single.id}:cutGrain`}
                       placeholder={tr("— (none)")}
+                      ariaLabel={tr("Grain (°)")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.grainAngleDeg !== undefined ? String(single.cutListMeta.grainAngleDeg) : ''}
                       onCommit={(v) =>
@@ -1342,6 +1359,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Material")}</label>
                     <DraftTextField
                       key={`${single.id}:cutMaterial`}
+                      ariaLabel={tr("Material")}
                       placeholder={tr("(as chosen in CUTLIST)")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.material ?? ''}
@@ -1355,6 +1373,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Thickness (")}{doc.settings.units})</label>
                     <DraftNumberInput
+                      label={`${tr("Thickness (")}${doc.settings.units})`}
                       value={single.cutListMeta?.thickness ?? 0}
                       step={doc.settings.units === 'in' ? 0.125 : 1}
                       disabled={singleLocked}
@@ -1373,6 +1392,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
                     <DraftTextField
                       key={`${single.id}:url`}
+                      ariaLabel={tr("Hyperlink")}
                       disabled={singleLocked}
                       style={{ flex: 1, minWidth: 0 }}
                       placeholder="https://..."

@@ -44,7 +44,8 @@
         "Przełączaj pomoce rysunkowe (SIATKA, SKOK, ORTO, BIEGUN, OSNAP, OTRACK, DYN, LWT, ISO) i przełączaj między obszarem modelu a układami obszaru papieru na dolnym Pasku stanu."
       ],
       "tips": [
-        "Ctrl+1 pokazuje lub ukrywa Właściwości; układ paneli (strona, przypięcie lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Ctrl+1 pokazuje lub ukrywa Właściwości i przenosi fokus klawiatury do panelu przy otwarciu; układ paneli (strona, przypięty lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Użyj klawiszy strzałek, Home i End do poruszania się między kartami wstążki, otwartymi kartami rysunków oraz otwartymi menu Plik i paska stanu; naciśnij Esc, aby zamknąć menu i przywrócić fokus na przycisk.",
         "Naciśnij Enter lub Spację w stanie bezczynności, aby powtórzyć ostatnie polecenie CAD.",
         "Naciśnij Esc w dowolnym momencie, aby anulować aktywne polecenie lub wyczyścić bieżące zaznaczenie."
       ]
@@ -1820,7 +1821,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Pokaż / ukryj Właściwości",
+      "action": "Pokaż / ukryj Właściwości (przenosi fokus do Właściwości przy otwarciu)",
       "context": "Panele",
       "keywords": [
         "właściwości",
@@ -1887,6 +1888,17 @@
         "przecinające",
         "zaznacz",
         "ramka"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Nawigacja po kartach wstążki, kartach rysunków i otwartych menu",
+      "context": "Nawigacja",
+      "keywords": [
+        "klawiatura",
+        "karty",
+        "menu",
+        "strzałki",
+        "dostępność"
       ]
     }
   },

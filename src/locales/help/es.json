@@ -44,7 +44,8 @@
         "Alterna las ayudas de dibujo (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) y cambia entre Espacio modelo y presentaciones de Espacio papel desde la Barra de estado inferior."
       ],
       "tips": [
-        "Ctrl+1 muestra u oculta Propiedades; tu disposición de paneles (lado, anclado u ocultación automática) se recuerda en este equipo.",
+        "Ctrl+1 muestra u oculta Propiedades y mueve el foco del teclado al panel al abrirlo; su disposición de paneles (lado, fijado u ocultación automática) se recuerda en este equipo.",
+        "Use las teclas de flecha, Inicio y Fin para moverse entre las pestañas de la cinta, las pestañas de dibujo abiertas y los menús de Archivo o la barra de estado; pulse Esc para cerrar un menú y devolver el foco a su botón.",
         "Pulsa Enter o la barra espaciadora cuando no haya ningún comando activo para repetir el último comando CAD.",
         "Pulsa Esc en cualquier momento para cancelar el comando activo o limpiar la selección actual."
       ]
@@ -1837,7 +1838,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Mostrar / ocultar Propiedades",
+      "action": "Mostrar / ocultar Propiedades (enfoca Propiedades al abrir)",
       "context": "Paneles",
       "keywords": [
         "propiedades",
@@ -1903,6 +1904,17 @@
         "captura",
         "seleccionar",
         "cuadro"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navegar por pestañas de la cinta, pestañas de dibujo y menús abiertos",
+      "context": "Navegación",
+      "keywords": [
+        "teclado",
+        "pestañas",
+        "menú",
+        "flechas",
+        "accesibilidad"
       ]
     }
   },

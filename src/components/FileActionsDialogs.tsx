@@ -86,6 +86,7 @@ export interface FileMenuDropdownProps extends FileMenuActions {
   defaultTemplatesOpen?: boolean;
   anchorRect: DOMRect | null;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   uiLang?: AppLanguage;
   activeSaveFormat: DefaultDrawingFormat;
   tabCount: number;
@@ -116,6 +117,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   defaultTemplatesOpen = false,
   anchorRect,
   onClose,
+  returnFocusRef,
   uiLang = 'en',
   activeSaveFormat,
   tabCount,
@@ -135,6 +137,11 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const getItems = () =>
+      Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
+    const raf = requestAnimationFrame(() => {
+      getItems()[0]?.focus({ preventScroll: true });
+    });
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (menuRef.current?.contains(target)) return;
@@ -146,6 +153,21 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         e.preventDefault();
         e.stopPropagation();
         onClose();
+        requestAnimationFrame(() => returnFocusRef?.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (e.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
+        return;
       }
       // F1 opens Help on top: close the menu so it does not cover Help (the key still reaches Help).
       if (e.key === 'F1') onClose();
@@ -155,11 +177,12 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, onClose]);
+  }, [open, onClose, returnFocusRef]);
 
   if (!open) return null;
 
@@ -532,6 +555,7 @@ export interface TabActionMenuProps {
   closableSavedTabCount: number;
   uiLang?: AppLanguage;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   onSaveTab: (tabIdx: number) => void;
   onSaveAsTab: (tabIdx: number) => void;
   onExportPdfTab: (tabIdx: number) => void;
@@ -556,6 +580,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
   closableSavedTabCount,
   uiLang = 'en',
   onClose,
+  returnFocusRef,
   onSaveTab,
   onSaveAsTab,
   onExportPdfTab,
@@ -575,6 +600,11 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const getItems = () =>
+      Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
+    const raf = requestAnimationFrame(() => {
+      getItems()[0]?.focus({ preventScroll: true });
+    });
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (menuRef.current?.contains(target)) return;
@@ -586,6 +616,20 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
         e.preventDefault();
         e.stopPropagation();
         onClose();
+        requestAnimationFrame(() => returnFocusRef?.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (e.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
       }
     };
     const onResize = () => onClose();
@@ -593,11 +637,12 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, onClose]);
+  }, [open, onClose, returnFocusRef]);
 
   if (!open) return null;
 

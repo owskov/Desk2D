@@ -71,7 +71,13 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const [showConstrMenu, setShowConstrMenu] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langWrapRef = useRef<HTMLDivElement | null>(null);
+  const langBtnRef = useRef<HTMLButtonElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
+  const osnapBtnRef = useRef<HTMLButtonElement | null>(null);
+  const polarWrapRef = useRef<HTMLDivElement | null>(null);
+  const polarBtnRef = useRef<HTMLButtonElement | null>(null);
+  const constrWrapRef = useRef<HTMLDivElement | null>(null);
+  const constrBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const [menu, setMenu] = useState<{ id: string; tab: HTMLElement } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -154,44 +160,65 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   }, [doc.activeSpace, doc.layouts, uiLang]);
 
   useEffect(() => {
-    if (!showLangMenu) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (langWrapRef.current && !langWrapRef.current.contains(e.target as Node)) {
-        setShowLangMenu(false);
+    const active = showLangMenu
+      ? { wrap: langWrapRef, btn: langBtnRef, close: () => setShowLangMenu(false), blockViewportClick: false }
+      : showOsnapMenu
+        ? { wrap: osnapWrapRef, btn: osnapBtnRef, close: () => setShowOsnapMenu(false), blockViewportClick: true }
+        : showPolarMenu
+          ? { wrap: polarWrapRef, btn: polarBtnRef, close: () => setShowPolarMenu(false), blockViewportClick: false }
+          : showConstrMenu
+            ? { wrap: constrWrapRef, btn: constrBtnRef, close: () => setShowConstrMenu(false), blockViewportClick: false }
+            : null;
+    if (!active) return;
+
+    const getItems = () =>
+      Array.from(
+        active.wrap.current?.querySelectorAll<HTMLElement>('.st-popover button:not(:disabled), .st-popover input:not(:disabled)') ?? [],
+      );
+    const raf = requestAnimationFrame(() => {
+      const pop = active.wrap.current?.querySelector<HTMLElement>('.st-popover');
+      const preferred =
+        pop?.querySelector<HTMLElement>('[aria-checked="true"], .st-pop-opt.active') ?? getItems()[0];
+      preferred?.focus({ preventScroll: true });
+    });
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (active.wrap.current?.contains(event.target as Node)) return;
+      // Suppress the compatibility mousedown that would also place a point or start a window.
+      if (active.blockViewportClick && event.target instanceof Element && event.target.closest('.cad-viewport')) {
+        event.preventDefault();
       }
+      active.close();
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowLangMenu(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        active.close();
+        requestAnimationFrame(() => active.btn.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const cur = items.indexOf(document.activeElement as HTMLElement);
+        let nextIdx = 0;
+        if (event.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (event.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (event.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
+      }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [showLangMenu]);
-
-  useEffect(() => {
-    if (!showOsnapMenu) return;
-    const dismissOutside = (event: PointerEvent) => {
-      if (osnapWrapRef.current?.contains(event.target as Node)) return;
-      // Suppress the compatibility mousedown that would also place a point or start a window.
-      if (event.target instanceof Element && event.target.closest('.cad-viewport')) event.preventDefault();
-      setShowOsnapMenu(false);
-    };
-    const dismissEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setShowOsnapMenu(false);
-    };
-    window.addEventListener('pointerdown', dismissOutside, true);
-    window.addEventListener('keydown', dismissEscape, true);
-    return () => {
-      window.removeEventListener('pointerdown', dismissOutside, true);
-      window.removeEventListener('keydown', dismissEscape, true);
-    };
-  }, [showOsnapMenu]);
+  }, [showLangMenu, showOsnapMenu, showPolarMenu, showConstrMenu]);
 
   // Preview toggles stay visible if the drawing already uses them, so state is never stranded.
   const showConstrToggle =
@@ -261,7 +288,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   ];
 
   const footer = (
-    <footer className="cad-statusbar" data-testid="statusbar">
+    <footer
+      className="cad-statusbar"
+      data-testid="statusbar"
+      onFocus={(e) => {
+        if (e.target instanceof HTMLElement && !tabsRef.current?.contains(e.target) && !e.target.closest('.st-popover')) {
+          e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }}
+    >
       {/* Live World / UCS Coordinates */}
       <div
         className="status-coords"
@@ -286,6 +321,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       {/* Model / Paper Space Layout Tabs */}
       <div
         className="space-tabs"
+        role="tablist"
+        aria-label={tr('Model and layouts')}
         ref={tabsRef}
         onDragOver={e => {
           if (!dragId.current) return;
@@ -327,10 +364,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           }
         }}
         onKeyDown={(e) => {
-          // Left and Right arrows move between the layout tabs, like Tab and Shift+Tab.
-          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          // Left/Right/Home/End move between the layout tabs.
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
           const list = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.space-tab'));
-          const next = list[list.indexOf(e.target as HTMLElement) + (e.key === 'ArrowLeft' ? -1 : 1)];
+          if (list.length === 0) return;
+          const cur = list.indexOf(e.target as HTMLElement);
+          let next: HTMLElement | undefined;
+          if (e.key === 'Home') next = list[0];
+          else if (e.key === 'End') next = list[list.length - 1];
+          else next = list[cur + (e.key === 'ArrowLeft' ? -1 : 1)];
           if (!next) return;
           e.preventDefault();
           next.focus();
@@ -338,6 +380,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={doc.activeSpace === 'model'}
           data-testid="space-tab-model"
           className={`space-tab ${doc.activeSpace === 'model' ? 'active' : ''}`}
           onClick={() => onSwitchSpace('model')}
@@ -348,6 +392,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             key={l.id}
             type="button"
+            role="tab"
+            aria-selected={doc.activeSpace === l.id}
             data-testid={`space-tab-${l.name}`}
             className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
             draggable={doc.layouts.length > 1}
@@ -418,6 +464,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
+          aria-pressed={Boolean(s.gridVisible)}
           data-help-cmd="GRID" onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
           title={tr('Display Drawing Grid (F7)')}
         >
@@ -426,6 +473,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
+          aria-pressed={Boolean(s.snapEnabled)}
           data-help-cmd="SNAP" onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
           title={tr('Snap to Grid (F9)')}
         >
@@ -434,6 +482,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.ortho ? 'on' : ''}`}
+          aria-pressed={Boolean(s.ortho)}
           data-help-cmd="ORTHO" onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
           title={tr('Restrict Cursor Orthogonally (F8)')}
         >
@@ -441,16 +490,18 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         </button>
 
         {/* Polar Tracking with angle popover */}
-        <div className="st-pop-wrap">
+        <div className="st-pop-wrap" ref={polarWrapRef}>
           <button
             type="button"
             className={`st-btn ${s.polar ? 'on' : ''}`}
+            aria-pressed={Boolean(s.polar)}
             data-help-cmd="POLAR" onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
             title={tr('Polar Tracking (F10)')}
           >
             {tUi('status.polar', uiLang)} {s.polarAngleDeg}°
           </button>
           <button
+            ref={polarBtnRef}
             type="button"
             className="st-caret"
             onClick={() => {
@@ -460,20 +511,25 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowLangMenu(false);
             }}
             title={tr('Polar Angle Increment')}
+            aria-label={tr('Polar Angle Increment')}
+            aria-expanded={showPolarMenu}
           >
             ▾
           </button>
           {showPolarMenu && (
-            <div className="st-popover">
+            <div className="st-popover" role="menu" aria-label={tr('Polar Tracking Angle')}>
               <div className="st-pop-title">{tr('Polar Tracking Angle')}</div>
               {[15, 30, 45, 90].map((deg) => (
                 <button
                   key={deg}
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={s.polarAngleDeg === deg}
                   className={`st-pop-opt ${s.polarAngleDeg === deg ? 'active' : ''}`}
-                  onClick={() => {
+                  onClick={(e) => {
                     onUpdateSettings({ polarAngleDeg: deg, polar: true, ortho: false });
                     setShowPolarMenu(false);
+                    if (e.detail === 0) requestAnimationFrame(() => polarBtnRef.current?.focus({ preventScroll: true }));
                   }}
                 >
                   {trFmt('{deg}° increments ({a}, {b}, {c}...)', { deg, a: deg, b: deg * 2, c: deg * 3 }, uiLang)}
@@ -488,12 +544,14 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             type="button"
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
+            aria-pressed={Boolean(s.osnapEnabled)}
             data-help-cmd="OSNAP" onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
             title={tr('2D Object Snap (F3)')}
           >
             {tUi('status.osnap', uiLang)}
           </button>
           <button
+            ref={osnapBtnRef}
             type="button"
             className="st-caret"
             onClick={() => {
@@ -509,7 +567,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             ▾
           </button>
           {showOsnapMenu && (
-            <div className="st-popover osnap-pop">
+            <div className="st-popover osnap-pop" role="dialog" aria-label={tr('Object Snap Modes (F3)')}>
               <div className="st-pop-title">{tr('Object Snap Modes (F3)')}</div>
               {osnapItems.map((it) => (
                 <label key={it.key} className="st-check-row">
@@ -528,6 +586,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.otrack ? 'on' : ''}`}
+          aria-pressed={Boolean(s.otrack)}
           data-help-cmd="OTRACK" onClick={() => onUpdateSettings({ otrack: !s.otrack })}
           title={tr('Object Snap Tracking Alignment Guides (F11)')}
         >
@@ -536,6 +595,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
+          aria-pressed={Boolean(s.dynInput)}
           data-help-cmd="DYNMODE" onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
           title={tr('Dynamic Input HUD near Crosshair (F12)')}
         >
@@ -544,11 +604,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
 
         {/* Dynamic Live Constraints (CONSTR / F6) with Popover — Preview group only */}
         {showConstrToggle && (
-        <div className="st-pop-wrap">
+        <div className="st-pop-wrap" ref={constrWrapRef}>
           <button
             type="button"
             data-help-cmd="CONSTRAINTINFER" data-testid="status-constr-toggle"
             className={`st-btn ${s.inferConstraints ? 'on' : ''}`}
+            aria-pressed={Boolean(s.inferConstraints)}
             onClick={() => {
               if (onRunCommand) {
                 onRunCommand('CONSTRAINTINFER');
@@ -583,6 +644,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             CONSTR{constraintCount > 0 ? ` (${constraintCount})` : ''}
           </button>
           <button
+            ref={constrBtnRef}
             type="button"
             data-testid="status-constr-menu-btn"
             className="st-caret"
@@ -593,11 +655,13 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowLangMenu(false);
             }}
             title={tr('Configure Dynamic Constraints & DOF Status')}
+            aria-label={tr('Configure Dynamic Constraints & DOF Status')}
+            aria-expanded={showConstrMenu}
           >
             ▾
           </button>
           {showConstrMenu && (
-            <div className="st-popover constr-pop" data-testid="status-constr-popover">
+            <div className="st-popover constr-pop" role="dialog" aria-label={tr('Dynamic Constraints (F6)')} data-testid="status-constr-popover">
               <div className="st-pop-title">{tr('Dynamic Constraints (F6)')}</div>
               <label className="st-check-row">
                 <input
@@ -658,6 +722,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
+          aria-pressed={Boolean(s.showLineweights)}
           data-help-cmd="LWT" onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
           title={tr('Show/Hide Lineweights')}
         >
@@ -667,6 +732,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
+          aria-pressed={Boolean(s.isometricSnap)}
           onClick={() => {
             const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
             const cur = s.isoplane ?? 'top';
@@ -712,6 +778,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         {(onSelectLanguage || onToggleLanguage) && (
           <div className="st-pop-wrap" ref={langWrapRef}>
             <button
+              ref={langBtnRef}
               type="button"
               className={`st-btn ${showLangMenu ? 'on' : ''}`}
               data-testid="lang-toggle-btn"
@@ -743,9 +810,10 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                     data-testid={`lang-opt-${entry.code}`}
                     className={`st-pop-opt ${entry.code === uiLang ? 'active' : ''}`}
                     style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
-                    onClick={() => {
+                    onClick={(e) => {
                       onSelectLanguage(entry.code);
                       setShowLangMenu(false);
+                      if (e.detail === 0) requestAnimationFrame(() => langBtnRef.current?.focus({ preventScroll: true }));
                     }}
                   >
                     <span>{entry.nativeName}</span>
