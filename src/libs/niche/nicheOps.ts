@@ -33,6 +33,8 @@ import {
   extractClosedLoop,
   exactLoopMeasure,
   getDesignatorPrefix,
+  isAuxiliaryContact,
+  relayReferences,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
@@ -2920,14 +2922,13 @@ export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): str
 }
 
 /** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
-function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
+function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight?: number): number {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
-  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
+  // Number labels are secondary to the 3.5 mm designators. Preserve the existing pipe annotation size.
+  const electrical = ins?.blockName.startsWith('ELEC-') || ins?.blockName === 'GROUND-EARTH';
+  return (baseHeight ?? (electrical ? 2.5 : 10)) * (Number.isFinite(s) && s > 0 ? s : 1);
 }
-
-// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
-const WIRE_NUMBER_BASE_HEIGHT = 10;
 
 function placeWireLabel(
   doc: CadDocument,
@@ -3036,7 +3037,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
-  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
+  const h = schematicTextHeight(doc, from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3177,7 +3178,7 @@ export function autoNumberWireNets(
     // Wire from an older drawing without a visible number: add the label now
     if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
+    const h = schematicTextHeight(doc, n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -3202,10 +3203,12 @@ export function autoNumberWireNets(
 /** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
 export function findDuplicateDesignators(doc: CadDocument): string[] {
   const seen = new Map<string, number>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
     if (e.type !== 'insert') continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
     if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    if (isAuxiliaryContact(e.blockName) && relays.has(tag)) continue;
     seen.set(tag, (seen.get(tag) ?? 0) + 1);
   }
   return [...seen].filter(([, n]) => n > 1).map(([t]) => t).sort();
@@ -3218,9 +3221,14 @@ export function findDuplicateDesignators(doc: CadDocument): string[] {
 export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; changed: number } {
   const used = new Set<string>();
   const keep = new Set<string>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
     if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (tag && isAuxiliaryContact(e.blockName) && relays.has(tag)) {
+      keep.add(e.id);
+      continue;
+    }
     if (tag && !tag.endsWith('?') && !used.has(tag)) {
       used.add(tag);
       keep.add(e.id);

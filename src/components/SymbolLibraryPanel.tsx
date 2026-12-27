@@ -15,6 +15,9 @@ import {
   readRecentSymbolIds,
   recordRecentSymbolIds,
   searchSymbolLibrary,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   splitSymbolNameAndSize,
   symbolUnitScale,
   toggleFavoriteSymbolId,
@@ -28,7 +31,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { SymbolSvgPreview } from './SymbolPreview';
-import { formatUi } from '../libs/core/i18n';
+import { formatUi, tUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { dockCloseTitle } from './dockCloseTitle';
 import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
@@ -241,7 +244,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const hasQuery = query.trim() !== '';
 
   const allStatic = useMemo(() => {
-    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders, myItems);
+    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders, myItems, lang);
     const q = query.trim().toLowerCase();
     if (!q || lang === 'en') return hits;
     // Also find built-in symbols by their translated name ("puerta", "Tür").
@@ -265,7 +268,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.description,
+      description: item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description) : item.description,
     };
   };
 
@@ -506,7 +509,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          if (e.target.value.trim() && (cat === 'Recent' || cat === 'Favorites')) setCat('All');
+          if (e.target.value.trim()) setCat('All');
         }}
       />
       <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
@@ -692,7 +695,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                     else place(t);
                   }}
                 >
-                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
+                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={schematicRotation(activeBlockName, t.block.name, previewRotationDeg)} />
                   <span className="symlib-tile-title">{t.title}</span>
                   <span className="symlib-tile-size">
                     {t.sizeReal}
@@ -770,9 +773,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
 export interface SymbolPalettePanelProps {
   doc: CadDocument;
+  onRelayTagChange?: (tag: string) => void;
   /** Active PLACEBLOCK info (null when not placing) */
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
-  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
+  placing: { relayTag?: string; blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
@@ -796,6 +800,7 @@ const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title
 export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   doc,
   placing,
+  onRelayTagChange,
   onPlaceSymbol,
   onActiveSizeChange,
   onOpenStandardParts,
@@ -808,6 +813,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
 }) => {
   const { tr, lang } = useUiI18n();
   const symbol = placing?.sourceName;
+  const relays = useMemo(() => symbol && isAuxiliaryContact(symbol) ? relayReferences(doc) : [], [doc, symbol]);
   const door = useMemo(() => {
     if (symbol !== 'DOOR-SINGLE-90' && symbol !== 'DOOR-DOUBLE-180') return null;
     const block = getAllBuiltInSymbols().find(item => item.id === symbol)?.block;
@@ -832,6 +838,16 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
             {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
+          {relays.length > 0 && onRelayTagChange && (
+            <label>
+              {tr('Relay reference')} {' '}
+              <select data-testid="symbol-reference" value={placing.relayTag ?? ''}
+                onChange={event => onRelayTagChange(event.target.value)}>
+                <option value="">{tr('Next free number')}</option>
+                {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+              </select>
+            </label>
+          )}
           {door && placing.scale && onActiveSizeChange && (
             <div className="symbol-door-sizes" key={symbol}>
               {(['leaf', 'opening'] as const).map(kind => (
@@ -877,7 +893,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         autoFocusSearch
         activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
         activeScale={placing?.scale}
-        previewRotationDeg={0}
+        previewRotationDeg={placing?.rotDeg ?? 0}
         onPlaceSymbol={onPlaceSymbol}
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}

@@ -4467,7 +4467,7 @@ export const App: React.FC = () => {
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
-        // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
+        // Palette stays open: switch symbol without leaving placement
         setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
         return;
@@ -14534,6 +14534,7 @@ export const App: React.FC = () => {
                         ? placingSymbol.label
                         : (activeCommand.pendingText ?? ''),
                     blockKey: activeCommand.pendingText ?? '',
+                    relayTag: activeCommand.relayTag,
                     sourceName:
                       placingSymbol && placingSymbol.key === activeCommand.pendingText ? placingSymbol.sourceName : (activeCommand.pendingText ?? ''),
                     count: activeCommand.step ?? 0,
@@ -14543,6 +14544,9 @@ export const App: React.FC = () => {
                   }
                 : null
             }
+            onRelayTagChange={(relayTag) => setActiveCommand(prev =>
+              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag: relayTag || undefined } : prev
+            )}
             onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
               else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
