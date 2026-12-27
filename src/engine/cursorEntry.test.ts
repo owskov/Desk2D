@@ -95,6 +95,7 @@ const rows: Row[] = [
   { prompt: 'TEXT Enter text height:', kind: 'none', start: 'TEXT', flow: [I('H')] },
   { prompt: 'TEXT Specify height <*>:', kind: 'length', start: 'TEXT', flow: [P(0, 0)] },
   { prompt: 'TEXT Specify rotation angle of text <*>:', kind: 'angle', start: 'TEXT', flow: [P(0, 0), I('')] },
+  { prompt: 'WORKSHEET: Specify text height <*>:', kind: 'none', start: 'WORKSHEET', flow: [I('HEIGHT')] },
   { prompt: 'DIMANGULAR Select arc, line, or specify vertex [Vertex]:', kind: 'none', start: 'DIMANGULAR' },
   { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR', flow: [I('V')] },
   { prompt: 'CIRCLE (TTR) Enter radius and press Enter:', kind: 'none', start: 'CIRCLE', flow: [I('TTR'), P(0, 25), P(0, 0)] },

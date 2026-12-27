@@ -27,6 +27,7 @@ export * from './compareDataQa';
 export * from './viewLimits';
 export * from './expressTools';
 export * from './textMetrics';
+export * from './tableLayout';
 export * from './blockOps';
 export * from './blockFieldEntry';
 export * from './doubleClickEdit';

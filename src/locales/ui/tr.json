@@ -11648,5 +11648,10 @@
   "cmd.history::LAYDEL: The objects were hidden. They are visible now on \"{target}\".": "LAYDEL: Nesneler gizliydi. Artık \"{target}\" üzerinde görünürler.",
   "cmd.history::LAYDEL: The objects were locked. They can be changed now on \"{target}\".": "LAYDEL: Nesneler kilitliydi. Artık \"{target}\" üzerinde değiştirilebilirler.",
   "cmd.history::LAYDEL: Moved 1 object to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL: 1 nesne \"{target}\" katmanına taşındı ve \"{layer}\" katmanı silindi.",
-  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL: {count} nesne \"{target}\" katmanına taşındı ve \"{layer}\" katmanı silindi."
+  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL: {count} nesne \"{target}\" katmanına taşındı ve \"{layer}\" katmanı silindi.",
+  "prompt.worksheet.specifyTextHeight": "Metin yüksekliğini belirtin <{v0}>:",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: Metin yüksekliği 0'dan büyük olmalıdır.",
+  "Column Widths": "Sütun Genişlikleri",
+  "Column {v0} width": "Sütun {v0} genişliği",
+  "Showing the first {v0} rows": "İlk {v0} satır gösteriliyor"
 }

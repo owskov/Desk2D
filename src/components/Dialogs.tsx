@@ -88,6 +88,7 @@ import {
   searchHelpContent,
   HELP_ARTICLES,
   setRibbonTabVisibility,
+  computeTableLayout,
   TableEntity,
   tUi,
   trBi,
@@ -126,7 +127,7 @@ import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type P
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
+import { evaluateFieldText, evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -5722,6 +5723,7 @@ const TableModal: React.FC<{
               return;
             }
             const effTh = Math.max(0.001, th);
+            const trimmedTitle = title.trim() || undefined;
             const rawTbl = {
               id: 'tmp',
               type: 'table' as const,
@@ -5737,27 +5739,26 @@ const TableModal: React.FC<{
               rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
               cells,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             };
             const evaluated = evaluateTableFormulas(rawTbl, {
               decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
             });
-            const autoColWidths = Array.from({ length: cols }, (_, ci) => {
-              const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
+            const layout = computeTableLayout(evaluated.cells, effTh, {
+              title: trimmedTitle,
+              evaluateText: (raw) => evaluateFieldText(raw, doc),
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
               position: { x: px, y: py },
               rows,
               cols,
-              colWidths: autoColWidths,
-              rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
+              colWidths: layout.colWidths,
+              rowHeights: layout.rowHeights,
               cells: evaluated.cells,
               formulas: evaluated.formulas,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             });
             onClose();
           }}

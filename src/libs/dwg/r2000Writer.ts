@@ -82,6 +82,7 @@ import {
   sampleSplineEntity,
   scaleRichMTextAbsHeights,
   tableCellInset,
+  tableTextWidthFactor,
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
@@ -1979,7 +1980,10 @@ class R2000Builder {
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, this.fieldContext()), 0, 'left');
+          const titleText = evaluateFieldText(e.title, doc, e, this.fieldContext());
+          const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+          const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+          this.pushText(out, sty, { x: x0 + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, 'center', undefined, titleWf);
           cy -= titleH;
           hline(cy);
         }
@@ -1989,7 +1993,11 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, this.fieldContext()), 0, 'left');
+            if (val) {
+              const cellText = evaluateFieldText(val, doc, e, this.fieldContext());
+              const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+              this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, 'left', undefined, cellWf);
+            }
             cx += cw;
           }
           cy -= rh;

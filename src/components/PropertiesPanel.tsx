@@ -19,6 +19,7 @@ import {
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
+  editLiveWorksheetCell,
   followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
@@ -27,6 +28,8 @@ import {
   getLayer,
   isEntityLocked,
   LinetypeName,
+  PROPERTIES_TABLE_ROWS,
+  resizeTableForTextHeight,
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
@@ -36,7 +39,7 @@ import {
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
+import { evaluateFieldText, evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
@@ -643,7 +646,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       if (el && !el.disabled) {
         el.focus({ preventScroll: true });
         el.select();
-        el.scrollIntoView({ block: 'nearest' });
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else if (++tries < 6) {
         raf = requestAnimationFrame(put);
       }
@@ -1499,17 +1502,51 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </div>
                 )}
 
-                {single.type === 'table' && (
+                {single.type === 'table' && (() => {
+                  const focusedRow =
+                    editFocusRequest?.id === single.id && editFocusRequest.edit.kind === 'cell'
+                      ? editFocusRequest.edit.row
+                      : -1;
+                  const visibleRows = Math.max(PROPERTIES_TABLE_ROWS, focusedRow + 1);
+                  const isLiveWs = Boolean(single.worksheetBinding?.bidirectional);
+                  return (
                   <>
                     <div className="prop-row col">
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
+                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
+                      if (c.type === 'table' && v > 0) {
+                        const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        c.textHeight = resized.textHeight;
+                        c.colWidths = resized.colWidths;
+                        c.rowHeights = resized.rowHeights;
+                      }
+                    }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
-                    {single.rows > 8 && <div className="prop-table-preview-note">{tr("Showing the first 8 rows")}</div>}
+                    {single.rows > visibleRows && (
+                      <div className="prop-table-preview-note">
+                        {trFmt('Showing the first {v0} rows', { v0: visibleRows }, uiLang)}
+                      </div>
+                    )}
                     <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>
-                      {single.cells.slice(0, 8).map((row, ri) => (
+                      <div className="prop-table-grid-row prop-table-colwidths-row" aria-label={tr("Column Widths")}>
+                        {single.colWidths.slice(0, single.cols).map((cw, ci) => (
+                          <DraftNumberInput
+                            key={`cw-${ci}`}
+                            value={cw}
+                            step={1}
+                            disabled={singleLocked}
+                            label={trFmt('Column {v0} width', { v0: ci + 1 }, uiLang)}
+                            onCommit={(nextW) => updateSingle((c) => {
+                              if (c.type === 'table' && nextW > 0) {
+                                c.colWidths = c.colWidths.map((w, idx) => (idx === ci ? Math.max(0.001, nextW) : w));
+                              }
+                            })}
+                          />
+                        ))}
+                      </div>
+                      {single.cells.slice(0, visibleRows).map((row, ri) => (
                         <div key={ri} className="prop-table-grid-row">
                           {row.map((val, ci) => {
                             const fKey = `${ri},${ci}`;
@@ -1523,6 +1560,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                 value={display}
                                 onCommit={(nextVal) => {
                                   if (singleLocked) return;
+                                  if (isLiveWs && ri >= 1 && onUpdateDoc) {
+                                    onUpdateDoc((d) => {
+                                      const res = editLiveWorksheetCell(d, single.id, ri, ci, nextVal);
+                                      return res.updatedEntityId ? res.doc : d;
+                                    });
+                                    return;
+                                  }
                                   onUpdateEntities((ent) => {
                                     if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
                                     const nextCells = ent.cells.map((r, rIdx) =>
@@ -1589,7 +1633,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </div>
                     )}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'spline' && (
                   <>

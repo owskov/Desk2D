@@ -11581,5 +11581,10 @@
   "cmd.history::LAYDEL: The objects were hidden. They are visible now on \"{target}\".": "LAYDEL : Les objets étaient masqués. Ils sont maintenant visibles sur « {target} ».",
   "cmd.history::LAYDEL: The objects were locked. They can be changed now on \"{target}\".": "LAYDEL : Les objets étaient verrouillés. Vous pouvez maintenant les modifier sur « {target} ».",
   "cmd.history::LAYDEL: Moved 1 object to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL : 1 objet déplacé vers « {target} » et calque « {layer} » supprimé.",
-  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL : {count} objets déplacés vers « {target} » et calque « {layer} » supprimé."
+  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL : {count} objets déplacés vers « {target} » et calque « {layer} » supprimé.",
+  "prompt.worksheet.specifyTextHeight": "Spécifiez la hauteur du texte <{v0}> :",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET : La hauteur du texte doit être supérieure à 0.",
+  "Column Widths": "Largeurs de colonne",
+  "Column {v0} width": "Largeur de la colonne {v0}",
+  "Showing the first {v0} rows": "Affichage des {v0} premières lignes"
 }

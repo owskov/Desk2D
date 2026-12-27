@@ -11649,5 +11649,10 @@
   "cmd.history::LAYDEL: The objects were hidden. They are visible now on \"{target}\".": "LAYDEL：这些对象原先是隐藏的，现在在“{target}”上可见。",
   "cmd.history::LAYDEL: The objects were locked. They can be changed now on \"{target}\".": "LAYDEL：这些对象原先是锁定的，现在可以在“{target}”上修改。",
   "cmd.history::LAYDEL: Moved 1 object to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL：已将 1 个对象移到“{target}”并删除图层“{layer}”。",
-  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL：已将 {count} 个对象移到“{target}”并删除图层“{layer}”。"
+  "cmd.history::LAYDEL: Moved {count} objects to \"{target}\" and deleted layer \"{layer}\".": "LAYDEL：已将 {count} 个对象移到“{target}”并删除图层“{layer}”。",
+  "prompt.worksheet.specifyTextHeight": "指定文字高度 <{v0}>：",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET：文字高度必须大于 0。",
+  "Column Widths": "列宽",
+  "Column {v0} width": "第 {v0} 列宽度",
+  "Showing the first {v0} rows": "显示前 {v0} 行"
 }
