@@ -771,6 +771,9 @@ const ORIGINAL_PROTECTED = 'The original file is protected, so it is not overwri
  * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
  */
 interface PendingDownload {
+  saveAsFeedback?: ReturnType<typeof buildSaveAsFeedback>;
+  /** Only a lossless Save As can rebind the tab, and only at the revision the user downloaded. */
+  renameBase?: string;
   notice: string;
   saves: DrawingSave[];
   /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
@@ -785,12 +788,24 @@ const OPEN_FILE_EXTENSIONS = ['.dwg', '.dxf', '.pdf', '.ai', '.svg', '.dwt', '.f
 interface DownloadToVerify {
   /** seneste-filer-web: a file of this name was downloaded before, so the browser may number this one. */
   numbered?: string;
+  renameBase?: string;
   saves: DrawingSave[];
   docs: Array<[string, CadDocument]>;
   progress?: Parameters<typeof progress>[0];
   /** Replaces the standard question, e.g. when some drawings of the download were copied with conversions. */
   notice?: string;
 }
+
+// Both the file picker and a verified browser download may give the drawing a new name.
+const applySaveAs = (tab: DocTabState, receipt: DrawingSave, name: string, saveOrigin: SaveOrigin): DocTabState => {
+  const next = applyDrawingSave(tab, receipt);
+  if (next === tab) return tab;
+  const block = tab.beditSession;
+  return {
+    ...next, saveOrigin, userNamed: true, doc: { ...tab.doc, name },
+    beditSession: block ? { ...block, savedDoc: { ...block.savedDoc, name } } : block,
+  };
+};
 
 /** The save keys without the drawing itself. */
 function lightDrawingSave(save: DrawingSave): DrawingSave {
@@ -5703,6 +5718,7 @@ export const App: React.FC = () => {
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
     async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin, example = tabsRef.current.find(t=>t.tabId===currentTabIdRef.current)?.example) => {
+      // Only a new save supersedes a pending save. A PDF export still needs the drawing's answer.
       const res = await downloadBlobFile(blob, filename, { origin, renewActivation: origin?.choose ? renewActivation : undefined });
       progressExport(res,formatHint??filename,!!example);
       // A cancelled save dialog is not a finished export.
@@ -5788,16 +5804,16 @@ export const App: React.FC = () => {
   }, []);
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
-  // A plain Save asks in a notice that stays until the user answers; `verify` is settled if the user confirms.
+  // Save and Save As ask in a notice that stays until the user answers; `verify` is settled if the user confirms.
   // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
   // render, which would keep a closed drawing in memory. State holds only the notice text.
   const pendingDownloadRef = useRef<PendingDownload | null>(null);
   // "Save again" after a confirmation: goes away once Undo or Redo brings those tabs back to the downloaded file.
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
-  const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
+  const checkDownload = useCallback((name: string, closing: boolean, verify?: DownloadToVerify) => {
     const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
-    if (!closing && !rename) {
+    if (!closing) {
       // Every browser download says where the file went (bank-f-044-01 User Test r1).
       const where = (verify?.numbered
         ? formatUi(tUi('save.browserDownloadsNumbered', uiLang), { file: name, numbered: verify.numbered })
@@ -5806,7 +5822,7 @@ export const App: React.FC = () => {
         ? where + downloadText('Has “{name}” finished downloading? Click Download verified to remove the * from the tab.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
-        notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
+        notice, renameBase: verify.renameBase, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
       } : null;
       setVerifyNotice(verify ? notice : null);
       setFileNotice(notice);
@@ -5814,9 +5830,8 @@ export const App: React.FC = () => {
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
       title: trBi("Did the download finish?", "Er filen hentet?", uiLang),
-      message, confirmTone: 'danger',
-      confirmLabel: closing ? (trBi("Download verified – close", "Filen er hentet – luk", uiLang))
-        : (trBi("Download verified", "Filen er hentet", uiLang)),
+      message, confirmTone: 'primary',
+      confirmLabel: trBi("Download verified – close", "Filen er hentet – luk", uiLang),
       cancelLabel: trUi('Not yet', uiLang, 'download'),
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
@@ -5840,6 +5855,14 @@ export const App: React.FC = () => {
     return settled === receipts.length && settled > 0;
   }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
+  const publishSaveAsFeedback = useCallback((tabId: string, fb: ReturnType<typeof buildSaveAsFeedback>) => {
+    appendLogs(fb.logLines);
+    publishOutcomeRef.current?.({
+      cmd: 'SAVEAS', summary: fb.summary, tone: fb.tone,
+      details: fb.details.length ? fb.details : undefined, tabId,
+    });
+  }, [appendLogs]);
+
   // The user confirmed a plain download. Tabs unchanged since are saved; a tab edited since keeps its mark, but the
   // download becomes its saved copy, so Undo or Redo back to the downloaded drawing clears the mark.
   const confirmDownload = useCallback((pending: PendingDownload) => {
@@ -5849,6 +5872,12 @@ export const App: React.FC = () => {
     const updated = tabsRef.current.map(t => {
       const r = byId.get(t.tabId);
       if (!r || !r.lossless) return t;
+      if (pending.renameBase !== undefined) {
+        const next = applySaveAs(t, r, pending.renameBase, {});
+        if (next !== t) settled = true;
+        else if (t.dirty) changed.push(t.tabId);
+        return next;
+      }
       if (t.editRevision === r.snapshot.editRevision) {
         const next = applyDrawingSave(t, r);
         if (next !== t) settled = true;
@@ -5863,13 +5892,14 @@ export const App: React.FC = () => {
     const resolved = resolveSavedTabNames(updated, byId, uiLang);
     flushSync(() => setTabs(resolved));
     reconcileInstanceAutosaveForTabs(resolved);
+    if (settled && pending.saveAsFeedback) publishSaveAsFeedback(pending.saves[0].snapshot.tabId, pending.saveAsFeedback);
     if (settled && pending.progress) progress(pending.progress);
     if (changed.length) {
       const notice = trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang);
       outdatedDownloadRef.current = { notice, tabIds: changed };
       setFileNotice(notice);
     }
-  }, [reconcileInstanceAutosaveForTabs, uiLang]);
+  }, [reconcileInstanceAutosaveForTabs, uiLang, publishSaveAsFeedback]);
 
   // Serializing an old revision may take longer than serializing a newer one. Do not let an old
   // save overtake a new one, or let a second close request replace a pending download question.
@@ -5881,6 +5911,8 @@ export const App: React.FC = () => {
       return false;
     }
     saving.current = true;
+    // A newer save supersedes the earlier question, even if the new save is cancelled or is a copy.
+    if (pendingDownloadRef.current) setFileNotice(null);
     try {
       return await work();
     } catch (error) {
@@ -5900,12 +5932,33 @@ export const App: React.FC = () => {
     setDownloadQuestion({
       title: trBi("Create a static DXF copy?", "Opret en statisk DXF-kopi?", uiLang),
       message,
-      confirmTone: 'danger',
+      confirmTone: 'primary', defaultFocus: 'cancel',
       confirmLabel: trBi("Create DXF copy", "Opret DXF-kopi", uiLang),
       cancelLabel: trBi("Cancel", "Annuller", uiLang),
       onConfirm: () => resolve(true), onCancel: () => resolve(false),
     });
   }), [uiLang]);
+  const confirmLinkedDxf = useCallback((tabId: string, message: string) => new Promise<boolean>(resolve => {
+    setDownloadQuestion({
+      title: trBi("DXF not saved", "DXF blev ikke gemt", uiLang),
+      message,
+      confirmLabel: tUi('imageLink.package', uiLang),
+      secondaryLabel: tUi('imageLink.saveAnyway', uiLang),
+      cancelLabel: trBi("Cancel", "Annuller", uiLang),
+      onConfirm: () => {
+        // Save & Close may have been requested on an inactive tab. Package that drawing, leaving it open.
+        const index = tabsRef.current.findIndex(tab => tab.tabId === tabId);
+        if (index >= 0) {
+          setActiveTabIdx(index);
+          openModal('package', 'etransmit');
+        }
+        resolve(false);
+      },
+      onSecondary: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  }), [openModal, uiLang]);
+
   // bank-f-054: after NEST the packed copies lie next to their originals, so a cutting file of the whole drawing makes
   // a laser cut every part twice. Exports ask per tab and NEST run. Only "Sheets only" is kept for that run: "Whole
   // drawing" is used for that one export, so the next file asks again (nest-eksport-rest User Test R1 B4).
@@ -6190,6 +6243,7 @@ export const App: React.FC = () => {
       let blobToSave: Blob;
       // A DXF written by Desk2D (not the opened file kept as it was): its losses are asked first (dxf-xref-tab-01).
       let dxfWritten = false;
+      let linkedCopy = false;
       try {
         await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
@@ -6201,10 +6255,15 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const opened = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty ? target.saveOrigin : undefined;
           const preserved = opened && hasComplexDxf(opened) ? await preserveComplexDxf(opened, targetDoc) : undefined;
-          const { notes: simplifications, info: dxfInfo, arrayNotice } = preserved
-            ? { notes: [], info: [], arrayNotice: undefined } : inspectDxfExport(targetDoc, uiLang, target.saveOrigin?.dxfVersion);
+          const { notes: simplifications, info: dxfInfo, arrayNotice, hasLinkedImages } = preserved
+            ? { notes: [], info: [], arrayNotice: undefined, hasLinkedImages: false } : inspectDxfExport(targetDoc, uiLang, target.saveOrigin?.dxfVersion);
           // A normal Save must never replace a bound file or settle an editable array as static geometry.
-          if (arrayNotice) {
+          if (arrayNotice && hasLinkedImages) {
+            setFileNotice(null);
+            const message = withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang));
+            if (!await confirmLinkedDxf(target.tabId, message)) return false;
+            linkedCopy = true;
+          } else if (arrayNotice) {
             setFileNotice(null);
             setDownloadQuestion({
               title: trBi("DXF not saved", "DXF blev ikke gemt", uiLang),
@@ -6216,7 +6275,7 @@ export const App: React.FC = () => {
             });
             return false;
           }
-          if (opened && !preserved && (hasComplexDxf(opened) || (opened.destination?.key && simplifications.length) ||
+          if (!linkedCopy && opened && !preserved && (hasComplexDxf(opened) || (opened.destination?.key && simplifications.length) ||
               (opened.id && opened.protectExisting))) {
             copyRequiredTab.current = target.tabId;
             setFileNotice(copyRequiredNotice);
@@ -6256,7 +6315,7 @@ export const App: React.FC = () => {
         }
         alsoF2d = choice === 'both';
       }
-      if (interactive && dxfWritten) {
+      if (interactive && dxfWritten && !linkedCopy) {
         const choice = await askDxfLoss(target.tabId, targetDoc);
         if (choice === 'cancel') {
           setFileNotice(null);
@@ -6274,7 +6333,8 @@ export const App: React.FC = () => {
         !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty;
       const replaceOwn = consented && !origin.protectExisting && !!(origin.destination?.key || origin.destination?.file) &&
         origin.destination?.name === savedName;
-      if (consented) {
+      if (linkedCopy) Object.assign(origin, { copy: true, choose: true, protectExisting: true });
+      else if (consented) {
         origin.replaceOwn = true;
         if (!replaceOwn) Object.assign(origin, { choose: true, protectExisting: true });
       }
@@ -6331,7 +6391,7 @@ export const App: React.FC = () => {
         downloadedNamesRef.current.add(savedName);
         if (wholeTab) downloadedRef.current.set(target.tabId, { name: savedName, rev: target.editRevision });
       }
-      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
+      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, {
         numbered,
         saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
@@ -6398,7 +6458,7 @@ export const App: React.FC = () => {
       return settled;
     });
     },
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
+    [runSave, confirmLinkedDxf, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -6532,8 +6592,11 @@ export const App: React.FC = () => {
       }
       if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
       if (scope?.selected && count === scope.selected) targetDoc = retainLaserBlocks(targetDoc);
-      const { notes: simplifications, info: dxfInfo, arrayNotice, version } = inspectDxfExport(targetDoc, uiLang);
-      if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
+      const { notes: simplifications, info: dxfInfo, arrayNotice, hasLinkedImages, version } = inspectDxfExport(targetDoc, uiLang);
+      if (arrayNotice) {
+        const message = withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang));
+        if (!await (hasLinkedImages ? confirmLinkedDxf(snapshotTab.tabId, message) : confirmArrayCopy(message))) return false;
+      }
       const name = suggestQuickExportFileName({
         docName: targetDoc.name,
         ext: 'dxf',
@@ -6551,7 +6614,7 @@ export const App: React.FC = () => {
         userNamed: snapshotTab.userNamed,
         hasOverrideDoc: hasOverride,
         quickExport: interactive,
-      }) ?? (arrayNotice ? { copy: true } : undefined);
+      }) ?? (arrayNotice ? { copy: true, protectExisting: hasLinkedImages } : undefined);
       let alsoF2d = false;
       if (interactive && !arrayNotice) {
         const choice = await askDxfLoss(snapshotTab.tabId, targetDoc);
@@ -6621,7 +6684,7 @@ export const App: React.FC = () => {
       }
       return fileName;
     },
-    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmLinkedDxf, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText],
   );
   exportDxfRef.current = handleExportDxf;
 
@@ -7088,7 +7151,6 @@ export const App: React.FC = () => {
           }
           const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
           const savedTabId = targetTab.tabId;
-          const snapshotRev = targetTab.editRevision;
           // A failure goes into this dialog while it is open, otherwise to a notice the user will see.
           const reportSaveAsFailure = (msg: string) => {
             if (isOwnDialogOpen()) setSaveAsError(msg);
@@ -7096,8 +7158,13 @@ export const App: React.FC = () => {
           };
           if (saveAsBusyRef.current) return;
           saveAsInFlightSeqRef.current = openSeq;
-          const arrayNotice = format === 'dxf' && inspectDxfExport(targetDoc, uiLang).arrayNotice;
-          if (arrayNotice && (!await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang))) || !isOwnDialogOpen())) return;
+          const dxf = format === 'dxf' ? inspectDxfExport(targetDoc, uiLang) : undefined;
+          const arrayNotice = dxf?.arrayNotice;
+          if (arrayNotice) {
+            const message = withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang));
+            const accepted = await (dxf.hasLinkedImages ? confirmLinkedDxf(savedTabId, message) : confirmArrayCopy(message));
+            if (!accepted || !isOwnDialogOpen()) return;
+          }
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
@@ -7183,7 +7250,14 @@ export const App: React.FC = () => {
             ? pickedBase
             : serialized.fileName;
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
-        const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, isClosingSaveAs, true));
+        const receipt: DrawingSave = {
+          snapshot: targetTab, fileName: confirmedName, confirmed: true, lossless: associate,
+          // A download has no bound folder. A picker may have moved the drawing to a different folder.
+          contentHash: associate && res.via === 'browser' ? await fileFingerprint(serialized.blob) : null,
+        };
+        const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, isClosingSaveAs, {
+          saves: [receipt], docs: [], renameBase: confirmedBase, progress: targetTab.example ? 'exercise' : 'result',
+        }));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
         const lossy = copyWarning(copy, uiLang, { omitPalette: paletteTold.current.has(savedTabId) });
@@ -7210,33 +7284,15 @@ export const App: React.FC = () => {
           else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
         }
         else if (where && !associate) setFileNotice(where + (foreignLine ? ' ' + foreignLine : ''));
-        else if (foreignLine) setFileNotice(res.via === 'browser' ? foreignLine
+        else if (foreignLine && (confirmed || !associate)) setFileNotice(res.via === 'browser' ? foreignLine
           : trBi("Saved · ", "Gemt · ", uiLang) + confirmedName + '. ' + foreignLine);
         if (associate && confirmed) {
           let updatedTarget = false;
           const nextTabs = tabsRef.current.map((t) => {
-            // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
-            if (t.tabId !== savedTabId || t.editRevision !== snapshotRev || t.beditSession?.dirty || t.sourceFileName !== targetTab.sourceFileName) return t;
-            updatedTarget = true;
-            const nextDoc = renameActiveTab ? { ...t.doc, name: confirmedBase } : t.doc;
-            const nextBedit =
-              renameActiveTab && t.beditSession
-                ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: confirmedBase } }
-                : t.beditSession;
-            return {
-              ...t,
-              doc: nextDoc,
-              saveOrigin: res.via === 'browser' ? {} : { ...origin, choose: false },
-              beditSession: nextBedit,
-              dirty: Boolean(t.beditSession?.dirty) || (t.dirty && serialized.notices.length > 0),
-              sourceFileName: renameActiveTab ? confirmedName : t.sourceFileName,
-              // The tab now belongs to the place just chosen, perhaps a same-name file in another folder. Its old
-              // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
-              openedContentHash: undefined,
-              newDrawing: undefined,
-              fromTemplate: renameActiveTab ? undefined : t.fromTemplate,
-              userNamed: renameActiveTab ? true : t.userNamed,
-            };
+            if (t.tabId !== savedTabId) return t;
+            const next = applySaveAs(t, receipt, confirmedBase, res.via === 'browser' ? {} : { ...origin, choose: false });
+            updatedTarget = next !== t;
+            return next;
           });
           if (updatedTarget) {
             settledTarget = true;
@@ -7268,20 +7324,20 @@ export const App: React.FC = () => {
           version: formatVersion,
           sourceWasF2d,
           previousTabFileName,
-          tabBoundToNewFile: settledTarget,
+          tabBoundToNewFile: settledTarget || (associate && res.via === 'browser' && !isClosingSaveAs),
           doc: targetDoc,
           detailLines,
           warn: Boolean(warning || arrayNotice),
           lang: uiLang,
         });
-        appendLogs(saveAsFb.logLines);
-        publishOutcomeRef.current?.({
-          cmd: 'SAVEAS',
-          summary: saveAsFb.summary,
-          tone: saveAsFb.tone,
-          details: saveAsFb.details.length ? saveAsFb.details : undefined,
-          tabId: savedTabId,
-        }, targetDoc);
+        // Plain Save As downloads only rebind after verification. Keep text, never the source drawing.
+        if (associate && res.via === 'browser' && !confirmed) {
+          const pending = pendingDownloadRef.current;
+          if (!isClosingSaveAs && pending?.renameBase === confirmedBase) pending.saveAsFeedback = saveAsFb;
+          appendLogs([`Download started for “${confirmedName}”.`]);
+        } else {
+          publishSaveAsFeedback(savedTabId, saveAsFb);
+        }
         if (alsoF2d) saveF2dAfter(savedTabId);
         if ((format === 'dxf' || format === 'dwg' || format === 'svg') && !targetTab.beditSession) {
           noteNestSavedWhole(savedTabId, targetDoc, !arrayNotice && !warning);
@@ -7295,7 +7351,7 @@ export const App: React.FC = () => {
         if (started && !isOwnDialogOpen()) settleSaveAsPrompt(openSeq, settledTarget);
       }
     },
-    [runSave, saveAsTabId, settleSaveAsPrompt, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
+    [runSave, publishSaveAsFeedback, confirmLinkedDxf, saveAsTabId, settleSaveAsPrompt, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -7407,11 +7463,11 @@ export const App: React.FC = () => {
           notice,
         };
         confirmed = result.via !== 'browser' ||
-          (complete && await checkDownload(destination, Boolean(options?.closing), false, verify(artifacts)));
+          (complete && await checkDownload(destination, Boolean(options?.closing), verify(artifacts)));
         if (result.via === 'browser' && !complete && !options?.closing && !arrayNotice && verifiable.length && !options?.preserveRecovery) {
           partialVerify = true;
           // The question replaces the copy warning in the notice, so it carries the warning too (dwg-farvebesked-b1).
-          void checkDownload(destination, false, false, verify(verifiable, (uiLang === 'da'
+          void checkDownload(destination, false, verify(verifiable, (uiLang === 'da'
             ? 'Er “' + destination + '” hentet? Bekræft fjerner * undtagen på konverterede tegninger.'
             : 'Did “' + destination + '” download? Confirming clears * except on converted drawings.')
             + ' ' + copyWarning(copies, uiLang, { zip })));
@@ -7891,6 +7947,20 @@ export const App: React.FC = () => {
     pendingDownloadRef.current = null;
     setVerifyNotice(null);
   }, []);
+  const verifyButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!verifyingDownload) return;
+    if (dialog === 'saveAs' || downloadQuestion || confirmRequest) {
+      setFileNotice(null);
+      return;
+    }
+    // Enter belongs to the button only while it has focus. Never intercept a command or text being typed.
+    const focused = document.activeElement;
+    if (!dialog && !activeCommandRef.current && (focused === document.body || focused?.closest('.cad-header, .cad-ribbon') ||
+        (focused === cliInputRef.current && !cliInputRef.current?.value))) {
+      verifyButton.current?.focus({ preventScroll: true });
+    }
+  }, [verifyingDownload, verifyNotice, dialog, downloadQuestion, confirmRequest]);
   const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
     unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
   // The drawing, recovery and actionable notices take priority over a general message.
@@ -16619,7 +16689,7 @@ export const App: React.FC = () => {
                       </button>
                     )}
                     {verifyingDownload && (
-                      <button type="button" className="sw-update-banner__btn" data-testid="file-notice-download-verified"
+                      <button type="button" ref={verifyButton} className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-download-verified"
                         onClick={() => {
                           const pending = pendingDownloadRef.current;
                           dropPendingDownload();

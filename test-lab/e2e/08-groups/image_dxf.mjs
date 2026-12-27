@@ -155,7 +155,7 @@ export default {
         });
 
       let dxfFile = '';
-      await recordStep('Export DXF asks first: the picture is a link, its file must go with the DXF', 'Output > Export DXF > Cancel; Output > Export DXF > Create DXF copy',
+      await recordStep('Export DXF asks first: the picture is a link, its file must go with the DXF', 'Output > Export DXF > Cancel; Output > Export DXF > Save DXF anyway',
         'Same question as the other DXF losses; the file holds the circle and a real IMAGE, never a frame', async () => {
           await clickRibbonTab(page, 'Output');
           const from = downloads.length;
@@ -168,7 +168,8 @@ export default {
           assert(downloads.length === from, 'Cancel must save nothing');
           await tool('DXFOUT');
           assert(/scan\.png/.test(await asked(6000)), 'Export DXF must ask again');
-          await page.getByTestId('confirm-dialog-confirm').click();
+          assert(await page.getByTestId('confirm-dialog-confirm').innerText() === 'Package with eTransmit', 'Missing package action');
+          await page.getByRole('button', { name: 'Save DXF anyway' }).click();
           dxfFile = await takeDownload(from);
           const pairs = dxfPairs(fs.readFileSync(dxfFile, 'latin1'));
           const types = records(section(pairs, 'ENTITIES')).filter((t) => t !== 'VIEWPORT');
@@ -249,6 +250,15 @@ export default {
           assert(/Kopi/.test(after.name) && pictures(after).length === 1, `The picture must not be placed a second time, got ${JSON.stringify(after.entities.map((e) => e.type))}`);
           return `${after.name}: ${after.entities.map((e) => e.type).join(', ')}, the picture shown; the second drop switched to it`;
         });
+
+      await recordStep('Save a DXF with a linked image', 'Save > Package with eTransmit', 'Open the existing package dialog', async () => {
+        await page.getByTestId('ribbon-save').click();
+        const text = await asked(6000);
+        assert(/Save DXF anyway/.test(text) && /scan\.png/.test(text), 'Save must explain the link and offer a DXF copy');
+        await page.getByRole('button', { name: 'Package with eTransmit' }).click();
+        await page.getByTestId('package-run').waitFor();
+        return 'Linked image warning leads directly to eTransmit';
+      });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);
     } finally {

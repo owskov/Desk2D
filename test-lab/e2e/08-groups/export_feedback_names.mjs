@@ -183,8 +183,7 @@ export default {
               page.getByTestId('save-as-confirm-btn').click(),
             ]);
             assert.equal(f2dDl.suggestedFilename(), 'MyPlate.f2d');
-            const confirmBtn = page.getByTestId('confirm-dialog-confirm');
-            if (await confirmBtn.waitFor({ timeout: 2000 }).then(() => true, () => false)) await confirmBtn.click();
+            await page.getByTestId('file-notice-download-verified').click();
             await page.waitForFunction(
               () => (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').startsWith('MyPlate.f2d'),
               null,

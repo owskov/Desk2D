@@ -3510,6 +3510,8 @@
   "pdfUnderlayLoss.part.many": "{n} PDF underlays left out",
   "pdfUnderlayLoss.log.one": "1 PDF underlay left out ({names})",
   "pdfUnderlayLoss.log.many": "{n} PDF underlays left out ({names})",
+  "imageLink.package": "Package with eTransmit",
+  "imageLink.saveAnyway": "Save DXF anyway",
   "imageLink.dxf.one": "The image {names} is saved as a link to its picture file, not inside the DXF file. Send {names} with the DXF: eTransmit (ETRANSMIT) puts both in one ZIP. Save as .f2d to keep the image in the drawing.",
   "imageLink.dxf.many": "{n} images are saved as links to their picture files ({names}), not inside the DXF file. Send the picture files with the DXF: eTransmit (ETRANSMIT) puts them all in one ZIP. Save as .f2d to keep the images in the drawing.",
   "imageLink.dxfLost.one": "The image {names} is left out of the DXF file: it has no PNG, JPEG, GIF or BMP picture to link to. Save as .f2d to keep it.",
