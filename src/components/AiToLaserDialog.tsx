@@ -5,6 +5,7 @@ import { usePanelState } from './panelUndo';
  * active Desk2D drawings into multi-layer DXF/SVG files (CUT / SCORE / ENGRAVE).
  * Review the proposed changes before applying or exporting. Built on the shared BatchFileStudio (single file or batch).
  */
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import {
@@ -730,6 +731,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     }
     zoomToChange(res, c, api, fit);
   };
+  const { askFill, fillDialog } = useFillPrompt(true);
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
@@ -812,7 +814,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         parsed = { doc: data.doc, warnings: [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm');
+        const res = await parseExternalCadFileForNesting(file, 'mm', { askFill });
         parsed = !res.ok
           ? { error: readerUnitsMessage(res.error, uiLangRef.current) }
           : res.doc.entities.length === 0
@@ -2056,7 +2058,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   );
 
   return (
-    <BatchFileStudio<AiLaserItemResult>
+    <>{fillDialog}<BatchFileStudio<AiLaserItemResult>
       operation={operation}
       onSelectionChange={onSelectionChange}
       sourceNotice={doc.isoLinks?.length ? isoCutNotice(uiLang) : undefined}
@@ -2071,6 +2073,6 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onRedo={props.onRedo}
       drawingToken={props.doc.entities}
       notice={props.notice}
-    />
+    /></>
   );
 }

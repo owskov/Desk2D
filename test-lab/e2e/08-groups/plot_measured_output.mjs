@@ -134,6 +134,11 @@ export default {
         await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
         await page.getByTestId('pdf-import-scale').selectOption('1');
         await page.getByTestId('pdf-import-ok').click();
+        // Some font profiles draw glyphs with filled paths. Confirm the drawing default when offered.
+        await page.waitForFunction(() => document.querySelector('[data-testid="fill-import-dialog"]')
+          || window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
+        const fill = page.getByTestId('fill-import-dialog');
+        if (await fill.isVisible()) await fill.getByTestId('fill-import-ok').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
         const doc = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document);
         const lines = doc.entities.filter((e) => e.type === 'line').map((e) => Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));

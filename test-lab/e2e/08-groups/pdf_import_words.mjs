@@ -34,6 +34,10 @@ export default {
         await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
         assert(await page.getByTestId('pdf-import-scale').inputValue() === '1', 'flange.pdf states 1:1, so 1:1 is suggested');
         await page.keyboard.press('Enter');
+        const fill = page.getByTestId('fill-import-dialog');
+        await fill.waitFor({ state: 'visible', timeout: 15000 });
+        assert(await fill.locator('input[value="fills"]').isChecked(), 'A drawing keeps the PDF fills by default');
+        await fill.getByTestId('fill-import-ok').click();
         await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1, tabs, { timeout: 15000 });
         await waitRaf(page);
         const texts = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'text');
