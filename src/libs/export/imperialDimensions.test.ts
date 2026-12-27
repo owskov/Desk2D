@@ -1,3 +1,5 @@
+import { commandHistoryLine } from '@core/commandDisplay';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
 import { chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
@@ -298,4 +300,21 @@ it('can follow the style again without losing local text, sizing or a custom mea
   expect(e.styleOverrides.precision).toBe(3);
   const plain = { ...e, styleOverrides: { precision: 2 } };
   expect(followLinearFormat(plain, base, 'ft').styleOverrides).toBeUndefined();
+});
+
+it('translates accepted and rejected DIMLUNIT choices like the live options', async () => {
+  const d = sample();
+  const state = startCommand('DIMLUNIT', d, new Set()).nextState!;
+  const entry = (value: string) => handleCommandInput(state, value, d, null, 1).logs![0];
+  const choices = ['Decimal', 'Engineering', 'Architectural', 'Fractional'];
+  const replies = choices.map(entry);
+  const retry = entry('99');
+  for (const lang of SUPPORTED_APP_LANGUAGES) {
+    await loadAppLanguage(lang);
+    for (const [i, name] of choices.entries()) {
+      const shown = trUi(name, lang);
+      expect(commandHistoryLine(replies[i], lang)).toBe(`DIMLUNIT = ${i + 2} (${shown})`);
+      expect(commandHistoryLine(retry, lang)).toContain(`${i + 2} ${shown}`);
+    }
+  }
 });

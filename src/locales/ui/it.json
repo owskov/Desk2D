@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Nascondi zeri finali",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Le frazioni sovrapposte appaiono su una riga. Il file conserva la disposizione originale.",
   "cmdLabel::Dimension format": "Formato quota",
-  "cmdDesc::Set the linear dimension format": "Scegli il formato delle quote lineari"
+  "cmdDesc::Set the linear dimension format": "Scegli il formato delle quote lineari",
+  "cmd.history::Decimal": "Decimale",
+  "cmd.history::Engineering": "Piedi e pollici decimali",
+  "cmd.history::Architectural": "Piedi e frazioni di pollice",
+  "cmd.history::Fractional": "Frazioni di pollice",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Decimale / 3 Piedi e pollici decimali / 4 Piedi e frazioni di pollice / 5 Frazioni di pollice"
 }

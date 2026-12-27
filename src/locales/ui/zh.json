@@ -11996,5 +11996,11 @@
   "Hide trailing zeros": "隐藏末尾零",
   "Stacked fractions are shown inline. The file keeps the original layout.": "堆叠分数以单行显示。文件保留原始排列方式。",
   "cmdLabel::Dimension format": "标注格式",
-  "cmdDesc::Set the linear dimension format": "选择线性标注格式"
+  "cmdDesc::Set the linear dimension format": "选择线性标注格式",
+  "cmd.history::Decimal": "十进制",
+  "cmd.history::Engineering": "英尺和小数英寸",
+  "cmd.history::Architectural": "英尺和分数英寸",
+  "cmd.history::Fractional": "分数英寸",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 十进制 / 3 英尺和小数英寸 / 4 英尺和分数英寸 / 5 分数英寸"
 }

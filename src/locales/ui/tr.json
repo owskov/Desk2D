@@ -11995,5 +11995,11 @@
   "Hide trailing zeros": "Sondaki sıfırları gizle",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Üst üste kesirler tek satırda gösterilir. Dosya özgün düzeni korur.",
   "cmdLabel::Dimension format": "Ölçü biçimi",
-  "cmdDesc::Set the linear dimension format": "Doğrusal ölçü biçimini seçin"
+  "cmdDesc::Set the linear dimension format": "Doğrusal ölçü biçimini seçin",
+  "cmd.history::Decimal": "Ondalık",
+  "cmd.history::Engineering": "Fit ve ondalık inç",
+  "cmd.history::Architectural": "Fit ve kesirli inç",
+  "cmd.history::Fractional": "Kesirli inç",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Ondalık / 3 Fit ve ondalık inç / 4 Fit ve kesirli inç / 5 Kesirli inç"
 }

@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Hide trailing zeros",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Stacked fractions are shown inline. The file keeps the original layout.",
   "cmdLabel::Dimension format": "Dimension format",
-  "cmdDesc::Set the linear dimension format": "Set the linear dimension format"
+  "cmdDesc::Set the linear dimension format": "Set the linear dimension format",
+  "cmd.history::Decimal": "Decimal",
+  "cmd.history::Engineering": "Engineering",
+  "cmd.history::Architectural": "Architectural",
+  "cmd.history::Fractional": "Fractional",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional"
 }

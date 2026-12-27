@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Nachgestellte Nullen ausblenden",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Gestapelte Brüche erscheinen einzeilig. Die Datei behält die ursprüngliche Anordnung.",
   "cmdLabel::Dimension format": "Maßformat",
-  "cmdDesc::Set the linear dimension format": "Format für Längenmaße wählen"
+  "cmdDesc::Set the linear dimension format": "Format für Längenmaße wählen",
+  "cmd.history::Decimal": "Dezimal",
+  "cmd.history::Engineering": "Fuß und Dezimalzoll",
+  "cmd.history::Architectural": "Fuß und Zollbrüche",
+  "cmd.history::Fractional": "Zollbrüche",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Dezimal / 3 Fuß und Dezimalzoll / 4 Fuß und Zollbrüche / 5 Zollbrüche"
 }

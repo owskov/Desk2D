@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Eindnullen verbergen",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Gestapelde breuken staan op één regel. Het bestand behoudt de oorspronkelijke opmaak.",
   "cmdLabel::Dimension format": "Maatnotatie",
-  "cmdDesc::Set the linear dimension format": "Notatie voor lengtematen kiezen"
+  "cmdDesc::Set the linear dimension format": "Notatie voor lengtematen kiezen",
+  "cmd.history::Decimal": "Decimaal",
+  "cmd.history::Engineering": "Voet en decimale inches",
+  "cmd.history::Architectural": "Voet en inchbreuken",
+  "cmd.history::Fractional": "Inchbreuken",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Decimaal / 3 Voet en decimale inches / 4 Voet en inchbreuken / 5 Inchbreuken"
 }

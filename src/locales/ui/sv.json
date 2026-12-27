@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Dölj avslutande nollor",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Staplade bråk visas på en rad. Filen behåller den ursprungliga uppställningen.",
   "cmdLabel::Dimension format": "Måttformat",
-  "cmdDesc::Set the linear dimension format": "Välj format för längdmått"
+  "cmdDesc::Set the linear dimension format": "Välj format för längdmått",
+  "cmd.history::Decimal": "Decimal",
+  "cmd.history::Engineering": "Fot och decimaltum",
+  "cmd.history::Architectural": "Fot och bråktum",
+  "cmd.history::Fractional": "Tum som bråk",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Decimal / 3 Fot och decimaltum / 4 Fot och bråktum / 5 Tum som bråk"
 }

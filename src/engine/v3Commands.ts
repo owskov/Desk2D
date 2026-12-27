@@ -4485,7 +4485,7 @@ export function tryHandleV3CommandInput(
       return {
         nextState: null, pushUndo: true,
         docPatch: d => upsertDimStyle(d, { ...d.dimStyle, ...chooseLinearFormat(d.dimStyle, d.settings.units, format) }, true),
-        logs: [`DIMLUNIT = ${format} (${linearFormats[index]})`],
+        logs: [historyLine('DIMLUNIT = {format} ({name})', { format, name: historyPart(linearFormats[index]) })],
       };
     }
     case 'DIMSCALE': {

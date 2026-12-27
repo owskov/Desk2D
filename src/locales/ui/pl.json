@@ -11928,5 +11928,11 @@
   "Hide trailing zeros": "Ukryj zera końcowe",
   "Stacked fractions are shown inline. The file keeps the original layout.": "Ułamki piętrowe są wyświetlane w jednym wierszu. Plik zachowuje oryginalny układ.",
   "cmdLabel::Dimension format": "Format wymiaru",
-  "cmdDesc::Set the linear dimension format": "Wybierz format wymiarów liniowych"
+  "cmdDesc::Set the linear dimension format": "Wybierz format wymiarów liniowych",
+  "cmd.history::Decimal": "Dziesiętny",
+  "cmd.history::Engineering": "Stopy i cale dziesiętne",
+  "cmd.history::Architectural": "Stopy i ułamki cala",
+  "cmd.history::Fractional": "Ułamki cala",
+  "cmd.history::DIMLUNIT = {format} ({name})": "DIMLUNIT = {format} ({name})",
+  "cmd.history::DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional": "DIMLUNIT: 2 Dziesiętny / 3 Stopy i cale dziesiętne / 4 Stopy i ułamki cala / 5 Ułamki cala"
 }
