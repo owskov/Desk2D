@@ -474,15 +474,17 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       await checkPrivacy();
       assert((await page.locator('[data-testid="ribbon-ai"]').count()) === 0, 'Clean v1 must NOT render AI ribbon button');
       await probeCspBlock('Phase A (First Load)');
+      await checkPrivacy();
 
       // Wait for Service Worker install + controller activation!
       await waitForPageCondition(page,
-        async () => {
+        async (origin) => {
+          if (location.origin !== origin) throw new Error('Service worker origin changed');
           if (!navigator.serviceWorker) return false;
           const reg = await navigator.serviceWorker.ready;
           return Boolean(reg.active && navigator.serviceWorker.controller);
         },
-        null,
+        srv.origin,
         { timeout: 20000 },
       );
 
@@ -497,6 +499,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       await waitForDesk2dReady(page, { requireTestHooks: false });
       await checkPrivacy();
       await probeCspBlock('Phase B (SW-Controlled Reload)');
+      await checkPrivacy();
 
       // Phase C: Offline Reload (proves BOTH cached CSP header AND securitypolicyviolation while offline!)
       await context.setOffline(true);
@@ -510,6 +513,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       await waitForDesk2dReady(page, { requireTestHooks: false });
       await checkPrivacy();
       await probeCspBlock('Phase C (Offline Reload)');
+      await checkPrivacy();
 
       await context.close();
       return { cookies: 0, thirdPartyRequests: 0, phasesVerified: ['first-load', 'sw-controlled-reload', 'offline-reload'] };

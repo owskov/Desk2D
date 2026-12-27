@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { processesUsingProfile, stopPids, waitForDevToolsEndpoint } from './devtools-endpoint.mjs';
+import { processesUsingProfile, stopPids, waitForDevToolsEndpoint, waitForSocketOpen } from './devtools-endpoint.mjs';
 import { INTRO_LANGUAGES } from './intro-languages.mjs';
 import { SITE_COUNT_TEXT_NEEDS } from './site-count-build.mjs';
 
@@ -54,7 +54,7 @@ if (!fs.existsSync(DIST_DIR)) {
   process.exit(2);
 }
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-privacy-'));
-const browser = spawn(browserPath, [
+const startBrowser = () => spawn(browserPath, [
   '--disable-sync', '--disable-background-networking', '--disable-extensions', '--disable-features=msEdgeSignIn',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   '--proxy-server=http://blocked.invalid:80', `--proxy-bypass-list=<-loopback>;${ORIGIN}`,
@@ -63,8 +63,6 @@ const browser = spawn(browserPath, [
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-console.log(`  started ${browserPath} as PID ${browser.pid} (own empty profile, normal sandbox)`);
-
 // Stops only the browser this check started. Browser.close is sent first (by the caller); then every process
 // that still uses this check's own profile directory is stopped by PID, and the result is printed.
 const stopBrowser = async (graceMs = 5000) => {
@@ -81,42 +79,41 @@ const stopBrowser = async (graceMs = 5000) => {
   }
   const gone = Array.isArray(left) && left.length === 0;
   console.log(`  browser ${gone ? 'stopped: no process uses the check profile any more' : `NOT confirmed stopped (${left ? `PIDs ${left.join(', ')}` : 'process list unavailable'})`}`);
-  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* temp dir */ }
+  if (gone) {
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch { return false; }
+  }
   return gone;
 };
 
-let wsUrl;
-try {
-  const endpoint = await waitForDevToolsEndpoint({ profile, child: browser, timeoutMs: 30000 });
-  wsUrl = endpoint.url;
-  console.log(`  DevTools endpoint from ${endpoint.source}`);
-} catch (err) {
-  console.error('✖ The browser did not start');
-  await stopBrowser(0);
-  process.exit(2);
-}
-
-const ws = new WebSocket(wsUrl);
-await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+let ws;
 let nextId = 1;
 const pending = new Map();
 const listeners = [];
-ws.addEventListener('message', (ev) => {
-  const msg = JSON.parse(ev.data);
-  if (msg.id && pending.has(msg.id)) {
-    const { resolve, reject, timer } = pending.get(msg.id);
-    clearTimeout(timer);
-    pending.delete(msg.id);
-    msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
-  } else if (msg.method) listeners.forEach((fn) => fn(msg));
-});
-ws.addEventListener('close', () => {
-  for (const { reject, timer } of pending.values()) {
-    clearTimeout(timer);
-    reject(new Error('DevTools connection closed'));
-  }
-  pending.clear();
-});
+async function connect() {
+  const browser = startBrowser();
+  console.log('  started test browser as PID', browser.pid, '(own empty profile, normal sandbox)');
+  const endpoint = await waitForDevToolsEndpoint({ profile, child: browser, timeoutMs: 30000 });
+  console.log('  DevTools endpoint from', endpoint.source);
+  ws = new WebSocket(endpoint.url);
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject, timer } = pending.get(msg.id);
+      clearTimeout(timer);
+      pending.delete(msg.id);
+      msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+    } else if (msg.method) listeners.forEach((fn) => fn(msg));
+  });
+  ws.addEventListener('close', () => {
+    for (const { reject, timer } of pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('DevTools connection closed'));
+    }
+    pending.clear();
+  });
+  await waitForSocketOpen(ws);
+}
+
 const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
   const id = nextId++;
   const timer = setTimeout(() => {
@@ -457,17 +454,23 @@ async function checkPrivacy() {
   }
 }
 
+let connected = false;
 try {
+  await connect();
+  connected = true;
   await checkPrivacy();
 } catch (error) {
-  if (/^DevTools timeout: [A-Za-z.]+$/.test(error.message)) console.error(error.message);
-  report('Check ran to completion', false);
+  if (connected && /^DevTools timeout: [A-Za-z.]+$/.test(error.message)) console.error(error.message);
+  report(connected ? 'Check ran to completion' : 'Browser startup failed', false);
 } finally {
-  try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }
-  ws.close();
-  if (!(await stopBrowser())) report('Browser stopped after the check', false, 'a process still uses the check profile');
+  if (ws?.readyState === WebSocket.OPEN) {
+    try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }
+  }
+  try { ws?.close(); } catch { /* still connecting */ }
+  if (!(await stopBrowser(connected ? 5000 : 0))) report('Browser cleanup failed', false);
 }
 
+if (!connected) process.exit(2);
 if (failures.length) {
   console.error(`\n✖ Privacy check failed (${failures.length})`);
   process.exit(1);

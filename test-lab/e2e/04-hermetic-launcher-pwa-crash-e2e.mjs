@@ -69,25 +69,24 @@ export async function crashAfterHeartbeat(page, origin, instanceId, offset) {
  * Shared Tier 1 storage integrity check (reused directly by `run-mutants.mjs` for M13_AUTOSAVE_CORRUPT!).
  */
 export const tier1StorageChecks = {
-  async checkLocalStorageAutosaveIntegrity(page, { expectedCircleRadius = 33 } = {}) {
+  async checkLocalStorageAutosaveIntegrity(page, { origin, expectedCircleRadius = 33 }) {
+    if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || new URL(origin).origin !== origin ||
+        new URL(page.url()).origin !== origin) throw new Error('Expected the local recovery page');
     const ack = await waitForAutosaveRevision(page, 1, 'localStorage', 15000);
-    assert(ack.backend === 'localStorage', `Expected localStorage backend for small drawing, got ${ack.backend}`);
-    const rawSlot = await page.evaluate(
-      (instId) => localStorage.getItem(`free2dcad_autosave_inst_${instId}`),
-      ack.instanceId,
-    );
-    assert(typeof rawSlot === 'string' && rawSlot.length > 0, 'Autosave payload in localStorage is corrupted (empty/missing slot)');
-    let parsed;
-    try {
-      parsed = JSON.parse(rawSlot);
-    } catch {
-      throw new Error('Autosave payload in localStorage is corrupted (invalid JSON)');
-    }
-    const ents = parsed?.document?.entities || [];
-    assert(
-      ents.length === 1 && ents[0]?.type === 'circle' && Math.abs(ents[0]?.radius - expectedCircleRadius) < 1e-3,
-      `Autosave payload in localStorage is corrupted (missing saved R${expectedCircleRadius} circle)`,
-    );
+    assert(ack.backend === 'localStorage', 'Expected localStorage backend for small drawing');
+    const valid = await page.evaluate(({ origin, instanceId, radius }) => {
+      if (location.origin !== origin) throw new Error('Recovery origin changed');
+      const slot = localStorage.getItem('free2dcad_autosave_inst_' + instanceId);
+      if (!slot) return false;
+      try {
+        const entities = JSON.parse(slot)?.document?.entities;
+        return Array.isArray(entities) && entities.length === 1 && entities[0]?.type === 'circle' &&
+          Math.abs(entities[0].radius - radius) < 1e-3;
+      } catch {
+        return false;
+      }
+    }, { origin, instanceId: ack.instanceId, radius: expectedCircleRadius });
+    assert(valid, 'Autosave payload in localStorage is corrupted');
     return ack;
   },
 };
@@ -389,7 +388,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
         await submitCli(p1, 'CIRCLE');
         await submitCli(p1, '77,88');
         await submitCli(p1, '33');
-        const ack = await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(p1, { expectedCircleRadius: 33 });
+        const ack = await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(p1, { origin: srv.origin, expectedCircleRadius: 33 });
 
         // Seed a future-dated (+120_000ms -> safely > +60s even after browser restart) heartbeat under the REAL product key `free2dcad_autosave_live_v3`
         // (instanceAutosave.ts treats >+60s skew as non-live immediately on boot!)

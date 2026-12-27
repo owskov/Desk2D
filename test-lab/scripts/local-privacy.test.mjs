@@ -5,8 +5,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { watchLocalCookies } from '../../website/tools/local-cookie-check.mjs';
-import { checkWorkerCache } from '../e2e/08-groups/language_on_demand.mjs';
-import { crashAfterHeartbeat } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+import { checkWorkerCache, languageChecks } from '../e2e/08-groups/language_on_demand.mjs';
+import { crashAfterHeartbeat, tier1StorageChecks } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
 
 const origin = 'http://127.0.0.1:12345';
 const other = 'http://127.0.0.1:12346';
@@ -189,5 +189,56 @@ test('these checks never use browser-wide or context-backed request APIs', () =>
   ]) {
     const code = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.ok(!/Storage\.getCookies|getAllCookies|\.(?:cookies|storageState)\s*\(|\.request\.(?:get|fetch|post)\s*\(/.test(code), file);
+  }
+});
+
+test('every release phase checks privacy after the CSP action, including offline', () => {
+  const code = readFileSync(new URL('../e2e/01-release-hygiene-and-csp.mjs', import.meta.url), 'utf8');
+  const phases = [...code.matchAll(/await probeCspBlock\('Phase ([ABC]) [^;]+;\s*await checkPrivacy\(\);/g)];
+  assert.deepEqual(phases.map((m) => m[1]), ['A', 'B', 'C']);
+});
+
+test('a document change blocks cache, preference, registration and autosave access at the call', async () => {
+  const { screen, cacheSummary, controlled, updateWorker } = languageChecks(origin);
+  let reads = 0;
+  const stop = () => { reads++; throw new Error('Unexpected access'); };
+  const page = {
+    url: () => origin,
+    waitForFunction() {},
+    async evaluate(fn, arg) {
+      if (!arg) return { backend: 'localStorage', instanceId: 'test' };
+      return runInNewContext('(' + fn + ')(arg)', {
+        arg, location: { origin: other }, get caches() { return stop(); },
+        get localStorage() { return stop(); }, get navigator() { return stop(); },
+      });
+    },
+  };
+  for (const call of [screen, cacheSummary, controlled, updateWorker, (p) => updateWorker(p, true),
+    (p) => tier1StorageChecks.checkLocalStorageAutosaveIntegrity(p, { origin })]) {
+    await assert.rejects(call(page), /origin changed/);
+  }
+  assert.equal(reads, 0);
+});
+
+test('only a valid saved circle passes, without returning the slot or logging invalid input', async () => {
+  const check = (slot) => tier1StorageChecks.checkLocalStorageAutosaveIntegrity({
+    url: () => origin,
+    waitForFunction() {},
+    async evaluate(fn, arg) {
+      if (!arg) return { backend: 'localStorage', instanceId: 'test' };
+      const valid = runInNewContext('(' + fn + ')(arg)', {
+        arg, location: { origin }, localStorage: { getItem(key) {
+          assert.equal(key, 'free2dcad_autosave_inst_test');
+          return slot;
+        } },
+      });
+      assert.equal(typeof valid, 'boolean');
+      return valid;
+    },
+  }, { origin, expectedCircleRadius: 10 });
+  const circle = (radius) => JSON.stringify({ document: { entities: [{ type: 'circle', radius }] } });
+  await check(circle(10));
+  for (const bad of [null, 'invalid synthetic input', '{}', circle(33)]) {
+    await assert.rejects(check(bad), /Autosave payload in localStorage is corrupted$/);
   }
 });
