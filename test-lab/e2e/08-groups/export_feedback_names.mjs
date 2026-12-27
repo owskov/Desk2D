@@ -156,6 +156,13 @@ export default {
             await waitRaf(page);
             await page.mouse.click(p4.x, p4.y);
             await waitRaf(page);
+            // At 1:1 this 170 mm window exceeds the printable height above the title block.
+            const consent = page.getByTestId('plot-crop-consent');
+            await consent.waitFor({ state: 'visible' });
+            assert.ok(!(await consent.isChecked()), 'A new window must not inherit crop consent');
+            assert.ok(await page.getByRole('button', { name: 'Download Vector PDF' }).isDisabled(),
+              'A cropped print must wait for explicit consent');
+            await consent.check();
             const win2Name = await downloadPdf();
             assert.ok(win2Name !== win1Name && win2Name !== tiledName, `Window 2 PDF name must differ from window 1: ${win2Name}`);
             void tiledChk;
