@@ -203,6 +203,11 @@ export function availableSiteBlock(blocks: CadDocument['blocks'], block: BlockDe
   return name === block.name ? block : { ...block, name };
 }
 
+export function siteBlockLabel(name: string, label = 'SCALEBAR') {
+  const match = /^D2D-SCALE-(?:SHEET|MODEL|V[a-z0-9_]+)-(?:m|ft)-([0-9.e+-]+)(?:_\d+)?$/.exec(name);
+  return match ? label + ' 1:' + (Number(match[1]) || '?') : name;
+}
+
 export function updateSheetBars(before: CadDocument, doc: CadDocument): CadDocument {
   const unitChanged = before.settings.units !== doc.settings.units;
   if (!unitChanged && before.layouts === doc.layouts) return doc;

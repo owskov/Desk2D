@@ -102,6 +102,10 @@ it('aims a north arrow from the first click and commits the preview on the secon
   const point = { x: 150, y: 40 }, east = { x: 180, y: 40 };
   const pick = handleCommandPointInSpace({ ...state, mode: 'NORTH_BASE' }, point, doc, .1);
   expect(pick.docPatch).toBeUndefined();
+  expect(commandPrompt(pick.nextState!, 'en')).toBe('Click the base, then the north direction.');
+  const diagonal = handleCommandPointInSpace(pick.nextState!, { x: 151, y: 41.00000000000001 }, doc, .1);
+  expect(diagonal.nextState?.numbers?.[2]).toBe(-45);
+  expect(commandPrompt(diagonal.nextState!, 'en')).toContain('rot -45°');
   const ghost = computeCommandPreviewInSpace(pick.nextState!, east, doc);
   const expected = { position: point, rotation: -Math.PI / 2, scaleX: 1 };
   expect(ghost.entities[0]).toMatchObject(expected);
