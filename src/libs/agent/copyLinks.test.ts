@@ -255,8 +255,7 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
   const dims = back.entities.filter(e => e.type === 'dimension');
   const fills = back.entities.filter(e => e.type === 'hatch');
   expect(dims).toHaveLength(2);
-  // DWG R2000 writes patterned hatches as linework. DXF keeps the hatch, F2D also keeps its link.
-  expect(fills).toHaveLength(format === 'DWG' ? 0 : 2);
+  expect(fills).toHaveLength(2);
   for (const x of [10, 110]) {
     const outline = back.entities.find(e => e.type === 'polyline' && e.vertices[0].x === x);
     const dim = dims.find(e => e.p1.x === x);
@@ -264,14 +263,7 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
     expect(outline).toBeDefined();
     expect.soft(dim?.assocRef1?.entityId).toBe(outline!.id);
     expect.soft(dim?.assocRef2?.entityId).toBe(outline!.id);
-    if (format === 'DWG') {
-      const y = x === 10 ? 10 : 30;
-      const strokes = back.entities.filter(e => e.type === 'line' && [e.p1, e.p2].every(p =>
-        p.x >= x - 1e-6 && p.x <= x + 40 + 1e-6 && p.y >= y - 1e-6 && p.y <= y + 20 + 1e-6));
-      expect(strokes).toHaveLength(9);
-    } else {
-      expect(fill).toBeDefined();
-      expect(fill?.associativeIds).toEqual(format === 'F2D' ? [outline!.id] : undefined);
-    }
+    expect(fill).toBeDefined();
+    expect(fill?.associativeIds).toEqual([outline!.id]);
   }
 });

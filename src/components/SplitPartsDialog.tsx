@@ -52,6 +52,8 @@ import {
   type SplitFilteredOutItem,
   type SplitAnalysisResult,
   type SplitManualOverrides,
+  type SplitMetadataAmbiguity,
+  type SplitMetadataAmbiguityOption,
   type SplitOriginMode,
   type SplitPartEntities,
   type SplitPartUserEdit,
@@ -361,6 +363,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [activeTab, setActiveTab] = useState<StudioTab>('parts');
   const [overrides, setOverrides] = usePanelState<SplitManualOverrides>({});
   const [partEdits, setPartEdits] = usePanelState<Record<string, SplitPartUserEdit>>({});
+  const [resolvedAmbiguityKeys, setResolvedAmbiguityKeys] = usePanelState<Set<string>>(() => new Set());
   const [autoFrozenOnly, setAutoFrozenOnly] = useState(false);
   const [selectedPartIds, setSelectedPartIds] = usePanelState<Set<string>>(new Set());
   const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
@@ -494,6 +497,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     focusCloseAllRef.current = false;
     setOverrides({});
     setPartEdits({});
+    setResolvedAmbiguityKeys(new Set());
     setAutoFrozenOnly(false);
     setSelectedPartIds(new Set());
     selectionFollowsFocusRef.current = true;
@@ -542,6 +546,80 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const enabledParts = useMemo(
     () => resolvedParts.filter((r) => r.enabled),
     [resolvedParts],
+  );
+
+  const totalPieces = useMemo(
+    () => enabledParts.reduce((sum, r) => sum + r.quantity, 0),
+    [enabledParts],
+  );
+
+  const unresolvedAmbiguitiesByPartId = useMemo(() => {
+    const map = new Map<string, Array<{ key: string; ambiguity: SplitMetadataAmbiguity }>>();
+    for (const r of resolvedParts) {
+      const ambs = r.part.parsed.ambiguities;
+      if (!ambs || ambs.length === 0) continue;
+      const edit = partEdits[r.part.id];
+      const pending: Array<{ key: string; ambiguity: SplitMetadataAmbiguity }> = [];
+      ambs.forEach((ambiguity, idx) => {
+        const key = `${r.part.id}:${ambiguity.field}:${idx}:${ambiguity.rawText}`;
+        if (resolvedAmbiguityKeys.has(key)) return;
+        if (ambiguity.field === 'quantity' && edit?.quantity !== undefined) return;
+        if (ambiguity.field === 'partName' && edit?.partName !== undefined) return;
+        if (ambiguity.field === 'material' && edit?.material !== undefined) return;
+        if (ambiguity.field === 'thickness' && edit?.thickness !== undefined) return;
+        pending.push({ key, ambiguity });
+      });
+      if (pending.length > 0) map.set(r.part.id, pending);
+    }
+    return map;
+  }, [partEdits, resolvedAmbiguityKeys, resolvedParts]);
+
+  const ambiguousParts = useMemo(
+    () => resolvedParts.filter((r) => unresolvedAmbiguitiesByPartId.has(r.part.id)),
+    [resolvedParts, unresolvedAmbiguitiesByPartId],
+  );
+
+  const frameKindLabel = useCallback(
+    (fr: DetectedFrameCandidate): string =>
+      fr.reasonCode === 'title-block'
+        ? tr("Title block")
+        : fr.reasonCode === 'parts-list'
+          ? tr("Parts list")
+          : tr("Border frame"),
+    [tr],
+  );
+
+  const toggleFrameIgnored = useCallback((frameId: string, nextIgnored: boolean) => {
+    setAutoFrozenOnly(false);
+    setOverrides((prev) => ({
+      ...prev,
+      frameIgnoreOverrides: {
+        ...(prev.frameIgnoreOverrides ?? {}),
+        [frameId]: nextIgnored,
+      },
+    }));
+  }, []);
+
+  const applyAmbiguityChoice = useCallback(
+    (partId: string, ambKey: string, opt: SplitMetadataAmbiguityOption) => {
+      setAutoFrozenOnly(false);
+      setPartEdits((prev) => ({
+        ...prev,
+        [partId]: {
+          ...(prev[partId] ?? {}),
+          ...(opt.partName !== undefined ? { partName: opt.partName } : {}),
+          ...(opt.quantity !== undefined ? { quantity: opt.quantity, quantityDraft: undefined } : {}),
+          ...(opt.material !== undefined ? { material: opt.material } : {}),
+          ...(opt.thickness !== undefined ? { thickness: opt.thickness } : {}),
+        },
+      }));
+      setResolvedAmbiguityKeys((prev) => {
+        const next = new Set(prev);
+        next.add(ambKey);
+        return next;
+      });
+    },
+    [],
   );
 
   const textById = useMemo(() => {
@@ -1935,9 +2013,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const partsTabGateDeps = [
     doc, selectedIds, uiLang, onDownloadBinary, onDownloadText, onOpenDocsAsTabs, onApplyCleanupToActiveDoc, onLog, onClose,
     externalDocs, activeSourceId, statusNotice, isDragOver, customProfiles, profile, selectedProfileId, saveProfileName,
-    showSaveProfileRow, activeTab, overrides, partEdits, autoFrozenOnly, selectedPartIds, expandedPartId, reassigningTextId,
+    showSaveProfileRow, activeTab, overrides, partEdits, resolvedAmbiguityKeys, autoFrozenOnly, selectedPartIds, expandedPartId, reassigningTextId,
     showUnassignedDrawer, confirmClosePending, confirmCleanPending, pendingFolderSave, showTextLinks, focusedPartId, showCloseUp,
-    analysis, resolvedParts, enabledParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected, gapUndo,
+    analysis, resolvedParts, enabledParts, totalPieces, unresolvedAmbiguitiesByPartId, ambiguousParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected, gapUndo,
   ];
   // Map layer: same as the list plus what the drawn markers depend on (badge/pill size follows the zoom level)
   const mapLayerGateDeps = [...partsTabGateDeps, mapGeometry.fontUnit, partPointAttrs, partIndexById];
@@ -2057,8 +2135,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             </h3>
             <div className="split-header-pills">
               <span className="split-pill accent" data-testid="split-part-count-pill">
-                {analysis.parts.length} {da ? (analysis.parts.length === 1 ? 'emne' : 'emner') : (analysis.parts.length === 1 ? 'part' : 'parts')}
+                {trFmt(analysis.parts.length === 1 ? "{v0} part" : "{v0} parts", { v0: analysis.parts.length }, uiLang)}
               </span>
+              {analysis.parts.length > 0 && (
+                <span className="split-pill accent" data-testid="split-piece-count-pill">
+                  {trFmt(totalPieces === 1 ? "{v0} pc" : "{v0} pcs", { v0: totalPieces }, uiLang)}
+                </span>
+              )}
               <span className="split-pill">
                 {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {tr("texts matched")}
               </span>
@@ -2218,7 +2301,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -2279,6 +2362,86 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       .join(', '),
                   })}
                 </span>
+              </div>
+            )}
+            {analysis.frames.length > 0 && (
+              <div className="split-notice split-frame-summary" role="status" data-testid="split-excluded-frames-bar">
+                {analysis.frames.some((fr) => fr.ignored) && (
+                  <span className="split-frame-summary-label">
+                    <strong>{tr("Held out:")}</strong>{' '}
+                    {analysis.frames
+                      .filter((fr) => fr.ignored)
+                      .map((fr) => frameKindLabel(fr))
+                      .join(' · ')}
+                  </span>
+                )}
+                {!analysis.frames.some((fr) => fr.ignored) && (
+                  <span className="split-frame-summary-label">
+                    <strong>{tr("Included as part:")}</strong>{' '}
+                    {analysis.frames.map((fr) => frameKindLabel(fr)).join(' · ')}
+                  </span>
+                )}
+                {analysis.frames.map((fr) => {
+                  const kind = frameKindLabel(fr);
+                  return (
+                    <button
+                      key={fr.id}
+                      type="button"
+                      className="mini-btn"
+                      data-testid={fr.ignored ? 'split-include-frame-btn' : 'split-exclude-frame-btn'}
+                      data-frame-id={fr.id}
+                      onClick={() => toggleFrameIgnored(fr.id, !fr.ignored)}
+                    >
+                      {fr.ignored
+                        ? trFmt("Include {v0}", { v0: kind }, uiLang)
+                        : trFmt("Hold out {v0}", { v0: kind }, uiLang)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {analysis.sheetDefaults && (
+              <div className="split-notice" role="status" data-testid="split-sheet-defaults-notice">
+                <span>
+                  {trFmt("Sheet note applied: {v0}", {
+                    v0: [analysis.sheetDefaults.material, analysis.sheetDefaults.thickness].filter(Boolean).join(' · '),
+                  }, uiLang)}
+                </span>
+              </div>
+            )}
+            {statusNotice && (
+              <div className={`split-notice ${statusNotice.level}`} role="status">
+                <span style={{ whiteSpace: 'pre-line' }}>{statusNotice.text}</span>
+                <button type="button" onClick={() => setStatusNotice(null)} aria-label={tr("Dismiss")}>×</button>
+              </div>
+            )}
+            {ambiguousParts.length > 0 && (
+              <div className="split-notice warn split-gap-summary" role="status" data-testid="split-ambiguity-summary">
+                <span>
+                  ⚠{' '}
+                  {trFmt(
+                    ambiguousParts.length === 1
+                      ? "{v0} part needs a choice for ambiguous text."
+                      : "{v0} parts need a choice for ambiguous text.",
+                    { v0: ambiguousParts.length },
+                    uiLang,
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-ambiguity-show-btn"
+                  onClick={() => {
+                    setActiveTab('parts');
+                    const target = ambiguousParts[0];
+                    if (target) {
+                      setFocusedPartId(target.part.id);
+                      partCardRefs.current.get(target.part.id)?.scrollIntoView({ block: 'nearest' });
+                    }
+                  }}
+                >
+                  {tr("Show")}
+                </button>
               </div>
             )}
             {analysis.skippedLooseGeoCount > 0 && (
@@ -2364,12 +2527,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 >
                   ×
                 </button>
-              </div>
-            )}
-            {statusNotice && (
-              <div className={`split-notice ${statusNotice.level}`} role="status">
-                <span style={{ whiteSpace: 'pre-line' }}>{statusNotice.text}</span>
-                <button type="button" onClick={() => setStatusNotice(null)} aria-label={tr("Dismiss")}>×</button>
               </div>
             )}
             {cleanupPreview.blockedByPropertyLimit && (
@@ -3206,6 +3363,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 setAutoFrozenOnly(false);
                                 setOverrides({});
                                 setPartEdits({});
+                                setResolvedAmbiguityKeys(new Set());
                                 setSelectedPartIds(new Set());
                                 selectionFollowsFocusRef.current = true;
                                 setFramedIds(null);
@@ -3370,6 +3528,30 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   </button>
                                 </div>
                               )}
+
+                              {(unresolvedAmbiguitiesByPartId.get(item.part.id) ?? []).map(({ key: ambKey, ambiguity }) => (
+                                <div
+                                  key={ambKey}
+                                  className="split-gap-warning split-ambiguity-warning"
+                                  role="note"
+                                  data-testid={`split-part-ambiguity-${item.part.index}`}
+                                >
+                                  <span>
+                                    ? {trFmt('Ambiguous text "{v0}" — choose:', { v0: ambiguity.rawText.slice(0, 48) }, uiLang)}
+                                  </span>
+                                  {ambiguity.options.map((opt, optIdx) => (
+                                    <button
+                                      key={optIdx}
+                                      type="button"
+                                      className="mini-btn"
+                                      data-testid={`split-ambiguity-opt-${item.part.index}-${optIdx}`}
+                                      onClick={() => applyAmbiguityChoice(item.part.id, ambKey, opt)}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              ))}
 
                               <div className="split-part-fields">
                                 <label>
@@ -4256,10 +4438,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
         {/* Footer — Zero Dead-End Modal compliant */}
         <div className="modal-footer split-footer">
-          <div className="split-footer-summary">
+          <div className="split-footer-summary" data-testid="split-footer-summary">
             <strong>
               {enabledParts.length}/{analysis.parts.length}{' '}
               {analysis.parts.length === 1 ? (tr("part selected")) : (tr("parts selected"))}
+            </strong>
+            <span>·</span>
+            <strong data-testid="split-footer-pieces">
+              {trFmt(totalPieces === 1 ? "{v0} pc" : "{v0} pcs", { v0: totalPieces }, uiLang)}
             </strong>
             <span>·</span>
             <span>{profile.exportFormat.toUpperCase()}</span>

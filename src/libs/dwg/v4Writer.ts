@@ -624,7 +624,7 @@ export async function exportDocumentToDwgModern(
   if (modern) {
     const report = writeDwgR2000WithReport(doc);
     bytes = report.bytes;
-    // Say exactly what happened to layout viewports (kept for Desk2D / trimmed / dropped) — never more than was written.
+    // Native views only need a notice if some extra Desk2D settings did not fit.
     const vpNote = describeLayoutViewportReport(report.layoutViewports);
     if (vpNote) warnings.push(vpNote);
     const metaNote = describeBlockMetaDropped(report.blockMetaDropped);

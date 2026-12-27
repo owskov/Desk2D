@@ -19,6 +19,7 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
+  'Check manual dimension text. It was left unchanged.',
   'This message will not be shown again on this device.',
   'Your choice could not be saved. The message is hidden until the next start.',
   // F5: share for review and import the reviewer's notes. "Nothing is uploaded" is a privacy promise.
@@ -194,6 +195,9 @@ const TEMPLATES: readonly Template[] = [
     'IMPORTREDLINES: Could not read {file}. Choose the .json file saved from the review page.', ['file']],
   [/^PREEXPORTAUDIT: (.+) Ctrl\+Z to undo\.$/s, 'PREEXPORTAUDIT: {summary} Ctrl+Z to undo.', ['summary']],
   // F6.
+  [/^Smart Dimension: (\d+) dimensions?\. Check references and other features\. Ctrl\+Z undoes\.$/,
+    (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}. Check references and other features. Ctrl+Z undoes.`,
+    ['count']],
   [/^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/,
     (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}, ${one(m[2], '1 centre line', '{lines} centre lines')}. Check references and other features. Ctrl+Z undoes.`,
     ['count', 'lines']],

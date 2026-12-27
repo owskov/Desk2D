@@ -52,6 +52,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   tableCellInset,
+  tableTextWidthFactor,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -994,7 +995,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, { space: currentFieldSpace }), 0);
+          const titleText = evaluateFieldText(e.title, doc, e, { space: currentFieldSpace });
+          const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+          const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+          writeText(li, { x: e.position.x + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, 'center', titleWf);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -1004,7 +1008,11 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, { space: currentFieldSpace }), 0);
+            if (val) {
+              const cellText = evaluateFieldText(val, doc, e, { space: currentFieldSpace });
+              const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+              writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, 'left', cellWf);
+            }
             cx += cw;
           }
           cy -= rh;

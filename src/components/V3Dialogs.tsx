@@ -8,6 +8,7 @@ import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
+import { DEFAULT_FIELD_EXPR, FIELD_SHORTCUTS, insertFieldAtCursor } from './fieldExprInsert';
 import { annotationLayerFor, createVerbFirstPickState, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
@@ -230,13 +231,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeWord = selectedEnts.length ? 'selected' : 'all';
   const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
   const [applyMsg, setApplyMsg] = useState('');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
+  const [tsBold, setTsBold] = useState(false);
+  const [tsItalic, setTsItalic] = useState(false);
 
   // DimStyle creator / editor state
   const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
@@ -257,6 +260,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
     setTsStroke(ts.strokeFont ?? 'none');
     setTsWf(ts.widthFactor);
     setTsObl(ts.obliqueDeg);
+    setTsBold(!!ts.bold);
+    setTsItalic(!!ts.italic);
   };
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
@@ -342,6 +347,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             </label>
             <label>{__tr("Width Factor")}<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
             <label>{__tr("Oblique (°)")}<NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label"><input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />{__tr("Bold")}</label>
+              <label className="check-label"><input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />{__tr("Italic")}</label>
+            </div>
             <label className="span-2">{__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
                 <option value="none">{__tr("None (normal font)")}</option>
@@ -355,7 +364,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke, bold: tsBold, italic: tsItalic };
                 const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
                 loadTextStyleIntoForm(st);
                 onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true);
@@ -374,7 +383,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     title={__tr("Load this style's parameters into the form above")}
                     onClick={() => loadTextStyleIntoForm(s)}
                   >
-                    <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                    <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
                   </button>
                   <button
                     type="button"
@@ -387,8 +396,16 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       onCommitDoc((d) => ({
                         ...d,
                         entities: d.entities.map((e) =>
-                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                            ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                            ? {
+                                ...e,
+                                styleName: s.name,
+                                fontFamily: s.fontFamily,
+                                bold: Boolean(s.bold),
+                                italic: Boolean(s.italic),
+                                annotative: s.annotative ? true : undefined,
+                                ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                              }
                             : e,
                         ),
                       }), true);
@@ -1130,8 +1147,31 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const { tr } = useUiI18n();
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
+  const [tpl, setTpl] = useState(draft.tpl ?? DEFAULT_FIELD_EXPR);
   const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
+  const exprInputRef = useRef<HTMLInputElement>(null);
+  const untouchedDefaultRef = useRef(draft.tpl === undefined);
+  const selRef = useRef<{ start: number; end: number }>({ start: tpl.length, end: tpl.length });
+  const syncSelection = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    const len = el.value.length;
+    selRef.current = { start: el.selectionStart ?? len, end: el.selectionEnd ?? len };
+  };
+  const handleShortcutInsert = (token: string, defaultExpr: string) => {
+    const el = exprInputRef.current;
+    const start = el?.selectionStart ?? selRef.current.start;
+    const end = el?.selectionEnd ?? selRef.current.end;
+    const next = insertFieldAtCursor(tpl, start, end, token, defaultExpr, untouchedDefaultRef.current);
+    untouchedDefaultRef.current = false;
+    selRef.current = { start: next.cursor, end: next.cursor };
+    setTpl(next.value);
+    requestAnimationFrame(() => {
+      const inp = exprInputRef.current;
+      if (!inp) return;
+      inp.focus();
+      inp.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -1144,22 +1184,46 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
-          {[
-            [tr('Date'), '%<\\AcVar Date>%'],
-            [tr('File name'), '%<\\AcVar Filename>%'],
-            [tr('Object Count'), tr('Objects') + ': %<\\AcVar EntityCount>%'],
-            [tr('Units'), tr('Units') + ': %<\\AcVar Units>%'],
-            [tr('Layers'), tr('Layers') + ': %<\\AcVar LayerCount>%'],
-            [tr('Sheet name', 'field'), '%<\\AcVar Layout>%'],
-          ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }} onClick={() => setTpl(expr)}>
-              {lbl}
+          {FIELD_SHORTCUTS.map(({ label: lbl, token, defaultExpr }) => (
+            <button
+              key={lbl}
+              type="button"
+              className="mini-btn"
+              style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }}
+              title={tr("Insert at cursor")}
+              onClick={() => handleShortcutInsert(token, defaultExpr === token
+                ? token
+                : tr(lbl === 'Object Count' ? 'Objects' : lbl) + ': ' + token)}
+            >
+              {lbl === 'Sheet name' ? tr('Sheet name', 'field') : tr(lbl === 'Filename' ? 'File name' : lbl)}
             </button>
           ))}
         </div>
-        <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
+        <label className="span-2">
+          {tr("Field Expression")}
+          <input
+            ref={exprInputRef}
+            type="text"
+            value={tpl}
+            onChange={(e) => {
+              untouchedDefaultRef.current = false;
+              setTpl(e.target.value);
+              syncSelection(e.currentTarget);
+            }}
+            onClick={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onKeyUp={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onSelect={(e) => syncSelection(e.currentTarget)}
+            onBlur={(e) => syncSelection(e.currentTarget)}
+          />
+        </label>
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
-        <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
+        <div className="prop-kv" style={{ alignSelf: 'end', gap: 8, padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>{tr("Live Value")}</span>
           <strong style={{ color: 'var(--green)' }}>{preview}</strong>
         </div>

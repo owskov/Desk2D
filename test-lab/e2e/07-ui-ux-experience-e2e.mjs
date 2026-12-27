@@ -2325,7 +2325,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
           await submitCli(page, 'AISCRIPT');
           await page.waitForSelector('[data-testid="script-ai-setup"]', { timeout: 5000 });
-          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-preset', null, { timeout: 3000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-request', null, { timeout: 3000 });
           const audit = async () => page.evaluate(() => {
             const dock = document.querySelector('[data-testid="script-console"]');
             const ai = document.querySelector('[data-testid="script-ai"]');

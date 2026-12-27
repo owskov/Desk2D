@@ -1,0 +1,38 @@
+{
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["f2d"],
+        "name": "Desk2D Drawing",
+        "description": "Desk2D 2D CAD Project (.f2d)",
+        "mimeType": "application/vnd.free2dcad.project+json",
+        "role": "Editor"
+      },
+      {
+        "ext": ["dwt"],
+        "name": "Desk2D Template",
+        "description": "Desk2D Drawing Template (.dwt)",
+        "mimeType": "application/vnd.free2dcad.template+json",
+        "role": "Editor"
+      },
+      {
+        "ext": ["f2dt"],
+        "name": "Desk2D Drawing Template",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["dxf"],
+        "name": "AutoCAD DXF",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["dwg"],
+        "name": "AutoCAD DWG",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

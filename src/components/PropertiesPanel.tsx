@@ -27,6 +27,7 @@ import {
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
+  editLiveWorksheetCell,
   followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
@@ -39,6 +40,8 @@ import {
   ISOLINK_MODE_LABEL,
   isEntityLocked,
   LinetypeName,
+  PROPERTIES_TABLE_ROWS,
+  resizeTableForTextHeight,
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
@@ -48,7 +51,7 @@ import {
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
+import { evaluateFieldText, evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -543,6 +546,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
   const textStyleOptions = (doc.textStyles ?? []).map((s) => ({ value: s.name, label: s.name }));
   const defaultTextStyle = doc.textStyles?.[0]?.name ?? 'Standard';
+  const applyLeaderTextStyle = (e: CadEntity, v: string): CadEntity => {
+    if (e.type !== 'leader' || (e.styleName ?? defaultTextStyle) === v) return e;
+    const st = doc.textStyles?.find((s) => s.name.toLowerCase() === v.toLowerCase());
+    return {
+      ...e,
+      styleName: v,
+      fontFamily: st?.fontFamily ?? 'sans',
+      widthFactor: st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
+      obliqueDeg: st?.obliqueDeg && Math.abs(st.obliqueDeg) > 1e-4 ? st.obliqueDeg : 0,
+      bold: Boolean(st?.bold),
+      italic: Boolean(st?.italic),
+      annotative: st?.annotative ? true : undefined,
+    };
+  };
+  const leaderSharedFields = () => (
+    <>
+      {sharedNum('Text Height', (e) => (e.type === 'leader' ? e.textHeight : 0), (e, v) => numSet(['leader'], 'textHeight', v)(e), 'positive')}
+      {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+      {sharedNum('Width Factor', (e) => (e.type === 'leader' ? e.widthFactor ?? 1 : 1),
+        (e, v) => e.type === 'leader' && !unchangedNumber(e.widthFactor ?? 1, v) ? { ...e, widthFactor: v } : e, 'positive', 0.1)}
+    </>
+  );
   const textStyleFields = (withTextOnly: boolean) => (
     <>
       {sharedSelect('Text Style', (e) => (e.type === 'text' || e.type === 'mtext' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions,
@@ -688,7 +713,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       if (el && !el.disabled) {
         el.focus({ preventScroll: true });
         el.select();
-        el.scrollIntoView({ block: 'nearest' });
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else if (++tries < 6) {
         raf = requestAnimationFrame(put);
       }
@@ -1506,7 +1531,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.type === 'leader' && (
+                {single.type === 'leader' && (() => {
+                  const lStyle = single.styleName
+                    ? doc.textStyles?.find((s) => s.name.toLowerCase() === single.styleName!.toLowerCase())
+                    : undefined;
+                  return (
                   <>
                     <div className="prop-row col">
                       <label>{tr("Callout Text")}</label>
@@ -1519,9 +1548,32 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+                    <div className="prop-row">
+                      <label>{tr("Font")}</label>
+                      <select
+                        value={single.fontFamily ?? lStyle?.fontFamily ?? 'sans'}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.fontFamily = e.target.value as 'sans' | 'mono' | 'serif'; })}
+                      >
+                        <option value="sans">{tr("Sans (Inter/Arial)")}</option>
+                        <option value="mono">{tr("Monospace (ISO)")}</option>
+                        <option value="serif">{tr("Serif (Roman)")}</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-lbold`}>{tr("Bold")}</label>
+                      <input id={`${checkUid}-lbold`} type="checkbox" checked={Boolean(single.bold ?? lStyle?.bold)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.bold = e.target.checked; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-litalic`}>{tr("Italic")}</label>
+                      <input id={`${checkUid}-litalic`} type="checkbox" checked={Boolean(single.italic ?? lStyle?.italic)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.italic = e.target.checked; })} />
+                    </div>
+                    {numField('Width Factor', single.widthFactor ?? lStyle?.widthFactor ?? 1, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.widthFactor = v; }), 0.1)}
+                    {numField('Oblique (°)', single.obliqueDeg ?? lStyle?.obliqueDeg ?? 0, (v) => updateSingle((c) => { if (c.type === 'leader') c.obliqueDeg = v; }), 1)}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'insert' && (
                   <>
@@ -1570,17 +1622,51 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </div>
                 )}
 
-                {single.type === 'table' && (
+                {single.type === 'table' && (() => {
+                  const focusedRow =
+                    editFocusRequest?.id === single.id && editFocusRequest.edit.kind === 'cell'
+                      ? editFocusRequest.edit.row
+                      : -1;
+                  const visibleRows = Math.max(PROPERTIES_TABLE_ROWS, focusedRow + 1);
+                  const isLiveWs = Boolean(single.worksheetBinding?.bidirectional);
+                  return (
                   <>
                     <div className="prop-row col">
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
-                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
+                      if (c.type === 'table' && v > 0) {
+                        const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        c.textHeight = resized.textHeight;
+                        c.colWidths = resized.colWidths;
+                        c.rowHeights = resized.rowHeights;
+                      }
+                    }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
-                    {single.rows > 8 && <div className="prop-table-preview-note">{tr("Showing the first 8 rows")}</div>}
+                    {single.rows > visibleRows && (
+                      <div className="prop-table-preview-note">
+                        {trFmt('Showing the first {v0} rows', { v0: visibleRows }, uiLang)}
+                      </div>
+                    )}
                     <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>
-                      {single.cells.slice(0, 8).map((row, ri) => (
+                      <div className="prop-table-grid-row prop-table-colwidths-row" aria-label={tr("Column Widths")}>
+                        {single.colWidths.slice(0, single.cols).map((cw, ci) => (
+                          <DraftNumberInput
+                            key={`cw-${ci}`}
+                            value={cw}
+                            step={1}
+                            disabled={singleLocked}
+                            label={trFmt('Column {v0} width', { v0: ci + 1 }, uiLang)}
+                            onCommit={(nextW) => updateSingle((c) => {
+                              if (c.type === 'table' && nextW > 0) {
+                                c.colWidths = c.colWidths.map((w, idx) => (idx === ci ? Math.max(0.001, nextW) : w));
+                              }
+                            })}
+                          />
+                        ))}
+                      </div>
+                      {single.cells.slice(0, visibleRows).map((row, ri) => (
                         <div key={ri} className="prop-table-grid-row">
                           {row.map((val, ci) => {
                             const fKey = `${ri},${ci}`;
@@ -1594,6 +1680,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                 value={display}
                                 onCommit={(nextVal) => {
                                   if (singleLocked) return;
+                                  if (isLiveWs && ri >= 1 && onUpdateDoc) {
+                                    onUpdateDoc((d) => {
+                                      const res = editLiveWorksheetCell(d, single.id, ri, ci, nextVal);
+                                      return res.updatedEntityId ? res.doc : d;
+                                    });
+                                    return;
+                                  }
                                   onUpdateEntities((ent) => {
                                     if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
                                     const nextCells = ent.cells.map((r, rIdx) =>
@@ -1660,7 +1753,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </div>
                     )}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'spline' && (
                   <>
@@ -1996,6 +2090,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   {sharedKind === 'insert' && insertFields()}
                   {sharedKind === 'polyline' && polylineWidthField()}
                   {sharedKind === 'hatch' && hatchFields()}
+                  {sharedKind === 'leader' && leaderSharedFields()}
                 </fieldset>
                 {sharedNotice}
               </div>

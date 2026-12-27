@@ -7,6 +7,7 @@ import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLang
 import { checkProgramSheets, measureWork, workOrigin, type ZeroChoice } from '@cam/camWorkZero';
 import { reachesBottom } from '@cam/camDepthCheck';
 import { CamMarkers, CamOverview } from './CamOverview';
+import { productionDataDropped } from '@cam/productionExchange';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg, svgConstructionLinesLeftOutText } from '@export/index';
 import {
@@ -791,7 +792,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     : null;
   // Kerf toolpaths cut into a neighbour: after nesting say it with the numbers (same as the banner), else in general
   const interferenceMsg = interference.length > 0 ? nestGapMsg ?? camInterferenceText(interference.length, uiLang) : null;
-  const staleMsg = staleKerf.length > 0 ? camStaleKerfText(staleKerf.length, uiLang) : null;
+  // A CAM_KERF curve without a verified source is not evidence that the outline changed.
+  // Never silently fall back to the original contours when the file lost its path links.
+  const unlinked = !kerfMode && partIds.length > 0 && (
+    doc.entities.some(e => !e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER) ||
+    (productionDataDropped(doc) && doc.layers.some(l => l.name.toUpperCase() === CAM_KERF_LAYER))
+  );
+  const staleMsg = unlinked ? camNoKerfOnTheLineText(camOnTheLineText(toolDiaDoc, units, uiLang), uiLang)
+    : staleKerf.length > 0 ? camStaleKerfText(staleKerf.length, uiLang) : null;
   const missingMsg = (n: number) => camMissingKerfText(n, uiLang);
   /** Why the job cannot be cut as shown (null = OK): router G-code … */
   const kerfBlocker = staleMsg ?? (noKerf.length > 0 ? missingMsg(noKerf.length) : null) ?? interferenceMsg;

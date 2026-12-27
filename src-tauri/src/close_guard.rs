@@ -1,20 +1,20 @@
 //! Cross-platform desktop window-close guard (Windows, macOS, Linux).
 //!
 //! Ensures closing the main window (X, Alt+F4, taskbar Close all windows, macOS windowShouldClose /
-//! Cmd+Q, Linux delete-event) never discards unsaved work silently, while guaranteeing a frozen or
-//! dead WebView can never trap the user.
+//! Cmd+Q, Linux delete-event) checks for unsaved work. On macOS a slow WebView must never
+//! turn a normal Quit into permission to discard changes.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{State, WebviewWindow};
 
-/// If the renderer fails to acknowledge the close prompt within this window, the watchdog closes
-/// the window automatically so a frozen page can never trap the user.
+/// On desktops that allow the unresponsive bypass, the watchdog closes the window
+/// after this timeout. macOS keeps the drawing open and allows a retry instead.
 pub const CLOSE_PROMPT_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(2500);
 
 /// If the user clicks close a second time while an unacknowledged prompt has already been waiting
-/// at least this long, let the window close immediately.
+/// at least this long, retry on macOS or allow the unresponsive bypass elsewhere.
 pub const UNRESPONSIVE_REPEAT_CLICK_TIMEOUT: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +40,7 @@ struct PendingClosePrompt {
 
 #[derive(Default)]
 pub struct WindowCloseGuardState {
+    require_confirmation: bool,
     has_unsaved: AtomicBool,
     allow_next_close: AtomicBool,
     unresponsive_bypass: AtomicBool,
@@ -49,9 +50,24 @@ pub struct WindowCloseGuardState {
 }
 
 impl WindowCloseGuardState {
+    pub fn new(require_confirmation: bool) -> Self {
+        Self {
+            require_confirmation,
+            ..Self::default()
+        }
+    }
+
+    pub fn exit_needs_prompt(&self, code: Option<i32>) -> bool {
+        // Explicit exits (e.g. the hidden MCP worker) have their own shutdown protocol.
+        code.is_none() && self.has_unsaved() && !self.is_main_close_allowed()
+    }
+
     pub fn set_dirty(&self, dirty: bool) {
         self.has_unsaved.store(dirty, Ordering::SeqCst);
         if dirty {
+            if self.require_confirmation {
+                self.allow_next_close.store(false, Ordering::SeqCst);
+            }
             self.unresponsive_bypass.store(false, Ordering::SeqCst);
             self.main_close_allowed.store(false, Ordering::SeqCst);
         }
@@ -95,6 +111,9 @@ impl WindowCloseGuardState {
         }
 
         let Ok(mut pending) = self.pending_prompt.lock() else {
+            if self.require_confirmation {
+                return CloseDecision::WaitPending { seq: 0 };
+            }
             // Never trap the user on a poisoned lock.
             self.unresponsive_bypass.store(true, Ordering::SeqCst);
             self.main_close_allowed.store(true, Ordering::SeqCst);
@@ -103,13 +122,17 @@ impl WindowCloseGuardState {
             };
         };
 
-        if let Some(existing) = pending.as_ref() {
+        if let Some(existing) = pending.as_mut() {
             if existing.acked {
                 return CloseDecision::FocusExisting { seq: existing.seq };
             }
             if now.saturating_duration_since(existing.requested_at)
                 >= UNRESPONSIVE_REPEAT_CLICK_TIMEOUT
             {
+                if self.require_confirmation {
+                    existing.requested_at = now;
+                    return CloseDecision::RequestPrompt { seq: existing.seq };
+                }
                 *pending = None;
                 self.unresponsive_bypass.store(true, Ordering::SeqCst);
                 self.main_close_allowed.store(true, Ordering::SeqCst);
@@ -155,25 +178,38 @@ impl WindowCloseGuardState {
         false
     }
 
-    pub fn confirm_close(&self, _seq: u64) {
+    pub fn confirm_close(&self, seq: u64) -> bool {
         if let Ok(mut pending) = self.pending_prompt.lock() {
+            if self.require_confirmation && !pending.as_ref().is_some_and(|p| p.seq == seq) {
+                return false;
+            }
             *pending = None;
+        } else if self.require_confirmation {
+            return false;
         }
         self.unresponsive_bypass.store(false, Ordering::SeqCst);
         self.allow_next_close.store(true, Ordering::SeqCst);
+        true
     }
 
-    pub fn on_eval_failed(&self, seq: u64) {
+    pub fn on_eval_failed(&self, seq: u64) -> bool {
         if let Ok(mut pending) = self.pending_prompt.lock() {
             if pending.as_ref().is_some_and(|p| p.seq == seq) {
                 *pending = None;
             }
         }
+        if self.require_confirmation {
+            return false;
+        }
         self.unresponsive_bypass.store(true, Ordering::SeqCst);
         self.main_close_allowed.store(true, Ordering::SeqCst);
+        true
     }
 
     pub fn on_watchdog_expired(&self, seq: u64) -> bool {
+        if self.require_confirmation {
+            return false;
+        }
         let Ok(mut pending) = self.pending_prompt.lock() else {
             return false;
         };
@@ -221,7 +257,9 @@ pub fn confirm_window_close(
     if window.label() != "main" {
         return Err("Only the main window can confirm close.".into());
     }
-    state.confirm_close(seq.unwrap_or(0));
+    if !state.confirm_close(seq.unwrap_or(0)) {
+        return Err("The close request is no longer active.".into());
+    }
     if window.close().is_err() {
         let _ = window.destroy();
     }
@@ -231,6 +269,83 @@ pub fn confirm_window_close(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_exit_requires_consent_even_if_the_renderer_is_slow() {
+        let guard = WindowCloseGuardState::new(true);
+        let now = Instant::now();
+        assert!(!guard.exit_needs_prompt(None));
+        assert_eq!(
+            guard.evaluate_close_request(now, false),
+            CloseDecision::AllowClose {
+                unresponsive_bypass: false
+            }
+        );
+        guard.set_dirty(true);
+        assert!(guard.exit_needs_prompt(None));
+        assert!(!guard.is_main_close_allowed());
+        let CloseDecision::RequestPrompt { seq } = guard.evaluate_close_request(now, false) else {
+            panic!("expected prompt");
+        };
+        assert!(!guard.on_watchdog_expired(seq));
+        assert_eq!(
+            guard.evaluate_close_request(now + CLOSE_PROMPT_WATCHDOG_TIMEOUT, false),
+            CloseDecision::RequestPrompt { seq }
+        );
+        assert!(guard.ack_prompt(seq));
+        assert_eq!(
+            guard.evaluate_close_request(now, false),
+            CloseDecision::FocusExisting { seq }
+        );
+        assert!(guard.exit_needs_prompt(None));
+        assert!(guard.confirm_close(seq));
+        assert_eq!(
+            guard.evaluate_close_request(now, false),
+            CloseDecision::AllowClose {
+                unresponsive_bypass: false
+            }
+        );
+        assert!(!guard.exit_needs_prompt(None));
+    }
+
+    #[test]
+    fn mac_exit_failed_dispatch_or_later_edits_do_not_allow_close() {
+        let guard = WindowCloseGuardState::new(true);
+        let now = Instant::now();
+        let prompt = || match guard.evaluate_close_request(now, false) {
+            CloseDecision::RequestPrompt { seq } => seq,
+            other => panic!("expected prompt, got {other:?}"),
+        };
+        guard.set_dirty(true);
+        let first = prompt();
+        assert!(!guard.on_eval_failed(first));
+        assert!(guard.exit_needs_prompt(None));
+        let second = prompt();
+        assert!(!guard.confirm_close(first));
+        assert!(guard.confirm_close(second));
+        guard.set_dirty(true);
+        assert!(prompt() > second);
+        guard.set_dirty(false);
+        assert!(!guard.exit_needs_prompt(None));
+    }
+
+    #[test]
+    fn mac_exit_does_not_accept_a_cancelled_prompt() {
+        let guard = WindowCloseGuardState::new(true);
+        assert!(!guard.has_unsaved());
+        guard.set_dirty(true);
+        let now = Instant::now();
+        let CloseDecision::RequestPrompt { seq } = guard.evaluate_close_request(now, false) else {
+            panic!("expected prompt");
+        };
+        assert!(guard.cancel_prompt(seq));
+        assert!(!guard.confirm_close(seq));
+        assert!(matches!(
+            guard.evaluate_close_request(now, false),
+            CloseDecision::RequestPrompt { .. }
+        ));
+        assert!(!guard.is_main_close_allowed());
+    }
 
     #[test]
     fn clean_window_closes_immediately_without_prompt() {

@@ -1,5 +1,7 @@
+import { panelSize } from '@core/panelSize';
 import {
   angleBetweenPoints,
+  arcLength, ellipseArcSweep, ellipticalArcLength, polylineExactLength,
   BBox,
   bboxFromPoints,
   bboxIntersects,
@@ -13,7 +15,6 @@ import {
   pointInPolygon,
   polygonArea,
   pt,
-  rotatePoint,
   sampleEllipse,
   samplePolyline,
 } from '@geom/index';
@@ -286,36 +287,20 @@ export function generateWoodworkingCutList(
     if (!panelEntities.has(e)) continue;
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
-    const grainRad = (grainDeg * Math.PI) / 180;
-
-    let lengthMm: number;
-    let widthMm: number;
-    const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
-    if (e.type === 'circle') {
-      // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
-      lengthMm = widthMm = 2 * e.radius * toMm;
-    } else if (e.type === 'ellipse' && ringByEnt.has(e)) {
-      // Exact extent of a (rotated) ellipse along / across the grain
-      const half = (dirRad: number) => {
-        const t = dirRad - (e.rotation ?? 0);
-        return Math.hypot(e.rx * Math.cos(t), e.ry * Math.sin(t));
-      };
-      lengthMm = 2 * half(grainRad) * toMm;
-      widthMm = 2 * half(grainRad + Math.PI / 2) * toMm;
-    } else if (ring) {
-      const pts = ring;
-      const origin = pt(0, 0);
-      // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain
-      const localPts = pts.map((p) => rotatePoint(p, origin, -grainRad));
-      const obb = bboxFromPoints(localPts);
-      const sz = bboxSize(obb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+    let lengthMm: number, widthMm: number;
+    if (!ringByEnt.has(e) && (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'ellipse')) {
+      // Open stock has a path length, independent of its rotation. Each surviving
+      // piece is needed once per copy of the original. Never bill the removed gap.
+      const start = e.type === 'ellipse' ? e.startAngle ?? 0 : 0;
+      lengthMm = toMm * (e.type === 'line' ? dist(e.p1, e.p2)
+        : e.type === 'arc' ? arcLength(e)
+        : e.type === 'polyline' ? polylineExactLength(e.vertices, e.closed)
+        : ellipticalArcLength(e.rx, e.ry, start, start + ellipseArcSweep(start, e.endAngle ?? 2 * Math.PI)));
+      widthMm = 0;
     } else {
-      const bb = entityBBox(e, doc);
-      const sz = bboxSize(bb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+      const size = panelSize(e, ringByEnt.get(e)) ?? bboxSize(entityBBox(e, doc));
+      lengthMm = size.width * toMm;
+      widthMm = size.height * toMm;
     }
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;

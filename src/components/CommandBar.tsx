@@ -76,6 +76,7 @@ interface CommandBarProps {
   onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
+  hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -225,6 +226,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onClearLogs,
   onSubmit,
   commaMode = null,
+  hatchRepair,
   onOptionClick,
   onCancel,
 }) => {
@@ -625,9 +627,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     );
   const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
   const promptText = activeCommand
-    ? commaMode === 'decimal'
-      ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
-      : commandPrompt(activeCommand, uiLang)
+    ? (() => {
+        let p = commandPrompt(activeCommand, uiLang);
+        if (commaMode === 'decimal') p = p.replace(/\bx,y\b/g, 'x;y');
+        if (activeCommand.name === 'MEASUREGEOM') {
+          // The MEASUREGEOM chips right beside the prompt carry each option + key letter, so drop the duplicate [list] here to keep 1280px single-line and jitter-free.
+          p = p.replace(/(?:\s+(?:or|eller|oder|o|ou|oppure|of|albo|lub|veya|ya da)|,\s*eller|，或|\s*或)?\s*\[[^\]]*\]\s*([:：])$/, '$1');
+        }
+        return p;
+      })()
     : uiLang === 'da'
       ? scriptingVisible
         ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -642,7 +650,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   // 0 = translated name · alias, 1 = command name · alias, 2 = alias only. The prompt keeps every word. 3 = the
   // row wraps even with the alias only (a long prompt with many choices), so the chip shows its full name again.
   const hintFitKey = hintShown
-    ? [uiLang, promptText, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
+    ? [uiLang, promptText, hatchRepair?.label, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
     : '';
   React.useLayoutEffect(() => { setHintFit(0); }, [hintFitKey]);
   React.useLayoutEffect(() => {
@@ -728,15 +736,27 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
+            {hatchRepair && (
+              <button type="button" className="cli-opt-chip" data-testid="outcome-hatch-bridge-btn"
+                onClick={() => {
+                  inputRef.current?.focus({ preventScroll: true });
+                  clearText();
+                  setHistIdx(-1);
+                  hatchRepair.onClick();
+                }}>
+                {hatchRepair.label}
+              </button>
+            )}
             {activeCommand.options.map((opt) => {
               const word = commandChoiceLabel(opt, activeCommand.name, uiLang);
+              const circleDiameter = activeCommand.name === 'CIRCLE' && opt.keyword === 'D' && opt.label === 'Diameter';
               const label = activeCommand.name === 'MLINE' && opt.keyword === 'W'
                 ? `${word} ${activeCommand.numbers?.[0]} ${units}` : word;
               return <button
@@ -744,8 +764,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="button"
                 className={[
                   'cli-opt-chip',
+                  circleDiameter ? 'cli-opt-diameter' : '',
                   activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
                   activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
+                  activeCommand.name === 'MEASUREGEOM' && opt.keyword === 'Q' ? 'cli-opt-quick' : '',
                 ].filter(Boolean).join(' ')}
                 title={label}
                 aria-pressed={opt.pressed}
@@ -760,7 +782,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 {opt.colorSwatches?.map((color, i) => (
                   <span key={i} className="cli-color-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
                 ))}
-                {label}
+                {circleDiameter && <span aria-hidden="true">Ø </span>}
+                {activeCommand.name === 'MEASUREGEOM' && opt.keyword !== 'CALC' && !label.includes('(')
+                  ? `${label} (${opt.keyword})`
+                  : label}
               </button>;
             })}
           </div>

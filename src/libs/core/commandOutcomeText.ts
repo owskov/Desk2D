@@ -18,6 +18,12 @@ export const TOAST_KEYS: ReadonlyArray<readonly [key: string, template: string]>
   ['toast.style.applied', 'Applied text style "{t0}" to {v0} text objects'],
   ['toast.dimstyle.appliedOne', 'Applied dim style "{t0}" to {v0} dimension'],
   ['toast.dimstyle.applied', 'Applied dim style "{t0}" to {v0} dimensions'],
+  // friktion-smartdim-join-01: SMARTDIM 0-new-dimensions canvas banner.
+  ['toast.smartdim.alreadyInPlace', 'All dimensions for this part are already in place.'],
+  ['toast.trim.one', 'Trimmed 1 segment.'],
+  ['toast.trim.many', 'Trimmed {v0} segments.'],
+  ['toast.extend.one', 'Extended 1 segment.'],
+  ['toast.extend.many', 'Extended {v0} segments.'],
 ];
 
 function catalogToast(summary: string, lang: AppLanguage): string | null {

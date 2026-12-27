@@ -23,7 +23,7 @@ const SOURCES = import.meta.glob<string>(['./**/*.ts', '!./**/*.test.ts', '../Ap
 /** The file name from src/, e.g. "engine/commandRunner.ts". */
 const fileName = (key: string) => key.replace(/^\.\//, 'engine/').replace(/^\.\.\//, '');
 
-const NUMERIC = /\.length\b|toFixed|Math\.|\bcount\b|Count\b|Index\b|\bn\b|\bi\b|\bm\b|sides|Sides|\+ 1|num|deg|Deg|angle|Angle|radius|Radius|\bdist|Dist|width|Width|height|Height|scale|Scale|percent|factor|turns|placed|step|total|Total|\bd[12]\b|\br[12]?\b|\bsx\b|\bsy\b|rot|size|gap|spacing|offset|Inner|Outer|Ø|len|Len|\bk\b|areas|sum|value|measured|true|default|cur|before|after|qty|copies|rows|cols/;
+const NUMERIC = /\.length\b|toFixed|Math\.|\bcount\b|Count\b|Index\b|\bn\b|\bi\b|\bm\b|sides|Sides|\+ 1|num|deg|Deg|angle|Angle|radius|Radius|\bdist|Dist|width|Width|height|Height|scale|Scale|percent|factor|turns|placed|step|total|Total|\bd[12]\b|\br[12]?\b|\bsx\b|\bsy\b|rot|size|gap|hatchGapTolerance|spacing|offset|Inner|Outer|Ø|len|Len|\bk\b|areas|sum|value|measured|true|default|cur|before|after|qty|copies|rows|cols/;
 
 /** The initializer text of the local `const` or `let` an identifier names, if any. */
 function declaredAs(id: ts.Identifier): string | undefined {
@@ -217,6 +217,17 @@ describe('every command prompt in the source has a translation in every UI langu
   it('finds the prompts of the engine', () => {
     expect(sites.length).toBeGreaterThan(400);
     expect(sites.some((s) => s.text === 'ID Specify point to inspect:')).toBe(true);
+  });
+
+  it.each(['5:1', '1:50', '2.5:1'])('keeps the complete scale %s in the fixed paper height prompt', (scale) => {
+    const prompt = `CANNOSCALE: Fixed paper height: 7. Text following ${scale}: 3. Choose a scale or set paper height for text and dimensions.`;
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const shown = commandPrompt({ name: 'CANNOSCALE', prompt, options: [] }, lang);
+      if (lang !== 'en') expect(shown, lang).not.toContain('Fixed paper height');
+      expect(shown, lang).toContain(scale);
+      expect(shown, lang).toContain('7');
+      expect(shown, lang).toContain('3');
+    }
   });
 
   it('shows no prompt in English in another language', async () => {

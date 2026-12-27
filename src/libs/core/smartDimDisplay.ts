@@ -79,6 +79,7 @@ const SELECT_TEMPLATES = [
 
 /** Prompts and history lines from engine/smartDim.ts. */
 export const SMARTDIM_PROMPT_TEMPLATES: readonly string[] = [
+  'Select one part outline and its holes, then press Enter or choose Done to preview dimensions.',
   'Click objects or draw a box around the outline and holes, then choose Done.',
   '{note} Choose Done after selecting.',
   'Preview',
@@ -96,6 +97,7 @@ export const SMARTDIM_PROMPT_TEMPLATES: readonly string[] = [
   'Smart Dimension: {message}',
   'Nothing added.',
   'To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).',
+  'Smart Dimension: {dimensions}. Check references and other features. Ctrl+Z undoes.',
   'Smart Dimension: {dimensions}, {lines}. Check references and other features. Ctrl+Z undoes.',
   'Smart Dimension cancelled.',
   'Choose Apply, Pick part, Auto, From datum (Baseline), Chain or Cancel.',
@@ -175,13 +177,15 @@ export function smartDimNotes(text: string, lang: AppLanguage): string | null {
 const plural = (count: string, one: string, many: string, lang: AppLanguage) =>
   fmt(count === '1' ? one : many, { count }, lang);
 
-const PREVIEW = /^(Preview(?: · Update partial dimensions)?) · (all visible|\d+ selected) · (From datum|auto|chain) · (\d+) dimensions? · (\d+) centre lines?(?: · (\d+) warnings \(see history\))?(?: · (.+))?$/s;
+const PREVIEW = /^(Preview(?: · Update partial dimensions)?) · (all visible|\d+ selected) · (From datum|auto|chain) · (\d+) dimensions?(?: · (\d+) centre lines?)?(?: · (\d+) warnings \(see history\))?(?: · (.+))?$/s;
+const PICK_NEW = 'Select one part outline and its holes, then press Enter or choose Done to preview dimensions.';
 const PICK = 'Click objects or draw a box around the outline and holes, then choose Done.';
 const DONE = ' Choose Done after selecting.';
 
 /** The SMARTDIM prompt in `lang`, or null to show it as written. */
 export function smartDimPrompt(prompt: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
+  if (prompt === PICK_NEW) return tr(PICK_NEW, lang);
   if (prompt === PICK) return tr(PICK, lang);
   const select = fromList(SELECT, prompt, lang);
   if (select !== null) return select;
@@ -197,15 +201,15 @@ export function smartDimPrompt(prompt: string, lang: AppLanguage): string | null
     scope === 'all visible' ? tr(scope, lang) : fmt('{count} selected', { count: scope.split(' ')[0] }, lang),
     tr(method, lang),
     plural(dims, '{count} dimension', '{count} dimensions', lang),
-    plural(lines, '{count} centre line', '{count} centre lines', lang),
   ];
+  if (lines !== undefined) parts.push(plural(lines, '{count} centre line', '{count} centre lines', lang));
   if (warnings) parts.push(fmt('{count} warnings (see history)', { count: warnings }, lang));
   // An unknown warning stays English; the rest of the prompt is still translated.
   if (first) parts.push(smartDimNotes(first, lang) ?? first);
   return parts.join(' · ');
 }
 
-const RESULT = /^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/;
+const RESULT = /^Smart Dimension: (\d+) dimensions?(?:, (\d+) centre lines?)?\. Check references and other features\. Ctrl\+Z undoes\.$/;
 const NOTHING_ADDED = ' Nothing added.';
 const UNDO_FIRST = ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).';
 
@@ -219,8 +223,12 @@ export function smartDimHistoryLine(line: string, lang: AppLanguage): string | n
   if (select !== null) return select;
   const result = RESULT.exec(line);
   if (result) {
+    const dimensions = plural(result[1], '{count} dimension', '{count} dimensions', lang);
+    if (result[2] === undefined) {
+      return fmt('Smart Dimension: {dimensions}. Check references and other features. Ctrl+Z undoes.', { dimensions }, lang);
+    }
     return fmt('Smart Dimension: {dimensions}, {lines}. Check references and other features. Ctrl+Z undoes.', {
-      dimensions: plural(result[1], '{count} dimension', '{count} dimensions', lang),
+      dimensions,
       lines: plural(result[2], '{count} centre line', '{count} centre lines', lang),
     }, lang);
   }

@@ -141,7 +141,8 @@ export default {
           await page.keyboard.press('Control+1');
           await props.waitFor({ state: 'visible', timeout: 4000 });
         }
-        const cellC3 = props.locator('.prop-table-grid-row').nth(2).locator('input').nth(2);
+        const cellC3 = props.locator('[data-dblclick-field="cell-2-2"]');
+        assert(await cellC3.inputValue() === '4,5', 'C3 must start with the original 4,5');
         await cellC3.fill('TBD');
         await cellC3.press('Enter');
         await waitRaf(page);
