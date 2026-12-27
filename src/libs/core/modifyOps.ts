@@ -832,6 +832,12 @@ function extensionSpan(target: CadEntity, result: CadEntity, atStart: boolean, f
     return { stop, piece: { ...result, ...(atStart ? { endAngle: old.start } : { startAngle: old.end }) } };
   }
   if (target.type === 'arc' && result.type === 'arc') {
+    // At the zero seam a sub-nanoradian preview can normalize to a full circle.
+    // Use its chord for the overlay only, keeping the exact arc in the drawing.
+    const angle = atStart ? 'startAngle' : 'endAngle';
+    if (normalizeAngle(target[angle]) === normalizeAngle(result[angle])) {
+      return { stop, piece: { ...joinedEntityStyle(target), id: target.id, type: 'line', p1: from, p2: stop } };
+    }
     return { stop, piece: { ...result, ...(atStart ? { endAngle: target.startAngle } : { startAngle: target.endAngle }) } };
   }
   if (target.type === 'polyline') {

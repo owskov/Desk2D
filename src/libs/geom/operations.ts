@@ -18,7 +18,7 @@ import {
   signedDistPointToLine,
   sub,
 } from './vec';
-import { intersectCircleCircle, intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
+import { arcAngleTol, intersectCircleCircle, intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
 import { arcToBulge, bulgeToArc, closestPointOnArc, polygonSignedArea, samplePolyline } from './curves';
 import { bboxFromPoints } from './bbox';
 
@@ -752,9 +752,14 @@ export function trimCircleByAngles(
   };
 }
 
-/**
- * Trim an Arc (CCW) using intersection angles along its sweep.
- */
+// normalizeAngle snaps angles just below 2π to zero. On a large radius that
+// can discard a distinct cut before we apply the distance-based tolerance.
+function wrapEditAngle(angle: number): number {
+  const remainder = angle % TWO_PI;
+  return remainder < 0 ? remainder + TWO_PI : remainder;
+}
+
+/** Trim an arc using intersection angles along its CCW sweep. */
 export function trimArcByAngles(
   arc: Arc2D,
   cutAngles: readonly number[],
@@ -762,25 +767,28 @@ export function trimArcByAngles(
   removedOnly = false,
 ): Arc2D[] | null {
   // Normalize to CCW representation
-  const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
-  const end = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
-  const totalSweep = arcSweepCCW(start, end);
+  const start = wrapEditAngle(arc.clockwise ? arc.endAngle : arc.startAngle);
+  const end = wrapEditAngle(arc.clockwise ? arc.startAngle : arc.endAngle);
+  const totalSweep = wrapEditAngle(end - start) || TWO_PI;
+  // Use the same distance tolerance as arc intersections, even near either endpoint.
+  const cutTol = arcAngleTol(arc.radius);
+  const pickTol = arcAngleTol(arc.radius, 1e-6);
 
   const cutOffsets = cutAngles
-    .map((a) => normalizeAngle(normalizeAngle(a) - start))
-    .filter((o) => o > 1e-5 && o < totalSweep - 1e-5)
+    .map((a) => wrapEditAngle(a - start))
+    .filter((o) => o > cutTol && o < totalSweep - cutTol)
     .sort((a, b) => a - b);
 
   const uniq: number[] = [];
   for (const o of cutOffsets) {
-    if (uniq.length === 0 || o - uniq[uniq.length - 1] > 1e-5) {
+    if (uniq.length === 0 || o - uniq[uniq.length - 1] > cutTol) {
       uniq.push(o);
     }
   }
   if (uniq.length === 0) return null;
 
   const stops = [0, ...uniq, totalSweep];
-  let clickOff = normalizeAngle(normalizeAngle(clickAngle) - start);
+  let clickOff = wrapEditAngle(clickAngle - start);
   if (clickOff > totalSweep) {
     // Clamp to nearest end
     clickOff = clickOff - totalSweep < TWO_PI - clickOff ? totalSweep : 0;
@@ -788,24 +796,29 @@ export function trimArcByAngles(
 
   let removeIdx = stops.length - 2;
   for (let i = 0; i < stops.length - 1; i++) {
-    if (clickOff >= stops[i] - 1e-6 && clickOff <= stops[i + 1] + 1e-6) {
+    if (clickOff >= stops[i] - pickTol && clickOff <= stops[i + 1] + pickTol) {
       removeIdx = i;
       break;
     }
   }
 
+  const left = removeIdx === 0 ? start : wrapEditAngle(start + stops[removeIdx]);
+  const right = removeIdx === stops.length - 2 ? end : wrapEditAngle(start + stops[removeIdx + 1]);
+  // Equal normalized endpoints mean a full circle to the rest of the kernel.
+  if ((removeIdx > 0 && normalizeAngle(start) === normalizeAngle(left)) ||
+      (removeIdx < stops.length - 2 && normalizeAngle(right) === normalizeAngle(end))) return null;
+  if (removedOnly && normalizeAngle(left) === normalizeAngle(right)) return null;
   if (removedOnly) return [{
     center: arc.center, radius: arc.radius, clockwise: false,
-    startAngle: normalizeAngle(start + stops[removeIdx]),
-    endAngle: normalizeAngle(start + stops[removeIdx + 1]),
+    startAngle: left, endAngle: right,
   }];
   const out: Arc2D[] = [];
   if (removeIdx > 0) {
     out.push({
       center: { ...arc.center },
       radius: arc.radius,
-      startAngle: normalizeAngle(start),
-      endAngle: normalizeAngle(start + stops[removeIdx]),
+      startAngle: start,
+      endAngle: left,
       clockwise: false,
     });
   }
@@ -813,8 +826,8 @@ export function trimArcByAngles(
     out.push({
       center: { ...arc.center },
       radius: arc.radius,
-      startAngle: normalizeAngle(start + stops[removeIdx + 1]),
-      endAngle: normalizeAngle(start + totalSweep),
+      startAngle: right,
+      endAngle: end,
       clockwise: false,
     });
   }
@@ -857,40 +870,36 @@ export function extendArcByAngles(
   extendStart: boolean,
   candidateAngles: readonly number[],
 ): Arc2D | null {
-  const ccwStart = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
-  const ccwEnd = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
-  const sweep = arcSweepCCW(ccwStart, ccwEnd);
-  const gap = TWO_PI - sweep;
-  if (gap < 1e-4) return null;
+  const start = wrapEditAngle(arc.startAngle);
+  const end = wrapEditAngle(arc.endAngle);
+  const ccwStart = arc.clockwise ? end : start;
+  const ccwEnd = arc.clockwise ? start : end;
+  const gap = wrapEditAngle(ccwStart - ccwEnd);
+  const endTol = arcAngleTol(arc.radius);
+  const gapTol = arcAngleTol(arc.radius, 1e-4);
+  if (gap <= endTol + gapTol) return null;
 
   // For clockwise arcs, physical startAngle is ccwEnd and physical endAngle is ccwStart.
   const extendCcwStart = arc.clockwise ? !extendStart : extendStart;
 
-  let newCcwStart = ccwStart;
-  let newCcwEnd = ccwEnd;
-  if (!extendCcwStart) {
-    // Extend ccwEnd forward CCW into the gap
-    const offsets = candidateAngles
-      .map((a) => normalizeAngle(normalizeAngle(a) - ccwEnd))
-      .filter((o) => o > 1e-5 && o < gap - 1e-4)
-      .sort((a, b) => a - b);
-    if (offsets.length === 0) return null;
-    newCcwEnd = normalizeAngle(ccwEnd + offsets[0]);
-  } else {
-    // Extend ccwStart backward CW into the gap
-    const offsets = candidateAngles
-      .map((a) => normalizeAngle(ccwStart - normalizeAngle(a)))
-      .filter((o) => o > 1e-5 && o < gap - 1e-4)
-      .sort((a, b) => a - b);
-    if (offsets.length === 0) return null;
-    newCcwStart = normalizeAngle(ccwStart - offsets[0]);
+  // Measure along the extension direction and leave the opposite end open.
+  let bestOffset = gap - gapTol;
+  let stop: number | undefined;
+  for (const candidate of candidateAngles) {
+    const angle = wrapEditAngle(candidate);
+    const offset = wrapEditAngle(extendCcwStart ? ccwStart - angle : angle - ccwEnd);
+    if (offset > endTol && offset < bestOffset) {
+      bestOffset = offset;
+      stop = angle;
+    }
   }
+  if (stop === undefined || normalizeAngle(stop) === normalizeAngle(extendStart ? end : start)) return null;
 
   return {
     center: { ...arc.center },
     radius: arc.radius,
-    startAngle: arc.clockwise ? newCcwEnd : newCcwStart,
-    endAngle: arc.clockwise ? newCcwStart : newCcwEnd,
+    startAngle: extendStart ? stop : start,
+    endAngle: extendStart ? end : stop,
     clockwise: Boolean(arc.clockwise),
   };
 }
