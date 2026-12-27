@@ -83,7 +83,8 @@ export default {
             for (const input of ['RECTANG', 'F', '8', '0,0', '100,60']) await submitCli(page, input);
             await key('Escape');
             await zoom();
-            bg = await pixel(60, 30);
+            // Sample the empty cell, not a grid intersection whose brightness varies with pixel alignment.
+            bg = await pixel(63.5, 33.5);
             for (const [x, y] of [rightExt, leftExtA, leftExtB]) assert(!differs(await inkNear(x, y), bg), `No ink at (${x.toFixed(1)}, ${y.toFixed(1)}) before the dimensions`);
             await tool('Annotate', /^Radius$/i, 'DIMRADIUS');
             await click(...polar(TR, 8, 45 * deg));
