@@ -306,6 +306,22 @@ describe('Concise export summary, details list, and log ordering (Req 2)', () =>
     expect(withHidden.summary).toContain('1 skjult lag udeladt');
   });
 
+  it('keeps the effective Fit enlargement in the filename and localized history without losing the Fit setting', () => {
+    const input = { docName: '2', layout: BASE_LAYOUT, usedSignatures: new Map<string, string>() };
+    const fitScale = 0.2;
+    const fileName = buildPlotPdfFileName({ ...input, fitScale });
+    expect(fileName).toBe('2_5-1_A4.pdf');
+    expect(buildPlotPdfFileName({ ...input, layout: { ...BASE_LAYOUT, scale: fitScale } })).toBe('2_5-1_A4_2.pdf');
+    expect(buildPlotPdfFileName({ ...input, fitScale })).toBe(fileName);
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const feedback = buildPdfExportFeedback({ fileName, layout: BASE_LAYOUT, fitScale, detailLines: ['detail'], lang });
+      expect(feedback.logLines).toEqual(['detail', feedback.summary]);
+      expect(feedback.summary).toContain(fileName);
+      expect(feedback.summary).toContain('≈5:1');
+      if (lang === 'en') expect(feedback.summary).toContain('Fit ≈5:1');
+    }
+  });
+
   it('PDF: states 9 sheets at 1:1 for tiled print and window/scale for single-sheet print', () => {
     const tiled = buildPdfExportFeedback({
       fileName: 'frame_A4_tiled_3x3_1-1.pdf',

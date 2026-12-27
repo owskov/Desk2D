@@ -1,3 +1,4 @@
+import { paperViewLayoutId } from '@core/paperSpaceView';
 import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
 import { isMaterial } from '@geom/index';
 import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
@@ -15,6 +16,8 @@ import { spaceEntities } from '@core/spaceEntities';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
+  fmtMeasureNum,
+  safeMeasurePrecision,
   formatAreaLog,
   formatDistanceLog,
   handleMeasureGeomInput,
@@ -24,6 +27,7 @@ import {
   measurePolygonPoints,
 } from './measureGeom';
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   angleOf,
   Arc2D,
@@ -61,6 +65,7 @@ import {
   intersectSegments,
   isBBoxValid,
   filletPolylineCorner,
+  formatHatchScale,
   nearestPolylineSegment,
   normalizeAngle,
   normalizeAngleSigned,
@@ -84,8 +89,7 @@ import {
   formatGapDistance,
   getDesignatorPrefix,
   resolveBlockAttributeTexts,
-  isAuxiliaryContact,
-  relayReferences,
+  contactReference,
   schematicRotation,
   nextFreeDesignator,
   detectFillArea,
@@ -470,6 +474,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
+  fromScript?: boolean;
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -1514,9 +1520,32 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /** ROOMTAG closed a narrow door opening to a neighbor room: the banner offers one click to include the next room. */
+  roomTagIncludeNeighbor?: {
+    seedPt: Point2D;
+    roomName: string;
+    decimalComma: boolean;
+    maxOpening: number;
+    replacedIds: string[];
+    openingWidths: string;
+    openingCount: number;
+    excludedBridges: Array<{ a: Point2D; b: Point2D; width: number; single?: boolean; collinear?: boolean }>;
+  };
+  /**
+   * A DIST / AREA result (stregtype-indgang-01): the bar offers Copy with `copyText`, the number exactly as shown, and
+   * keeps clear of the measured `points`.
+   */
+  measure?: { copyText: string; points: Point2D[] };
+}
+
+/** The result bar for a finished DIST / AREA: the same line as the history, plus Copy. */
+function measureOutcome(cmd: 'DIST' | 'AREA', line: string, copyText: string, points: Point2D[]): CommandActionOutcome {
+  return { cmd, summary: line, tone: 'info', measure: { copyText, points } };
 }
 
 export interface CommandActionResult {
+  /** Target for the pattern picker after hatching preselected boundaries, even without a density notice. */
+  hatchPatternTarget?: { id: string; pattern: string };
   /** An explicit PURE2D choice, independent of the drawing and its undo stack. */
   pure2DImports?: boolean;
   nextState: ActiveCommandState | null;
@@ -1660,7 +1689,8 @@ export interface CommandActionResult {
   wblockRequest?: WBlockRequest;
   /** What -PLOT in a script writes (page, area, file name). */
   plotRequest?: ScriptPlotRequest;
-  togglePanel?: 'properties' | 'layers';
+  /** `linetype`: open Home › Linetype (stregtype-indgang-01). */
+  togglePanel?: 'properties' | 'layers' | 'linetype';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
   /** Explicitly marks a log-only command (e.g. REGEN, LIST, AUDIT) as having executed cleanly rather than rejecting. */
@@ -1669,6 +1699,10 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** Focus the command line immediately (e.g. MTEXT waiting for placement point). */
+  focusCli?: boolean;
+  /** Placement point picked for MTEXT before opening its text dialog. */
+  mtextPoint?: Point2D;
   /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
   uxPickPoint?: Point2D;
   /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
@@ -2661,7 +2695,7 @@ function startCommandInner(
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
-  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds, opts);
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
@@ -2770,6 +2804,8 @@ function startCommandInner(
       return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
       return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
+    case 'LINETYPE':
+      return { nextState: null, togglePanel: 'linetype', executed: true };
     case 'UNITS': return { nextState: null, openDialog: 'units', dialogTab: 'drawingUnits' };
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };
@@ -2832,7 +2868,18 @@ function startCommandInner(
     case 'BEDIT':
       return { nextState: null, openDialog: 'bedit' };
     case 'MTEXT':
-      return { nextState: null, openDialog: 'mtext' };
+      // Sheets already place through the paper-mm dialog and its canvas picker.
+      if (opts?.fromScript || paperViewLayoutId(doc)) return { nextState: null, openDialog: 'mtext' };
+      return {
+        nextState: {
+          name: 'MTEXT',
+          step: 0,
+          prompt: 'MTEXT Specify start point:',
+          options: [],
+          points: [],
+        },
+        focusCli: true,
+      };
     case 'TABLE':
       return { nextState: null, openDialog: 'table' };
     case 'FIND':
@@ -3882,14 +3929,28 @@ function startCommandInner(
           ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
+        const density = analyzeHatchDensity(selLoops, hEntity.pattern, hEntity.angle, hEntity.scale);
+        const denseLog = density.isThinned
+          ? historyLine(
+              'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+              { scale: formatHatchScale(hEntity.scale), suggested: formatHatchScale(density.suggestedScale) },
+            )
+          : null;
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
-          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
+          ...(denseLog || isMaterial(hEntity.pattern)
+            ? { outcome: {
+                cmd: 'HATCH', changedIds: [hEntity.id],
+                summary: denseLog ? denseLog.replace(/^HATCH:\s*/, '') : hEntity.pattern,
+                tone: denseLog ? 'info' as const : 'success' as const,
+              } }
+            : { hatchPatternTarget: { id: hEntity.id, pattern: hEntity.pattern } }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
             { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote,
+            ...(denseLog ? [denseLog] : []),
             ...(materialLimited(hEntity) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : [])],
         };
       }
@@ -4148,7 +4209,9 @@ function startCommandInner(
 
     // ---- ANNOTATE COMMANDS ----
     case 'TEXT': {
-      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
+      const style = doc.textStyles?.find((s) => s.name === doc.currentTextStyle);
+      const defTextH = style?.annotative ? defaultTextHeightForUnits(doc.settings.units)
+        : doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
@@ -5104,6 +5167,7 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
     case 'SKETCH':
       return {
         step: state.step,
+        numbers: state.numbers?.slice(),
         prompt: state.prompt,
         options: state.options,
         roomTagMarks: state.roomTagMarks,
@@ -5180,9 +5244,10 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
       return {
         ...state,
         ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
         ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
         ...(p.options !== undefined ? { options: p.options } : {}),
-        ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
+        ...(state.name === 'ROOMTAG' ? { roomTagMarks: p.roomTagMarks } : {}),
       };
     case 'MVIEW': {
       const curScale = state.numbers?.[0] ?? 0;
@@ -5516,14 +5581,14 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, update?: string | ActiveCommandState | null): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
   const next = state.name === 'TRIM' || state.name === 'EXTEND'
     ? { ...state, step: state.step + 1 }
-    : state.name === 'HATCH' && repairedHatchId
-      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
-      : state;
+    : state.name === 'HATCH' && typeof update === 'string'
+      ? { ...state, lastHatchId: update, pendingHatchGap: undefined }
+      : state.name === 'ROOMTAG' && update && typeof update !== 'string' ? update : state;
   const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
     ...next,
@@ -5970,8 +6035,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
-    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = designatorPrefix && contactReference(doc, blockName, state.relayTag);
+    const designator = shared || (designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null);
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
@@ -7189,6 +7254,15 @@ function handleCommandPointInner(
         ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
+      const density = !customPatName
+        ? analyzeHatchDensity(loops, ent.pattern, ent.angle, ent.scale)
+        : null;
+      const denseLog = density?.isThinned
+        ? historyLine(
+            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(density.suggestedScale) },
+          )
+        : null;
       return {
         nextState: {
           ...state,
@@ -7204,7 +7278,18 @@ function handleCommandPointInner(
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
           ...(materialLimited(ent) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : []),
+          ...(denseLog ? [denseLog] : []),
         ],
+        ...(denseLog
+          ? {
+              outcome: {
+                cmd: 'HATCH',
+                summary: denseLog.replace(/^HATCH:\s*/, ''),
+                tone: 'info' as const,
+                changedIds: [ent.id],
+              },
+            }
+          : {}),
       };
     }
 
@@ -8383,6 +8468,9 @@ function handleCommandPointInner(
       updated.colorAci = src.colorAci;
       updated.colorTrueColor = src.colorTrueColor;
       updated.linetype = src.linetype;
+      // The file's own linetype (linjetyper-bevares-01) comes along, or the destination's old one goes.
+      if (src.linetypeName !== undefined) updated.linetypeName = src.linetypeName;
+      else delete updated.linetypeName;
       updated.lineweight = src.lineweight;
       updated.ltscale = src.ltscale;
       if (acceptsPaperHeight(src) && acceptsPaperHeight(updated)) {
@@ -8451,6 +8539,14 @@ function handleCommandPointInner(
       }
       return { nextState: state };
     }
+
+    case 'MTEXT':
+      return {
+        nextState: null,
+        openDialog: 'mtext',
+        mtextPoint: worldPt,
+        logs: [`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`],
+      };
 
     case 'DIMLINEAR':
     case 'DIMALIGNED': {
@@ -8755,7 +8851,7 @@ function handleCommandPointInner(
       return {
         nextState: null,
         logs: [reading],
-        outcome: { cmd: 'DIST', summary: reading, tone: 'info', persistent: true },
+        outcome: { ...measureOutcome('DIST', reading, fmtMeasureNum(dist(state.points[0], worldPt), safeMeasurePrecision(doc)), [state.points[0], worldPt]), persistent: true },
       };
     }
 
@@ -8764,10 +8860,8 @@ function handleCommandPointInner(
         const picked = measureClosedObjectAt(doc, worldPt, pickTol);
         if (picked.kind === 'none') return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
         if (picked.kind === 'notClosed') return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-        return {
-          nextState: null,
-          logs: [formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined)],
-        };
+        const line = formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined);
+        return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(picked.area, safeMeasurePrecision(doc)), [worldPt]) };
       }
       const pts = [...state.points, worldPt];
       return {
@@ -9670,6 +9764,8 @@ function handleCommandInputInner(
       position: state.points[0],
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
+      ...(!state.textHeightEntered && !activeStyle?.height && !activeStyle?.annotative
+        ? { standardHeight: state.numbers?.[0] } : {}),
       // The rotation is typed from the UCS X axis (0 = along the UCS), as in AutoCAD LT (tekst-i-drejet-ucs-01).
       rotation: (state.numbers?.[1] ?? 0) * DEG2RAD + ucsRotation(doc.ucs),
       align: state.textCentered ? 'center' : 'left',
@@ -9711,6 +9807,7 @@ function handleCommandInputInner(
       points: state.points,
       text: trimmed || 'NOTE',
       textHeight: activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : leaderTextH,
+      ...(!activeStyle?.height && !activeStyle?.annotative ? { standardHeight: leaderTextH } : {}),
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,
@@ -10191,7 +10288,7 @@ function handleCommandInputInner(
         };
       }
       if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
-      return startCommand(state.name, doc, chosen);
+      return startCommand(state.name, doc, chosen, state.fromScript ? { fromScript: true } : undefined);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (pickCoord.kind === 'point') {
@@ -10407,7 +10504,7 @@ function handleCommandInputInner(
       if (pickedIds.length === 0) {
         return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
       }
-      return startCommand(state.name, doc, new Set(pickedIds));
+      return startCommand(state.name, doc, new Set(pickedIds), state.fromScript ? { fromScript: true } : undefined);
     }
   }
 
@@ -10581,10 +10678,8 @@ function handleCommandInputInner(
     }
     if (state.name === 'AREA' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
     if (state.name === 'STRETCH' && state.points.length === 2) {
       return {
@@ -12127,10 +12222,8 @@ function handleCommandInputInner(
     }
     if (upper === 'CALC' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
   }
 

@@ -31,7 +31,7 @@ const sample = (template: string): string[] => {
     return [ternary[1], ternary[2]].flatMap((pick) => sample(template.replace(ternary[0], pick)));
   }
   return [template.replace(/\$\{([^{}]*)\}/g, (_, expr: string) =>
-    /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
+    expr === 'fileName' ? '2_5-1_A4.pdf' : /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
 };
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
@@ -55,6 +55,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     const lines = [
       'UNDO', 'REDO', 'UNDO: Sheet "Layout 1 (A4)" (A4)', 'UNDO: Create Block "Door 90"',
       'UNDO: Spell: "teh" → "the"', 'UNDO: Burst (1 block)', 'UNDO: Join (3 → 1)',
+      'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).',
       'Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', 'Plotted Vector PDF "Drawing1_A4.pdf" (A4 portrait).',
     ];
     for (const lang of OTHER_LANGS) {
@@ -65,6 +66,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
       }
       expect(commandHistoryLine('UNDO: Create Block "Door 90"', lang)).toContain('"Door 90"');
       expect(commandHistoryLine('UNDO: Spell: "teh" → "the"', lang)).toContain('"teh" → "the"');
+      expect(commandHistoryLine('Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).', lang)).toContain('"2_5-1_A4.pdf"');
       expect(commandHistoryLine('Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', lang)).toContain('"Drawing1_A4.pdf"');
     }
     // An unknown label keeps its own text; only the prefix changes.

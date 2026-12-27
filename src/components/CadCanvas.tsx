@@ -45,9 +45,18 @@ import {
   snapApertureWorld,
   SnapResult,
   selectionUnitKey,
+  tableCellAtWorldPoint,
+  tableCellWorldRect,
+  type TableEntity,
   type AppLanguage,
   type TypedCommaMode,
 } from '@core/index';
+import {
+  diagnoseTableFormulas,
+  formatTableFormulaDiagnostic,
+  tableDefaultDecimalSeparator,
+  type TableFormulaCellDiagnostic,
+} from '@scripting/index';
 import {
   computeApplicableConstraints,
   constraintKindHelp,
@@ -267,6 +276,10 @@ interface CadCanvasProps {
   onSelectedConstraintChange?: (constraintId: string | null) => void;
   /** "+N" badge pill clicked: show these hidden constraints (Parameters panel, filtered; selection untouched). */
   onShowHiddenConstraints?: (constraintIds: string[]) => void;
+  /** Currently focused table cell in Properties (keeps the on-canvas error callout anchored to it). */
+  activeTableCell?: { entityId: string; row: number; col: number } | null;
+  /** Jump to a table cell in Properties from the on-canvas error callout. */
+  onFocusTableCell?: (entityId: string, row: number, col: number) => void;
   uiLang?: AppLanguage;
   onQuickApplyConstraint?: (
     category: 'geometric' | 'dimensional',
@@ -347,6 +360,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
+  activeTableCell,
+  onFocusTableCell,
   uiLang = 'en',
   onQuickApplyConstraint,
   onCursorMove,
@@ -439,6 +454,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     hoveredId && activeCommand && doc.activeSpace === 'model'
       ? curveEditPreview(doc, activeCommand, hoveredId) : null,
     [doc, activeCommand, hoveredId]);
+  const [hoveredTableError, setHoveredTableError] = useState<{ entityId: string; row: number; col: number } | null>(null);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
@@ -1687,6 +1703,71 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredConstraintId,
       selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
     });
+
+    // Screen-only visual markers on table cells with formula errors (never printed or exported).
+    const tableDecimalSep = tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang);
+    const activeEntities =
+      doc.activeSpace === 'model'
+        ? doc.entities
+        : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+    const activeLayout = doc.activeSpace !== 'model' ? doc.layouts?.find((l) => l.id === doc.activeSpace) : undefined;
+    const paperPl = activeLayout ? paperSheetPlacement(size.width, size.height, activeLayout, paperView) : null;
+    const activePane = getActivePane();
+    const cellCornerToScreen = (pt: Point2D): Point2D => {
+      if (paperPl) {
+        return { x: paperPl.sx + pt.x * paperPl.pxPerMm, y: paperPl.sy + paperPl.sheetH - pt.y * paperPl.pxPerMm };
+      }
+      const cam = activePane.index === 0 && activeCam ? activeCam : getPaneCamera(activePane);
+      const local = worldToScreen(pt, cam, activePane.w, activePane.h);
+      return { x: local.x + activePane.x, y: local.y + activePane.y };
+    };
+    for (const ent of activeEntities) {
+      if (ent.type !== 'table' || !isEntityVisible(ent, doc)) continue;
+      const diags = diagnoseTableFormulas(ent, { decimalSeparator: tableDecimalSep });
+      if (diags.size === 0) continue;
+      const isSelectedTable = selectedIds.has(ent.id);
+      const isHoveredTable = hoveredTableError?.entityId === ent.id;
+      ctx.save();
+      for (const d of diags.values()) {
+        const rect = tableCellWorldRect(ent, d.row, d.col);
+        const tl = cellCornerToScreen({ x: rect.minX, y: rect.maxY });
+        const br = cellCornerToScreen({ x: rect.maxX, y: rect.minY });
+        const w = br.x - tl.x;
+        const h = br.y - tl.y;
+        if (w < 4 || h < 4) continue;
+        // Subtle top-right red corner indicator on screen only
+        const tri = Math.min(8, Math.max(4, Math.min(w, h) * 0.35));
+        ctx.fillStyle = theme === 'dark' ? '#f87171' : '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(br.x - tri, tl.y);
+        ctx.lineTo(br.x, tl.y);
+        ctx.lineTo(br.x, tl.y + tri);
+        ctx.closePath();
+        ctx.fill();
+
+        const isFocusedErr =
+          (isHoveredTable && hoveredTableError?.row === d.row && hoveredTableError?.col === d.col) ||
+          (isSelectedTable &&
+            ((activeTableCell?.entityId === ent.id && activeTableCell.row === d.row && activeTableCell.col === d.col) ||
+              (!activeTableCell && d === diags.values().next().value)));
+        if (isSelectedTable || isFocusedErr) {
+          ctx.strokeStyle = theme === 'dark' ? '#f87171' : '#dc2626';
+          ctx.lineWidth = isFocusedErr ? 1.75 : 1;
+          ctx.setLineDash([]);
+          ctx.strokeRect(tl.x + 0.5, tl.y + 0.5, w - 1, h - 1);
+        }
+        if (isFocusedErr && d.causeCell && (d.causeCell.row !== d.row || d.causeCell.col !== d.col)) {
+          const cRect = tableCellWorldRect(ent, d.causeCell.row, d.causeCell.col);
+          const ctl = cellCornerToScreen({ x: cRect.minX, y: cRect.maxY });
+          const cbr = cellCornerToScreen({ x: cRect.maxX, y: cRect.minY });
+          ctx.strokeStyle = theme === 'dark' ? '#fbbf24' : '#d97706';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(ctl.x + 0.5, ctl.y + 0.5, cbr.x - ctl.x - 1, cbr.y - ctl.y - 1);
+        }
+      }
+      ctx.restore();
+    }
   };
 
   // Instant 120 FPS bitmap preview blit during pan drag & rapid wheel zoom on heavy drawings.
@@ -1878,6 +1959,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     doc,
     selectedIds,
     hoveredId,
+    hoveredTableError,
+    activeTableCell,
     hoveredGrip,
     activeGrip,
     lineEnd,
@@ -2467,6 +2550,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
       setHoveredId(null);
+      setHoveredTableError(null);
       setHoveredGrip(null);
       setHoveredConstraintId(null);
       return;
@@ -2481,12 +2565,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
       setHoveredGrip(null);
       setHoveredId(null);
+      setHoveredTableError(null);
       return;
     }
     setHoveredConstraintId(null);
     const grip = findGripAtScreen(sp, pane);
     setHoveredGrip(grip);
-    setHoveredId(grip ? null : findEntityAtWorld(wp, paneCam.zoom));
+    const nextHoverId = grip ? null : findEntityAtWorld(wp, paneCam.zoom);
+    setHoveredId(nextHoverId);
+    if (nextHoverId) {
+      const ent = doc.entities.find((e) => e.id === nextHoverId);
+      if (ent?.type === 'table') {
+        const cell = tableCellAtWorldPoint(ent, wp);
+        const diags = cell ? diagnoseTableFormulas(ent, { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) }) : null;
+        if (cell && diags?.has(`${cell.row},${cell.col}`)) {
+          setHoveredTableError((prev) =>
+            prev && prev.entityId === ent.id && prev.row === cell.row && prev.col === cell.col
+              ? prev
+              : { entityId: ent.id, row: cell.row, col: cell.col },
+          );
+        } else {
+          setHoveredTableError((prev) => (prev ? null : prev));
+        }
+      } else {
+        setHoveredTableError((prev) => (prev ? null : prev));
+      }
+    } else {
+      setHoveredTableError((prev) => (prev ? null : prev));
+    }
   };
 
   // A stationary pointer emits no move when the canvas changes size. Reproject
@@ -3610,6 +3716,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
+    : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'mtext-point' ? 'MTEXT'
     : activeCommand?.name;
   const arrayPrompt = promptName === 'ARRAY' || promptName === 'ARRAYEDIT' || promptName === 'ARRAYPATH';
 
@@ -3925,6 +4032,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setSnap(null);
         setLiveInference(null);
         setHoveredId(null);
+        setHoveredTableError(null);
         setHoveredGrip(null);
         setHoveredConstraintId(null);
         if (panState.current) {
@@ -4558,6 +4666,117 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             avoid={sketchConflictScreenRect(sketchDimEdit.blockers)}
             testId="sketch-dim-edit-box"
           />
+        );
+      })()}
+
+      {/* Screen-only Table Formula Error Callout anchored beside the cell (never printed or exported) */}
+      {!activeCommand && !modalOpen && !selectedConstraintHit && (() => {
+        const tableDecimalSep = tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang);
+        const spaceEnts =
+          doc.activeSpace === 'model'
+            ? doc.entities
+            : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+        let targetTable: TableEntity | null = null;
+        let targetDiag: TableFormulaCellDiagnostic | null = null;
+
+        if (hoveredTableError) {
+          const t = spaceEnts.find((e): e is TableEntity => e.type === 'table' && e.id === hoveredTableError.entityId);
+          if (t && isEntityVisible(t, doc)) {
+            const d = diagnoseTableFormulas(t, { decimalSeparator: tableDecimalSep }).get(`${hoveredTableError.row},${hoveredTableError.col}`);
+            if (d) {
+              targetTable = t;
+              targetDiag = d;
+            }
+          }
+        }
+        if (!targetDiag && selectedIds.size === 1) {
+          const [onlyId] = selectedIds;
+          const t = spaceEnts.find((e): e is TableEntity => e.type === 'table' && e.id === onlyId);
+          if (t && isEntityVisible(t, doc)) {
+            const diags = diagnoseTableFormulas(t, { decimalSeparator: tableDecimalSep });
+            if (diags.size > 0) {
+              targetTable = t;
+              if (activeTableCell?.entityId === t.id) {
+                targetDiag =
+                  diags.get(`${activeTableCell.row},${activeTableCell.col}`) ??
+                  Array.from(diags.values()).find(
+                    (d) =>
+                      (d.causeCell && d.causeCell.row === activeTableCell.row && d.causeCell.col === activeTableCell.col) ||
+                      (d.otherCell && d.otherCell.row === activeTableCell.row && d.otherCell.col === activeTableCell.col),
+                  ) ??
+                  diags.values().next().value ??
+                  null;
+              } else {
+                targetDiag = diags.values().next().value ?? null;
+              }
+            }
+          }
+        }
+        if (!targetTable || !targetDiag) return null;
+
+        const rect = tableCellWorldRect(targetTable, targetDiag.row, targetDiag.col);
+        let tl: Point2D;
+        let br: Point2D;
+        if (doc.activeSpace === 'model') {
+          const pane = getActivePane();
+          tl = paneWorldToScreen({ x: rect.minX, y: rect.maxY }, pane);
+          br = paneWorldToScreen({ x: rect.maxX, y: rect.minY }, pane);
+        } else {
+          const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+          if (!layout) return null;
+          const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+          tl = { x: pl.sx + rect.minX * pl.pxPerMm, y: pl.sy + pl.sheetH - rect.maxY * pl.pxPerMm };
+          br = { x: pl.sx + rect.maxX * pl.pxPerMm, y: pl.sy + pl.sheetH - rect.minY * pl.pxPerMm };
+        }
+        // Only show when the cell is roughly inside the visible canvas area
+        if (br.x < -40 || tl.x > size.width + 40 || br.y < -40 || tl.y > size.height + 40) return null;
+
+        const cardW = Math.min(268, Math.max(180, size.width - 16));
+        const compactCallout = size.height < 160;
+        const marginY = compactCallout ? 4 : 8;
+        const estH = Math.min(compactCallout ? 88 : 112, Math.max(40, size.height - marginY * 2));
+        const left = Math.min(Math.max(8, tl.x), Math.max(8, size.width - cardW - 8));
+        const spaceBelow = size.height - br.y;
+        const top =
+          spaceBelow >= estH + marginY + 4
+            ? Math.max(marginY, Math.min(size.height - estH - marginY, br.y + 8))
+            : Math.max(marginY, Math.min(size.height - estH - marginY, tl.y - estH - 8));
+        const formatted = formatTableFormulaDiagnostic(targetDiag, uiLang);
+        const locked = isEntityLocked(targetTable, doc);
+        const jump = targetDiag.jumpTarget;
+        const tableId = targetTable.id;
+
+        return (
+          <div
+            className={`table-error-callout${compactCallout ? ' is-compact' : ''}`}
+            data-testid="table-error-callout"
+            data-cell-ref={targetDiag.ref}
+            data-error-code={targetDiag.code}
+            role="note"
+            style={{ left, top, width: cardW }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="table-error-callout-head">
+              <span className="table-error-callout-title">⚠ {formatted.title}</span>
+            </div>
+            <p className="table-error-callout-cause">{formatted.cause}</p>
+            <p className="table-error-callout-fix">{formatted.fix}</p>
+            {onFocusTableCell && !locked && jump && (
+              <div className="table-error-callout-actions">
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="table-error-callout-fix"
+                  onClick={() => onFocusTableCell(tableId, jump.row, jump.col)}
+                >
+                  {jump.row === targetDiag.row && jump.col === targetDiag.col
+                    ? trFmt('Edit {cell}', { cell: jump.ref }, uiLang)
+                    : trFmt('Go to {cell}', { cell: jump.ref }, uiLang)}
+                </button>
+              </div>
+            )}
+          </div>
         );
       })()}
 

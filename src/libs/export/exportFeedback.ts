@@ -9,6 +9,7 @@ import {
 } from '@core/index';
 import type { SaveOrigin } from '@core/fileDownload';
 import { pdfFileBase, safeFileBase } from '@core/pdfFileName';
+import { plotRatio } from '@core/plotScale';
 import { formatPlotScaleLabel } from '@core/plotTarget';
 
 const EXTERNAL_SOURCE_EXTS = new Set(['dwg', 'dxf', 'svg', 'pdf', 'ai']);
@@ -99,6 +100,7 @@ export interface PdfTileGridLike {
 }
 
 export interface PdfFileNameInput {
+  fitScale?: number;
   docName: string;
   layout: Pick<LayoutConfig, 'id' | 'name' | 'paperSize' | 'orientation' | 'scale' | 'tiledPrint' | 'tileScale' | 'monochrome' | 'viewports'>;
   plotArea?: PlotAreaChoice;
@@ -145,7 +147,9 @@ function plotSignature(input: PdfFileNameInput): string {
 export function buildPlotPdfFileName(input: PdfFileNameInput): string {
   const { docName, layout, plotArea, tileGrid, sheet, lang, usedSignatures } = input;
   // Keep the shared PLOT/PUBLISH name, including translated areas and the desktop length limit.
-  const base = pdfFileBase({ drawing: docName, sheet, layout, area: plotArea?.kind, lang });
+  // Use the effective enlargement in the name, keeping the actual Fit setting in the collision signature.
+  const namedLayout = input.fitScale ? { ...layout, scale: input.fitScale } : layout;
+  const base = pdfFileBase({ drawing: docName, sheet, layout: namedLayout, area: plotArea?.kind, lang });
   const tile = layout.tiledPrint ? (tileGrid ? `_tiled_${tileGrid.cols}x${tileGrid.rows}` : '_tiled') : '';
   const stem = safeFileBase(base, tile + '.pdf') + tile;
   const sig = plotSignature(input);
@@ -323,6 +327,8 @@ export function buildSvgExportFeedback(input: {
 }
 
 export function buildPdfExportFeedback(input: {
+  /** Effective enlargement of a drawing fitted to paper, expressed as model / paper length. */
+  fitScale?: number;
   fileName: string;
   layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'scale' | 'tiledPrint' | 'tileScale' | 'pdfA'>;
   plotArea?: PlotAreaChoice;
@@ -348,7 +354,8 @@ export function buildPdfExportFeedback(input: {
     facts.push(sheetFact);
   } else {
     const orient = msg(layout.orientation === 'portrait' ? 'exportMsg.pdfOrientation.portrait' : 'exportMsg.pdfOrientation.landscape', lang);
-    const scaleText = formatPlotScaleLabel(layout, lang);
+    const label = formatPlotScaleLabel(layout, lang);
+    const scaleText = input.fitScale ? `${label} ≈${plotRatio(input.fitScale)}` : label;
     facts.push(`${layout.paperSize} ${orient}, ${scaleText}`);
   }
 
