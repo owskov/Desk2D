@@ -669,7 +669,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     const end = strip.scrollWidth - strip.clientWidth;
     const start = strip.getBoundingClientRect().left - strip.scrollLeft;
     // Jump only if the two end views together expose every complete group.
-    const covered = uiLang !== 'en' && groups.every(group => {
+    const covered = groups.every(group => {
       const box = group.getBoundingClientRect();
       return box.right - start <= strip.clientWidth + 0.5 || box.left - start >= end - 0.5;
     });
