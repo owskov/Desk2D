@@ -115,3 +115,22 @@ it('publishes an intentional copy even when the source has never been edited', (
   const l = { ...d.layouts[0], name: 'Ark 3 (A3)' };
   expect(sheets.resizedSheetName(l, 'A4', [l, { ...d.layouts[1], name: 'Ark 3 (A4)' }])).toBe('Ark 4 (A4)');
 });
+
+it('gives a paper array a new identity and points its members at the copied path and source', () => {
+  const d = createBlankDocument('Array', 'mm');
+  const sheet = d.layouts[0];
+  const b = makeBaseProps(d);
+  const line = { ...b, type: 'line', p1: { x: 0, y: 1 }, p2: { x: 10, y: 1 } } as const;
+  const arrayMeta = { arrayId: 'original', kind: 'path' as const, sourceIds: ['source'], pathEntityId: 'path' };
+  sheet.paperEntities = [{ ...line, id: 'path' }, { ...line, id: 'source', arrayMeta }, { ...line, id: 'item', arrayMeta }];
+  const [path, source, item] = copySheet(d, sheet.id).layouts[1].paperEntities!;
+  expect(item.arrayMeta!.arrayId).not.toBe('original');
+  expect(item.arrayMeta).toEqual({ ...source.arrayMeta, sourceIds: [source.id], pathEntityId: path.id });
+  expect(arrayMeta.sourceIds).toEqual(['source']);
+});
+
+it('does not mistake near matches in older drawings for localized generators', () => {
+  for (const name of ['Plan3 (A3)', 'plan 3 (A3)', 'Ark 3 (beslag)']) {
+    expect(sheets.autoLayoutNameForPaper(name, 'A4')).toBe(name);
+  }
+});

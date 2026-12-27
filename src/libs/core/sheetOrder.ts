@@ -23,9 +23,19 @@ export function copySheet(doc: CadDocument, id: string, copyId = createId('layou
   }
   for (const viewport of copy.viewports ?? []) viewport.id = createId('vp');
   if (paperEntities) {
-    const entities = cloneEntitySetWithRemap(paperEntities, e => structuredClone(e));
+    const ids = new Map<string, string>();
+    const arrays = new Map<string, string>();
+    const entities = cloneEntitySetWithRemap(paperEntities, e => structuredClone(e), undefined, ids);
     // Ordinary COPY drops associations outside the selection. Both sheets still see the same model.
     entities.forEach((entity, i) => {
+      const meta = entity.arrayMeta;
+      if (meta) {
+        const id = arrays.get(meta.arrayId) ?? createId('array');
+        arrays.set(meta.arrayId, id);
+        meta.arrayId = id;
+        if (meta.sourceIds) meta.sourceIds = meta.sourceIds.map(source => ids.get(source) ?? source);
+        if (meta.pathEntityId) meta.pathEntityId = ids.get(meta.pathEntityId) ?? meta.pathEntityId;
+      }
       const original = paperEntities[i];
       if (entity.type !== 'dimension' || original.type !== 'dimension') return;
       for (const key of ['assocRef1', 'assocRef2', 'assocRef3'] as const) {

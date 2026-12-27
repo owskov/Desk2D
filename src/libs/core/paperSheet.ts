@@ -702,7 +702,8 @@ export function isDefaultLayoutName(name: string): boolean {
 export function automaticSheetWord(name: string, automatic = true): string | undefined {
   if (!automatic) return undefined;
   // Old drawings have no provenance flag. Match only the historical localized generators.
-  const m = /^(Layout|Sheet|Ark|Plan|Plano|Feuille|Foglio|Blad|Arkusz|Folha|Pafta|图纸)\s*\d+\s*\(([^)]*)\)$/i.exec(name.trim());
+  const m = /^(Layout)\s*\d+\s*\(([^)]*)\)$/i.exec(name.trim())
+    ?? /^(Sheet|Ark|Plan|Plano|Feuille|Foglio|Blad|Arkusz|Folha|Pafta|图纸) [1-9]\d* \(([^)]+)\)$/.exec(name);
   return m && Object.hasOwn(PAPER_SIZES_MM, m[2].trim()) ? m[1] : undefined;
 }
 
