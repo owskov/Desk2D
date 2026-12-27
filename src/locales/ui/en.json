@@ -9174,6 +9174,7 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Incomplete outline or circle outside the part. Select one closed outline and its holes.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Overlapping or nested holes. Check the circles and select only the holes in material.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Drag a box around one part and its holes. Choose Done to preview.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Separate outlines or gaps. Select one part or extend the edges to meet at the corners.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.",

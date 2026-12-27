@@ -9222,6 +9222,7 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Eksik dış hat veya parçanın dışında daire. Kapalı bir dış hat ve deliklerini seçin.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Çakışan veya iç içe delikler. Daireleri kontrol edin ve yalnızca malzemedeki delikleri seçin.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Yinelenen veya neredeyse çakışan daireler bir kez sayıldı. Çakışmaları OVERKILL ile kontrol edin.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Tek bir parçayı delikleriyle birlikte çerçeve içine alın. Önizleme için Bitti’yi seçin.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Ayrı dış hatlar veya boşluklar. Bir parça seçin veya kenarları köşelerde birleşecek şekilde uzatın.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Delikler doğrulanamıyor. Yalnızca kapalı bir dış hat ve deliklerini seçin. Boşluklar için kenarları uzatın veya çoklu çizgiyi kapatın.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Bir daire dış hattı kesiyor veya malzemenin dışında. Parçayı ve deliklerini çerçeve veya ek geometri olmadan seçin.",

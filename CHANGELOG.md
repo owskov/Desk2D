@@ -125,6 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Smart Dimension** now guides you to select one part and its holes when a drawing contains several closed outlines. It no longer offers **All** or suggests repairing gaps on those parts.
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

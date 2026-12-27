@@ -70,6 +70,7 @@ const REMEDY_TEMPLATES = [
 
 /** SMARTDIM's own select step in engine/commandRunner.ts: prompts and history lines. */
 const SELECT_TEMPLATES = [
+  'Drag a box around one part and its holes. Choose Done to preview.',
   'Select the part outline and holes, or choose All. Then choose Done.',
   'Click the opposite corner to select objects fully inside the box.',
   '{count} selected. Click more objects, choose Done or press Enter.',

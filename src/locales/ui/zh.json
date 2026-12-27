@@ -9223,6 +9223,7 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "轮廓不完整或圆位于零件外部。请选择一个闭合轮廓及其孔。",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "孔重叠或嵌套。请检查圆，并只选择材料中的孔。",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "重复或几乎重合的圆只计一次。请用 OVERKILL 检查重叠。",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "拖动选框，框选一个零件及其孔。点击“完成”预览尺寸。",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "轮廓分离或有间隙。请选择一个零件，或延伸边使其在角点相交。",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "无法验证孔。请只选择一个闭合轮廓及其孔。如有间隙，请延伸边或闭合多段线。",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "有圆与轮廓相交或位于材料外部。请选择零件及其孔，不要包含图框或多余几何图形。",

@@ -9174,6 +9174,7 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Ofullständig kontur eller cirkel utanför detaljen. Välj en sluten kontur och dess hål.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Överlappande eller kapslade hål. Kontrollera cirklarna och välj bara hålen i materialet.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Dubbla eller nästan sammanfallande cirklar räknades en gång. Kontrollera överlapp med OVERKILL.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Dra en ram runt en del med hål. Välj Klar för att förhandsgranska måtten.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Separata konturer eller glapp. Välj en detalj eller förläng kanterna så att de möts i hörnen.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Hålen kan inte kontrolleras. Välj bara en sluten kontur och dess hål. Vid glapp: förläng kanterna eller stäng polylinjen.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "En cirkel korsar konturen eller ligger utanför materialet. Välj detaljen och dess hål utan ramar eller extra geometri.",

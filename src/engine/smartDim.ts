@@ -16,8 +16,17 @@ export function startSmartDimPick(ids: readonly string[] = [], note?: string): C
   return pick;
 }
 
-function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
-  return startSmartDimPick(ids, note);
+export const SMARTDIM_ONE_PART_PROMPT = 'Drag a box around one part and its holes. Choose Done to preview.';
+
+function pickOnePart(ids: readonly string[] = [], note?: string): CommandActionResult {
+  const pick = startSmartDimPick(ids, note);
+  // Clear a multi-part preselection so a new window replaces it instead of adding to it.
+  pick.selection = new Set(ids);
+  if (pick.nextState) {
+    if (!note) pick.nextState.prompt = SMARTDIM_ONE_PART_PROMPT;
+    pick.nextState.options = pick.nextState.options.filter(option => option.keyword !== 'ALL');
+  }
+  return pick;
 }
 
 function counts(plan: AutoDimensionResult, separator: string) {
@@ -87,6 +96,8 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   const { plan, baseCount } = editorPlan(doc, ids, strategy);
   const count = plan.added + (plan.centerLinesAdded ?? 0);
 
+  if (plan.multipleParts) return pickOnePart();
+
   // Without a selection, never warn about holes or multiple/open contours before the user picks a part.
   if (!selection && doc.activeSpace === 'model' && (plan.canReselect || (count > 0 && plan.ambiguousWholeDrawing))) {
     return startSmartDimPick([]);
@@ -95,7 +106,9 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   if (!count) {
     const message = plan.notes.join(' ');
     if (plan.canReselect) {
-      return pickPart(plan.noMeasurableSelection ? [] : [...ids], message);
+      const keep = plan.noMeasurableSelection ? [] : [...ids];
+      if (selection && editorPlan(doc, new Set(), 'auto').plan.multipleParts) return pickOnePart(keep, message);
+      return startSmartDimPick(keep, message);
     }
     if (doc.activeSpace !== 'model') {
       return {
@@ -179,7 +192,13 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   const keyword = input.trim().toUpperCase();
   const ids = new Set(state.entityIds);
   if (keyword === 'CANCEL') return { nextState: null, logs: ['Smart Dimension cancelled.'] };
-  if (keyword === 'PICK') return pickPart(state.entityIds);
+  if (keyword === 'PICK') {
+    if (ids.size) {
+      const { plan } = editorPlan(doc, new Set(), 'auto');
+      if (plan.multipleParts) return pickOnePart();
+    }
+    return startSmartDimPick(state.entityIds);
+  }
   if (keyword === 'BASELINE' || keyword === 'CHAIN' || keyword === 'AUTO') {
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }

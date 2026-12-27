@@ -9174,6 +9174,7 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Contorno incompleto o cerchio fuori dalla parte. Seleziona un contorno chiuso e i suoi fori.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Fori sovrapposti o annidati. Controlla i cerchi e seleziona solo i fori nel materiale.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "I cerchi duplicati o quasi coincidenti sono contati una volta. Controlla le sovrapposizioni con OVERKILL.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Racchiudi un solo pezzo con i suoi fori in un riquadro. Scegli Fatto per l’anteprima.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Contorni separati o interruzioni. Seleziona una parte o estendi i bordi fino a unirli negli angoli.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Impossibile verificare i fori. Scegli solo un contorno chiuso e i suoi fori. In caso di interruzioni, estendi i bordi o chiudi la polilinea.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Un cerchio attraversa il contorno o si trova fuori dal materiale. Seleziona la parte e i suoi fori senza cornici o geometria aggiuntiva.",
