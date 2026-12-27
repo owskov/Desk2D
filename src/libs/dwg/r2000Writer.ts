@@ -16,7 +16,7 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  * types; CRC-16 with section seeds). No GNU LibreDWG (or other copyleft DWG library) source code
  * was read, copied or ported; LibreDWG binaries were only used as an external black-box validator.
  *
- * Native entities: material HATCH, LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
+ * Native entities: pattern HATCH, MLINE, WIPEOUT, LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
  * (+ ATTRIB / SEQEND), DIMENSION (linear, aligned, 3-point angular, radius, diameter, ordinate; each with
  * its anonymous `*D` geometry block, as AutoCAD writes them) and user BLOCK definitions with ATTDEFs.
  * Every other Desk2D entity (arc-length and jogged dimensions, other hatches, splines, leaders, tables, xrefs,
@@ -37,13 +37,16 @@ import {
   bboxCenter,
   bboxSize,
   BBox,
-  generateHatchSegments, isMaterial, materialDefinition, type MaterialName,
+  generateHatchSegments, isMaterial,
   isBBoxValid,
   matBlockTransform,
   Point2D,
   polarPoint,
   triangulateLoops2D,
 } from '@geom/index';
+import { customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
+import type { CustomPatDefinition, HatchEntity } from '@core/types';
+
 import { computeViewportModelTransform, viewportWcsToDcsCenter } from '@core/paperSheet';
 import {
   arctextGlyphs,
@@ -440,6 +443,7 @@ const T = {
   GROUP: 72,
   MTEXT: 44,
   TOLERANCE: 46,
+  MLINE: 47,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
   LAYER_CONTROL: 50,
@@ -472,6 +476,8 @@ const CLASS_DIMASSOC = 503;
 const CLASS_DICTIONARYVAR = 504;
 /** Only listed when the drawing has a clipped block copy (blok-beskaering-01); the classes before it are listed too. */
 const CLASS_SPATIAL_FILTER = 505;
+const CLASS_WIPEOUT = 506;
+const CLASS_WIPEOUT_VARS = 507;
 /** XRECORD has a fixed object type in R13–R2000. */
 const T_XRECORD = 79;
 
@@ -649,7 +655,9 @@ interface AttribSpec {
 
 type PrimBody =
   | { k: 'viewport'; width: number; height: number; view?: PaperViewport }
-  | { k: 'material'; pattern: MaterialName; loops: Point2D[][]; angle: number; scale: number }
+  | { k: 'hatch'; entity: HatchEntity; custom?: CustomPatDefinition; refs?: number[][] }
+  | { k: 'mline'; wall: NonNullable<ReturnType<typeof mlineRecord>> }
+  | { k: 'wipeout'; mask: NonNullable<ReturnType<typeof wipeoutRecord>> }
   | { k: 'line'; p1: Point2D; p2: Point2D }
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
@@ -1088,7 +1096,7 @@ class R2000Builder {
   /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
   private readonly groupHandles = new Map<string, number>();
   private pendingReactor = 0;
-  /** Dimension links (maal-kobling-dxf-dwg-01): extra reactors and extension dictionary per written entity handle. */
+  /** Dimensions, hatches and block clips share extra reactors and extension dictionary per written entity handle. */
   private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
@@ -1153,6 +1161,7 @@ class R2000Builder {
     this.writeGroups();
     this.writeDimAssocs();
     this.writeClipFilters(all);
+    this.linkHatches(all);
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -1510,7 +1519,7 @@ class R2000Builder {
       for (const out of this.userBlocks) {
         const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
         const block = doc.blocks[key];
-        // Remember which written objects each block entity became (a patterned hatch becomes many lines).
+        // Remember which written objects each block entity became (a table becomes many lines and texts).
         const ranges: [number, number][] = [];
         this.loweringPaperSpace = !modelOnlyBlocks.has(key);
         try {
@@ -1541,6 +1550,7 @@ class R2000Builder {
   private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
     const mark = out.length;
     this.lowerSafe(out, e?.visible === false ? { ...e, visible: true } : e, 0, inBlock);
+    if (inBlock && out.length === mark + 1 && isNativePrim(out[mark], e)) out[mark].src = e.id;
     for (let i = mark; i < out.length; i++) {
       const prim = out[i];
       if (e.visible === false) prim.sty = { ...prim.sty, invisible: true };
@@ -1937,9 +1947,29 @@ class R2000Builder {
         });
         return;
       }
-      case 'hatch':
-        if (isMaterial(e.pattern) && !e.customPatternName) {
-          out.push({ k: 'material', sty, pattern: e.pattern, loops: e.loops, angle: e.angle, scale: e.scale });
+      case 'wipeout': {
+        const mask = wipeoutRecord(e.points);
+        if (!mask) { this.noteSkipped(e); return; }
+        this.maskVariables ||= this.alloc();
+        this.maskFrame ||= doc.settings.wipeoutFrame || e.showFrame;
+        out.push({ k: 'wipeout', sty, mask });
+        return;
+      }
+      case 'mline': {
+        const wall = mlineRecord(e);
+        if (!wall) {
+          this.noteSimplified(e.type, depth);
+          recurse(explodeEntity(e, doc));
+          return;
+        }
+        this.wallStyle ||= this.alloc();
+        out.push({ k: 'mline', sty, wall });
+        return;
+      }
+      case 'hatch': {
+        const custom = customPattern(doc, e);
+        if (e.pattern !== 'SOLID' && (!e.customPatternName || custom) && e.loops.length && e.loops.every(loop => loop.length >= 3)) {
+          out.push({ k: 'hatch', sty, entity: e, custom });
           return;
         }
         this.noteSimplified(e.type, depth);
@@ -1951,6 +1981,7 @@ class R2000Builder {
           }
         }
         return;
+      }
       case 'gradient':
       case 'region':
         this.noteSimplified(e.type, depth);
@@ -2042,7 +2073,7 @@ class R2000Builder {
           return;
         }
         if (e.type === 'dimension' && this.lowerNativeDimension(out, e, sty, depth, inBlock)) return;
-        // leader, mline, wipeout, donut, … -> core explode helper, then re-lower
+        // leader, donut, … -> core explode helper, then re-lower
         this.noteSimplified(e.type === 'dimension' ? loweredDimensionType(e) : e.type, depth);
         recurse(explodeEntity(e, doc));
     }
@@ -2971,6 +3002,34 @@ class R2000Builder {
     this.finish(handle, w);
   }
 
+  /** Link only boundaries that survived in the same space. DWG requires a reactor on each source, too. */
+  private linkHatches(blocks: BlockOut[]): void {
+    for (const block of blocks) {
+      if (!block.prims.some(p => p.k === 'hatch')) continue;
+      const handles = new Map<string, number>();
+      block.prims.forEach((p, i) => {
+        if (p.src && p.k !== 'dimension' && p.k !== 'point') handles.set(p.src, block.handles[i]);
+      });
+      block.prims.forEach((p, i) => {
+        if (p.k !== 'hatch') return;
+        const e = p.entity;
+        const groups = hatchSources(e);
+        if (!groups || groups.some(group => group.some(id => !handles.has(id)))) return;
+        const refs = groups.map(group => group.map(id => handles.get(id)!));
+        p.refs = refs;
+        for (const targets of refs) for (const target of targets) {
+          const link = this.dimAssocLinks.get(target) ?? { reactors: [], xdic: 0 };
+          if (!link.reactors.includes(block.handles[i])) link.reactors.push(block.handles[i]);
+          this.dimAssocLinks.set(target, link);
+        }
+      });
+    }
+  }
+
+  private maskVariables = 0;
+  private maskFrame = false;
+  private wallStyle = 0;
+
   private writeDictionariesAndLayouts(): void {
     // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
     const dimLayer = dimLayerToWrite(this.doc);
@@ -2982,6 +3041,7 @@ class R2000Builder {
       ['ACAD_MLINESTYLE', this.H_MLSTYLE_DICT],
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
+      ...(this.maskVariables ? [['ACAD_WIPEOUT_VARS', this.maskVariables] as [string, number]] : []),
       ...(varDict ? [[VARIABLE_DICTIONARY, varDict] as [string, number]] : []),
     ]);
     if (dimLayer && varDict) {
@@ -3003,7 +3063,15 @@ class R2000Builder {
       this.H_NOD,
       this.layouts.map((l) => [l.name, l.handle] as [string, number]),
     );
-    this.writeDictionary(this.H_MLSTYLE_DICT, this.H_NOD, [['Standard', this.H_MLSTYLE]]);
+    const styles: [string, number][] = [['Standard', this.H_MLSTYLE]];
+    if (this.wallStyle) styles.push(['Desk2D', this.wallStyle]);
+    this.writeDictionary(this.H_MLSTYLE_DICT, this.H_NOD, styles);
+    if (this.maskVariables) {
+      const { w, sizePos } = this.beginObject(CLASS_WIPEOUT_VARS, this.maskVariables, [this.H_NOD]);
+      w.BS(this.maskFrame ? 1 : 0);
+      this.objectHandles(w, sizePos, this.H_NOD, [this.H_NOD]);
+      this.finish(this.maskVariables, w);
+    }
     this.writeDictionary(
       this.H_PLOTSTYLE_DICT,
       this.H_NOD,
@@ -3020,13 +3088,12 @@ class R2000Builder {
       this.finish(this.H_PLACEHOLDER, w);
     }
 
-    // MLINESTYLE Standard
-    {
+    for (const [name, handle] of styles) {
       const reactors = [this.H_MLSTYLE_DICT];
-      const { w, sizePos } = this.beginObject(T.MLINESTYLE, this.H_MLSTYLE, reactors);
-      w.TV('Standard');
+      const { w, sizePos } = this.beginObject(T.MLINESTYLE, handle, reactors);
+      w.TV(name);
       w.TV('');
-      w.BS(0); // flags
+      w.BS(handle === this.wallStyle ? 16 | 256 : 0); // square ends unless suppressed by the entity
       w.CMC(256); // fill color ByLayer
       w.BD(Math.PI / 2);
       w.BD(Math.PI / 2);
@@ -3037,7 +3104,7 @@ class R2000Builder {
         w.BS(0x7fff); // ByLayer linetype index
       }
       this.objectHandles(w, sizePos, this.H_MLSTYLE_DICT, reactors);
-      this.finish(this.H_MLSTYLE, w);
+      this.finish(handle, w);
     }
 
     // LAYOUT objects
@@ -3306,16 +3373,52 @@ class R2000Builder {
         this.finish(handle, w);
         return;
       }
-      case 'material': {
+      case 'wipeout': {
+        const ctx = this.beginEntity(CLASS_WIPEOUT, handle, sty, entmode, prim.eed);
+        const { w } = ctx;
+        const { x, y, size, clip } = prim.mask;
+        w.BL(0);
+        w.P3BD(x, y, 0); w.P3BD(size, 0, 0); w.P3BD(0, size, 0);
+        w.RD(1); w.RD(1);
+        w.BS(7); w.B(1); w.RC(50); w.RC(50); w.RC(0);
+        // Binary WIPEOUT closes implicitly. DXF includes the repeated first vertex.
+        w.BS(2); w.BL(clip.length - 1);
+        for (let i = 0; i < clip.length - 1; i++) { w.RD(clip[i].x); w.RD(clip[i].y); }
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, 0); w.H(3, 0); // no picture file or image reactor
+        this.finish(handle, w);
+        return;
+      }
+      case 'mline': {
+        const ctx = this.beginEntity(T.MLINE, handle, sty, entmode, prim.eed);
+        const { w } = ctx;
+        const { width, just, flags, vertices } = prim.wall;
+        w.BD(width); w.RC(just);
+        w.P3BD(vertices[0].point.x, vertices[0].point.y, 0); w.P3BD(0, 0, 1);
+        w.BS(flags); w.RC(2); w.BS(vertices.length);
+        for (const { point, dir, miter, offsets } of vertices) {
+          w.P3BD(point.x, point.y, 0); w.P3BD(dir.x, dir.y, 0); w.P3BD(miter.x, miter.y, 0);
+          for (const offset of offsets) {
+            w.BS(2); w.BD(offset); w.BD(0); w.BS(0);
+          }
+        }
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, this.wallStyle);
+        this.finish(handle, w);
+        return;
+      }
+      case 'hatch': {
+        const e = prim.entity;
+        const { lines, scale, angle } = patternRecord(e, prim.custom);
         const ctx = this.beginEntity(T.HATCH, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.BD(0);
         w.P3BD(0, 0, 1);
-        w.TV(prim.pattern);
+        w.TV(prim.custom?.name.toUpperCase() ?? e.pattern);
         w.B(0); // patterned
-        w.B(0); // independent loops
-        w.BL(prim.loops.length);
-        for (const loop of prim.loops) {
+        w.B(prim.refs ? 1 : 0);
+        w.BL(e.loops.length);
+        for (const [index, loop] of e.loops.entries()) {
           w.BL(2); // polyline
           w.B(0); // straight edges
           w.B(1); // closed
@@ -3324,14 +3427,13 @@ class R2000Builder {
             w.RD(p.x);
             w.RD(p.y);
           }
-          w.BL(0); // no linked objects
+          w.BL(prim.refs?.[index].length ?? 0);
         }
-        w.BS(0); // even-odd
-        w.BS(2); // custom
-        w.BD(prim.angle * Math.PI / 180);
-        w.BD(prim.scale);
+        w.BS(e.islandMode === 'outer' ? 1 : e.islandMode === 'ignore' ? 2 : 0);
+        w.BS(prim.custom || isMaterial(e.pattern) ? 2 : 1);
+        w.BD(angle * Math.PI / 180);
+        w.BD(scale);
         w.B(0);
-        const lines = materialDefinition(prim.pattern, prim.loops, prim.angle, prim.scale);
         w.BS(lines.length);
         for (const line of lines) {
           w.BD(line.radians);
@@ -3344,6 +3446,7 @@ class R2000Builder {
         }
         w.BL(0); // seed points
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        if (prim.refs) for (const group of prim.refs) for (const ref of group) w.H(4, ref);
         this.finish(handle, w);
         return;
       }
@@ -3774,18 +3877,22 @@ class R2000Builder {
       ...R2000_CLASSES,
       // Class numbers follow their place in the list, so they stay consecutive: a used class also lists the ones
       // before it, used or not (DIMASSOC 503, DICTIONARYVAR 504, SPATIAL_FILTER 505).
-      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
-      ...(this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
-      ...(this.clipFilterUsed ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
+      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed || this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+      ...(this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
+      ...(this.maskVariables ? [
+        { num: CLASS_WIPEOUT, cpp: 'AcDbWipeout', dxf: 'WIPEOUT' },
+        { num: CLASS_WIPEOUT_VARS, cpp: 'AcDbWipeoutVariables', dxf: 'WIPEOUTVARIABLES' },
+      ] : []),
     ];
     for (const c of classes) {
       w.BS(c.num);
-      w.BS(0); // proxy flags
-      w.TV('ObjectDBX Classes');
+      w.BS(c.num === CLASS_WIPEOUT ? 2175 : 0);
+      w.TV(c.num >= CLASS_WIPEOUT ? 'WipeOut' : 'ObjectDBX Classes');
       w.TV(c.cpp);
       w.TV(c.dxf);
       w.B(0); // was a zombie
-      w.BS(0x1f3); // item class id: object
+      w.BS(c.num === CLASS_WIPEOUT ? 0x1f2 : 0x1f3);
     }
     return w.bytes();
   }

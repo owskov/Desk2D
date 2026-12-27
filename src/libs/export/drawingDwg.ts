@@ -1,3 +1,4 @@
+import { exchangeLosses } from '@core/cadExchangeGeometry';
 import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote, xrefLinksLostNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
@@ -36,7 +37,7 @@ function hasMultilineAttributes(doc: CadDocument): boolean {
 export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; notices: string[]; info: string[] } {
   // Hidden objects are written hidden (DXF 60), so nothing is left out.
   const report = writeDwgR2000WithReport(doc);
-  const notices: string[] = [];
+  const notices: string[] = exchangeLosses(doc);
   // PDF underlays are left out, never written as loose lines (underlag-i-dxf-01): named first, with the way to get lines.
   const underlays = pdfUnderlaysInDrawing(doc);
   if (underlays.count) notices.push(pdfUnderlayLossNote(underlays.names, underlays.count));
