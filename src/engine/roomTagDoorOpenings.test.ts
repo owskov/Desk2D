@@ -31,7 +31,7 @@ import {
   insertSmartWallOpening,
   roomOpeningLimitInUnits,
 } from '@niche/index';
-import { handleCommandPoint, recordRepeatingCommandStep, startCommand, undoActiveCommand, type ActiveCommandState } from './commandRunner';
+import { handleCommandPoint, recordRepeatingCommandStep, redoInActiveCommand, startCommand, undoActiveCommand, type ActiveCommandState } from './commandRunner';
 import { applyRoomTagIncludeNeighbor, roomTagStateAfterIncludeNeighbor, setRoomTagOpeningMm } from './symbolDomainCommands';
 
 type P = [number, number];
@@ -499,6 +499,9 @@ describe('ROOMTAG door openings between two rooms (rumareal-doeraabning-01)', ()
     expect(undone.nextState?.numbers?.[0]).toBe(2);
     expect(undone.nextState?.prompt).toContain('(2 tagged)');
     expect(undone.nextState?.roomTagMarks?.closed).toHaveLength(1);
+    const redone = redoInActiveCommand(undone.nextState!, merged!.doc);
+    expect(redone?.numbers?.[0]).toBe(1);
+    expect(redone?.roomTagMarks).toBeUndefined();
   });
 
   it('every ROOMTAG sentence key translates in all 13 languages', () => {
