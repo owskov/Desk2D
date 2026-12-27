@@ -1118,6 +1118,79 @@ function diagonal(ctx: WalkCtx): number {
   return Math.hypot(ctx.width, ctx.height) / Math.SQRT2;
 }
 
+// Unlike SVG presentation attributes, CSS uses typed arguments. Reject the
+// entire declaration on a bad function instead of applying a partial matrix.
+function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | undefined {
+  if (/^(none|initial|unset)$/i.test(value)) return matIdentity();
+  const fn = /\s*([a-z]+)\(([^()]{1,200})\)/iy;
+  const number = /^[+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?$/i;
+  const factor = (s: string) => s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+  const length = (s: string, x: boolean) => {
+    if (number.test(s)) return Number(s) === 0 ? 0 : NaN;
+    if (!/(?:%|px|mm|cm|in|pt|pc|em|ex)$/i.test(s) || /\s/.test(s)) return NaN;
+    return resolveLength(s, x ? ctx.width : ctx.height, x ? ctx.widthPhysical : ctx.heightPhysical,
+      ctx.fontSize ?? INITIAL_EM, ctx.fontSizePhysical, ctx.dpiCoupled, dpi).value;
+  };
+  let matrix = matIdentity();
+  for (let count = 0; fn.lastIndex < value.length; count++) {
+    const match = fn.exec(value);
+    if (!match || count >= 64) return;
+    const name = match[1].toLowerCase();
+    const args = match[2].split(',').map(s => s.trim());
+    const [x, y] = args;
+    let m: Matrix2D;
+    if (name === 'matrix' && args.length === 6 && args.every(s => number.test(s))) {
+      const [a, b, c, d, e, f] = args.map(Number);
+      m = { a, b, c, d, e, f };
+    } else if (/^scale[xy]?$/.test(name) && args.length <= (name === 'scale' ? 2 : 1)) {
+      if (!args.every(s => number.test(s.replace(/%$/, '')))) return;
+      m = matScale(name === 'scaley' ? 1 : factor(x), name === 'scalex' ? 1 : factor(y ?? x));
+    } else if (/^translate[xy]?$/.test(name) && args.length <= (name === 'translate' ? 2 : 1)) {
+      try {
+        m = name === 'translatey' ? matTranslate(0, length(x, false)) : matTranslate(length(x, true), length(y ?? '0', false));
+      } catch (error) {
+        if (error === INVALID_LENGTH) return;
+        throw error;
+      }
+    } else if (/^(rotate|skewx|skewy)$/.test(name) && args.length === 1) {
+      const unit = /(deg|grad|rad|turn)$/i.exec(x)?.[1].toLowerCase();
+      const raw = unit ? x.slice(0, -unit.length) : x;
+      if (!number.test(raw) || (!unit && Number(raw) !== 0)) return;
+      const degrees = Number(raw) * (unit === 'turn' ? 360 : unit === 'rad' ? 180 / Math.PI : unit === 'grad' ? 0.9 : 1);
+      if (name === 'rotate') m = matRotate(degrees);
+      else {
+        const slope = Math.tan(degrees * Math.PI / 180);
+        m = { a: 1, b: name === 'skewy' ? slope : 0, c: name === 'skewx' ? slope : 0, d: 1, e: 0, f: 0 };
+      }
+    } else return;
+    matrix = matMultiply(matrix, m);
+    if (!Object.values(matrix).every(Number.isFinite)) return;
+  }
+  return matrix;
+}
+
+function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+  let selected: Matrix2D | undefined;
+  let important = false;
+  if (fontSize && /(?:em|ex)\b/i.test(style)) {
+    const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
+    ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
+  }
+  for (const decl of style.split(';')) {
+    const colon = decl.indexOf(':');
+    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
+    const value = decl.slice(colon + 1).trim();
+    const plain = value.replace(/!\s*important$/i, '').trimEnd();
+    if (!plain || (important && plain === value)) continue;
+    const matrix = cssGroupMatrix(plain, ctx, dpi);
+    if (matrix) {
+      selected = matrix;
+      important = plain !== value;
+    }
+  }
+  return selected;
+}
+
 function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx, dpi: number): { value: number | undefined; physical: boolean } {
   if (raw === undefined || raw === 'inherit') return { value: ctx.strokeWidth, physical: ctx.strokeWidthPhysical };
   // Preserve the existing by-layer lineweight for plain unitless drawings.
@@ -1477,7 +1550,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       return;
     }
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const localMat = attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
+    const groupMat = tag === 'g' && style.transform
+      ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
+    const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     const display = (style.display ?? attrs.display)?.trim().toLowerCase();
     if (display === 'none') return;
