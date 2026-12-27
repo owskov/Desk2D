@@ -320,6 +320,7 @@ const TEMPLATES: readonly Template[] = [
     (m) => one(m[1], 'AUDIT: Selected 1 broken object — nothing deleted. Press Delete to remove it, or AUDIT again.',
       'AUDIT: Selected {count} broken objects — nothing deleted. Press Delete to remove them, or AUDIT again.'), ['count']],
   [/^-LAYER: Active layer set to (".*")\.$/s, '-LAYER: Active layer set to {name}.', ['name']],
+  [/^-LAYER: Created layer (".*") and made it current\.$/s, '-LAYER: Created layer {name} and made it current.', ['name']],
   [/^-LAYER: Created layer\(s\) (.+)\.$/s, '-LAYER: Created layer(s) {names}.', ['names']],
   [/^-LAYER: Layer (".*") not found\.$/s, '-LAYER: Layer {name} not found.', ['name']],
   [/^-LAYER: Layer (".*") already exists\. No layer created\.$/s, '-LAYER: Layer {name} already exists. No layer created.', ['name']],

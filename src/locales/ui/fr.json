@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Saisissez le nom du motif (SOLID, CROSS, NET, ... ou .PAT chargé) :",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH : Motif actif défini sur « {pattern} ».",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH : Motif .PAT personnalisé actif défini sur « {pattern} ».",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH : Motif inconnu « {name} ». Motifs disponibles : {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH : Motif inconnu « {name} ». Motifs disponibles : {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Calque \"{name}\" créé. Vous dessinez toujours sur \"{current}\".",
+  "Make current": "Rendre courant",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER : calque {name} créé et défini comme courant.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Calque {name} supprimé (tous les objets ont été déplacés sur le calque 0). Le calque courant est maintenant 0."
 }

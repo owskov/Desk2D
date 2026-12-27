@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Active pattern set to \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Active custom .PAT pattern set to \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Unknown pattern \"{name}\". Available patterns: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Unknown pattern \"{name}\". Available patterns: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Layer \"{name}\" created. You are still drawing on \"{current}\".",
+  "Make current": "Make current",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Created layer {name} and made it current.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0."
 }

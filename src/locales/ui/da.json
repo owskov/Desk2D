@@ -11597,5 +11597,9 @@
   "prompt.hatch.enterPatternName": "Indtast mønsternavn (SOLID, CROSS, NET, ... eller indlæst .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktivt mønster sat til \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktivt eget .PAT-mønster sat til \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Ukendt mønster \"{name}\". Tilgængelige mønstre: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Ukendt mønster \"{name}\". Tilgængelige mønstre: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Laget \"{name}\" er oprettet. Du tegner stadig på \"{current}\".",
+  "Make current": "Gør aktuelt",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Laget {name} er oprettet og er nu aktuelt.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Slettede laget {name} (alle objekter er flyttet til lag 0). Aktuelt lag er nu 0."
 }

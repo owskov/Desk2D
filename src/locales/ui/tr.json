@@ -11605,5 +11605,9 @@
   "prompt.hatch.enterPatternName": "Desen adını girin (SOLID, CROSS, NET, ... veya yüklü .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Etkin desen \"{pattern}\" olarak ayarlandı.",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Etkin özel .PAT deseni \"{pattern}\" olarak ayarlandı.",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Bilinmeyen desen \"{name}\". Kullanılabilir desenler: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Bilinmeyen desen \"{name}\". Kullanılabilir desenler: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "\"{name}\" katmanı oluşturuldu. Hâlâ \"{current}\" katmanına çiziyorsunuz.",
+  "Make current": "Etkin yap",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: {name} katmanı oluşturuldu ve geçerli katman yapıldı.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "{name} katmanı silindi (tüm nesneler 0 katmanına taşındı). Geçerli katman artık 0."
 }

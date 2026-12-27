@@ -435,7 +435,7 @@
         "layerstate"
       ],
       "steps": [
-        "Öffnen Sie den Layereigenschaften-Manager (LA oder Schaltfläche „Layer“), um Layer anzulegen, den aktuellen Layer festzulegen und Standardfarbe, Linientyp, Linienstärke sowie Plot-Sichtbarkeit zuzuweisen.",
+        "Öffnen Sie den Layereigenschaften-Manager (LA oder Schaltfläche „Layer“), um Layer anzulegen, den aktuellen Layer festzulegen und Standardfarbe, Linientyp, Linienstärke sowie Plot-Sichtbarkeit zuzuweisen. + Hinzufügen behält den aktuellen Layer bei, der oben im Bereich steht. Um auf einem anderen Layer zu zeichnen, klicken Sie auf ○ daneben, doppelklicken Sie auf den Namen oder klicken Sie in der Meldung auf Als aktuell festlegen.",
         "Verwenden Sie die Layer-Schalter, um Layer ein-/auszuschalten (☀), zu frieren/tauen (❄), zu sperren/entsperren (🔒) oder einen einzelnen Layer zu isolieren (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO (oder der Schaltfläche „Layer wiederherstellen“ in der Statusleiste) wieder her — bereits ausgeschaltete Layer bleiben aus, und Ihr zuvor aktiver Layer wird wiederhergestellt, sofern Sie ihn zwischenzeitlich nicht selbst gewechselt haben.",
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",

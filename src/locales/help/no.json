@@ -413,7 +413,7 @@
         "layerstate"
       ],
       "steps": [
-        "Åpne Lagegenskapsbehandling (LA eller Lag-knappen) for å opprette lag, velge aktivt lag og tilordne standard farge, linjetype, linjetykkelse og plottsynlighet.",
+        "Åpne Lagegenskapsbehandling (LA eller Lag-knappen) for å opprette lag, velge aktivt lag og tilordne standard farge, linjetype, linjetykkelse og plottsynlighet. + Legg til beholder gjeldende lag, som står øverst i panelet. For å tegne på et annet lag klikker du på ○ ved siden av det, dobbeltklikker på navnet eller klikker på Gjør gjeldende i meldingen.",
         "Bruk lagknappene for å slå lag på/av (☀), fryse/tine (❄), låse/låse opp (🔒) eller isolere ett enkelt lag (◎ / LAYISO). Gjenopprett isolerte lag med LAYUNISO (eller knappen Gjenopprett lag på statuslinjen) — lag som allerede var slått av forblir avslått, og det tidligere aktive laget gjenopprettes, med mindre du selv har byttet lag i mellomtiden.",
         "Hold objektenes farge, linjetype og linjetykkelse satt til BYLAYER, slik at endringer på et lag oppdaterer alle objekter på laget konsekvent.",
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",

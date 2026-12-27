@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Wpisz nazwę wzoru (SOLID, CROSS, NET, ... lub wczytany .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktywny wzór ustawiono na „{pattern}”.",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktywny własny wzór .PAT ustawiono na „{pattern}”.",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Nieznany wzór „{name}”. Dostępne wzory: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Nieznany wzór „{name}”. Dostępne wzory: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Utworzono warstwę \"{name}\". Nadal rysujesz na \"{current}\".",
+  "Make current": "Ustaw jako bieżącą",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Utworzono warstwę {name} i ustawiono ją jako bieżącą.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Usunięto warstwę {name} (wszystkie obiekty przeniesiono na warstwę 0). Bieżąca warstwa to teraz 0."
 }

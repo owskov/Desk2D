@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Digite o nome do padrão (SOLID, CROSS, NET, ... ou .PAT carregado):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Padrão ativo definido como \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Padrão .PAT personalizado ativo definido como \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Padrão desconhecido \"{name}\". Padrões disponíveis: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Padrão desconhecido \"{name}\". Padrões disponíveis: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Camada \"{name}\" criada. Você continua desenhando em \"{current}\".",
+  "Make current": "Tornar atual",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Camada {name} criada e definida como atual.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Camada {name} excluída (todos os objetos foram movidos para a camada 0). A camada atual agora é 0."
 }

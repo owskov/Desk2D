@@ -237,6 +237,8 @@ const TEMPLATES: readonly Template[] = [
   [/^Current layer set to (".*")\.$/s, 'Current layer set to {name}.', ['name']],
   [/^LAYERSTATE: (Saved|Restored|Deleted) snapshot (".*")\.$/s, (m) => `LAYERSTATE: ${m[1]} snapshot {name}.`, ['', 'name']],
   [/^Deleted layer (".*") \(all entities moved to layer 0\)\.$/s, 'Deleted layer {name} (all entities moved to layer 0).', ['name']],
+  [/^Deleted layer (".*") \(all entities moved to layer 0\)\. Current layer is now 0\.$/s,
+    'Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.', ['name']],
   [/^Isolated layer (".*")\. \(Use LAYUNISO to restore\.\)$/s, 'Isolated layer {name}. (Use LAYUNISO to restore.)', ['name']],
   [/^VIEW: Saved named view (".*")\.$/s, 'VIEW: Saved named view {name}.', ['name']],
   // script-svar-01: the dash commands a script answers, and -HATCH P's scale and angle.

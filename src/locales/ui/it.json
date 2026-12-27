@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Inserisci il nome del tratteggio (SOLID, CROSS, NET, ... o .PAT caricato):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Tratteggio attivo impostato su \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Tratteggio .PAT personalizzato attivo impostato su \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Tratteggio sconosciuto \"{name}\". Tratteggi disponibili: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Tratteggio sconosciuto \"{name}\". Tratteggi disponibili: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Layer \"{name}\" creato. Stai ancora disegnando su \"{current}\".",
+  "Make current": "Rendi corrente",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: layer {name} creato e impostato come corrente.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Layer {name} eliminato (tutti gli oggetti sono stati spostati sul layer 0). Il layer corrente ora è 0."
 }

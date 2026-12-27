@@ -395,7 +395,7 @@
         "layerstate"
       ],
       "steps": [
-        "Katman oluşturmak, etkin katmanı ayarlamak ve varsayılan renk, çizgi tipi, çizgi kalınlığı ile yazdırma görünürlüğü atamak için Katman Özellikleri Yöneticisi'ni (LA veya Katmanlar düğmesi) açın.",
+        "Katman oluşturmak, etkin katmanı ayarlamak ve varsayılan renk, çizgi tipi, çizgi kalınlığı ile yazdırma görünürlüğü atamak için Katman Özellikleri Yöneticisi'ni (LA veya Katmanlar düğmesi) açın. + Ekle geçerli katmanı korur; geçerli katman panelin üstünde gösterilir. Başka bir katmana çizmek için yanındaki ○ simgesine tıklayın, adına çift tıklayın veya bildirimdeki Etkin yap düğmesine tıklayın.",
         "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidi açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman düğmelerini kullanın. Yalıtılmış katmanları LAYUNISO (veya durum çubuğundaki Katmanları geri yükle düğmesi) ile geri yükleyin — önceden kapalı olan katmanlar kapalı kalır ve bu arada katman değiştirmediyseniz önceki etkin katman geri yüklenir.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",

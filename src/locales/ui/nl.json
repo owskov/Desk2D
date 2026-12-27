@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Voer een patroonnaam in (SOLID, CROSS, NET, ... of geladen .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Actief patroon ingesteld op \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Actief aangepast .PAT-patroon ingesteld op \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Onbekend patroon \"{name}\". Beschikbare patronen: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Onbekend patroon \"{name}\". Beschikbare patronen: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Laag \"{name}\" gemaakt. Je tekent nog steeds op \"{current}\".",
+  "Make current": "Actief maken",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Laag {name} gemaakt en ingesteld als huidige laag.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Laag {name} verwijderd (alle objecten zijn naar laag 0 verplaatst). De huidige laag is nu 0."
 }

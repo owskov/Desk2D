@@ -360,7 +360,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Organize drawings cleanly with the Layer Properties Manager, ByLayer inheritance, and Layer States.',
     keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
     steps: [
-      'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility.',
+      'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility. + Add keeps the current layer, shown at the top of the panel. To draw on another layer, click ○ next to it, double-click its name or click Make current in the notice.',
       'Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO (or the Restore layers button on the status bar) — previously off layers stay off and your previous active layer is restored unless you switched layers in the meantime.',
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',

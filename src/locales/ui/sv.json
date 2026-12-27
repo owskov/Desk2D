@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Ange mönsternamn (SOLID, CROSS, NET, ... eller inläst .PAT):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktivt mönster inställt på \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktivt eget .PAT-mönster inställt på \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Okänt mönster \"{name}\". Tillgängliga mönster: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Okänt mönster \"{name}\". Tillgängliga mönster: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Lagret \"{name}\" har skapats. Du ritar fortfarande på \"{current}\".",
+  "Make current": "Gör aktuellt",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Lagret {name} har skapats och är nu aktuellt.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Raderade lagret {name} (alla objekt har flyttats till lager 0). Aktuellt lager är nu 0."
 }

@@ -11538,5 +11538,9 @@
   "prompt.hatch.enterPatternName": "Introduzca el nombre del patrón (SOLID, CROSS, NET, ... o .PAT cargado):",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Patrón activo establecido en \"{pattern}\".",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Patrón .PAT personalizado activo establecido en \"{pattern}\".",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Patrón desconocido \"{name}\". Patrones disponibles: {list}."
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Patrón desconocido \"{name}\". Patrones disponibles: {list}.",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Capa \"{name}\" creada. Sigue dibujando en \"{current}\".",
+  "Make current": "Establecer como actual",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Capa {name} creada y establecida como actual.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Capa {name} eliminada (todos los objetos se han movido a la capa 0). La capa actual es ahora 0."
 }

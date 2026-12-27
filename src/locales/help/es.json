@@ -401,7 +401,7 @@
         "estado de capa"
       ],
       "steps": [
-        "Abre el Administrador de propiedades de capas (LA o botón Capas) para crear capas, definir la capa actual y asignar color, tipo de línea, grosor de línea y trazado predeterminados.",
+        "Abra el Administrador de propiedades de capas (LA o botón Capas) para crear capas, definir la capa actual y asignar color, tipo de línea, grosor de línea y trazado predeterminados. + Añadir mantiene la capa actual, que se muestra en la parte superior del panel. Para dibujar en otra capa, haga clic en ○ junto a ella, haga doble clic en su nombre o haga clic en Establecer como actual en el aviso.",
         "Use los controles de capa para activar/apagar capas (☀), congelar/descongelar (❄), bloquear/desbloquear (🔒) o aislar una sola capa (◎ / LAYISO). Restaure las capas aisladas con LAYUNISO (o el botón Restaurar capas en la barra de estado): las capas que ya estaban apagadas permanecen apagadas y se restaura la capa activa anterior, salvo que usted haya cambiado de capa mientras tanto.",
         "Mantén el color, tipo de línea y grosor de línea de las entidades en BYLAYER (PorCapa) para que cambiar una capa actualice de forma uniforme todos los objetos que contiene.",
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",

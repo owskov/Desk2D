@@ -11606,5 +11606,9 @@
   "prompt.hatch.enterPatternName": "输入填充图案名称（SOLID、CROSS、NET 等，或已加载的 .PAT）：",
   "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH：当前图案已设为“{pattern}”。",
   "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH：当前自定义 .PAT 图案已设为“{pattern}”。",
-  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH：未知图案“{name}”。可用图案：{list}。"
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH：未知图案“{name}”。可用图案：{list}。",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "已创建图层“{name}”。您仍在“{current}”上绘图。",
+  "Make current": "置为当前",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER：已创建图层 {name} 并置为当前。",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "已删除图层 {name}（所有对象已移至图层 0）。当前图层现在为 0。"
 }
