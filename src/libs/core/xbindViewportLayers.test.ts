@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aciToHex,
+  darkenLightPlotColor,
   bindXrefGroup,
   bindXrefIntoDocument,
   createBlankDocument,
@@ -107,7 +108,8 @@ function sheetPdfText(doc: CadDocument, layoutIndex = 0): string {
 
 function countPdfColorStrokes(doc: CadDocument, aci: number, layoutIndex = 0): number {
   const pdf = sheetPdfText(doc, layoutIndex);
-  const token = pdfStrokeOp(aciToHex(aci));
+  const source = aciToHex(aci);
+  const token = pdfStrokeOp(doc.layouts[layoutIndex].autoDarkenLightColors === false ? source : darkenLightPlotColor(source));
   return pdf.split(token).length - 1;
 }
 

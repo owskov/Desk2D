@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf } from '../dxf/parser';
 import { writeDxf } from '../dxf/writer';
+import { deserializeProject, serializeProject } from './projectIO';
 import type { CadDocument, CadEntity } from '@core/types';
 import {
   detectDrawingScale,
@@ -53,8 +54,22 @@ describe('detectPdfPageScale', () => {
     content: '0 0 m ' + 40 * MM_TO_PT + ' 0 l S\nBT /F1 12 Tf 40 60 Td (' + label + ') Tj ET',
   });
 
+  it.each(['100% PRINT SIZE', '100 %', '125%', '200.5 %', '75%'])(
+    'keeps a 40 mm line at 2000 mm through F2D and DXF when 1:50 is followed by %s',
+    async (printSize) => {
+      const pdf = buildPdf([scalePage('SCALE 1:50 ' + printSize, 420, 297)]);
+      const guess = await detectPdfPageScale(pdf, 1);
+      expect(guess).toMatchObject({ status: 'found', suggestion: 50, found: [50] });
+      const { doc } = await importPdfToCadDocument(pdf, 'line.pdf', { scaleFactor: guess.suggestion });
+      expect(longest(deserializeProject(serializeProject(doc)))).toBeCloseTo(2000, 3);
+      expect(longest(parseDxf(writeDxf(doc)))).toBeCloseTo(2000, 3);
+    },
+  );
+
   it.each([
     ['SCALE 1:2 500', 100000], ['SCALE 1:2,500', 100000], ['SCALE 1:2.500', 100000],
+    ['SCALE 1:2 500 100%', 100000], ['SCALE 1:2,500 125 %', 100000],
+    ['SCALE 1:100 @ A1 / 1:200 100% @ A3', 8000],
     ['SCALE 1:100 @ A1 / 1:200 @ A3', 8000], ['1:50 (A1) / 1:100 (A3)', 4000],
     ['SCALE 1:100 A1 / 1:200 A3', 8000], ['SCALE 1:40   FALL 1:50', 1600],
     ['SCALE 1:100 @ A1 / 1:200 @ A3   FALL 1:50', 8000],
@@ -89,6 +104,7 @@ describe('detectPdfPageScale', () => {
     'SCALE 1:100 @ A1 / 1:200 @ A2', 'SCALE 1:100 @ A3 / 1:200 @ A3',
     'SCALE 1:100 @ A3 / 1:200', 'SCALE 1:100 / 1:200', '1:100 (A1) / 1:200 (A2)',
     'SCALE 1:100 @ A5 / 1:200 @ A6', 'SCALE 1:100   1:200',
+    'SCALE 1:100 100% / 1:200 100 %',
   ])('requires a choice on A3 for %s', async (label) => {
     const pdf = buildPdf([scalePage(label, 297, 420)]);
     expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'several', suggestion: 1, found: [100, 200] });
@@ -107,6 +123,13 @@ describe('detectPdfPageScale', () => {
 });
 
 describe('detectDrawingScale', () => {
+  it.each(['\u00a0100\u00a0%', '\u202f150\u202f%', '\u2009125,5 %', '   110 %', '\t100%'])(
+    'separates the print percentage %j from the scale denominator',
+    (suffix) => {
+      expect(detectDrawingScale(['SCALE 1:50' + suffix])).toEqual({ status: 'found', suggestion: 50, found: [50] });
+    },
+  );
+
   it.each([
     ['2 500', 2500], ['2\u00a0500', 2500], ['2\u202f500', 2500], ['2,500', 2500], ['2.500', 2500],
     ['10 000', 10000], ['1.000', 1000], ['25 000', 25000], ['1,000,000', 1000000],

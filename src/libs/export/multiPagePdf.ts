@@ -2638,7 +2638,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
       }
       for (const item of cached) {
-        renderEntity(t, item.entity, style.color, depth + 1);
+        renderEntity(t, item.entity, objectColor, depth + 1, objectIsColor7);
       }
       if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
         stroke(getPdfUnderlayFrameCorners(entity), true);

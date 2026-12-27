@@ -31,15 +31,16 @@ export interface PlotNotes {
 }
 
 export function inspectNotes(
-  views: { doc: CadDocument; scale: number; estimated: boolean; frozen?: ReadonlySet<string>; windowBox?: BBox; paper?: boolean }[],
+  views: { doc: CadDocument; scale: number; estimated: boolean; frozen?: ReadonlySet<string>; windowBox?: BBox; paper?: boolean; visible?: (note: Note) => boolean }[],
   min: number, max: number,
 ): PlotNotes | undefined {
   const small = new Set<string>(), large = new Set<string>();
   const result: PlotNotes = { small: 0, large: 0, custom: 0, automatic: 0, ids: new Set(), scale: 0, estimated: false };
-  for (const { doc, scale, estimated, frozen, windowBox, paper } of views) {
+  for (const { doc, scale, estimated, frozen, windowBox, paper, visible } of views) {
     const mm = paper ? 1 : docUnitToMm(doc.settings.units) / scale;
     for (const e of doc.entities) {
       if (!hasText(e) || !isEntityPlotted(e, doc, frozen)) continue;
+      if (visible && !visible(e)) continue;
       if (windowBox && !bboxIntersects(windowBox, entityBBox(e, doc))) continue;
       const h = validPaperHeight(e.paperHeightMm) ? e.paperHeightMm : (e.type === 'text' || e.type === 'mtext' ? effectiveTextHeight(doc, e, paper) : height(e)) * mm;
       const titleHeight = e.type === 'table' && e.title ? h * TABLE_TITLE_SCALE : h;
