@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Unfold sheet (UNFOLD, Preview) on Output turns a profile into a flat pattern with bend lines. Ordinary DXF keeps the BEND layer. Laser file (DXF) leaves out objects on BEND.
+
 ### Changed
 
 - Nest on Remnant (NESTREMNANT) is now part of the standard workspace: Output → Nest on Remnant and Tools → Nest on Remnant are there without Settings → Show Preview / Experimental Features, and 2D Nesting has the Remnant switch. Pick a closed outline, also L-shaped, skewed or with holes, and the parts are nested inside it with margin, gap, kerf and rotation; parts that do not fit are listed with the reason. F1 Help and the website say so.

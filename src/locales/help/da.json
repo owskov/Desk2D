@@ -1004,6 +1004,33 @@
         "Nesting-vinduet udnytter hele browservinduet med en smal kant og viser en samlet pladeoversigt med materiale, tykkelse, plademål, emner, udnyttelse og rest samt total pr. materiale (antal plader, areal og emner) og eventuelle ikke-placerede emner. Ens plader samles på én række (fx »3 × Plade 1«); klik på en række eller brug piletaster og Enter for at vise pladen stort. Samme oversigt skrives som første side i Eksportér PDF og som Excel-klar CSV (Eksportér CSV), og emneetiketter krymper, bruger nummer med forklaring i oversigten eller udelades, så de aldrig løber ud over emnet."
       ]
     },
+    "sheet-unfold": {
+      "title": "Udfold plade (UNFOLD)",
+      "summary": "Flad plade med bukkelinjer",
+      "keywords": [
+        "Udfold plade",
+        "Bukketillæg",
+        "Bukkefradrag fra udvendige mål",
+        "K = 0,44 er et startforslag. Kontrollér det med et prøvebuk på din maskine og dit materiale.",
+        "Tekst ved buk",
+        "K",
+        "BA",
+        "BD",
+        "buk",
+        "pladeudfoldning",
+        "afvikling",
+        "bukkelinje",
+        "bukkefradrag"
+      ],
+      "steps": [
+        "Vælg Udfold plade på Eksport. Vælg en profil, eller indtast længder til de tænkte skarpe hjørner. Vinklen er ændringen i retning.",
+        "Angiv tykkelse, indvendig radius og bredde. Vælg K, BA eller BD for hvert buk. Klik for at placere. R drejer emnet, og Esc afslutter."
+      ],
+      "tips": [
+        "Udfoldet længde",
+        "Nesting tager BEND med CUT. Laserfil udelader BEND. Eksportér kun de nestede plader for at holde den oprindelige profil ude af skærefilen."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nest på en pladerest (NESTREMNANT)",
       "summary": "Brug en pladerest som råplade: vælg en lukket kontur på tegningen (en skæv rest, en L-formet rest eller en plade med huller), og nest emner inden for den med kantmargen, gab, snitkompensation og rotation.",

@@ -1039,6 +1039,28 @@
         "La fenêtre d’imbrication occupe toute la fenêtre du navigateur avec une bordure fine et affiche un aperçu des tôles indiquant matériau, épaisseur, format, pièces, utilisation et chute, ainsi que le total par matériau (nombre de tôles, surface et pièces) et les pièces non placées. Les tôles identiques sont regroupées sur une seule ligne (par ex. « 3 × Tôle 1 ») ; cliquez sur une ligne ou utilisez les flèches et Entrée pour afficher la tôle en grand. Le même aperçu figure en première page d’Exporter PDF et en CSV compatible Excel (Exporter CSV), et les étiquettes de pièces sont réduites, remplacées par un numéro expliqué dans l’aperçu ou omises afin de ne jamais dépasser de la pièce."
       ]
     },
+    "sheet-unfold": {
+      "title": "Déplier la tôle (UNFOLD)",
+      "summary": "Développé avec lignes de pliage",
+      "keywords": [
+        "Déplier la tôle",
+        "Longueur du pli",
+        "Déduction de pliage sur les cotes extérieures",
+        "K = 0,44 est une valeur de départ. Vérifiez-la par un pli d’essai sur votre machine avec votre matériau.",
+        "Repères de pliage",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Dans Sortie, choisissez Déplier la tôle. Sélectionnez un profil ou saisissez les longueurs jusqu’aux angles vifs théoriques. L’angle représente le changement de direction.",
+        "Indiquez l’épaisseur, le rayon intérieur et la largeur. Choisissez K, BA ou BD par pli. Cliquez pour placer. R fait pivoter la pièce et Échap termine."
+      ],
+      "tips": [
+        "Longueur développée",
+        "L’imbrication associe BEND à CUT. Le fichier laser exclut BEND. Exportez uniquement les tôles imbriquées pour exclure le profil initial de la découpe."
+      ]
+    },
     "nesting-remnant": {
       "title": "Imbriquer sur une chute (NESTREMNANT)",
       "summary": "Utilisez une chute comme tôle : sélectionnez un contour fermé sur le canevas (chute biaise, reste en L ou tôle percée) et imbriquez-y des pièces avec marge de bord, jeu, trait de coupe et rotation.",

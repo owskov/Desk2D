@@ -955,6 +955,28 @@
         "Okno nestingu wykorzystuje całe okno przeglądarki z wąską ramką i wyświetla zestawienie arkuszy z materiałem, grubością, wymiarem, częściami, wykorzystaniem i odpadem, a także sumę wg materiału (liczba arkuszy, powierzchnia i liczba części) oraz nieumieszczone części. Identyczne arkusze są łączone w jeden wiersz (np. „3 × Arkusz 1”); kliknij wiersz lub użyj strzałek i klawisza Enter, aby powiększyć arkusz. To samo zestawienie trafia na pierwszą stronę pliku Eksportuj PDF oraz do pliku CSV dla programu Excel (Eksportuj CSV), a etykiety części zmniejszają się, używają numeru opisanego w zestawieniu lub są pomijane, aby nigdy nie wychodzić poza część."
       ]
     },
+    "sheet-unfold": {
+      "title": "Rozwiń blachę (UNFOLD)",
+      "summary": "Rozwinięcie z liniami gięcia",
+      "keywords": [
+        "Rozwiń blachę",
+        "Naddatek na gięcie",
+        "Odliczenie gięcia od wymiarów zewnętrznych",
+        "K = 0,44 to wartość początkowa. Sprawdź ją próbnym gięciem na swojej maszynie i materiale.",
+        "Opisy gięć",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Na karcie Eksport wybierz Rozwiń blachę. Wybierz profil lub podaj długości do teoretycznych ostrych narożników. Kąt określa zmianę kierunku.",
+        "Podaj grubość, promień wewnętrzny i szerokość. Wybierz K, BA lub BD dla każdego gięcia. Kliknij, aby umieścić. R obraca detal, a Esc kończy."
+      ],
+      "tips": [
+        "Długość rozwinięcia",
+        "Rozmieszczanie przenosi BEND razem z CUT. Plik laserowy pomija BEND. Eksportuj tylko rozmieszczone arkusze, aby nie wycinać pierwotnego profilu."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nesting na resztce (NESTREMNANT)",
       "summary": "Użyj resztki jako arkusza: wskaż zamknięty kontur na rysunku (krzywy odpad, resztkę w kształcie L lub arkusz z otworami) i rozmieść w nim części z marginesem krawędzi, przerwą, szerokością cięcia i obrotem.",

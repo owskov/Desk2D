@@ -1019,6 +1019,28 @@
         "Het nestingvenster benut het volledige browservenster met een smalle rand en toont een plaatoverzicht met materiaal, dikte, plaatafmeting, onderdelen, benutting en rest, plus een totaal per materiaal (aantal platen, oppervlakte en onderdelen) en niet-geplaatste onderdelen. Identieke platen worden samengevoegd op één regel (bijv. \"3 × Plaat 1\"); klik op een regel of gebruik de pijltjestoetsen en Enter om de plaat groot weer te geven. Hetzelfde overzicht staat op de eerste pagina van PDF exporteren en als Excel-geschikte CSV (CSV exporteren), en onderdeelabels worden verkleind, vervangen door een nummer met uitleg in het overzicht of weggelaten zodat ze nooit buiten het onderdeel vallen."
       ]
     },
+    "sheet-unfold": {
+      "title": "Plaat uitslaan (UNFOLD)",
+      "summary": "Uitslag met buiglijnen",
+      "keywords": [
+        "Plaat uitslaan",
+        "Buigtoeslag",
+        "Buigaftrek van buitenmaten",
+        "K = 0,44 is een beginwaarde. Controleer deze met een proefbuiging op uw machine met uw materiaal.",
+        "Buiglabels",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Kies Plaat uitslaan bij Uitvoer. Kies een profiel of voer de lengtes tot de denkbeeldige scherpe hoeken in. De hoek geeft de richtingsverandering aan.",
+        "Voer dikte, binnenradius en breedte in. Kies K, BA of BD per buiging. Klik om te plaatsen. R draait het deel en Esc sluit af."
+      ],
+      "tips": [
+        "Uitgeslagen lengte",
+        "Nesten houdt BEND bij CUT. Het laserbestand laat BEND weg. Exporteer alleen de geneste platen om het oorspronkelijke profiel buiten het snijbestand te houden."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nesten op een restplaat (NESTREMNANT)",
       "summary": "Gebruik een restplaat als plaat: kies een gesloten omtrek op het canvas (een scheve rest, een L-vormige rest of een plaat met gaten) en nest onderdelen erin met randmarge, tussenruimte, zaagsnede en rotatie.",

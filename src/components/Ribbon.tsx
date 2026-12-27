@@ -1967,6 +1967,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
                     )}
                 </div>
+                {feat('sheet_unfold') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="UNFOLD" label={tr("Unfold sheet")} icon="NEST" title={tr("Unfold sheet") + ' (UNFOLD)'} />
+                  </div>
+                )}
                 {feat('cam_nesting') && (
                   <div className="ribbon-col">
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />

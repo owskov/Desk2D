@@ -10439,6 +10439,11 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      if (activeCommand.name === 'UNFOLD') {
+        setActiveCommand(null);
+        openModal('unfold');
+        return;
+      }
       // Esc while picking a remnant from the Nesting Studio: back to the Studio with its settings.
       if (activeCommand.name === NEST_REMNANT_CMD && activeCommand.pendingText === NEST_REMNANT_FROM_DIALOG) {
         setActiveCommand(null);
@@ -13953,7 +13958,7 @@ export const App: React.FC = () => {
         }}
         onExportLaserDxf={() => {
           // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(sheets, false) : handleExportDxf(undefined, true, 'ask')));
+          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, true), false) : handleExportDxf(undefined, true, 'ask')));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
@@ -15627,6 +15632,12 @@ export const App: React.FC = () => {
         }}
         selectedConstraintId={canvasSelectedConstraintId}
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
+        onPickUnfold={(prompt) => {
+          const pick = createVerbFirstPickState('UNFOLD', 'profile').nextState!;
+          setSelectedIds(new Set());
+          setActiveCommand({ ...pick, prompt, options: [] });
+          setDialog(null);
+        }}
         onStartPlaceEntities={handleStartPlaceEntities}
         onStartSectionStylePick={handleStartSectionStylePick}
         onStartSuperHatchFill={(opts, pending) => {
