@@ -8909,8 +8909,9 @@ export const App: React.FC = () => {
       if (!prev) return null;
       if (nextName === 'SMARTDIM' && prev.cmd === 'SMARTDIM') return null;
       if (prevName === undefined && nextName === 'JOIN' && prev.cmd === 'JOIN' && prev.zero) return null;
-      // ALL or a window selection can end EXPLODE and publish its refusal in the same render.
-      if (prevName === 'EXPLODE' && !nextName && prev.cmd === 'EXPLODE' && prev.persistent) return prev;
+      // An edit can finish and publish its refusal in the same render.
+      if (!nextName && prevName === prev.cmd && prev.persistent &&
+          (prev.cmd === 'EXPLODE' || ((prev.cmd === 'JOIN' || prev.cmd === 'PEDIT') && prev.tone === 'warn'))) return prev;
       return outcomeAfterActiveCommandChange(prev, prevName, nextName);
     });
   }, [activeCommand?.name]);

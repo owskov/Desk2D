@@ -1842,11 +1842,6 @@ export function escapeFirstPick(state: ActiveCommandState | null, doc: CadDocume
   return { ...chamferFirstPick(state, d1, d2), notice: 'CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.' };
 }
 
-/**
- * FILLET and CHAMFER keep running after each corner. A refusal, a hint or a note about removed constraints is also
- * put on the next step as `notice`, which the on-canvas instruction shows until the next input (bank-f-049 #3).
- * The history keeps every line as before.
- */
 function editRefusal(cmd: string, summary: string, state: ActiveCommandState | null = null): CommandActionResult {
   return { nextState: state && { ...state, notice: summary }, logs: [summary],
     outcome: { cmd, summary, persistent: true, tone: 'warn', zero: true } };
@@ -1861,7 +1856,7 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
     return res;
   }
   const corner = cmd === 'FILLET' || cmd === 'CHAMFER';
-  const next = res.docPatch(doc);
+  let next = res.docPatch(doc);
   const old = new Map(doc.entities.map(e => [e.id, e]));
   const retained = new Map(next.constraints?.map(c => [c.id, c]));
   const byId = new Map(next.entities.map(e => [e.id, e]));
@@ -1878,7 +1873,7 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
   const added = corner && next.entities.find(e => !old.has(e.id) && (e.type === 'line' || e.type === 'arc'));
   if (added && changed.length === 2) {
     const [a, b] = changed;
-    next.entities = next.entities.map(e => {
+    const entities = next.entities.map(e => {
       if (e === added) return { ...e, groupId: a.groupId === b.groupId ? a.groupId : undefined,
         url: a.url === b.url ? a.url : undefined,
         cutListMeta: JSON.stringify(a.cutListMeta) === JSON.stringify(b.cutListMeta) ? a.cutListMeta : undefined };
@@ -1888,20 +1883,29 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
       }
       return e;
     });
+    next = { ...next, entities };
   }
   for (const e of next.entities) {
     const prev = old.get(e.id);
-    if (!prev || e === prev) continue;
+    if (!prev) continue;
+    if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some(ref =>
+        ref && old.has(ref.entityId) && !byId.has(ref.entityId))) return editRefusal(cmd, editConflict.binding, state);
+    if (e === prev) continue;
     if (e.type === 'dimension' && prev.type === 'dimension' && (prev.assocRef1 && !e.assocRef1 ||
         prev.assocRef2 && !e.assocRef2 || prev.assocRef3 && !e.assocRef3)) message = editConflict.dimension;
     if ((e.type === 'hatch' || e.type === 'gradient') && (prev.type === 'hatch' || prev.type === 'gradient') &&
       (prev.associativeIds?.some((id, i) => id && !e.associativeIds?.[i]) ||
        prev.associativeLoopGroups?.some((g, i) => g && !e.associativeLoopGroups?.[i]))) message = splitWarnings(0, 1)[0];
   }
-  return { ...res, docPatch: d => d === doc ? next : res.docPatch!(d),
+  return { ...res, docPatch: d => d === doc ? next : checkEditedEdges(state, d, res).docPatch?.(d) ?? d,
     ...(message ? { outcome: { cmd, summary: message, tone: 'warn' as const, persistent: true } } : {}) };
 }
 
+/**
+ * FILLET and CHAMFER keep running after each corner. A refusal, a hint or a note about removed constraints is also
+ * put on the next step as `notice`, which the on-canvas instruction shows until the next input (bank-f-049 #3).
+ * The history keeps every line as before.
+ */
 function withCornerNotice(state: ActiveCommandState, res: CommandActionResult): CommandActionResult {
   if ((state.name !== 'FILLET' && state.name !== 'CHAMFER') || !res.nextState) return res;
   const line = res.logs?.find(Boolean);

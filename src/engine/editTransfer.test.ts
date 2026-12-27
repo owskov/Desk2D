@@ -145,3 +145,33 @@ it('LENGTHEN still changes the free end', () => {
   expect(next.entities[0]).toMatchObject({ p1: p(0), p2: p(110) });
   expect(next.constraints).toEqual(d.constraints);
 });
+
+it('BREAK keeps the width and part properties of both remaining pieces', () => {
+  const d = plate('open');
+  d.entities = [d.entities[0], d.entities[4]];
+  (d.entities[0] as PolylineEntity).width = 2;
+  d.constraints = [];
+  const result = click(d, 'BREAK', p(25), p(75));
+  const next = result.docPatch!(d);
+  expect(edgesOf(next)).toHaveLength(2);
+  for (const e of edgesOf(next)) expect(e).toMatchObject({ ...meta, width: 2 });
+});
+
+for (const cmd of ['FILLET', 'CHAMFER']) {
+  it(cmd + ' keeps the composite hatch on the new corner', () => {
+    const d = plate();
+    d.constraints = [];
+    d.settings.filletRadius = d.settings.chamferDist1 = d.settings.chamferDist2 = 5;
+    const r = click(d, cmd, p(80), p(100, 20));
+    const next = syncAssociativeHatches(r.docPatch!(d), d);
+    const hatch = next.entities.find(e => e.type === 'hatch')!;
+    expect(hatch.associativeLoopGroups?.[0]).toContain(next.entities.at(-1)!.id);
+    expect(hatch.loops[0].some(q => q.x === 100 && q.y === 0)).toBe(false);
+  });
+}
+
+it('LASERCLEAN refuses to merge owners instead of dropping a group', () => {
+  const d = plate();
+  d.entities[1].groupId = 'other';
+  expect(apply(d, 'LASERCLEAN')).toBe(d);
+});

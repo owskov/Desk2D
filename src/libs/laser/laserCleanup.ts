@@ -3709,6 +3709,8 @@ export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, 
   const paths = result.joinPaths ?? new Map();
   for (const spans of paths.values()) for (const span of spans) lost.delete(span.id);
   if (doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.some(id => lost.has(id)))) return editConflict.lock;
+  if (doc.entities.some(e => consumedIds.has(e.id) && lost.has(e.id) &&
+      (e.groupId || e.url || e.cutListMeta || (e.type === 'polyline' && e.width)))) return editConflict.data;
   if (doc.constraints?.some(c => c.entityIds.some(id => lost.has(id))) || entities.some(e =>
     (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some(r => r && lost.has(r.entityId))) ||
     ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.some(id => id && lost.has(id)) ||
