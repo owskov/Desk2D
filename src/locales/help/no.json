@@ -429,12 +429,18 @@
         "rydd ubrukte",
         "purge",
         "lagtilstand",
-        "layerstate"
+        "layerstate",
+        "prikket",
+        "skjult kant",
+        "senterlinje"
       ],
       "steps": [
         "Åpne Lagegenskapsbehandling (LA eller Lag-knappen) for å opprette lag, velge aktivt lag og tilordne standard farge, linjetype, linjetykkelse og plottsynlighet. + Legg til beholder gjeldende lag, som står øverst i panelet. For å tegne på et annet lag klikker du på ○ ved siden av det, dobbeltklikker på navnet eller klikker på Gjør gjeldende i meldingen.",
         "Bruk lagknappene for å slå lag på/av (☀), fryse/tine (❄), låse/låse opp (🔒) eller isolere ett enkelt lag (◎ / LAYISO). Gjenopprett isolerte lag med LAYUNISO (eller knappen Gjenopprett lag på statuslinjen) — lag som allerede var slått av forblir avslått, og det tidligere aktive laget gjenopprettes, med mindre du selv har byttet lag i mellomtiden. Hvis det forrige laget er slettet, viser kommandolinjen hvilket lag som nå er aktivt. Utenfor isolering slår «Vis alle» ved antall lag på alle lag og tiner dem. Du kan angre begge handlingene i ett trinn. Objekter du har skjult enkeltvis, forblir skjult.",
         "Hold objektenes farge, linjetype og linjetykkelse satt til BYLAYER, slik at endringer på et lag oppdaterer alle objekter på laget konsekvent.",
+        "En DXF eller DWG du åpner, beholder sine egne linjetyper: hver tegnes med filens eget mønster, også når Desk2D ikke kjenner navnet, og når du lagrer, skrives den tilbake under sitt eget navn. Velger du en annen linjetype i Egenskaper eller Lag, er det ditt valg som lagres.",
+        "En linjetype med tekst eller figurer i (for eksempel GAS_LINE eller ZIGZAG) vises her uten dem, og det sies når filen åpnes. Lagrer du som DXF, forblir den som i filen; lagrer du som DWG, skrives den som før, uten teksten eller figurene.",
+        "Hjem › Lag og blokker › Linjetype gjør streker stiplede, prikkede, til skjulte kanter eller senterlinjer; listen tegner hver linjetype. Merk strekene først for å endre dem, eller velg uten markering for de neste strekene du tegner. Etter lag, det vanlige valget, følger laget. Ser en stiplet strek fortsatt heltrukket ut, er den kortere enn ett strekstykke, eller mønsteret er for lite med denne zoomen: zoom inn, eller endre Linjetypeskala i Egenskaper.",
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
         "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",

@@ -451,12 +451,20 @@
         "rens",
         "purge",
         "lagtilstand",
-        "layerstate"
+        "layerstate",
+        "prikket",
+        "skjult kant",
+        "centerlinje",
+        "linjetype",
+        "stregtypeskala"
       ],
       "steps": [
         "Åbn Lagstyring (LA eller knappen Lag) for at oprette lag, vælge aktivt lag og tildele standardfarve, stregtype, stregtykkelse og plotsynlighed. + Tilføj beholder det aktuelle lag, som står øverst i panelet. Vil du tegne på et andet lag, så klik på ○ ud for det, dobbeltklik på navnet eller klik på Gør aktuelt i beskeden.",
         "Brug lagknapperne til at tænde/slukke lag (☀), fryse/optø (❄), låse/låse op (🔒) eller isolere et enkelt lag (◎ / LAYISO). Gendan isolerede lag med LAYUNISO (eller knappen Gendan lag på statuslinjen) — lag, der allerede var slukket, forbliver slukkede, og det tidligere aktive lag gendannes, medmindre du selv har skiftet lag imens. Hvis det tidligere lag er slettet, viser kommandolinjen, hvilket lag der nu er aktivt. Når ingen lag er isoleret, kan du klikke på Vis alle ved siden af lagantallet for at tænde og optø alle lag. Du kan fortryde det i ét trin. Objekter, du selv har skjult, forbliver skjult.",
         "Hold objektets farve, stregtype og stregtykkelse sat til BYLAYER, så ændringer på et lag slår konsekvent igennem på alle objekter på laget.",
+        "En DXF eller DWG, du åbner, beholder sine egne stregtyper: hver tegnes med filens eget mønster, også når Desk2D ikke kender navnet, og når du gemmer, skrives den tilbage under sit eget navn. Vælger du en anden stregtype i Egenskaber eller Lag, er det dit valg, der gemmes.",
+        "En stregtype med tekst eller figurer i (for eksempel GAS_LINE eller ZIGZAG) vises her uden dem, og det siges, når filen åbnes. Gemmer du som DXF, bliver den som i filen; gemmer du som DWG, skrives den som før, uden teksten eller figurerne.",
+        "Start › Lag & blokke › Stregtype gør streger stiplede, prikkede, til skjulte kanter eller centerlinjer; listen tegner hver stregtype. Markér stregerne først for at ændre dem, eller vælg uden markering til de næste streger, du tegner. Efter lag, det sædvanlige valg, følger laget. Ligner en stiplet streg stadig en hel streg, er den kortere end ét streg-stykke, eller mønsteret er for småt ved denne zoom: zoom ind, eller ret Stregtypeskala i Egenskaber.",
         "Slå LWT til på statuslinjen for at få vist reelle millimeter-stregtykkelser på skærmen.",
         "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger.",
         "Indsæt › Omdøb (RENAME) giver en blok, et lag, en tekststil eller en målsætningsstil et nyt navn, og alt, der bruger den, følger med i ét fortrydtrin. Navne beholder de bogstaver, du skriver: Vægge forbliver Vægge, og Vægge og VÆGGE er samme navn.",
