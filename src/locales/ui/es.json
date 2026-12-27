@@ -9472,7 +9472,7 @@
   "Invalid input {input} for HATCH: the scale must be greater than 0.": "Entrada no válida {input} para HATCH: la escala debe ser mayor que 0.",
   "UNGROUP: Ungrouped {name}.": "UNGROUP: Grupo {name} desagrupado.",
   "GROUP: Grouped 1 object as {name}.": "GROUP: 1 objeto agrupado como {name}.",
-  "GROUP: Grouped {count} objects as {name}.": "GROUP: {count} objetos agrupados como {name}.",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP: Se han agrupado {count} objetos como {name}.",
   "BLOCK {name} redefined (1 entity).": "BLOCK {name} redefinido (1 objeto).",
   "BLOCK {name} redefined ({count} entities).": "BLOCK {name} redefinido ({count} objetos).",
   "VIEW: Restored saved camera view.": "VIEW: Vista guardada restaurada.",

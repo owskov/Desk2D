@@ -9472,7 +9472,7 @@
   "Invalid input {input} for HATCH: the scale must be greater than 0.": "Ogiltig inmatning {input} för HATCH: skalan måste vara större än 0.",
   "UNGROUP: Ungrouped {name}.": "UNGROUP: Gruppen {name} har lösts upp.",
   "GROUP: Grouped 1 object as {name}.": "GROUP: 1 objekt grupperat som {name}.",
-  "GROUP: Grouped {count} objects as {name}.": "GROUP: {count} objekt grupperade som {name}.",
+  "GROUP: Grouped {count} objects as {name}.": "GROUP: Grupperade {count} objekt som {name}.",
   "BLOCK {name} redefined (1 entity).": "BLOCK {name} omdefinierat (1 objekt).",
   "BLOCK {name} redefined ({count} entities).": "BLOCK {name} omdefinierat ({count} objekt).",
   "VIEW: Restored saved camera view.": "VIEW: Återställde den sparade vyn.",
