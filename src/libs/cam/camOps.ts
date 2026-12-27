@@ -46,7 +46,7 @@ import {
   resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
@@ -56,6 +56,7 @@ import {
   smallConvexHull,
   type ChainedOpenIssue,
   type ChainedOpenIssueKind,
+  type ChainedOpenLoop,
 } from './nestingEngine';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -576,6 +577,7 @@ function canEnclose(outer: CadEntity, inner: CadEntity): boolean {
 }
 
 interface ClassifiedRing {
+  spans?: ChainedOpenLoop['spans'];
   id: string;
   sourceEntityIds: string[];
   chained: boolean;
@@ -619,6 +621,7 @@ export interface ContourNode {
 }
 
 export interface CamContour {
+  spans?: ChainedOpenLoop['spans'];
   /** Stable deterministic contour ID (`ent.id` for single closed entities, `chain:${firstId}` for multi-piece). */
   id: string;
   /** Original entity IDs in `doc.entities` that form this contour (each piece is used in at most one contour). */
@@ -779,17 +782,22 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
 
   let rawIssues: ChainedOpenIssue[] = [];
   if (looseEntities.length > 0) {
+    const reliefs = new Map<string, NonNullable<CadEntity['camDogbone']>>();
+    for (const e of looseEntities) if (e.camDogbone) reliefs.set(e.id, e.camDogbone);
     const chained = chainLooseEntitiesStrict(looseEntities, doc, {
       tolerance: defaultChainTolerance(doc.settings.units),
       curveChordTol: camChordTol(doc),
     });
     for (const loop of chained.loops) {
       const bb = bboxFromPoints(loop.ring);
+      // Separate groups may share a relieved loop. Keep the bit check on the virtual outline too.
+      const relief = reliefs.size ? reliefs.get(loop.sourceEntityIds.find(id => reliefs.has(id)) ?? '') : undefined;
       rings.push({
         id: loop.id,
+        spans: loop.spans,
         sourceEntityIds: loop.sourceEntityIds,
         chained: true,
-        entity: loop.polyline,
+        entity: relief ? { ...loop.polyline, camDogbone: relief } : loop.polyline,
         layer: loop.layer,
         color: loop.color,
         ring: loop.ring,
@@ -955,6 +963,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
     const pIdx = parentIdx[i];
     const contour: CamContour = {
       id: r.id,
+      spans: r.spans,
       sourceEntityIds: r.sourceEntityIds,
       chained: r.chained,
       entity: r.entity,
@@ -2418,7 +2427,7 @@ export function applyDogBoneFillets(
   // A matching cutter contracts the relief to its centre. Oversizing by 1% left
   // a reverse arc of radius 0.03 mm for a 6 mm bit after kerf compensation.
   clearanceTolerance = 0,
-): { entity: PolylineEntity; cornersModified: number } {
+): { entity: PolylineEntity; cornersModified: number; walls?: number[]; blocked?: 'acute' | 'curve' } {
   const r = toolDiameter / 2;
   const rEff = r * (1 + Math.max(0, clearanceTolerance));
   if (!(rEff > 1e-6) || !pl.closed || pl.vertices.length < 3) {
@@ -2426,10 +2435,12 @@ export function applyDogBoneFillets(
   }
   // Deduplicate consecutive coincident vertices while preserving original bulges
   const verts: PolylineVertex[] = [];
+  const original: number[] = [];
   for (const v of pl.vertices) {
     if (verts.length === 0 || dist(verts[verts.length - 1], v) > 1e-6) {
       verts.push({ x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}) });
     }
+    original.push(verts.length - 1);
   }
   while (verts.length > 2 && dist(verts[0], verts[verts.length - 1]) <= 1e-6) verts.pop();
   if (verts.length < 3) return { entity: pl, cornersModified: 0 };
@@ -2452,6 +2463,7 @@ export function applyDogBoneFillets(
     bulge: number;
   }
   const plans: CornerPlan[] = new Array(n);
+  let curvedCorner = false;
 
   for (let i = 0; i < n; i++) {
     const prevIdx = (i - 1 + n) % n;
@@ -2461,6 +2473,11 @@ export function applyDogBoneFillets(
     const next = verts[nextIdx];
     // Preserve any existing arc segments adjacent to this corner
     if (Math.abs(prev.bulge ?? 0) > 1e-6 || Math.abs(curr.bulge ?? 0) > 1e-6) {
+      // Test the actual tangents, not the chords. A smooth line/arc join needs no warning.
+      const incoming = Math.atan2(curr.y - prev.y, curr.x - prev.x) + 2 * Math.atan(prev.bulge ?? 0);
+      const outgoing = Math.atan2(next.y - curr.y, next.x - curr.x) - 2 * Math.atan(curr.bulge ?? 0);
+      const turn = Math.sin(outgoing - incoming) * (ccw ? 1 : -1);
+      if ((cornerMode !== 'convex' && turn < -1e-6) || (cornerMode !== 'concave' && turn > 1e-6)) curvedCorner = true;
       plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
       continue;
     }
@@ -2497,6 +2514,11 @@ export function applyDogBoneFillets(
     const cosPhi = Math.max(0, Math.min(1, airDir.x * -uIn.x + airDir.y * -uIn.y));
 
     if (style === 'tbone') {
+      // Below 90 degrees the opposite wall cuts through the bit at the
+      // semicircle's centre. Kerf compensation would bypass the relief.
+      if (uIn.x * uOut.x + uIn.y * uOut.y < -1e-10) {
+        return { entity: pl, cornersModified: 0, blocked: 'acute' };
+      }
       const need = 2 * rEff;
       if (lOut < need + 1e-4) {
         plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
@@ -2553,6 +2575,7 @@ export function applyDogBoneFillets(
 
   // Pass 3: assemble final polyline preserving unmodified bulges
   const outVerts: PolylineVertex[] = [];
+  const walls: number[] = [];
   let cornersModified = 0;
   for (let i = 0; i < n; i++) {
     const p = plans[i];
@@ -2566,6 +2589,7 @@ export function applyDogBoneFillets(
     } else {
       outVerts.push({ x: verts[i].x, y: verts[i].y, ...(verts[i].bulge ? { bulge: verts[i].bulge } : {}) });
     }
+    walls.push(outVerts.length - 1);
   }
 
   // Final self-intersection safety check on sampled outline
@@ -2581,6 +2605,8 @@ export function applyDogBoneFillets(
       ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
     },
     cornersModified,
+    walls: original.map(i => walls[i % n]),
+    ...(curvedCorner ? { blocked: 'curve' as const } : {}),
   };
 }
 
@@ -3551,8 +3577,8 @@ export function exportDocumentToGcode(
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     if (!allowMarking && isCamMarkingEntity(e)) continue;
     if (isNestStock(doc, e)) continue;
-    // Saved revision clouds are never cut (sammenlign-panel-01).
-    if (isRevisionCloudLayer(e.layer)) continue;
+    // Drawing notes are never cut, even on explicitly selected layers.
+    if (isDrawingNoteLayer(e.layer)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {

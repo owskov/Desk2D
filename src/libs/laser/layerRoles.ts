@@ -4,7 +4,7 @@
  * DXF, no document index), because the Pre-Export Check loads it from the core library.
  */
 import { hexToRgb } from '../core/colors';
-import { CUT_WORDS, hasCutWord, hasHoleWord, tokenizeCadName } from '../core/cutLayerNames';
+import { CUT_WORDS, isDrawingNoteLayer, hasCutWord, hasHoleWord, tokenizeCadName } from '../core/cutLayerNames';
 import { layerWordsOf, type LayerWordRole } from '../core/layerNameWords';
 
 export type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
@@ -82,7 +82,7 @@ const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
  * Reference layers Desk2D writes itself and never cuts: the sheet or remnant edge and the labels of a 2D Nesting
  * sheet DXF, and the revision clouds saved from DWG Compare (REVISION_CLOUDS).
  */
-const NEST_REFERENCE_LAYERS: ReadonlySet<string> = new Set(['nest_sheet', 'nest_labels', 'revision_clouds']);
+const NEST_REFERENCE_LAYERS: ReadonlySet<string> = new Set(['nest_sheet', 'nest_labels']);
 
 const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
 
@@ -97,7 +97,7 @@ export function classifyCadName(name: string | undefined, wholeNameOnly = false)
   const lower = name.toLowerCase();
   if (lower === '0') return null;
   // The sheet edge and labels of a 2D Nesting sheet DXF and saved revision clouds: reference only, never cut.
-  if (NEST_REFERENCE_LAYERS.has(lower)) return 'construction';
+  if (isDrawingNoteLayer(name) || NEST_REFERENCE_LAYERS.has(lower)) return 'construction';
   const tokens = tokenizeCadName(name);
   if (tokens.some((t) => CUT_WORDS.has(t))) return null;
   // Core = tokens without numbers and paper sizes ("A3_RAMME" → ["ramme"]). Other single letters
@@ -152,6 +152,7 @@ export function classifyLayerAutoRole(
   textOnly: boolean,
   options: { ignoreHiddenLayers?: boolean; ignoreTextAndAnnotations?: boolean; ignoreMarkLayers?: boolean },
 ): LayerRole {
+  if (isDrawingNoteLayer(layerName)) return 'ignore';
   if (!visible && options.ignoreHiddenLayers) return 'ignore';
   if (textOnly && options.ignoreTextAndAnnotations) return 'ignore';
   const markRole = (r: 'score' | 'engrave'): LayerRole => (options.ignoreMarkLayers ? 'ignore' : r);

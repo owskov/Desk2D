@@ -282,13 +282,20 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   return null;
 }
 
-type PromptState = { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
+type PromptState = { mode?: string; prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
 
 /**
  * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  if (state.name === 'PLACEBLOCK') {
+    if (state.mode === 'NORTH_BASE' || state.mode === 'NORTH_DIRECTION') {
+      return trUi('Click the base, then the north direction.', lang, 'site');
+    }
+    const bar = /^PLACEBLOCK "SCALEBAR 1:([^"]+)" .*rot ([^°]+)°/.exec(state.prompt);
+    if (bar) return trUi('Scale bar', lang) + ' 1:' + bar[1] + ' · ' + bar[2] + '° · R +90° · Esc / Enter';
+  }
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
@@ -328,8 +335,8 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
-  if (prompt.startsWith('LAYMRG: ')) {
+  // LAYMRG, LAYDEL and verb-first layer pick commands write their prompts with historyLine (cmd.history catalog).
+  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt)) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }
@@ -403,6 +410,7 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   return prompt
     .replace(/^OFFSET Specify distance <([^>]+)> or click object/, 'OFFSET Angiv afstand <$1> eller klik på objektet')
     .replace(/^OFFSET \(Dist=([^)]+)\) (Select object or enter distance|Select object to offset|Select next object to offset or type new distance) ·/, 'OFFSET ($1) Vælg objekt eller angiv afstand ·')
+    .replace(/^OFFSET Specify distance <([^>]+)> ·/, 'OFFSET Angiv afstand <$1> ·')
     .replace('Layer: Current', 'Lag: Aktivt lag')
     .replace('Layer: Source', 'Lag: Kildelag')
     .replace(/^OFFSET Specify offset distance <([^>]+)> or click object to offset:$/, 'OFFSET Angiv afstand <$1> eller klik på objektet:')
@@ -423,7 +431,7 @@ const messages = new Map([
   ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.', 'MVIEW: Alle visningsvinduer er låst. Lås et op under Ark og visningsvinduer for at arrangere det.'],
   ['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.', 'MVIEW: Alle visningsvinduer på arket er låst. Lås et op for at arrangere det.'],
   ['MVIEW: No room to arrange around the locked viewports — unlock or move them first.', 'MVIEW: Der er ikke plads omkring de låste visningsvinduer. Lås dem op eller flyt dem først.'],
-  ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT / 50 / 1:100), ARRANGE eller DONE.'],
+  ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT, 50 = 1:50, or 5:1 to enlarge), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT, 50 = 1:50 eller 5:1 for at forstørre), ARRANGE eller DONE.'],
   ['MVIEW cancelled — no viewport placed, back to Model Space.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage i modelrum.'],
   ['MVIEW cancelled — no viewport placed, back to the previous sheet.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage på det forrige ark.'],
   ['ETRANSMIT: Opened Package & Export (eTransmit ZIP).', 'ETRANSMIT · Pak og eksportér åbnet (eTransmit ZIP).'],
@@ -502,6 +510,13 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  // Quick Bar (hurtigbaand-03): View → Quick Bar, its ⋯ menu and Clear history.
+  'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.',
+  'Quick Bar hidden. Show it again in View → Quick Bar.',
+  'QUICKBAR: The Quick Bar is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+  'Quick Bar: Suggested next is shown.',
+  'Quick Bar: Suggested next is off. Turn it on again in the Quick Bar’s ⋯ menu or in Settings.',
+  'Quick Bar: history cleared on this computer.',
   'COPYCLIP: No objects selected.',
   'STRETCH: Crossing window — specify first corner.',
   'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
@@ -621,6 +636,19 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
       return `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}${m[4] ? ' ({gaps} had a gap)' : ''}.`;
     },
     ['count', 'out', '', 'gaps']],
+  // friktion-smartdim-join-01: JOIN nearest gap measurement and one-shot tolerance repair (with honest unjoined counts).
+  [/^(JOIN: )?No touching endpoints found \(nearest gap: ([0-9.]+) (\S+)\)\.$/,
+    (m) => `${m[1] ? 'JOIN: ' : ''}No touching endpoints found (nearest gap: {gap} {unit}).`,
+    ['', 'gap', 'unit']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance.`,
+    ['count', 'polylines', 'tol', 'unit']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance \((\d+) not joined\)\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance ({unjoined} not joined).`,
+    ['count', 'polylines', 'tol', 'unit', 'unjoined']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance \((\d+) not joined; next gap: ([0-9.]+) (\S+)\)\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).`,
+    ['count', 'polylines', 'tol', 'unit', 'unjoined', 'nextGap']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],
@@ -825,6 +853,9 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
   [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
   [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
+  [/^Join \(tol\. (\S+) (\S+)\)$/, 'Join (tol. {tol} {unit})', ['tol', 'unit']],
+  [/^Close gap \((\S+) (\S+)\)$/, 'Close gap ({gap} {unit})', ['gap', 'unit']],
+  [/^Smart Dimension$/, 'Smart Dimension', []],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
@@ -876,6 +907,150 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
     { language: trUi(m[1], lang, 'tekstfejl') }, lang, 'tekstfejl');
 }
 
+function translateJoinDetailPart(part: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^nearest gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('nearest gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^next gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('next gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^([0-9.]+) (\S+) gap prevents closing$/.exec(part))) {
+    return trFmt('{gap} {unit} gap prevents closing', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^(\d+) not joined \(([0-9.]+) (\S+) gap\)$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 not joined ({gap} {unit} gap)' : '{unjoined} not joined ({gap} {unit} gap)',
+      { unjoined: m[1], gap: m[2], unit: m[3] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) not joined$/.exec(part))) {
+    return trFmt(m[1] === '1' ? '1 not joined' : '{unjoined} not joined', { unjoined: m[1] }, lang);
+  }
+  if ((m = /^(\d+) circles? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 circle cannot be joined' : '{count} circles cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) objects? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 object cannot be joined' : '{count} objects cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  return null;
+}
+
+function translateJoinMainClause(main: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^Merged (\d+) objects into (\d+) (closed|open) polylines?$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(`Merged {count} objects into ${plural}`, { count: m[1], polylines: m[2] }, lang);
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\)$/.exec(main))) {
+    return trFmt(
+      'Merged {count} objects into {polylines} polylines ({closed} closed, {open} open)',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4] },
+      lang,
+    );
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)$/.exec(main))) {
+    const kind = m[3].replace(/s$/, '');
+    const key = `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}.`;
+    const tr = trFmt(key, { count: m[1], out: m[2] }, lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) (closed|open) polylines? using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(
+      `Joined {count} objects into ${plural} using {tol} {unit} gap tolerance`,
+      { count: m[1], polylines: m[2], tol: m[4], unit: m[5] },
+      lang,
+    );
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\) using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    return trFmt(
+      'Joined {count} objects into {polylines} polylines ({closed} closed, {open} open) using {tol} {unit} gap tolerance',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4], tol: m[5], unit: m[6] },
+      lang,
+    );
+  }
+  if ((m = /^Closed 1 polyline \(([0-9.]+) (\S+) gap\)$/.exec(main))) {
+    return trFmt('Closed 1 polyline ({gap} {unit} gap)', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^Open contour has a ([0-9.]+) (\S+) gap$/.exec(main))) {
+    return trFmt('Open contour has a {gap} {unit} gap', { gap: m[1], unit: m[2] }, lang);
+  }
+  if (main === 'No touching endpoints found') {
+    return trUi('No touching endpoints found', lang);
+  }
+  if (main === 'No touching endpoints found among selected objects') {
+    const tr = trUi('No touching endpoints found among selected objects.', lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if (
+    main === 'Circles cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Selected objects cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Only 1 open object selected — select at least 2 open objects'
+  ) {
+    return trUi(main, lang);
+  }
+  if ((m = /^Only 1 open object selected \((.+)\) — select at least 2 open objects$/.exec(main))) {
+    const parts = m[1].split('; ').map((p) => translateJoinDetailPart(p, lang));
+    if (parts.some((p) => p === null)) return null;
+    return trFmt('Only 1 open object selected ({details}) — select at least 2 open objects', { details: parts.join('; ') }, lang);
+  }
+  return null;
+}
+
+/** Find the index of the `" ("` that opens the balanced trailing `(...)` group at the end of `text`. */
+function findTrailingParenOpen(text: string): number {
+  if (!text.endsWith(')')) return -1;
+  let depth = 0;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      depth--;
+      if (depth === 0) return i > 0 && text[i - 1] === ' ' ? i - 1 : -1;
+    }
+  }
+  return -1;
+}
+
+/** Modular JOIN result-line translator (handles open/closed status, real gaps, and separate non-joinable counts). */
+function translateJoinHistoryLine(line: string, lang: AppLanguage): string | null {
+  const hasPrefix = line.startsWith('JOIN: ');
+  const body = hasPrefix ? line.slice('JOIN: '.length) : line;
+  if (!body.endsWith('.')) return null;
+  const withoutDot = body.slice(0, -1);
+
+  // Try full main clause directly first (covers lines whose own clause ends with "(1 closed, 1 open)" or "(0.4 mm gap)").
+  const directMain = translateJoinMainClause(withoutDot, lang);
+  if (directMain !== null) {
+    return `${hasPrefix ? 'JOIN: ' : ''}${directMain}.`;
+  }
+
+  // Otherwise split trailing " (<details>)" (handling nested parens like "1 not joined (0.4 mm gap)").
+  const openIdx = findTrailingParenOpen(withoutDot);
+  if (openIdx > 0) {
+    const mainCandidate = withoutDot.slice(0, openIdx);
+    const detailRaw = withoutDot.slice(openIdx + 2, -1);
+    const mainTr = translateJoinMainClause(mainCandidate, lang);
+    if (mainTr !== null) {
+      const parts = detailRaw.split('; ').map((p) => translateJoinDetailPart(p, lang));
+      if (parts.every((p) => p !== null)) {
+        return `${hasPrefix ? 'JOIN: ' : ''}${mainTr} (${parts.join('; ')}).`;
+      }
+    }
+  }
+  return null;
+}
+
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
@@ -908,6 +1083,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (placement) return placement;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const joinLine = translateJoinHistoryLine(line, lang);
+  if (joinLine !== null) return joinLine;
   const purge = purgeHistoryLine(line, lang);
   if (purge) return purge;
   const smartDim = smartDimHistoryLine(line, lang);

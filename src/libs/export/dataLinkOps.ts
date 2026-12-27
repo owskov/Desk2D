@@ -1,4 +1,4 @@
-import { CadDocument, createId, makeBaseProps, TableEntity } from '@core/index';
+import { CadDocument, computeTableLayout, createId, makeBaseProps, TABLE_MIN_ROW_HEIGHT_RATIO, TableEntity } from '@core/index';
 import { inflateRawSync } from './pdfUnicodeAndImages';
 import { detectCsvDelimiter } from '@core/csvDelimiter';
 
@@ -764,12 +764,26 @@ export function applyDataLinkToDocument(
     colCount,
   };
 
+  const title = parsed.sheetName ? `${options.sourceName} (${parsed.sheetName})` : options.sourceName;
+
   if (existingTarget) {
     const scale = existingTarget.textHeight > 0 ? th / existingTarget.textHeight : 1;
-    const colWidths = Array.from({ length: colCount }, (_, c) =>
-      existingTarget.colWidths[c] === undefined ? th * 14 : existingTarget.colWidths[c] * scale);
-    const rowHeights = Array.from({ length: rowCount }, (_, r) =>
-      existingTarget.rowHeights[r] === undefined ? th * 2.4 : existingTarget.rowHeights[r] * scale);
+    const layout = computeTableLayout(parsed.rows, th, { title: existingTarget.title });
+    const minRowH = th * TABLE_MIN_ROW_HEIGHT_RATIO;
+    const refRowH =
+      existingTarget.rowHeights.length > 1
+        ? existingTarget.rowHeights[existingTarget.rowHeights.length - 1] * scale
+        : (existingTarget.rowHeights[0] !== undefined ? existingTarget.rowHeights[0] * scale : layout.rowHeights[0]);
+    const colWidths = Array.from({ length: colCount }, (_, c) => {
+      if (existingTarget.colWidths[c] === undefined) return layout.colWidths[c];
+      const scaled = existingTarget.colWidths[c] * scale;
+      return scaled >= layout.colWidths[c] - 1e-3 * Math.max(1, scale) ? scaled : layout.colWidths[c];
+    });
+    const rowHeights = Array.from({ length: rowCount }, (_, r) => {
+      if (existingTarget.rowHeights[r] === undefined) return Math.max(refRowH, minRowH);
+      const scaled = existingTarget.rowHeights[r] * scale;
+      return scaled >= minRowH - 1e-3 * Math.max(1, scale) ? scaled : minRowH;
+    });
     const updated: TableEntity = {
       ...existingTarget,
       rows: rowCount,
@@ -791,6 +805,7 @@ export function applyDataLinkToDocument(
 
   const base = makeBaseProps(doc);
   const id = createId();
+  const layout = computeTableLayout(parsed.rows, th, { title });
   const table: TableEntity = {
     ...base,
     id,
@@ -798,14 +813,11 @@ export function applyDataLinkToDocument(
     position: options.position ?? { x: 0, y: 0 },
     rows: rowCount,
     cols: colCount,
-    colWidths: Array.from({ length: colCount }, (_, c) => {
-      const maxLen = parsed.rows.reduce((m, r) => Math.max(m, (r[c] ?? '').length), 6);
-      return Math.max(th * 8, Math.min(th * 30, maxLen * th * 0.85 + th * 3));
-    }),
-    rowHeights: Array.from({ length: rowCount }, () => th * 2.4),
+    colWidths: layout.colWidths,
+    rowHeights: layout.rowHeights,
     cells: parsed.rows,
     textHeight: th,
-    title: parsed.sheetName ? `${options.sourceName} (${parsed.sheetName})` : options.sourceName,
+    title,
     dataLinkMeta: meta,
   };
 

@@ -76,7 +76,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.boltholes.clickEdgeEach", "Click the edge of each hole or drag a box around the holes, then press Enter:"],
   // CUTLIST
   ["prompt.cutlist.noClosedPanels", "No closed panels found — {w0}. Close them with Geometry Doctor? {o0} <{d0}>:"],
-  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{d0}>, e.g. \"Birch {v0}\":"],
+  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{t1}>, e.g. \"Birch {v0}\":"],
   // A box keeps its own thickness and leaves the material open, so the default is a number only (<6>).
   ["prompt.cutlist.thicknessOnlyBirch", "{w0}. Material and thickness ({t0}) <{v1}>, e.g. \"Birch {v0}\":"],
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
@@ -200,6 +200,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.stretch.objectSSpecify", "({v0} object(s)) Specify second point of displacement:"],
   // BREAK
   ["prompt.break.specifySecondBreak", "Specify second break point (or click same point to split):"],
+  ["prompt.break.specifySecondOrFirst", "Specify second break point or {o0}:"],
+  ["prompt.break.specifyFirstBreak", "Specify first break point:"],
+  ["prompt.break.specifySecondOnly", "Specify second break point:"],
   // MATCHPROP
   ["prompt.matchprop.sourceClickDestination", "Source=\"{t0}\" ({t1}). Click destination objects (Esc to finish):"],
   // ALIGN
@@ -284,6 +287,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // HATCH
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
+  ["prompt.hatch.enterPatternName", "Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
   // -HATCH P <pattern> in a script or on the command line: the scale and the angle (script-svar-01).
   ["prompt.hatch.patternScale", "Specify a scale for the pattern <{v0}>:"],
@@ -352,9 +356,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // ISOPROJECT
   ["prompt.isoproject.clickWherePlace", "({w0}): Click where to place the projection (Enter = beside the original):"],
   // MVIEW
-  ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner:"],
+  ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.placedClickOpposite", "({w0}, {v0} placed): Click the opposite corner (Esc to finish):"],
-  ["prompt.mview.clickFirstCorner", "({w0}): Click the first corner:"],
+  ["prompt.mview.clickFirstCorner", "({w0}): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.clickOppositeCorner", "({w0}): Click the opposite corner (Esc to finish):"],
   // VPLAYER
   ["prompt.vplayer.viewportChooseLayer", "· Viewport {v0}: Choose a layer to show or hide:"],
@@ -414,8 +418,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.superhatch.clickInsideArea2", "({t0}): Click inside an area to fill — the preview shows the result. Enter when done:"],
   ["prompt.superhatch.clickObjectsThat", "Click the objects that make up ONE item (e.g. a plant or a tile), Enter to use them:"],
   // CANNOSCALE
-  ["prompt.cannoscale.currentAnnotativeObject", "Current {v0}:{v1}. {v2} annotative object follows this scale. Pick a scale or make text annotative:"],
-  ["prompt.cannoscale.currentAnnotativeObjects", "Current {v0}:{v1}. {v2} annotative objects follow this scale. Pick a scale or make text annotative:"],
+  ["prompt.cannoscale.paperHeight", "Fixed paper height: {v0}. Text following {t0}: {v1}. Choose a scale or set paper height for text and dimensions."],
+  ["prompt.cannoscale.currentAnnotativeObject", "Current {t0}. {v0} annotative object follows this scale. Pick a scale or make text annotative:"],
+  ["prompt.cannoscale.currentAnnotativeObjects", "Current {t0}. {v0} annotative objects follow this scale. Pick a scale or make text annotative:"],
   // AUDIT
   ["prompt.audit.objectCannotBe", "{v0} object cannot be drawn. {o0} <{d0}>:"],
   ["prompt.audit.objectsCannotBe", "{v0} objects cannot be drawn. {o0} <{d0}>:"],
@@ -436,6 +441,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.splinecv.controlPointSpline", "(control-point spline: the curve is pulled towards the points but does not pass through them): Click the first control point:"],
   // BREAKATPOINT
   ["prompt.breakatpoint.pickObjectSplit", "Pick object and split point:"],
+  ["prompt.breakatpoint.selectObject", "Select object to split:"],
+  ["prompt.breakatpoint.specifySplitPoint", "Specify split point:"],
   // DIMBREAK
   ["prompt.dimbreak.automaticallyBreakCrossings", "Automatically break crossings on {v0} selected dimension, or click the first dimension line for a manual gap:"],
   ["prompt.dimbreak.automaticallyBreakCrossings2", "Automatically break crossings on {v0} selected dimensions, or click the first dimension line for a manual gap:"],
@@ -472,7 +479,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.arrayedit.enterCountFill", "({v0}): Enter count,fill angle — e.g. {v1},{v2} (current):"],
   ["prompt.arrayedit.pickAnyMember", "Pick any member of an associative array to edit:"],
   // HPGAPTOL
-  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{d0}>:"],
+  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{v0}>:"],
   // UNITSWITCH
   ["prompt.unitswitch.currentChooseTarget", "(current: {t0}): Choose target unit {o0}:"],
   // VPLAYER
@@ -498,6 +505,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.mstretch.windowsObjectS", "({v0} windows, {v1} object(s)): Specify base point:"],
   // WORKSHEET
   ["prompt.worksheet.editEnterRow", "EDIT: Enter row,column,new value — column {v0} = Type, {v1} = Layer (e.g. \"{v2},{v3},WALLS\"):"],
+  ["prompt.worksheet.specifyTextHeight", "Specify text height <{v0}>:"],
   // VPLAYER
   ["prompt.vplayer.layoutVpEnter2", "(Layout {t0}, VP {v0}): Enter layerName,color{o0}:"],
   // SLOT

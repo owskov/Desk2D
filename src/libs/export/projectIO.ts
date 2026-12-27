@@ -1,3 +1,4 @@
+import { withModelSizes, validPaperHeight, acceptsPaperHeight } from '@core/paperHeight';
 import {
   applyParsedDimAltPost,
   CadDocument,
@@ -23,7 +24,7 @@ import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
-  let outDoc = doc;
+  let outDoc = withModelSizes(doc);
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
     const swapped = [...outDoc.entities];
     [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
@@ -562,6 +563,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
+        (e.extensionAngle === undefined || isFiniteNum(e.extensionAngle)) &&
         (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
@@ -608,7 +610,13 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
         (e.textRotation === undefined || isFiniteNum(e.textRotation)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
-        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
+        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray))) &&
+        (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.fontFamily === undefined || e.fontFamily === 'sans' || e.fontFamily === 'mono' || e.fontFamily === 'serif') &&
+        (e.widthFactor === undefined || (isFiniteNum(e.widthFactor) && e.widthFactor > 0)) &&
+        (e.obliqueDeg === undefined || isFiniteNum(e.obliqueDeg)) &&
+        (e.bold === undefined || typeof e.bold === 'boolean') &&
+        (e.italic === undefined || typeof e.italic === 'boolean')
       );
     case 'insert':
       return (
@@ -727,6 +735,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.sourceUnit === undefined || (typeof e.sourceUnit === 'string' && VALID_UNITS.has(e.sourceUnit))) &&
         (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&
@@ -1381,6 +1390,11 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
+      if (ent.paperHeightMm !== undefined && (!validPaperHeight(ent.paperHeightMm) || !acceptsPaperHeight(ent))) {
+        ent = { ...ent };
+        delete ent.paperHeightMm;
+        changed = true;
+      }
       if (ent.type === 'dimension') {
         let nextDim = ent;
         if (nextDim.dimType === 'ordinate' && nextDim.ordinateAxis === undefined) {
@@ -1456,6 +1470,19 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
+    layerIsolation:
+      isPlainObject(src.layerIsolation) &&
+      Array.isArray(src.layerIsolation.layers) &&
+      src.layerIsolation.layers.every(isValidLayerRecord) &&
+      typeof src.layerIsolation.previousCurrentLayer === 'string' &&
+      typeof src.layerIsolation.isolatedCurrentLayer === 'string'
+        ? ({
+            layers: src.layerIsolation.layers as CadDocument['layers'],
+            previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
+            ...(src.layerIsolation.previousLayerDeleted === true ? { previousLayerDeleted: true } : {}),
+            isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
+          })
+        : undefined,
     groups: isPlainObject(src.groups) ? (src.groups as CadDocument['groups']) : {},
     constraints: Array.isArray(src.constraints) ? (src.constraints as CadDocument['constraints']) : [],
     parameters: Array.isArray(src.parameters) ? (src.parameters as CadDocument['parameters']) : [],

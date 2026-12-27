@@ -166,9 +166,12 @@ export function nestSheetsOnlyDoc(
   for (const sh of split.sheets) {
     const shEnts = sh.ids.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
     if (shEnts.length === 0) continue;
-    const rawBox = entityListBBox(shEnts, doc);
-    const origin = sh.origin ?? (rawBox ? { x: rawBox.minX, y: rawBox.minY } : { x: 0, y: 0 });
-    const size = sh.size ?? (rawBox ? { w: rawBox.maxX - rawBox.minX, h: rawBox.maxY - rawBox.minY } : { w: 0, h: 0 });
+    // A legacy nest without a corner cannot tell us the edge allowance. Keep its coordinates.
+    if (!sh.origin || !sh.size) {
+      outEntities.push(...shEnts, ...collectSheetKerfs(new Set(sh.ids)));
+      continue;
+    }
+    const { origin, size } = sh;
 
     let dx: number;
     let dy: number;
@@ -266,7 +269,7 @@ export function nestSheetsOnlyDoc(
     const outById = new Map(outEntities.map((e) => [e.id, e]));
     outDoc.entities = outEntities.map((e) => {
       if (!e.camKerf) return e;
-      const k = e.camKerf;
+      const k = { ...e.camKerf, sheetOffset: true };
       const prev = kerfInfoBefore.get(k.sourceId);
       const wasFresh = prev?.kerfId === e.id && prev.fresh;
       if (!wasFresh) {

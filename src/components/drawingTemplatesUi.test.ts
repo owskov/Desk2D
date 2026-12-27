@@ -193,6 +193,8 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
         onUpdateSettings: noop,
         onUpdateOsnap: noop,
         onSwitchSpace: noop,
+        onAddSheet: noop,
+        onSheetAction: noop,
         onOpenUnits: noop,
         onResetUcs: noop,
         onZoomExtents: noop,

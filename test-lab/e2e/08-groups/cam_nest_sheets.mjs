@@ -112,7 +112,7 @@ function readDxf(dxf) {
   let cur = null;
   const flush = () => {
     if (!cur) return;
-    if (cur.type === 'LWPOLYLINE' && cur.xs.length >= 3) {
+    if (cur.type === 'LWPOLYLINE' && cur.layer !== 'NEST_SHEET' && cur.xs.length >= 3) {
       // Bulges only occur on the slot (a hole): its outer box never sets the sheet extent.
       boxes.push({ minX: Math.min(...cur.xs), maxX: Math.max(...cur.xs), minY: Math.min(...cur.ys), maxY: Math.max(...cur.ys) });
     } else if (cur.type === 'CIRCLE' && cur.r !== undefined) {
@@ -128,6 +128,7 @@ function readDxf(dxf) {
       cur = { type: v, xs: [], ys: [] };
     } else if (cur && c === '10') cur.xs.push(Number(v));
     else if (cur && c === '20') cur.ys.push(Number(v));
+    else if (cur && c === '8') cur.layer = v;
     else if (cur && c === '40' && cur.type === 'CIRCLE') cur.r = Number(v);
   }
   flush();

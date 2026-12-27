@@ -609,6 +609,9 @@ export default {
         assert(tabsAfter === tabsBefore + 2, `Expected 2 new tabs opened (${tabsBefore} -> ${tabsBefore + 2}), got ${tabsAfter}`);
 
         const splitTabDoc = await getActiveDoc(page);
+        assert(splitTabDoc.layouts.length === 0, 'Split parts must not create paper viewports');
+        assert((await page.locator('.doc-tab.active').innerText()).includes(splitTabDoc.name + '.dxf'),
+          'The tab and default DXF name must use the same resolved filename');
         assert(splitTabDoc.customProperties && splitTabDoc.customProperties.KundeProvenu, `Active split part tab missing KundeProvenu custom property: ${JSON.stringify(splitTabDoc.customProperties)}`);
         assert(splitTabDoc.entities.every((e) => e.type !== 'text' && e.type !== 'mtext'), 'Split part tab should not contain stripped source text');
 
@@ -657,22 +660,57 @@ export default {
           /102/.test(scopedList) && /AISI[\s_]*304/i.test(scopedList) && !/101/.test(scopedList),
           `Noun-first scoped list mismatch (must contain only Part 102, never 101): "${scopedList.slice(0, 220)}"`,
         );
-        const sheetNote = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
-        assert(await sheetNote.isVisible(), 'The unselected sheet note must stay in the sheet notes list');
-        assert(await page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' }).isVisible(),
-          'The material heading must stay in the sheet notes list in a scoped selection');
+        assert(await page.locator('.split-text-item-unassigned').count() === 0,
+          'A partial selection must not offer the other part or sheet notes for reassignment');
+        assert(/1\s*\/\s*1 text matched/.test(await page.getByTestId('split-parts-dialog').innerText()),
+          'Only the selected part label should count');
         const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
         const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
         assert(!wrapped, 'The Active Drawing source label must stay on one line');
+        assert(await page.getByRole('button', { name: 'Selection (1)', exact: true })
+          .evaluate(button => getComputedStyle(button).whiteSpace === 'nowrap'), 'Keep the selection count on the same line');
+        const card = page.locator('.split-part-card').first();
+        await card.locator('.split-input-name').click();
+        assert(await card.getAttribute('aria-current') === 'true', 'Editing the name must show its part');
+        await page.keyboard.press('Escape');
+        assert(!await card.getAttribute('aria-current'), 'Escape must leave the field and the close-up together');
+        await page.getByTestId('split-tab-export').click();
+        assert(await page.locator('.split-extra-hdr').evaluate(header => {
+          const [label, button] = Array.from(header.children, el => el.getBoundingClientRect());
+          return button.left - label.right >= 6 || button.top - label.bottom >= 6;
+        }), 'Keep space between extra fields and their action');
+        await page.getByTestId('split-tab-parts').click();
+        const include = card.locator('input[type=checkbox]').first();
+        await include.uncheck();
+        await include.check();
+        await page.getByTestId('split-clean-active-btn').click();
+        const preview = page.getByTestId('split-clean-preview');
+        assert((await preview.innerText()).includes('Remove the selected parts'), 'Specify which parts are removed');
+        await page.keyboard.press('Escape');
+        assert(!await preview.isVisible(), 'Escape must cancel removal');
+        await page.getByTestId('split-clean-active-btn').click();
+        await page.getByTestId('split-parts-dialog').locator('.dock-close').first().click();
+        assert(!await preview.isVisible() && await page.getByRole('button', { name: 'Discard & Close' }).isVisible(),
+          'Closing must replace the removal prompt without stacking confirmations');
+        await page.keyboard.press('Escape');
         await page.getByTestId('split-clean-active-btn').click();
         const selectedChanges = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
         assert(selectedChanges.length === 1 && selectedChanges[0].includes('Pos 102'),
           `The nearby unselected RAMME title box must not be cleaned: ${JSON.stringify(selectedChanges)}`);
         await capture('07-selection');
 
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
+        const remove = page.getByTestId('split-confirm-clean-btn');
+        assert(/Remove parts \(1\).*Geometry: 1.*Texts: 1/.test(await remove.innerText()), 'Removal must count geometry and labels separately');
+        const before = (await getActiveDoc(page)).entities;
+        await remove.click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        const after = (await getActiveDoc(page)).entities;
+        const removed = before.filter(e => !after.some(left => left.id === e.id));
+        assert(removed.length === 2 && removed.some(e => e.type === 'polyline') && removed.some(e => /Pos 102/.test(e.text)),
+          'Only part 102 and its own label should be removed');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'Undo must restore the whole selection');
         return 'Mouse-selected Part 2 scoped Split Parts cleanly to 1 part (102, AISI 304) without stealing Part 101';
       });
 
@@ -692,12 +730,10 @@ export default {
         const changes = await cleanPreview.locator('li').allTextContents();
         assert(changes.length === 2 && changes.every((line) => /Delete.*LABELS.*Pos/i.test(line)), `Preview must list exactly the two removed labels with actions: ${JSON.stringify(changes)}`);
         assert(!/Kunde|Skala|ALLE KANTER|MATERIALE S235/.test(changes.join(' ')), 'Cleanup preview includes protected drawing annotations');
+        assert(/Texts only.*Delete: 2.*Move: 0/.test(await cleanBtn.innerText()), 'Whole sheet cleanup must say it changes only texts');
         await capture('08-cleanup-preview');
         await page.locator('[data-testid="split-confirm-clean-btn"]').click();
-        await waitRaf(page);
-
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         await waitRaf(page);
 
         const docAfterClean = await getActiveDoc(page);
@@ -728,12 +764,24 @@ export default {
         await page.getByText(openedLine('Layer Zero Sheet.dxf', 12, 2), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The layer-0 sheet must show exactly two exportable parts');
+        const dialog = page.getByTestId('split-parts-dialog');
+        const partChecks = dialog.locator('.split-quick-checks');
+        await partChecks.getByRole('button', { name: 'None', exact: true }).click();
+        assert(await dialog.getByTestId('split-clean-active-btn').isDisabled(), 'Nothing checked must disable removal');
+        assert(!await dialog.locator('.split-source-chips').isVisible(), 'A lone source is not a switch');
+        await page.keyboard.press('Escape');
+        const discard = dialog.getByRole('button', { name: 'Discard & Close', exact: true });
+        await discard.waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await discard.waitFor({ state: 'hidden' });
+        assert(await dialog.isVisible(), 'Dismissing the warning must preserve the open dialog');
+        await partChecks.getByRole('button', { name: 'All', exact: true }).click();
+        assert(await dialog.getByTestId('split-clean-active-btn').isEnabled(), 'Selecting all parts must restore cleanup');
         assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'The layer-0 title block has to be identified and ignored');
         await page.getByTestId('split-tab-rules').click();
         await page.locator('.split-layer-chip', { hasText: 'LABELS' }).click();
         assert(await page.getByText('Unsaved profile changes', { exact: true }).isVisible(), 'Layer filter changes must show a readable unsaved state');
         await page.keyboard.press('Escape');
-        const discard = page.getByRole('button', { name: 'Discard & Close', exact: true });
         assert(await discard.isVisible(), 'Escape must show the discard confirmation for edited profile settings');
         await capture('10-unsaved-profile');
         await page.keyboard.press('Escape');
@@ -767,9 +815,6 @@ export default {
         assert(!changes.some((row) => /MATERIALE S235|Testfirma|Skala/.test(row)), 'Preview must exclude the stacked sheet heading and title texts after filtering');
         await capture('13-mixed-layer-cleanup');
         await page.getByTestId('split-confirm-clean-btn').click();
-        await page.getByText(/^Cleaned 3 text object/).waitFor();
-        await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         const savedTexts = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text').map((entity) => entity.text);
         assert(savedTexts.length === 4 && savedTexts.some((value) => /Kunde: Testfirma/.test(value)) &&
@@ -827,8 +872,6 @@ export default {
         assert(!changes.some((row) => /Materiale:|Tykkelse:|Antal:/.test(row)), 'The cleanup preview must preserve metadata in the open title corner');
         await capture('15-open-title-cleanup');
         await page.getByTestId('split-confirm-clean-btn').click();
-        await page.getByText(/^Cleaned 3 text object/).waitFor();
-        await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         return 'Downloaded two correct DXFs with the frame-layer work line and snapped leader note. Cleanup excluded all title metadata.';
       });
@@ -915,8 +958,6 @@ export default {
         assert(changes.length === 1 && !changes.some((row) => row.includes('laserskaeres')), 'The cleanup preview must leave the sheet note in the drawing');
         await capture('18-small-blanks-sheet-note');
         await page.getByTestId('split-confirm-clean-btn').click();
-        await page.getByText(/^Cleaned 1 text object/).waitFor();
-        await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
         assert(remaining.map(({ text }) => text).join() === 'Pos 1, 2 laserskaeres',
@@ -979,9 +1020,6 @@ export default {
           assert(changes.length === 1 && changes[0].includes('Pos 1 Plade'), 'The preview must list only the plate label');
           await capture(`27-${kind}-parts-list-cleanup`);
           await page.getByTestId('split-confirm-clean-btn').click();
-          await page.getByText(/^Cleaned 1 text object/).waitFor();
-          await page.keyboard.press('Escape');
-          if (kind === 'filtered') await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
           assert(remaining.length === tableTexts && remaining.every(({ text }) => /Betegnelse|Arkraekke|Drawing No|Material:|Scale:/.test(text)),
@@ -1128,7 +1166,7 @@ export default {
           if (stage === 'initial') {
             await page.getByTestId('split-clean-active-btn').click();
             await page.getByTestId('split-confirm-clean-btn').click();
-            await page.getByText(/^Cleaned 1 text object/).waitFor();
+            await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           } else {
             await capture(`23-paper-size-plate-${stage}`);
           }
@@ -1164,9 +1202,6 @@ export default {
         assert(changes.length === 1 && changes[0].includes('Pos 1 Lasche'), 'The preview must list only the local label');
         await capture('24-margin-table-filtered');
         await page.getByTestId('split-confirm-clean-btn').click();
-        await page.getByText(/^Cleaned 1 text object/).waitFor();
-        await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
         assert(remaining.length === 4 && remaining.every(({ text }) => /Sheet row|AB-4711|laserskaeres/.test(text)),
@@ -1210,8 +1245,6 @@ export default {
           assert(changes.length === 1 && changes[0].includes('Pos 1 Plade'), 'The preview must protect the title or border annotation');
           await capture(options.productionTitle ? '25-title-manufacturing-fields' : '26-leader-on-sheet-border');
           await page.getByTestId('split-confirm-clean-btn').click();
-          await page.getByText(/^Cleaned 1 text object/).waitFor();
-          await page.keyboard.press('Escape');
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           assert((await getActiveDoc(page)).entities.some(({ text }) => protectedText.test(text ?? '')),
             'The annotation must remain on the drawing after confirmation');
@@ -1262,8 +1295,6 @@ export default {
           assert(changes.length === 1 && changes[0].includes(local), 'The preview must only list the part caption');
           await capture(`28-margin-${kind}-cleanup`);
           await page.getByTestId('split-confirm-clean-btn').click();
-          await page.getByText(/^Cleaned 1 text object/).waitFor();
-          await page.keyboard.press('Escape');
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           const retained = (await getActiveDoc(page)).entities.filter(({ type }) => type === 'text').map(({ text }) => text);
           assert(retained.length === sheetRows.length && sheetRows.every((row) => retained.includes(row)),
@@ -1665,15 +1696,15 @@ export default {
         assert(near(reset, before.map, 3), 'Double-clicking the splitter must restore the default split');
         await capture('33-closeup-layout');
 
-        // 10) Esc steps back: leave a text field, then return to all parts, then close the studio
+        // 10) Esc leaves the name field and its close-up together, keeping the studio open.
         const flangeName = page.locator('.split-part-card', { hasText: '100.0×50.0' }).locator('.split-input-name');
         await flangeName.click();
+        assert(await chip.isVisible() && await flangeName.evaluate((el) => document.activeElement === el),
+          'The name field must have focus with the part in view before Escape');
         await page.keyboard.press('Escape');
         assert(await page.getByTestId('split-parts-dialog').isVisible() &&
-          !(await flangeName.evaluate((el) => document.activeElement === el)), 'Esc in a text field must only leave the field');
-        await page.keyboard.press('Escape');
-        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await chip.isVisible()),
-          'Esc with a part in view must return to all parts');
+          !(await flangeName.evaluate((el) => document.activeElement === el)) && !(await chip.isVisible()),
+          'One Escape must leave the field and return to all parts without closing the studio');
         await settle();
         const escView = await readView();
         assert(near(escView.w, overview.w, overview.upp * 2) && near(escView.x, overview.x, overview.upp * 2),
@@ -1983,19 +2014,150 @@ export default {
           assert(dxfFiles.length === 3, `ZIP must contain exactly 3 part DXFs, got ${JSON.stringify(dxfFiles)}`);
           assert(!dxfFiles.some((f) => /120_|Part_0[45]/i.test(f)), `No phantom DIM or title-cell DXFs allowed, got ${JSON.stringify(dxfFiles)}`);
 
-          await page.keyboard.press('Escape');
-          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 }).catch(async () => {
+          for (let tries = 0; tries < 3 && await page.getByTestId('split-parts-dialog').isVisible(); tries++) {
+            await page.keyboard.press('Escape');
             const disc = page.getByRole('button', { name: 'Discard & Close', exact: true });
-            if (await disc.isVisible()) await disc.click();
-          });
+            if (await disc.isVisible().catch(() => false)) {
+              await disc.click();
+              break;
+            }
+            await page.waitForTimeout(100);
+          }
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
           return `3/3 parts (${dxfFiles.join(', ')}); notice="${filteredNotice}"`;
+        });
+
+      await recordStep('splitparts-ordreblad-01: Order sheet reads frame, 6 parts, 13-lang qty, sheet note, ambiguity prompt, totals & F1 Help',
+        'Open 6-part order sheet (layer-0 border + holes + D-104 (2 st) + P-104 (2 pcs) + Orderblad note + ambiguous D-106 (2)) -> verify top held-out bar 1-click toggle, sheet defaults, ambiguity choice, live totals, inline edit, ZIP export, standalone plate with holes, and F1 Help with Preview off',
+        '6 parts with holes intact, border held out + 1-click include/exclude at top, sheet material applied with per-part override winning, ambiguity resolved in 1 click, part+piece totals live before export, standalone plate kept intact, F1 finds Split Parts', async () => {
+          const rect = (layer, x1, y1, x2, y2) => [
+            0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+          ];
+          const circle = (layer, cx, cy, r) => [0, 'CIRCLE', 8, layer, 10, cx, 20, cy, 40, r];
+          const txt = (layer, x, y, val) => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 5, 1, val];
+
+          const orderDxf = [
+            0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+            0, 'SECTION', 2, 'ENTITIES',
+            // 460x260 border frame on layer 0 + sheet-wide note
+            ...rect('0', 0, 0, 460, 260),
+            ...txt('0', 20, 242, 'Orderblad 4471 \u00B7 3 mm st\u00E5l'),
+            // Row 1 (3 parts with holes)
+            ...rect('0', 20, 145, 130, 220), ...circle('0', 55, 182, 8), ...circle('0', 100, 182, 8),
+            ...txt('0', 25, 134, 'D-101 (2 st)'),
+            ...rect('0', 175, 145, 285, 220), ...circle('0', 230, 182, 12),
+            ...txt('0', 180, 134, 'D-102 (4 st) Alu 5mm'),
+            ...rect('0', 330, 145, 440, 220), ...circle('0', 385, 182, 10),
+            ...txt('0', 335, 134, 'D-103'),
+            // Row 2 (3 parts with holes, including Swedish/English qty and ambiguous "D-106 (2)")
+            ...rect('0', 20, 30, 130, 105), ...circle('0', 75, 67, 9),
+            ...txt('0', 25, 18, 'D-104 (2 st)'),
+            ...rect('0', 175, 30, 285, 105), ...circle('0', 205, 67, 6), ...circle('0', 255, 67, 6),
+            ...txt('0', 180, 18, 'P-104 (2 pcs)'),
+            ...rect('0', 330, 30, 440, 105), ...circle('0', 385, 67, 8),
+            ...txt('0', 335, 18, 'D-106 (2)'),
+            0, 'ENDSEC', 0, 'EOF',
+          ].join('\n');
+
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'ordreblad-4471.dxf',
+            mimeType: 'application/dxf',
+            buffer: Buffer.from(orderDxf, 'utf8'),
+          });
+          await page.waitForFunction(() => /ordreblad-4471/i.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), { timeout: 10000 });
+          await ctx.submitCli(page, 'SPLITPARTS');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'visible', timeout: 8000 });
+          await page.getByTestId('split-profile-select').selectOption('builtin-smart-auto');
+          await page.waitForFunction(() => /^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 5000 });
+
+          // 1) Top bar shows held-out border frame with 1-click include + restore
+          const frameBar = page.getByTestId('split-excluded-frames-bar');
+          assert(await frameBar.isVisible(), 'Top held-out frames bar must be visible');
+          assert(/Held out:/i.test(await frameBar.innerText()) && /Border frame/i.test(await frameBar.innerText()),
+            `Top bar must name held-out border frame: "${await frameBar.innerText()}"`);
+          await page.getByTestId('split-include-frame-btn').first().click();
+          await page.waitForFunction(() => !/^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 4000 });
+          await page.getByTestId('split-exclude-frame-btn').first().click();
+          await page.waitForFunction(() => /^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 4000 });
+
+          // 2) Sheet note applied notice + per-part Alu 5mm wins over 3mm stål
+          const sheetNotice = await page.getByTestId('split-sheet-defaults-notice').innerText();
+          assert(/stål/i.test(sheetNotice) && /3mm/i.test(sheetNotice), `Sheet note notice missing material/thickness: "${sheetNotice}"`);
+          const listText = await page.getByTestId('split-parts-list').innerText();
+          assert(listText.includes('D-101_stål_3mm_2x.dxf') && listText.includes('D-102_Alu_5mm_4x.dxf') &&
+            listText.includes('D-104_stål_3mm_2x.dxf') && listText.includes('P-104_stål_3mm_2x.dxf'),
+            `Expected parsed names/qty/materials in list: ${listText.slice(0, 420)}`);
+
+          // 3) Ambiguous "D-106 (2)" asks in UI; 1 click resolves to D-106 · 2x and updates total pieces 12 -> 13
+          assert(/^12\s+pcs$/i.test((await page.getByTestId('split-piece-count-pill').innerText()).trim()),
+            `Expected 12 pcs before resolving ambiguity, got "${await page.getByTestId('split-piece-count-pill').innerText()}"`);
+          const ambRow = page.getByTestId('split-part-ambiguity-6');
+          assert(await ambRow.isVisible(), 'Ambiguous text prompt must appear on part #6');
+          await page.getByTestId('split-ambiguity-opt-6-0').click();
+          await page.waitForFunction(() => /^13\s+pcs$/i.test((document.querySelector('[data-testid="split-footer-pieces"]')?.textContent ?? '').trim()), { timeout: 4000 });
+
+          // 4) Edit quantity on Part #3 (D-103: 1 -> 5) and verify live piece total updates 13 -> 17
+          const row3 = page.getByTestId('split-part-row-3');
+          const qty3 = row3.locator('label.tiny input');
+          await qty3.fill('5');
+          await qty3.blur();
+          await page.waitForFunction(() => /^17\s+pcs$/i.test((document.querySelector('[data-testid="split-footer-pieces"]')?.textContent ?? '').trim()), { timeout: 4000 });
+
+          // Export ZIP -> 6 clean DXFs
+          const [dl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zipEntries = parseZipBuffer(fs.readFileSync(await dl.path()));
+          const dxfFiles = [...zipEntries.keys()].filter((k) => k.toLowerCase().endsWith('.dxf')).sort();
+          assert(dxfFiles.length === 6, `Order sheet ZIP must contain 6 DXFs, got ${JSON.stringify(dxfFiles)}`);
+
+          for (let tries = 0; tries < 3 && await page.getByTestId('split-parts-dialog').isVisible(); tries++) {
+            await page.keyboard.press('Escape');
+            const disc = page.getByRole('button', { name: 'Discard & Close', exact: true });
+            if (await disc.isVisible().catch(() => false)) {
+              await disc.click();
+              break;
+            }
+            await page.waitForTimeout(100);
+          }
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
+
+          // 5) Standalone plate with holes + hole callouts is NEVER mistaken for a frame
+          const plateDxf = [
+            0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+            0, 'SECTION', 2, 'ENTITIES',
+            ...rect('0', 0, 0, 240, 140),
+            ...circle('0', 30, 30, 8), ...circle('0', 210, 30, 8),
+            ...circle('0', 30, 110, 8), ...circle('0', 210, 110, 8),
+            ...txt('0', 22, 16, '\u00D816'), ...txt('0', 202, 16, '\u00D816'),
+            ...txt('0', 95, 65, 'D-104 (2 st)'),
+            0, 'ENDSEC', 0, 'EOF',
+          ].join('\n');
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'standalone-plate.dxf',
+            mimeType: 'application/dxf',
+            buffer: Buffer.from(plateDxf, 'utf8'),
+          });
+          await page.waitForFunction(() => /standalone-plate/i.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), { timeout: 10000 });
+          await ctx.submitCli(page, 'SPLITPARTS');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'visible', timeout: 8000 });
+          assert(/^1\s+part$/i.test((await page.getByTestId('split-part-count-pill').innerText()).trim()),
+            `Standalone plate must stay 1 part, got "${await page.getByTestId('split-part-count-pill').innerText()}"`);
+          assert(/^2\s+pcs$/i.test((await page.getByTestId('split-piece-count-pill').innerText()).trim()),
+            `Standalone plate must show 2 pcs, got "${await page.getByTestId('split-piece-count-pill').innerText()}"`);
+          assert(await page.getByTestId('split-excluded-frames-bar').count() === 0, 'Standalone plate must not have a held-out frame');
+          await page.keyboard.press('Escape');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
+
+          return `Order sheet -> 6 parts / 17 pcs (${dxfFiles.length} DXFs), top frame toggle, sheet note + per-part win, ambiguity resolved, standalone plate kept as 1 part`;
         });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 26, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 27, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }

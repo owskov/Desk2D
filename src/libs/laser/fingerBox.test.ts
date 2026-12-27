@@ -364,6 +364,19 @@ describe('FINGERBOX engine — layout, entities, NEST and DXF', () => {
 describe('FINGERBOX engine — validation', () => {
   const codes = (p: Partial<FingerBoxParams>) => validateFingerBox({ ...BASE, ...p }).map((i) => `${i.field}:${i.code}:${i.severity}`);
 
+  it('warns when the material is no thicker than the cut, in the drawing units', () => {
+    expect(codes({ thickness: 0.01 })).toContain('thickness:thin-material:warning');
+    expect(validateFingerBox({ ...defaultFingerBoxParams('in'), thickness: 0.006 }, 'in'))
+      .toContainEqual(expect.objectContaining({ field: 'thickness', code: 'thin-material' }));
+    expect(codes({ thickness: 0.21 })).toEqual([]);
+  });
+
+  it('rejects a requested finger wider than the shortest inside edge', () => {
+    expect(codes({ fingerWidth: 51 })).toContain('fingerWidth:finger-too-wide:error');
+    expect(codes({ dimensionMode: 'outer', lid: false, fingerWidth: 48 })).toContain('fingerWidth:finger-too-wide:error');
+    expect(buildFingerBox({ ...defaultFingerBoxParams('in'), fingerWidth: 2.5 }, 'in').plates).toHaveLength(0);
+  });
+
   it('accepts the defaults in every unit', () => {
     for (const u of ['mm', 'cm', 'm', 'in', 'ft'] as const) {
       const r = buildFingerBox(defaultFingerBoxParams(u), u);
@@ -392,6 +405,12 @@ describe('FINGERBOX engine — validation', () => {
     const issues = validateFingerBox({ ...BASE, height: 2 });
     expect(issues[0]).toMatchObject({ field: 'height', code: 'edge-too-short', severity: 'error' });
     expect(issues[0].values.min).toBeCloseTo(3, 9);
+  });
+
+  it('points to the kerf when a large cut makes the joints impossible', () => {
+    const issues = validateFingerBox({ ...BASE, kerf: 50 });
+    expect(issues[0]).toMatchObject({ field: 'kerf', code: 'kerf-too-wide' });
+    expect(buildFingerBox({ ...BASE, kerf: issues[0].values.max! * 0.9 }).ok).toBe(true);
   });
 
   it('rejects a kerf as wide as half a finger and an absurd finger count', () => {

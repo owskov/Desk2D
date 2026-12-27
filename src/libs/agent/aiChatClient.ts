@@ -1,3 +1,4 @@
+import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { CadDocument } from '@core/index';
 import { AgentHostIO, AgentUiContext, toOpenAiTools } from './types';
 import { AgentSessionManager } from './sessionManager';
@@ -20,7 +21,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     id: 'ollama',
     label: 'Ollama (Local / Private)',
     baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'qwen2.5:14b',
+    defaultModel: 'qwen2.5-coder:7b',
     requiresKey: false,
     localFirst: true,
   },
@@ -115,18 +116,19 @@ export function switchAiPreset(settings: AiAssistantSettings, id: AiProviderPres
   return { ...settings, endpoints, preset: id, baseUrl: saved?.baseUrl ?? preset.baseUrl, model: saved?.model ?? preset.defaultModel };
 }
 
-export function aiRequestError(message: string, preset: AiProviderPresetId, da: boolean) {
-  if (/HTTP (401|403)\b/.test(message)) return da
-    ? 'Adgang afvist. Kontrollér API-nøglen og adgangen til modellen i Indstillinger.'
-    : 'Access denied. Check the API key and model access in Settings.';
-  if (!/Failed to fetch|NetworkError|ECONNREFUSED|Load failed/i.test(message)) return message;
-  if (preset === 'ollama' || preset === 'lmstudio') return da
-    ? 'Kontrollér, at den lokale server kører, og at adressen er korrekt.'
-    : 'Check that the local server is running and the endpoint is correct.';
-  const provider = preset === 'openai' ? 'OpenAI' : da ? 'Udbyderen' : 'Provider';
-  return provider + (da
-    ? ' kunne ikke kontaktes. Kontrollér API-nøgle, adresse og netværk. Browseren kan have blokeret svaret (CORS).'
-    : ' could not be reached. Check the API key, endpoint and network. The browser may have blocked the response (CORS).');
+export function aiRequestError(message: string, preset: AiProviderPresetId, lang: AppLanguage) {
+  if (/HTTP (401|403)\b/.test(message)) {
+    return trUi('The AI server refused the request (access denied). Check its settings.', lang);
+  }
+  const offline = /Failed to fetch|NetworkError|ECONNREFUSED|Load failed/i.test(message);
+  if (offline && preset !== 'custom') {
+    const app = { ollama: 'Ollama', lmstudio: 'LM Studio', openai: 'OpenAI' }[preset];
+    return trFmt('{app} did not respond. Check the address in AI settings.', { app }, lang, 'aiStart');
+  }
+  if (offline || /HTTP \d{3}/.test(message)) {
+    return trUi('Check the address and access in AI settings.', lang, 'aiStart');
+  }
+  return message;
 }
 
 export function loadAiSettings(defaultVoiceLang?: string): AiAssistantSettings {

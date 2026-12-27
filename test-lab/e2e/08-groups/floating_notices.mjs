@@ -249,6 +249,39 @@ export default {
           await prompt(page).getByTestId('result-feedback-close').click();
           return 'Text and focus kept';
         });
+
+        // proeve-work-not-lost-01: a PDF with other settings than the sheet says so in the notice line, with
+        // "Update Layout Sheet". While the save notice waits for "Download verified", that notice waits behind it
+        // (the same line as the floating cards) instead of replacing it and losing the question. Last in this page:
+        // the ticked title block is remembered for the next PDF.
+        await recordStep('Floating notices', 'Ctrl+S (download) > Plot / PDF > tick Title block > Download while the notice waits',
+          'The sheet notice comes after the save notice', async () => {
+            await ctx.submitCli(page, 'LINE');
+            await ctx.submitCli(page, '0,30');
+            await ctx.submitCli(page, '60,30');
+            await page.keyboard.press('Escape');
+            await saveAsDownload(page);
+            await page.locator('[data-testid="ribbon-pdf"]').click();
+            const card = page.locator('.modal-card').first();
+            await card.waitFor({ timeout: 4000 });
+            await page.getByTestId('plot-title-block').click();
+            await Promise.all([
+              page.waitForEvent('download', { timeout: 8000 }),
+              card.getByRole('button', { name: /Download (Vector|Tiled) PDF/ }).click(),
+            ]);
+            await page.waitForTimeout(1500);
+            const notice = (await page.getByTestId('file-notice').innerText().catch(() => '')).replace(/\s+/g, ' ');
+            assert(await page.getByTestId('file-notice-download-verified').isVisible(),
+              `The save notice must keep its question while the PDF notice waits; the notice line says "${notice}"`);
+            await page.getByTestId('file-notice-download-verified').click({ timeout: 3000 });
+            const update = page.getByTestId('file-notice-update-layout');
+            assert(await appears(update, 4000), 'The PDF notice with Update Layout Sheet should come after Download verified');
+            const tabMark = await page.locator('.cad-doc-tabs-scroll .doc-tab.active').innerText();
+            assert(!/\*/.test(tabMark), `Download verified should take the * off the tab: "${tabMark}"`);
+            await update.click({ timeout: 3000 });
+            await prompt(page).getByTestId('result-feedback-close').click({ timeout: 4000 }).catch(() => {});
+            return 'Save question kept; the sheet notice came after Download verified and its button worked';
+          });
         assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
       } finally {
         await context.close();

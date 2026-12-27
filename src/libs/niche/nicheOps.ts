@@ -1,5 +1,8 @@
+import { analyzeSplitParts, createDefaultSplitProfile } from '@export/partSplitter';
+import { panelSize } from '@core/panelSize';
 import {
   angleBetweenPoints,
+  arcLength, ellipseArcSweep, ellipticalArcLength, polylineExactLength,
   BBox,
   bboxFromPoints,
   bboxIntersects,
@@ -13,12 +16,13 @@ import {
   pointInPolygon,
   polygonArea,
   pt,
-  rotatePoint,
   sampleEllipse,
   samplePolyline,
 } from '@geom/index';
 import {
   BlockDefinition,
+  CUT_LIST_LAYER,
+  polylineGeometryKey,
   getDocumentSceneIndex,
   isLargeDocumentForIndex,
   CadDocument,
@@ -33,6 +37,8 @@ import {
   extractClosedLoop,
   exactLoopMeasure,
   getDesignatorPrefix,
+  isAuxiliaryContact,
+  relayReferences,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
@@ -102,6 +108,7 @@ export interface CutListRow {
 
 export interface CutListReport {
   rows: CutListRow[];
+  panelCount: number;
   totalParts: number;
   totalAreaM2: number;
   csv: string;
@@ -175,7 +182,7 @@ function contourOf(e: CadEntity): CutContour | null {
   else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 256);
   if (!ring || ring.length < 3 || !(Math.abs(polygonArea(ring)) > 0)) return null;
   const bb = bboxFromPoints(ring);
-  return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+  return { ent: e, ring, area: Math.abs(exactLoopMeasure(null, ring, e, true).signedArea), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
 }
 
 function isOpenOutline(e: CadEntity): boolean {
@@ -184,6 +191,38 @@ function isOpenOutline(e: CadEntity): boolean {
   if (e.type === 'polyline') return !e.closed && e.vertices.length >= 2;
   if (e.type === 'spline') return !e.closed;
   return false;
+}
+
+// Resolve the complete sheet once, before filtering the selection. This preserves order, adjacent
+// labels and archived names even if the user picks just one contour or changes the stock.
+const splitOrderCache = new WeakMap<CadDocument, Map<string, { index: number; name: string }>>();
+function splitOrder(doc: CadDocument) {
+  const cached = splitOrderCache.get(doc);
+  if (cached) return cached;
+  const order = new Map<string, { index: number; name: string }>();
+  const { parts } = analyzeSplitParts(doc, createDefaultSplitProfile());
+  for (const part of parts) {
+    const entry = { index: part.index, name: part.parsed.partName.trim() };
+    for (const id of part.entityIds) order.set(id, entry);
+  }
+  splitOrderCache.set(doc, order);
+  return order;
+}
+
+// Matching dimensions alone would combine mirror parts or panels drilled at different positions.
+function panelShapeKey(panel: CutContour, holes: CutContour[], toMm: number): string {
+  const local = (p: Point2D) => ({ x: (p.x - panel.minX) * toMm, y: (p.y - panel.minY) * toMm });
+  const key = ({ ent, ring }: CutContour) => {
+    if (ent.type === 'polyline') {
+      const vertices = ent.vertices.map(v => ({ ...local(v), bulge: v.bulge }));
+      return polylineGeometryKey({ ...ent, vertices }, 1e-6, true);
+    }
+    return ent.type + ':' + ring.map(p => {
+      const { x, y } = local(p);
+      return Math.round(x * 1e6) + ',' + Math.round(y * 1e6);
+    }).join('|');
+  };
+  return [key(panel), ...holes.map(key).sort()].join(';');
 }
 
 /**
@@ -228,30 +267,18 @@ export function generateWoodworkingCutList(
     else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
   }
   const byEntId = new Map(contours.map((c) => [c.ent.id, c]));
-  const depth = new Map<CutContour, number>(contours.map((c) => [c, tree.get(c.ent.id)?.depth ?? 0]));
-  const parent = new Map<CutContour, CutContour | null>(
-    contours.map((c) => [c, byEntId.get(tree.get(c.ent.id)?.parent ?? '') ?? null]),
-  );
-  const holesByPanel = new Map<string, number>();
-  let holeCount = 0;
+  const holesByPanel = new Map<string, CutContour[]>();
+  const panelEntities = new Set<CadEntity>(metaOnly);
   for (const c of contours) {
-    // Holes stay holes even if they carry cut-list fields — naming a cut-out never turns it into a panel
-    if ((depth.get(c) ?? 0) % 2 === 1) {
-      // A hole counts for its panel when that panel is listed (selected or whole drawing)
-      if (idSet && !idSet.has(parent.get(c)?.ent.id ?? '')) continue;
-      const p = parent.get(c);
-      if (p) {
-        holesByPanel.set(p.ent.id, (holesByPanel.get(p.ent.id) ?? 0) + 1);
-        holeCount++;
-      }
+    const { depth, parent } = tree.get(c.ent.id)!;
+    if (depth % 2 === 0) {
+      if (!idSet || idSet.has(c.ent.id)) panelEntities.add(c.ent);
+    } else if (parent) {
+      const holes = holesByPanel.get(parent) ?? [];
+      holes.push(c);
+      holesByPanel.set(parent, holes);
     }
   }
-  const panelEntities = new Set<CadEntity>([
-    ...contours
-      .filter((c) => (!idSet || idSet.has(c.ent.id)) && (depth.get(c) ?? 0) % 2 === 0)
-      .map((c) => c.ent),
-    ...metaOnly,
-  ]);
 
   // Panels that know their own thickness (Box Maker plates) never get the 18 mm stock silently: when every listed panel
   // has one, the default is that thickness (the most common) and the material stays open unless the user names one.
@@ -279,43 +306,31 @@ export function generateWoodworkingCutList(
   };
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
-  const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
+  const order = panelEntities.size ? splitOrder(doc) : new Map<string, { index: number; name: string }>();
+  const rank = (e: CadEntity) => order.get(e.id)?.index ?? Infinity;
   const rows: CutListRow[] = [];
+  const groups = new Map<string, CutListRow>();
+  let totalAreaM2 = 0;
+  let holeCount = 0;
   let idx = 1;
-  for (const e of doc.entities) {
-    if (!panelEntities.has(e)) continue;
+  for (const e of doc.entities.filter(e => panelEntities.has(e)).sort((a, b) => rank(a) - rank(b))) {
+    const panel = byEntId.get(e.id);
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
-    const grainRad = (grainDeg * Math.PI) / 180;
-
-    let lengthMm: number;
-    let widthMm: number;
-    const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
-    if (e.type === 'circle') {
-      // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
-      lengthMm = widthMm = 2 * e.radius * toMm;
-    } else if (e.type === 'ellipse' && ringByEnt.has(e)) {
-      // Exact extent of a (rotated) ellipse along / across the grain
-      const half = (dirRad: number) => {
-        const t = dirRad - (e.rotation ?? 0);
-        return Math.hypot(e.rx * Math.cos(t), e.ry * Math.sin(t));
-      };
-      lengthMm = 2 * half(grainRad) * toMm;
-      widthMm = 2 * half(grainRad + Math.PI / 2) * toMm;
-    } else if (ring) {
-      const pts = ring;
-      const origin = pt(0, 0);
-      // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain
-      const localPts = pts.map((p) => rotatePoint(p, origin, -grainRad));
-      const obb = bboxFromPoints(localPts);
-      const sz = bboxSize(obb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+    let lengthMm: number, widthMm: number;
+    if (!panel?.ring.length && (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'ellipse')) {
+      // Open stock has a path length, independent of its rotation. Each surviving
+      // piece is needed once per copy of the original. Never bill the removed gap.
+      const start = e.type === 'ellipse' ? e.startAngle ?? 0 : 0;
+      lengthMm = toMm * (e.type === 'line' ? dist(e.p1, e.p2)
+        : e.type === 'arc' ? arcLength(e)
+        : e.type === 'polyline' ? polylineExactLength(e.vertices, e.closed)
+        : ellipticalArcLength(e.rx, e.ry, start, start + ellipseArcSweep(start, e.endAngle ?? 2 * Math.PI)));
+      widthMm = 0;
     } else {
-      const bb = entityBBox(e, doc);
-      const sz = bboxSize(bb);
-      lengthMm = sz.width * toMm;
-      widthMm = sz.height * toMm;
+      const size = panelSize(e, panel?.ring) ?? bboxSize(entityBBox(e, doc));
+      lengthMm = size.width * toMm;
+      widthMm = size.height * toMm;
     }
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;
@@ -327,11 +342,25 @@ export function generateWoodworkingCutList(
     const finished = kerfMm > 0 && lengthMm > kerfMm && widthMm > kerfMm
       ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)), exactMm: { length: lengthMm, width: widthMm, kerf: kerfMm } }
       : {};
-    const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
-    rows.push({
+    const holes = holesByPanel.get(e.id) ?? [];
+    const netMm2 = panel ? Math.max(0, panel.area - holes.reduce((sum, h) => sum + h.area, 0)) * toMm ** 2 : 0;
+    const areaM2 = netMm2 * qty / 1e6;
+    totalAreaM2 += areaM2;
+    holeCount += holes.length * qty;
+    const partName = meta.partName?.trim() || e.nestCopy?.partName || order.get(e.id)?.name || `Panel ${idx++}`;
+    const material = meta.material ?? e.nestCopy?.material ?? rowMaterial(meta);
+    const group = panel && JSON.stringify([partName, material, meta.thickness ?? defaultThickness,
+      meta.grainAngleDeg, kerfMm, panelShapeKey(panel, holes, toMm)]);
+    const previous = group && groups.get(group);
+    if (previous) {
+      previous.quantity += qty;
+      previous.areaM2 += areaM2;
+      continue;
+    }
+    const row: CutListRow = {
       entityId: e.id,
-      partName: meta.partName?.trim() || e.nestCopy?.partName || `Panel ${idx++}`,
-      material: meta.material ?? e.nestCopy?.material ?? rowMaterial(meta),
+      partName,
+      material,
       thicknessMm,
       length,
       width,
@@ -340,9 +369,12 @@ export function generateWoodworkingCutList(
       grainFixed: typeof meta.grainAngleDeg === 'number' && Number.isFinite(meta.grainAngleDeg),
       quantity: qty,
       areaM2,
-      holeCount: holesByPanel.get(e.id) ?? 0,
-    });
+      holeCount: holes.length,
+    };
+    if (group) groups.set(group, row);
+    rows.push(row);
   }
+  for (const row of rows) row.areaM2 = Number(row.areaM2.toFixed(4));
 
   const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Holes', 'Area (m2)'];
   const csvLines = [
@@ -356,8 +388,9 @@ export function generateWoodworkingCutList(
 
   return {
     rows,
+    panelCount: panelEntities.size,
     totalParts: rows.reduce((s, r) => s + r.quantity, 0),
-    totalAreaM2: Number(rows.reduce((s, r) => s + r.areaM2, 0).toFixed(4)),
+    totalAreaM2: Number(totalAreaM2.toFixed(4)),
     csv: csvLines.join('\r\n'),
     holeCount,
     skippedOpenIds,
@@ -427,24 +460,29 @@ function cutListCells(
   const stock = [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
   const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
   const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
-  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
+  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${t('Net area')} ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
   const h = doc.settings.textHeight || 10;
   const { header, rows, title } = cutListCells(report, doc, language);
   const cells = [header, ...rows];
-  const withKerf = header.length > 9;
+  const minWidths = header.length > 9 ? [12, 10, 6, 9, 9, 9, 9, 6, 5, 6, 7] : [12, 10, 6, 8, 8, 6, 5, 6, 7];
+  const colWidths = minWidths.map(w => w * h);
+  for (const row of cells) {
+    row.forEach((value, i) => {
+      colWidths[i] = Math.max(colWidths[i], labelTextWidth(value, h, row === header) + h);
+    });
+  }
   return {
     ...makeBaseProps(doc),
     type: 'table',
+    layer: resolveLayerName(doc.layers, CUT_LIST_LAYER),
     title,
     position: { ...position },
     rows: cells.length,
     cols: header.length,
-    colWidths: withKerf
-      ? [h * 12, h * 10, h * 6, h * 9, h * 9, h * 9, h * 9, h * 6, h * 5, h * 6, h * 7]
-      : [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
+    colWidths,
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,
@@ -460,10 +498,11 @@ export function cutListToExcelCsv(
   report: CutListReport,
   doc: CadDocument,
   language: AppLanguage = 'en',
-  format: ExcelCsvFormat = excelCsvFormatOfLang(language),
+  format: ExcelCsvFormat | 'semicolon-local' = excelCsvFormatOfLang(language),
 ): string {
-  const { header, rows, title } = cutListCells(report, doc, language, format === 'semicolon');
-  return excelCsv([[title], header, ...rows], format);
+  const local = format === 'semicolon-local';
+  const { header, rows, title } = cutListCells(report, doc, language, local ? undefined : format === 'semicolon');
+  return excelCsv([[title], header, ...rows], local ? 'semicolon' : format);
 }
 
 /**
@@ -478,7 +517,9 @@ export function cutListTableToExcelCsv(table: TableEntity, format?: ExcelCsvForm
     const m = /^(-?\d+)[.,](\d+)(°?)$/.exec(c.trim());
     return m ? `${m[1]}${want}${m[2]}${m[3]}` : c;
   };
-  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells.map((row) => row.map(num))], f);
+  // Convert the measurements in the title too, without touching part names or material codes.
+  const title = table.title?.replace(/(\d+)[.,](\d+)(?= (?:\/ |mm\b|in\b|m²|ft²))/g, `$1${want}$2`);
+  return excelCsv([...(title ? [[title]] : []), ...table.cells.map((row) => row.map((cell, i) => i < 2 ? cell : num(cell)))], f);
 }
 
 /**
@@ -2920,14 +2961,13 @@ export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): str
 }
 
 /** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
-function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
+function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight?: number): number {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
-  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
+  // Number labels are secondary to the 3.5 mm designators. Preserve the existing pipe annotation size.
+  const electrical = ins?.blockName.startsWith('ELEC-') || ins?.blockName === 'GROUND-EARTH';
+  return (baseHeight ?? (electrical ? 2.5 : 10)) * (Number.isFinite(s) && s > 0 ? s : 1);
 }
-
-// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
-const WIRE_NUMBER_BASE_HEIGHT = 10;
 
 function placeWireLabel(
   doc: CadDocument,
@@ -3036,7 +3076,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
-  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
+  const h = schematicTextHeight(doc, from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3177,7 +3217,7 @@ export function autoNumberWireNets(
     // Wire from an older drawing without a visible number: add the label now
     if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
+    const h = schematicTextHeight(doc, n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -3202,10 +3242,12 @@ export function autoNumberWireNets(
 /** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
 export function findDuplicateDesignators(doc: CadDocument): string[] {
   const seen = new Map<string, number>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
     if (e.type !== 'insert') continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
     if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    if (isAuxiliaryContact(e.blockName) && relays.has(tag)) continue;
     seen.set(tag, (seen.get(tag) ?? 0) + 1);
   }
   return [...seen].filter(([, n]) => n > 1).map(([t]) => t).sort();
@@ -3218,9 +3260,14 @@ export function findDuplicateDesignators(doc: CadDocument): string[] {
 export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; changed: number } {
   const used = new Set<string>();
   const keep = new Set<string>();
+  const relays = new Set(relayReferences(doc).map(t => t.toUpperCase()));
   for (const e of doc.entities) {
     if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
     const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (tag && isAuxiliaryContact(e.blockName) && relays.has(tag)) {
+      keep.add(e.id);
+      continue;
+    }
     if (tag && !tag.endsWith('?') && !used.has(tag)) {
       used.add(tag);
       keep.add(e.id);

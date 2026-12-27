@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newPartBounds, partNeedsWholeView, takeWholePartHint, WHOLE_PART_HINT_MAX } from './wholePartHint';
+import { wholePartTarget, newPartBounds, partNeedsWholeView, takeWholePartHint, WHOLE_PART_HINT_MAX } from './wholePartHint';
 
 const view = { minX: 0, minY: 0, maxX: 500, maxY: 300 };
 
@@ -18,6 +18,17 @@ describe('nybegynder-emne-01: »Show whole object« after drawing a part larger 
     expect(partNeedsWholeView({ minX: 10, minY: 10, maxX: 300, maxY: 200 }, view)).toBe(false);
     expect(partNeedsWholeView({ minX: 200, minY: 100, maxX: 520, maxY: 250 }, view)).toBe(false);
     expect(partNeedsWholeView({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }, view)).toBe(false);
+  });
+
+  it('keeps the plate around its last hole, but shows just the new detail on a large plan', () => {
+    for (const unit of [1, 1 / 25.4]) {
+      const hole = { minX: 370 * unit, minY: 120 * unit, maxX: 380 * unit, maxY: 130 * unit };
+      const plate = { minX: 0, minY: 0, maxX: 400 * unit, maxY: 150 * unit };
+      for (const width of [800, 1500]) {
+        expect(wholePartTarget(hole, plate, width, 400)).toEqual({ bounds: plate, newOnly: false });
+        expect(wholePartTarget(hole, { ...plate, maxY: 50000 * unit }, width, 400)).toEqual({ bounds: hole, newOnly: true });
+      }
+    }
   });
 
   it('finds only the objects the command added', () => {

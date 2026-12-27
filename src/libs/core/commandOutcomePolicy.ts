@@ -49,8 +49,27 @@ export function outcomeAfterCommandSuccess<T extends OutcomeLifecycleInfo>(
   prev: T | null,
   activeCommandName: string | undefined,
 ): T | null {
-  if (!prev || !isRefusedCommandOutcome(prev)) return prev;
-  if (activeCommandName && prev.cmd === activeCommandName) return null;
+  if (!prev) return prev;
+  if (activeCommandName && prev.cmd === activeCommandName && (isRefusedCommandOutcome(prev) || prev.cmd === 'TRIM' || prev.cmd === 'EXTEND')) {
+    return null;
+  }
+  return prev;
+}
+
+/** A command step that advances without emitting a new outcome (e.g. picking a TRIM/EXTEND boundary) clears an earlier refusal of that command. */
+export function outcomeAfterCommandStep<T extends OutcomeLifecycleInfo>(
+  prev: T | null,
+  activeCommandName: string | undefined,
+): T | null {
+  if (!prev || !activeCommandName || prev.cmd !== activeCommandName) return prev;
+  if (isRefusedCommandOutcome(prev) || prev.cmd === 'TRIM' || prev.cmd === 'EXTEND') return null;
+  return prev;
+}
+
+/** A new click on the drawing clears any transient TRIM or EXTEND notice while keeping other Undo banners (e.g. OVERKILL). */
+export function outcomeAfterCanvasClick<T extends OutcomeLifecycleInfo>(prev: T | null): T | null {
+  if (!prev) return prev;
+  if (prev.cmd === 'TRIM' || prev.cmd === 'EXTEND') return null;
   return prev;
 }
 

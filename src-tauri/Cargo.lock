@@ -570,6 +570,8 @@ dependencies = [
 name = "desk2d"
 version = "1.0.0-beta.39"
 dependencies = [
+ "objc2",
+ "objc2-app-kit",
  "reqwest",
  "rustls",
  "serde",

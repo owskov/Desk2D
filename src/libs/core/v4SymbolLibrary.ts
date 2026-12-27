@@ -1,3 +1,6 @@
+import { siteSymbols } from './siteSymbols';
+import { tradeSymbols } from './tradeSymbols';
+import { tUi, type AppLanguage } from './i18n';
 import { Point2D, pt } from '@geom/index';
 import type {
   BlockConnectionPin,
@@ -12,6 +15,7 @@ import { attributeDefaultValues, makeBaseProps } from './entityOps';
 import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
 
 export type ExpandedSymbolCategory =
+  | 'Site'
   | 'Architectural'
   | 'Interior'
   | 'Plumbing'
@@ -43,15 +47,16 @@ export function mmPerUnit(unit: CadUnit | undefined): number {
 }
 
 /** Plan symbols that sit in the Electrical / Plumbing category but are drawn at real plan size in cm. */
-const CM_PLAN_SYMBOL_IDS = new Set(['OUTLET-DUPLEX', 'SWITCH-SINGLE', 'LIGHT-CEILING']);
+const CM_PLAN_SYMBOL_IDS = new Set(['OUTLET-DUPLEX', 'SWITCH-SINGLE', 'LIGHT-CEILING', 'ELEC-SMOKE-ALARM']);
 /** Schematic (P&ID) symbols in the Plumbing category, drawn in mm like electrical schematics. */
 const MM_SCHEMATIC_SYMBOL_IDS = new Set(['PLUMB-VALVE-GATE', 'PLUMB-PUMP']);
 
 /** Resolve the real-world unit a built-in symbol is drawn in. */
 export function resolveSymbolNativeUnit(id: string, category: ExpandedSymbolCategory): CadUnit | undefined {
   if (CM_PLAN_SYMBOL_IDS.has(id)) return 'cm';
-  if (MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
+  if (id.startsWith('PIPE-') || MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
   switch (category) {
+    case 'Site': return ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id) ? 'mm' : 'm';
     case 'Architectural':
     case 'Interior':
     case 'Plumbing':
@@ -211,7 +216,96 @@ function pin(id: string, name: string, x: number, y: number, direction: BlockCon
   return { id, name, position: pt(x, y), direction };
 }
 
+// Linked poles are one device (one insert and TAG), with an independent pair of pins per pole.
+function powerDevice(kind: 'CONTACTOR' | 'BREAKER-3P' | 'THERMAL-RELAY' | 'RCD' | 'RCBO' | 'MAIN-SWITCH',
+  name: string, tags: string[], description: string): ExpandedSymbolItem {
+  const residual = kind === 'RCD' || kind === 'RCBO';
+  const poles = residual ? [-6, 6] : kind === 'MAIN-SWITCH' ? [0] : [-12, 0, 12];
+  const entities: CadEntity[] = [];
+  const pins: BlockConnectionPin[] = [];
+  const line = (x: number, y: number, u: number, v: number) =>
+    entities.push(lineEnt(kind, entities.length, x, y, u, v));
+  poles.forEach((x, i) => {
+    const neutral = residual && i === 1;
+    const a = neutral ? 'N1' : String(2 * i + 1);
+    const b = neutral ? 'N2' : String(2 * i + 2);
+    pins.push(pin(a, a, x, 20, 'up'), pin(b, b, x, -20, 'down'));
+    if (kind === 'THERMAL-RELAY') {
+      line(x, 20, x, 9);
+      entities.push(rectEnt(kind, entities.length, x - 4, -9, 8, 18));
+      line(x, 9, x, 4);
+      line(x, 4, x - 2, 4);
+      line(x - 2, 4, x - 2, 0);
+      line(x - 2, 0, x + 2, 0);
+      line(x + 2, 0, x + 2, -4);
+      line(x + 2, -4, x, -4);
+      line(x, -4, x, -9);
+      line(x, -9, x, -20);
+      return;
+    }
+    const y = residual ? 4 : 0;
+    line(x, 20, x, kind === 'CONTACTOR' ? y + 4.5 : y + 7);
+    line(x, -20, x, y - 7);
+    line(x, y - 7, x - 6, y + 7);
+    if (kind === 'CONTACTOR') {
+      entities.push(arcEnt(kind, entities.length, x, y + 7, 2.5, Math.PI, 2 * Math.PI));
+    } else if (kind === 'BREAKER-3P' || kind === 'RCBO') {
+      line(x - 2, y + 9, x + 2, y + 5);
+      line(x - 2, y + 5, x + 2, y + 9);
+    } else {
+      line(x - 2.5, y + 7, x + 2.5, y + 7);
+    }
+    // Short, explicit dashes keep the mechanical coupling visible at every drawing linetype scale.
+    if (i) for (let dx = -15; dx < -3; dx += 4) line(x + dx, y, x + dx + 2, y);
+  });
+  if (residual) {
+    // Summation current transformer and differential release. Only the RCBO has overcurrent protection.
+    line(-8, -8, 8, -8);
+    line(-8, -12, 8, -12);
+    entities.push(arcEnt(kind, entities.length, -8, -10, 2, Math.PI / 2, 3 * Math.PI / 2));
+    entities.push(arcEnt(kind, entities.length, 8, -10, 2, -Math.PI / 2, Math.PI / 2));
+    line(10, -10, 17, -10);
+    line(17, -10, 17, -5);
+    entities.push(rectEnt(kind, entities.length, 12, -5, 10, 8));
+    // Draw I-delta as strokes so the symbol also works with single-byte CAD fonts.
+    line(14, -3, 14, 1);
+    line(16, -3, 18, 1);
+    line(18, 1, 20, -3);
+    line(20, -3, 16, -3);
+    line(17, 3, 17, 4);
+    for (let x = 3; x < 17; x += 4) line(x, 4, x + 2, 4);
+  }
+  if (kind === 'MAIN-SWITCH') {
+    line(-3, 0, -6, 0);
+    line(-8, 0, -11, 0);
+    line(-11, -4, -11, 4);
+  }
+  return makeSym('ELEC-' + kind, 'Electrical', name, ['iec', ...tags], description, entities, { connectionPins: pins });
+}
+
+function breakContact(button: boolean): ExpandedSymbolItem {
+  const id = button ? 'PUSHBUTTON-NC' : 'CONTACT-NC';
+  const span = button ? 16 : 18;
+  const [a, b] = button ? ['11', '12'] : ['21', '22'];
+  const entities = [
+    lineEnt(id, 1, -span, 0, -6, 0),
+    lineEnt(id, 2, -6, 0, 7.5, 4.5),
+    lineEnt(id, 3, 6, 4, 6, 0),
+    lineEnt(id, 4, 6, 0, span, 0),
+  ];
+  if (button) entities.push(
+    lineEnt(id, 5, 0, 2, 0, 4), lineEnt(id, 6, 0, 6, 0, 8),
+    lineEnt(id, 7, 0, 10, 0, 14), lineEnt(id, 8, -5, 14, 5, 14),
+    lineEnt(id, 9, -5, 14, -5, 12), lineEnt(id, 10, 5, 14, 5, 12),
+  );
+  return makeSym('ELEC-' + id, 'Electrical', button ? 'Stop pushbutton (NC)' : 'Auxiliary contact (NC)',
+    ['iec', 'nc', 'nf', 'normally closed', 'brydekontakt', 'fechado', ...(button ? ['stop', 'paragem', 'push button'] : ['relay', 'break contact'])],
+    button ? 'Normally closed pushbutton, opens when pressed (11–12)' : 'Normally closed relay contact (21–22)',
+    entities, { connectionPins: [pin(a, a, -span, 0, 'left'), pin(b, b, span, 0, 'right')] });
+}
+
 const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
+  ...tradeSymbols,
   // --- INTERIOR & FURNITURE (9; SOFA-3SEAT and DESK-CHAIR are canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('FURN-ARMCHAIR', 'Interior', 'Armchair (85×85)', ['chair', 'living'], 'Lounge armchair plan', [
     rectEnt('ARM', 1, 0, 0, 85, 85),
@@ -372,7 +466,7 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     rectEnt('RHS', 2, -27, -17, 54, 34),
   ]),
 
-  // --- ELECTRICAL IEC/IEEE WITH SMART CONNECTION PINS (11; GROUND-EARTH with PE pin is canonical in STANDARD_SYMBOL_LIBRARY) ---
+  // --- ELECTRICAL IEC/IEEE WITH SMART CONNECTION PINS (GROUND-EARTH with PE pin is canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('ELEC-RESISTOR-IEC', 'Electrical', 'Resistor (IEC)', ['resistor', 'iec', 'schematic'], 'IEC rectangular resistor with 2 pins', [
     rectEnt('RES', 1, -12, -4, 24, 8),
     lineEnt('RES', 2, -20, 0, -12, 0),
@@ -439,6 +533,20 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
       pin('Q3', 'Q3', 56, 60, 'right'),
     ],
   }),
+  breakContact(true),
+  breakContact(false),
+  powerDevice('RCD', 'Residual current device (RCD)', ['rcd', 'rccb', 'hpfi', 'hfi'], 'Two-pole residual current protection without overcurrent protection'),
+  powerDevice('RCBO', 'Combined breaker (RCBO)', ['rcbo', 'rcd', 'mcb'], 'Residual current and overcurrent protection in one device'),
+  powerDevice('MAIN-SWITCH', 'Main switch', ['isolator', 'disconnect'], 'Manually operated switch-disconnector'),
+  powerDevice('CONTACTOR', 'Contactor', ['3p', 'power contact'], 'Three linked normally open power contacts'),
+  powerDevice('THERMAL-RELAY', 'Thermal overload relay', ['overload', 'motor protection'], 'Thermal overload protection for three phases'),
+  powerDevice('BREAKER-3P', '3-pole circuit breaker', ['3p', 'three-pole', 'mcb'], 'Three mechanically linked breaker poles'),
+  makeSym('ELEC-SMOKE-ALARM', 'Electrical', 'Smoke alarm', ['smoke', 'detector', 'fire', 'iec'], 'Smoke detector for installation plans', [
+    circleEnt('SMOKE', 1, 0, 0, 7),
+    lineEnt('SMOKE', 2, -4, 0, 0, 3), lineEnt('SMOKE', 3, 0, 3, 4, 0),
+    lineEnt('SMOKE', 4, -4, -3, 0, 0), lineEnt('SMOKE', 5, 0, 0, 4, -3),
+    lineEnt('SMOKE', 6, -10, 0, -7, 0), lineEnt('SMOKE', 7, 7, 0, 10, 0),
+  ], { connectionPins: [pin('1', '1', -10, 0, 'left'), pin('2', '2', 10, 0, 'right')] }),
   makeSym('ELEC-PUSHBUTTON', 'Electrical', 'Pushbutton Switch', ['button', 'switch', 'control'], 'Momentary pushbutton with 2 pins', [
     lineEnt('PB', 1, -16, 0, -6, 0),
     lineEnt('PB', 2, 6, 0, 16, 0),
@@ -497,12 +605,12 @@ const BASE_SYMBOL_META_OVERRIDES: Partial<
   'SINK-BASIN': { category: 'Plumbing', extraTags: ['sink', 'basin', 'lavatory', 'vanity', 'bath', 'plumbing'] },
   'DESK-CHAIR': { category: 'Interior', extraTags: ['desk', 'chair', 'office', 'workstation', 'furniture', 'interior'] },
   'SOFA-3SEAT': { category: 'Interior', extraTags: ['sofa', 'couch', 'living', 'lounge', 'furniture', 'interior'] },
-  'WELD-FILLET': { extraTags: ['weld', 'fillet', 'iso', 'aws', 'callout'] },
+  'WELD-FILLET': { extraTags: ['weld', 'welding', 'fillet', '2553', 'callout'] },
   'GROUND-EARTH': { extraTags: ['ground', 'earth', 'pe', 'protective', 'iec', 'ieee', 'schematic'] },
 };
 
 /**
- * FR-028: Full unified deduplicated searchable symbol library (56 built-in vector symbols).
+ * FR-028: Full unified deduplicated searchable symbol library.
  * Parametric ISO/DIN M3–M24 fasteners, holes, and involute spur gears are provided
  * separately from `standardParts.ts` (`STDPART`) so Symbol Library never presents an
  * incomplete static fastener subset.
@@ -529,6 +637,7 @@ export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
   });
   return [
     ...baseConverted,
+    ...siteSymbols,
     ...V4_EXTRA_SYMBOLS.map((it) => withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) })),
   ];
 }
@@ -545,8 +654,37 @@ const ELEC_DESIGNATOR_PREFIX: Readonly<Record<string, string>> = {
   'ELEC-FUSE': 'F',
   'ELEC-PLC-MODULE': 'A',
   'ELEC-PUSHBUTTON': 'S',
+  'ELEC-PUSHBUTTON-NC': 'S',
+  'ELEC-CONTACT-NC': 'K',
+  'ELEC-CONTACTOR': 'K',
+  'ELEC-THERMAL-RELAY': 'F',
+  'ELEC-RCD': 'Q',
+  'ELEC-RCBO': 'Q',
+  'ELEC-MAIN-SWITCH': 'Q',
+  'ELEC-BREAKER-3P': 'Q',
+  'ELEC-SMOKE-ALARM': 'B',
   'ELEC-LAMP-PILOT': 'H',
 };
+
+// Keep the working angle within the schematic palette. Plan symbols start in their native orientation.
+export function schematicRotation(previous: string | null | undefined, next: string, angle: number, fallback = 0): number {
+  const schematic = (name: string) => name.startsWith('ELEC-') && !name.startsWith('ELEC-SMOKE-ALARM');
+  return previous && schematic(previous) && schematic(next) ? angle : fallback;
+}
+
+export function isAuxiliaryContact(name: string): boolean {
+  return /^ELEC-CONTACT-(NO|NC)(?:_\d+)?$/.test(name);
+}
+
+export function relayReferences(doc: Pick<CadDocument, 'entities'>): string[] {
+  const tags = new Set<string>();
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !/^ELEC-(RELAY-COIL|CONTACTOR)(?:_\d+)?$/.test(e.blockName)) continue;
+    const tag = e.attributes?.TAG?.trim();
+    if (tag && !tag.endsWith('?')) tags.add(tag);
+  }
+  return [...tags];
+}
 
 /** Reference-designator letter for a block (from the block itself or the built-in table), or null. */
 export function getDesignatorPrefix(block: Pick<BlockDefinition, 'name' | 'designatorPrefix'> | undefined): string | null {
@@ -596,6 +734,7 @@ export function searchSymbolLibrary(
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
   /** My Blocks kept on this computer (shown in every drawing), already as library items. */
   extraItems?: readonly ExpandedSymbolItem[],
+  language: AppLanguage = 'en',
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -632,8 +771,23 @@ export function searchSymbolLibrary(
       scored.push({ item, score: 0, order });
       return;
     }
-    const primary = [item.name, item.id, ...item.tags].join(' ').toLowerCase();
-    const secondary = `${item.category} ${item.description}`.toLowerCase();
+    const family = item.id === 'PLUMB-PUMP' ? 'PIPE' : item.id.split('-')[0];
+    const terms = [item.name, item.id, ...item.tags];
+    let detail = '';
+    if (item.category !== 'Custom') {
+      if (item.category === 'Site') {
+        terms.push(tUi('symbol::' + item.name, language), tUi('tekstfejl::Site plan', language),
+          ...item.tags.map(tag => tUi('siteSearch::' + tag, language, '')));
+      } else if (family === 'ELEC') {
+        terms.push(tUi('symbol::' + item.name, language, ''), tUi('symbolKeywords::' + item.id, language, ''));
+        detail = tUi('symbolDescription::' + item.id, language, '');
+      } else if (family === 'PIPE' || family === 'WELD') {
+        terms.push(tUi('symbol::' + item.name, language), tUi('symbolSearch::' + family, language),
+          tUi('symbolSearch::' + item.id, language, ''));
+      }
+    }
+    const primary = terms.join(' ').toLowerCase();
+    const secondary = `${item.category} ${item.description} ${detail}`.toLowerCase();
     let score = 0;
     for (const tok of tokens) {
       if (wordStarts(primary, tok)) score += 2;

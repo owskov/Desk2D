@@ -8,6 +8,8 @@ import {
   bboxContainsBBox,
   bboxExpand,
   bboxFromPoints,
+  type BoundaryGap,
+  type BoundaryGapPrimitive,
   buildArcSlotVertices,
   buildStraightSlotVertices,
   bulgeToArc,
@@ -19,6 +21,7 @@ import {
   distPointToSegment,
   EPS,
   filterHatchLoopsByIslandMode,
+  findBoundaryGaps,
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
   interiorPointOfPolygon,
@@ -86,7 +89,7 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
-import { tokenizeCadName } from './cutLayerNames';
+import { isDrawingNoteLayer, tokenizeCadName } from './cutLayerNames';
 import { layerWordsOf } from './layerNameWords';
 import {
   filletMemoryLockedSplit,
@@ -965,7 +968,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
  * revision clouds saved from DWG Compare (reference, never cut).
  */
 const NON_PART_LAYER_NAMES_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS|REVISION_CLOUDS)$/i;
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS)$/i;
 
 /** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
 const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
@@ -980,7 +983,7 @@ const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
  */
 export const NON_PART_LAYER_RE: { test(name: string): boolean } = {
   test: (name) => {
-    if (NON_PART_LAYER_NAMES_RE.test(name)) return true;
+    if (isDrawingNoteLayer(name) || NON_PART_LAYER_NAMES_RE.test(name)) return true;
     const tokens = tokenizeCadName(name);
     return tokens.length === 1 && NON_PART_LAYER_WORDS.has(tokens[0]);
   },
@@ -3980,7 +3983,7 @@ export function peditAdvanced(
     | { kind: 'fit' }
     | { kind: 'spline'; subdivisions?: number }
     | { kind: 'editVertex'; index: number; action: 'move' | 'delete' | 'insert'; point?: Point2D }
-    | { kind: 'join'; candidateIds: string[] },
+    | { kind: 'join'; candidateIds: string[]; paths?: import('./entityOps').JoinPaths },
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
 ): { doc: CadDocument; entity: PolylineEntity | null } {
   const pruneWorsenedPolyBulgeConstraints = (baseDoc: CadDocument, beforePoly: PolylineEntity, afterPoly: PolylineEntity): CadDocument => {
@@ -4265,7 +4268,7 @@ export function peditAdvanced(
     }
   }
   if (reachable.length < 2) return { doc, entity: pl };
-  const joined = joinEntities(reachable, joinTol);
+  const joined = joinEntities(reachable, joinTol, false, op.paths);
   const plChainIdx = joined.consumedIdsByChain.findIndex((ids) => ids.has(pl.id));
   if (plChainIdx === -1) return { doc, entity: pl };
   const removed = joined.consumedIdsByChain[plChainIdx];
@@ -4394,12 +4397,140 @@ export function detectEnclosedLoopsWithGapTol(
   return { loops: null, leakPoints, usedGapBridge: false };
 }
 
-export function diagnoseHatchBoundaryLeaks(doc: CadDocument, gapTolerance = 1e-3): Point2D[] {
-  const prims: CurvePrimitive[] = [];
-  for (const e of doc.entities) {
-    if (isEntityVisible(e, doc)) prims.push(...entityToPrimitives(e, doc));
+export function maxLeakGapForUnits(units: CadDocument['settings']['units']): number {
+  switch (units) {
+    case 'cm':
+      return 2.5;
+    case 'm':
+      return 0.025;
+    case 'in':
+      return 1.0;
+    case 'ft':
+      return 0.1;
+    default:
+      return 25;
   }
-  return findBoundaryLeakPoints(prims, gapTolerance);
+}
+
+export function unitConnectEps(units: CadDocument['settings']['units']): number {
+  switch (units) {
+    case 'cm':
+      return 1e-5;
+    case 'm':
+      return 1e-7;
+    case 'in':
+      return 4e-6;
+    case 'ft':
+      return 3e-7;
+    default:
+      return 1e-4;
+  }
+}
+
+/** Format a positive gap distance in drawing units without collapsing small meter/inch values to 0. */
+export function formatGapNumber(value: number, units: CadDocument['settings']['units'] = 'mm'): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  let decimals: number;
+  if (units === 'm' || units === 'ft') {
+    decimals = value < 0.0001 ? 6 : value < 0.01 ? 4 : 3;
+  } else if (units === 'in') {
+    decimals = value < 0.001 ? 5 : value < 0.1 ? 3 : 2;
+  } else {
+    decimals = value < 0.01 ? 4 : value < 10 ? 2 : 1;
+  }
+  const fixed = value.toFixed(decimals);
+  const trimmed = fixed.replace(/\.?0+$/, '');
+  if (trimmed === '0' || trimmed === '') {
+    return Number(value.toPrecision(2)).toString();
+  }
+  return trimmed;
+}
+
+export function formatGapDistance(value: number, units: CadDocument['settings']['units'] = 'mm'): string {
+  return `${formatGapNumber(value, units)} ${units || 'mm'}`;
+}
+
+/** Tight one-shot gap tolerance slightly above `maxGap` (~5% safety margin rounded cleanly) capped at `cap`. */
+export function suggestTightGapTolerance(maxGap: number, cap: number): number {
+  if (!(maxGap > 0) || !Number.isFinite(maxGap)) return Math.min(cap, 0.1);
+  const raw = maxGap * 1.05;
+  const exp = Math.floor(Math.log10(raw));
+  const step = Math.pow(10, exp - 1);
+  const nice = Math.ceil(raw / step - 1e-9) * step;
+  const rounded = Number(nice.toPrecision(6));
+  return Math.min(cap, Math.max(maxGap, rounded));
+}
+
+const NON_BOUNDARY_GAP_TYPES: ReadonlySet<CadEntity['type']> = new Set([
+  'hatch',
+  'gradient',
+  'region',
+  'text',
+  'mtext',
+  'dimension',
+  'image',
+  'table',
+  'tolerance',
+  'leader',
+  'arctext',
+  'point',
+  'xline',
+  'ray',
+]);
+
+function isSuperHatchInsertForGap(e: CadEntity, doc: CadDocument): boolean {
+  if (e.type !== 'insert' || !e.groupId) return false;
+  const g = doc.groups?.[e.groupId];
+  return Boolean(g && typeof g.name === 'string' && g.name.startsWith('SUPERHATCH_'));
+}
+
+export function collectBoundaryGapPrimitives(
+  doc: CadDocument,
+  selectedIds?: ReadonlySet<string>,
+): BoundaryGapPrimitive[] {
+  const filterSelection = Boolean(selectedIds && selectedIds.size > 0);
+  const out: BoundaryGapPrimitive[] = [];
+  for (const e of doc.entities) {
+    if (filterSelection && !selectedIds!.has(e.id)) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (NON_BOUNDARY_GAP_TYPES.has(e.type)) continue;
+    if (isSuperHatchInsertForGap(e, doc)) continue;
+    const editable =
+      !isEntityLocked(e, doc) && e.type !== 'insert' && e.type !== 'xref' && e.type !== 'pdfunderlay';
+    const prims = entityToPrimitives(e, doc);
+    for (let i = 0; i < prims.length; i++) {
+      const pr = prims[i];
+      if (pr.kind === 'xline' || pr.kind === 'ray') continue;
+      out.push({ prim: pr, entityId: e.id, layer: e.layer, editable });
+    }
+  }
+  return out;
+}
+
+export interface DiagnoseHatchGapsOptions {
+  selectedIds?: ReadonlySet<string>;
+  /** Ignore gaps `<= gapTolerance` (defaults to `doc.settings.hatchGapTolerance ?? 0`). */
+  gapTolerance?: number;
+  /** Maximum gap width to pair (defaults to unit-aware cap). */
+  maxGap?: number;
+}
+
+export function diagnoseHatchBoundaryGaps(
+  doc: CadDocument,
+  opts: DiagnoseHatchGapsOptions = {},
+): BoundaryGap[] {
+  const items = collectBoundaryGapPrimitives(doc, opts.selectedIds);
+  if (items.length === 0) return [];
+  const units = doc.settings.units || 'mm';
+  const connectEps = unitConnectEps(units);
+  const gapTol = Math.max(0, opts.gapTolerance ?? doc.settings.hatchGapTolerance ?? 0);
+  const maxGap = opts.maxGap ?? Math.max(maxLeakGapForUnits(units), gapTol * 1.5);
+  return findBoundaryGaps(items, { connectEps, minGap: gapTol, maxGap });
+}
+
+export function diagnoseHatchBoundaryLeaks(doc: CadDocument, gapTolerance?: number): Point2D[] {
+  const gaps = diagnoseHatchBoundaryGaps(doc, gapTolerance !== undefined ? { gapTolerance } : {});
+  return gaps.map((g) => g.point);
 }
 
 // Re-export translateEntity for convenience

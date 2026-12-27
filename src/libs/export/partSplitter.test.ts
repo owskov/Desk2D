@@ -15,6 +15,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import {
   analyzeSplitParts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   buildSplitBomAndManifest,
   buildSplitPartDocument,
   buildSplitPartsExportBatch,
@@ -130,6 +131,84 @@ function makeMemoryStorage(): PreferenceStorageLike {
 }
 
 describe('Split Parts Studio Engine (SPLITPARTS)', () => {
+  it('limits selection metadata to the chosen part, including a nearby label but no other sheet defaults', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const plate = addRect(doc, 0, 0, 100, 60);
+    const label = addText(doc, 10, -8, 'B-201');
+    addRect(doc, 0, 150, 100, 60);
+    const other = addText(doc, 10, 140, 'L-301');
+    addText(doc, 0, -180, 'ALL PARTS: S355 8mm');
+    const profile = createDefaultSplitProfile();
+    for (const entityIds of [[plate], [plate, label, other]]) {
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      expect(analysis.texts.map(t => t.id)).toEqual([label]);
+      expect(analysis.sheetDefaults).toBeUndefined();
+      expect(analysis.parts[0].parsed.material).toBe('');
+      expect(analysis.unassignedTextIds).toEqual([]);
+    }
+    expect(analyzeSplitParts(doc, profile).texts).toHaveLength(3);
+  });
+
+  it('does not borrow drawing-level properties from an identical unselected plate', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const chosen = addRect(doc, 0, 0, 100, 60);
+    addRect(doc, 160, 0, 100, 60);
+    doc.customProperties = {
+      PartName: 'L-301', Material: 'S355', PartSize: '100 x 60 mm', SourceDrawing: 'Stock', PartInfo: 'Pos 301 Stock',
+    };
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile, { entityIds: [chosen] });
+    const [item] = resolveSplitPartsForExport(doc, analysis, profile);
+    expect(item.partName).toBe('Part_01');
+    expect(item.material).toBe('');
+    expect(item.freeFieldValue).not.toContain('Stock');
+  });
+
+  it('names the tab document after the resolved file including template and collision suffix', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    addRect(doc, 0, 0, 100, 60);
+    addRect(doc, 150, 0, 100, 60);
+    const profile = createDefaultSplitProfile();
+    profile.fileNameTemplate = 'Job.12_{qty}x';
+    const batch = buildSplitPartsExportBatch(doc, analyzeSplitParts(doc, profile), profile);
+    expect(new Set(batch.artifacts.map(a => a.serialized.fileName)).size).toBe(2);
+    for (const a of batch.artifacts) {
+      expect(a.doc.name + '.dxf').toBe(a.serialized.fileName);
+      expect(a.doc.layouts).toEqual([]);
+      expect(writeDxf(a.doc)).not.toMatch(/\nVIEWPORT\r?\n/);
+    }
+  });
+
+  it('removes each complete checked part with holes and labels or changes nothing', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const plate = addRect(doc, 0, 0, 100, 60);
+    const hole = addCircle(doc, 50, 30, 8);
+    const label = addText(doc, 10, -8, 'B-201');
+    const other = addRect(doc, 160, 0, 100, 60);
+    const stock = addText(doc, 170, -8, 'L-301');
+    const profile = createDefaultSplitProfile();
+    const sheet = analyzeSplitParts(doc, profile);
+    const plan = (entityIds: string[]) => planSplitPartRemoval(doc,
+      resolveSplitPartsForExport(doc, analyzeSplitParts(doc, profile, { entityIds }), profile), sheet);
+    expect(plan([plate]).blocked).toBe(true);
+    const removal = plan([plate, hole]);
+    expect(removal.blocked).toBe(false);
+    expect(removal.geometryCount).toBe(2);
+    expect(removal.textCount).toBe(1);
+    const after = removal.apply(doc);
+    expect(after.entities).toEqual(doc.entities.filter(e => [other, stock].includes(e.id)));
+    expect(deserializeProject(serializeProject(after), 'stock.f2d').entities.map(e => e.id)).toEqual([other, stock]);
+    expect(plan([plate]).apply(doc)).toBe(doc);
+    expect(doc.entities.map(e => e.id)).toEqual([plate, hole, label, other, stock]);
+    const checked = resolveSplitPartsForExport(doc, sheet, profile, {
+      [sheet.parts.find(p => p.entityIds.includes(other))!.id]: { enabled: false },
+    });
+    expect(planSplitPartRemoval(doc, checked, sheet).apply(doc).entities).toEqual(after.entities);
+    expect(removal.apply(after)).toBe(after);
+    doc.layers[0].locked = true;
+    expect(plan([plate, hole]).blocked).toBe(true);
+  });
+
   it('protects a bottom-left title block and a detached material heading after filtering the frame layer', () => {
     const doc = createBlankDocument('Mixed sheet', 'mm');
     addRect(doc, -40, -110, 380, 230, 'RAMME');
@@ -153,7 +232,8 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     for (const entityIds of [undefined, [plate, selectedLabel, partNote]]) {
       const selected = analyzeSplitParts(doc, profile, { entityIds });
       expect(selected.parts).toHaveLength(1);
-      expect(selected.unassignedTextIds).toContain(sheetHeading);
+      if (entityIds) expect(selected.texts.map(t => t.id)).not.toContain(sheetHeading);
+      else expect(selected.unassignedTextIds).toContain(sheetHeading);
       const parts = resolveSplitPartsForExport(doc, selected, profile);
       const preview = previewSplitCleanupTexts(doc, parts, Boolean(entityIds));
       expect(preview.map(({ id }) => id).sort()).toEqual([partNote, selectedLabel].sort());
@@ -1465,15 +1545,14 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(docLayer0, 210, -18, 'Plade_B 304 4mm 6 stk');
 
     const a0 = analyzeSplitParts(docLayer0, profile);
-    expect(a0.frames.length).toBe(1);
-    expect(a0.frames[0].autoSuggested).toBe(true);
-    expect(a0.frames[0].ignored).toBe(false);
-    const a0Peeled = analyzeSplitParts(docLayer0, profile, {
-      overrides: { frameIgnoreOverrides: { [a0.frames[0].id]: true } },
+    // Order-sheet double border around production-labelled parts with holes is held out by default (1-click reversible!)
+    expect(a0.frames.length).toBe(2);
+    expect(a0.frames.every((f) => f.ignored)).toBe(true);
+    expect(a0.parts.length).toBe(2);
+    const a0Restored = analyzeSplitParts(docLayer0, profile, {
+      overrides: { frameIgnoreOverrides: { [a0.frames[0].id]: false } },
     });
-    expect(a0Peeled.frames.length).toBe(2);
-    expect(a0Peeled.frames.every((f) => f.ignored)).toBe(true);
-    expect(a0Peeled.parts.length).toBe(2);
+    expect(a0Restored.frames[0].ignored).toBe(false);
   });
 
   it('R1-P0 regression: preserves bend lines, strips internal text, and avoids duplicating geometry in multi-part blocks (polylines & chained LINEs)', () => {
@@ -2347,10 +2426,10 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     });
     const a3Res = analyzeSplitParts(a3Doc, profile);
     expect(a3Res.frames.length).toBe(1);
-    expect(a3Res.frames[0].autoSuggested).toBe(true);
-    expect(a3Res.frames[0].ignored).toBe(false);
+    expect(a3Res.frames[0].ignored).toBe(true);
+    expect(a3Res.parts.length).toBe(4);
 
-    // 3. Opt-in ignore -> Clean Active Drawing removes texts -> re-analysis with frozen frameIgnoreOverrides STILL splits into 4 parts!
+    // 3. Clean Active Drawing removes texts -> re-analysis with frozen frameIgnoreOverrides STILL splits into 4 parts!
     const frozenOverrides = { frameIgnoreOverrides: { [a3Res.frames[0].id]: true } };
     const optedIn = analyzeSplitParts(a3Doc, profile, { overrides: frozenOverrides });
     expect(optedIn.parts.length).toBe(4);
@@ -2361,7 +2440,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(afterClean.frames[0]?.ignored).toBe(true);
     expect(['manual', 'sparse-layout']).toContain(afterClean.frames[0]?.reasonCode);
 
-    // 4. Concentric circular flanges inside a layer-0 border -> surfaces opt-in frame
+    // 4. Concentric circular flanges inside a layer-0 border -> held out by default and reversible in 1 click
     const flangeSheet = createBlankDocument('FlangeSheet', 'mm');
     addRect(flangeSheet, 0, 0, 500, 300);
     addCircle(flangeSheet, 120, 150, 50);
@@ -2372,11 +2451,12 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(flangeSheet, 350, 80, 'Pos F2 - 304L 6mm - 4 stk');
     const flangeRes = analyzeSplitParts(flangeSheet, profile);
     expect(flangeRes.frames.length).toBe(1);
-    expect(flangeRes.frames[0].autoSuggested).toBe(true);
-    const flangeSplit = analyzeSplitParts(flangeSheet, profile, {
-      overrides: { frameIgnoreOverrides: { [flangeRes.frames[0].id]: true } },
+    expect(flangeRes.frames[0].ignored).toBe(true);
+    expect(flangeRes.parts.length).toBe(2);
+    const flangeIncluded = analyzeSplitParts(flangeSheet, profile, {
+      overrides: { frameIgnoreOverrides: { [flangeRes.frames[0].id]: false } },
     });
-    expect(flangeSplit.parts.length).toBe(2);
+    expect(flangeIncluded.frames[0].ignored).toBe(false);
   });
 
   it('keeps concentric circular part nested inside a ring cutout as a separate part with its own label', () => {
@@ -3191,12 +3271,12 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(borderOverZero, 210, -18, 'Plade_B 304 4mm 6 stk');
     const bzRes = analyzeSplitParts(borderOverZero, profile);
     expect(bzRes.frames.length).toBe(2);
-    const innerChip = bzRes.frames.find((f) => f.autoSuggested && !f.ignored);
-    expect(innerChip).toBeDefined();
-    const bzOpted = analyzeSplitParts(borderOverZero, profile, {
-      overrides: { frameIgnoreOverrides: { [innerChip!.id]: true } },
+    expect(bzRes.frames.every((f) => f.ignored)).toBe(true);
+    expect(bzRes.parts.length).toBe(2);
+    const bzIncluded = analyzeSplitParts(borderOverZero, profile, {
+      overrides: { frameIgnoreOverrides: { [bzRes.frames[1].id]: false } },
     });
-    expect(bzOpted.parts.length).toBe(2);
+    expect(bzIncluded.frames[1].ignored).toBe(false);
 
     // 2. Sol P1-1: Selecting ONLY a nested 40x40 part inside a 240x240 CUT plate's 80x80 cutout
     //    MUST NOT steal or delete the outer plate's `Pos O` label!

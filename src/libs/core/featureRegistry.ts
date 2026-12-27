@@ -50,6 +50,7 @@ export type FeatureGroupId =
   | 'dxf_laser_cleanup'
   | 'ai_laser_studio'
   | 'academy_mode'
+  | 'quick_band'
   | 'sketch_dimensions'
   | 'find_blocks'
   | 'laser_box_maker'
@@ -106,7 +107,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNGROUP', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'MATCHPROP', 'ALIGN',
       'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG',
       // Annotate
-      'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
+      'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMEDIT', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
       'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
@@ -215,9 +216,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-08',
     flowDoc: 'test-lab/e2e/08-groups/symbol_library.mjs',
     commands: [
-      'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
     // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
     ribbonTabs: ['home', 'insert', 'annotate'],
   },
@@ -430,11 +431,24 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     label: 'Academy Mode (Command Videos)',
     summary: 'While you work, a collapsible panel on the right shows the short guide video for the command you start from the Ribbon or the command line. Only the self-hosted poster is shown; YouTube opens in your browser when you click Play.',
     tier: 'preview',
-    l3TestLabVerified: false,
-    ownerApproved: false,
+    l3TestLabVerified: true,
+    ownerApproved: true,
+    approvedAt: '2026-12-25',
     flowDoc: 'test-lab/e2e/08-groups/academy_mode.mjs',
     commands: ['ACADEMY'],
     primaryCommands: ['ACADEMY'],
+    ribbonTabs: ['view'],
+  },
+  {
+    id: 'quick_band',
+    label: 'Quick Bar (recent, most used, suggested next)',
+    summary: 'A row of icon buttons right below the Ribbon: the commands you used last, the ones you use most, and suggestions for the next one. Shown or hidden with one click; the history stays on this computer only.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/quick_band.mjs',
+    commands: ['QUICKBAR'],
+    primaryCommands: ['QUICKBAR'],
     ribbonTabs: ['view'],
   },
   {
@@ -467,8 +481,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     label: 'Finger-Joint Box Generator (Laser / CNC)',
     summary: 'Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.',
     tier: 'preview',
-    l3TestLabVerified: false,
-    ownerApproved: false,
+    l3TestLabVerified: true,
+    ownerApproved: true,
+    approvedAt: '2026-12-25',
     flowDoc: 'test-lab/e2e/08-groups/laser_box_maker.mjs',
     commands: ['FINGERBOX'],
     primaryCommands: ['FINGERBOX'],

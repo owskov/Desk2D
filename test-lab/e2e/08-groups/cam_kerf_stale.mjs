@@ -407,14 +407,19 @@ export default {
         await waitRaf(page);
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), exportDxf()]);
         const shapes = readDxfShapes((await readFile(await dl.path())).toString('utf8'));
-        // The sheet file is a drawing of the packed parts: their outlines (r 10) and their kerf toolpaths (r 8.5, CAM_KERF).
-        const paths = shapes.filter((s) => s.kind === 'circle' && close(s.r, 8.5)).sort((a, b) => a.cx - b.cx);
-        const outlines = shapes.filter((s) => s.kind === 'circle' && close(s.r, 10)).sort((a, b) => a.cx - b.cx);
-        const moved = (await getActiveDoc(page)).entities.find((e) => e.id === target.id);
-        assert(paths.length === 2 && outlines.length === 2, `sheet file: 2 holes, each with 1 path: ${JSON.stringify(shapes.filter((s) => s.kind === 'circle'))}`);
-        // The file is zeroed at the sheet corner: the moved hole is the one 0.01 off the whole-mm grid of the nest.
-        assert(close(moved.center.x - Math.round(moved.center.x), 0.01, 1e-6) && paths.filter((c) => close(c.cx - Math.round(c.cx), 0.01, 1e-6)).length === 1, `the moved hole has its new path (0.01 off): ${JSON.stringify(paths)}`);
-        assert(paths.every((c, i) => close(c.cx, outlines[i].cx) && close(c.cy, outlines[i].cy)), `every path is centred on its hole: ${JSON.stringify({ paths, outlines })}`);
+        // Sheets only is a cut file. Measure the actual DXF entities, without reconstructing any toolpaths.
+        const paths = shapes.filter((s) => s.kind === 'circle').sort((a, b) => a.cx - b.cx);
+        const outer = shapes.filter((s) => s.kind === 'poly');
+        assert(outer.length === 2 && outer.every((p) => close(p.maxX - p.minX, 103) && close(p.maxY - p.minY, 53)),
+          `sheet file: expected two 103 × 53 toolpaths: ${JSON.stringify(outer)}`);
+        assert(paths.length === 2 && paths.every((c) => close(c.r, 8.5)), `expected two r8.5 toolpaths only: ${JSON.stringify(paths)}`);
+        const current = await getActiveDoc(page);
+        const outlines = current.entities.filter((e) => packed.some((p) => p.id === e.id))
+          .map((e) => ({ cx: e.center.x - e.nestCopy.sheetBox.x, cy: e.center.y - e.nestCopy.sheetBox.y }))
+          .sort((a, b) => a.cx - b.cx);
+        assert(outlines.length === 2 && paths.every((c, i) => close(c.cx, outlines[i].cx) && close(c.cy, outlines[i].cy)),
+          `every path is centred on its hole in the drawing: ${JSON.stringify({ paths, outlines })}`);
+        assert(paths.filter((c) => close(c.cx - Math.round(c.cx), 0.01, 1e-6)).length === 1, 'Expected one hole moved by 0.01');
         const holes = paths;
         return `blocked "${notice.slice(0, 150)}" (DXF and Batch ZIP) → ${dl.suggestedFilename()}: holes ${holes.map((c) => `r ${c.r} @ ${c.cx.toFixed(3)}`).join(', ')}`;
       });

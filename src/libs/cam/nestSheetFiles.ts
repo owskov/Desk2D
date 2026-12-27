@@ -66,7 +66,9 @@ export function nestLeftOutList(left: NestLeftOut, lang: AppLanguage): string {
   if (left.byLayer) {
     for (const l of left.byLayer) {
       if (l.texts > 0) items.push(f('texts on layer {layer}: {count}', { layer: l.layer, count: l.texts }, lang));
-      if (l.lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: l.lines }, lang));
+      const lines = l.lines - (l.circles ?? 0);
+      if (l.circles) items.push(f('circles on layer {layer}: {count}', { layer: l.layer, count: l.circles }, lang));
+      if (lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: lines }, lang));
       if (l.other > 0) items.push(f('dimensions and other notes on layer {layer}: {count}', { layer: l.layer, count: l.other }, lang));
     }
     return items.join(', ');
@@ -110,7 +112,7 @@ export function nestExportButtonLabel(scope: NestExportScope, sheetCount: number
   if (sheetCount < 2) return t('Export Sheet DXF', lang);
   const s = normalizeNestExportScope(scope, sheetCount);
   if (typeof s === 'number') return f('Export DXF (sheet {n} of {sheets})', { n: s + 1, sheets: sheetCount }, lang);
-  return f('Export DXF ({sheets} sheets)', { sheets: sheetCount }, lang);
+  return f(s === 'each' ? 'ZIP · all {sheets} sheets' : 'DXF · all {sheets} sheets', { sheets: sheetCount }, lang);
 }
 
 /** Choices of the export scope select (only shown for more than one sheet). */

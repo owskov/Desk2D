@@ -66,6 +66,7 @@ function segmentArc(e: Extract<CadEntity, { type: 'polyline' }>, s: number) {
 
 /** The DIMASSOC point ref for a Desk2D ref, or null when the file cannot express it. */
 function refToFile(ref: Ref, e: CadEntity): FileDimAssocRef | null {
+  if (ref.wallFraction !== undefined) return null; // No endpoint snap at a virtual corner.
   const r = (osnap: number, point: Point2D, gsMarker = 0, param = 0): FileDimAssocRef => ({ osnap, geometry: e.id, gsMarker, param, point });
   const role = ref.pointRole;
   switch (e.type) {

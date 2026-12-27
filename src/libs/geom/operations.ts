@@ -662,6 +662,7 @@ export function trimSegmentByParams(
   seg: Segment2D,
   cutParams: readonly number[],
   clickT: number,
+  removedOnly = false,
 ): Segment2D[] | null {
   const segLen = dist(seg.p1, seg.p2);
   // Scale parametric margin inversely with segment length so 10 km UTM lines keep 1e-5 world-unit precision
@@ -696,6 +697,7 @@ export function trimSegmentByParams(
     y: seg.p1.y + (seg.p2.y - seg.p1.y) * t,
   });
 
+  if (removedOnly) return [{ p1: pAt(stops[removeIdx]), p2: pAt(stops[removeIdx + 1]) }];
   // Merge contiguous kept intervals on left and right of removed interval
   if (removeIdx > 0) {
     remaining.push({ p1: pAt(0), p2: pAt(stops[removeIdx]) });
@@ -757,6 +759,7 @@ export function trimArcByAngles(
   arc: Arc2D,
   cutAngles: readonly number[],
   clickAngle: number,
+  removedOnly = false,
 ): Arc2D[] | null {
   // Normalize to CCW representation
   const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
@@ -791,6 +794,11 @@ export function trimArcByAngles(
     }
   }
 
+  if (removedOnly) return [{
+    center: arc.center, radius: arc.radius, clockwise: false,
+    startAngle: normalizeAngle(start + stops[removeIdx]),
+    endAngle: normalizeAngle(start + stops[removeIdx + 1]),
+  }];
   const out: Arc2D[] = [];
   if (removeIdx > 0) {
     out.push({
@@ -889,7 +897,10 @@ export function extendArcByAngles(
 
 // ---------- HATCH PATTERN ENGINE (100% Custom Scanline Clipping!) ----------
 
+import { isMaterial, materialRenderScale, MATERIAL_FAMILIES, type HatchLineFamily, type MaterialName } from './materialHatch';
+
 export type HatchPatternName =
+  | MaterialName
   | 'SOLID'
   | 'ANSI31'
   | 'ANSI32'
@@ -904,15 +915,8 @@ export type HatchPatternName =
   | 'ZIGZAG'
   | 'GRASS';
 
-interface HatchLineFamily {
-  angleDeg: number;
-  spacing: number;
-  offsetX?: number;
-  offsetY?: number;
-  dash?: number[]; // [dashLen, gapLen, ...]
-}
-
 export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, HatchLineFamily[]> = {
+  ...MATERIAL_FAMILIES,
   ANSI31: [{ angleDeg: 45, spacing: 5 }],
   ANSI32: [
     { angleDeg: 45, spacing: 10 },
@@ -957,6 +961,8 @@ export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, Hatch
   ],
 };
 
+export const HATCH_PATTERNS: HatchPatternName[] = ['SOLID', ...Object.keys(HATCH_DEFINITIONS) as HatchPatternName[]];
+
 /**
  * Clip hatch pattern lines inside an arbitrary set of closed polygons (even-odd rule supports islands/holes!).
  */
@@ -971,7 +977,7 @@ export function generateHatchSegments(
   const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)
     ? HATCH_DEFINITIONS[pattern]
     : HATCH_DEFINITIONS.ANSI31;
-  const s = Math.max(0.05, userScale);
+
 
   const allPts: Point2D[] = [];
   for (const loop of loops) {
@@ -983,6 +989,9 @@ export function generateHatchSegments(
   const diag = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
   if (diag < EPS) return [];
 
+  const s = isMaterial(pattern)
+    ? materialRenderScale(pattern, bb.maxX - bb.minX, bb.maxY - bb.minY, userScale, maxLinesPerFamily)
+    : Math.max(0.05, userScale);
   const out: Segment2D[] = [];
 
   for (const fam of defs) {
@@ -1010,6 +1019,9 @@ export function generateHatchSegments(
     const startK = Math.floor(minY / spacing);
     const endK = Math.ceil(maxY / spacing);
     const dash = fam.dash?.map((v) => v * s);
+    const shift = (fam.shift ?? 0) * s;
+    const period = dash?.reduce((acc, v) => acc + v, 0) ?? 0;
+    const cos = Math.cos(theta), sin = Math.sin(theta);
 
     for (let k = startK; k <= endK; k++) {
       const y = k * spacing;
@@ -1040,9 +1052,9 @@ export function generateHatchSegments(
           const w2 = rotatePoint({ x: x2 + center.x + ox, y: y + center.y + oy }, center, theta);
           out.push({ p1: w1, p2: w2 });
         } else {
-          const period = dash.reduce((acc, v) => acc + v, 0);
+          const phase = k * shift;
           if (period < EPS) continue;
-          let cur = Math.floor(x1 / period) * period;
+          let cur = Math.floor((x1 - phase) / period) * period + phase;
           let safety = 0;
           while (cur < x2 && safety++ < 2000) {
             let subX = cur;
@@ -1050,9 +1062,11 @@ export function generateHatchSegments(
               const segStart = Math.max(x1, subX);
               const segEnd = Math.min(x2, subX + dash[dIdx]);
               if (segEnd > segStart + EPS) {
-                const w1 = rotatePoint({ x: segStart + center.x + ox, y: y + center.y + oy }, center, theta);
-                const w2 = rotatePoint({ x: segEnd + center.x + ox, y: y + center.y + oy }, center, theta);
-                out.push({ p1: w1, p2: w2 });
+                const bx = center.x - (y + oy) * sin, by = center.y + (y + oy) * cos;
+                out.push({
+                  p1: { x: bx + (segStart + ox) * cos, y: by + (segStart + ox) * sin },
+                  p2: { x: bx + (segEnd + ox) * cos, y: by + (segEnd + ox) * sin },
+                });
               }
               subX += dash[dIdx] + (dash[dIdx + 1] ?? 0);
             }

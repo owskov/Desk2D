@@ -6,7 +6,7 @@
 //   original and no sheet frame; Whole drawing → 11 (the originals once more, said in the studio).
 // Mouse-first: Ribbon › Output › 2D Nesting › Apply › Esc › Ribbon › Output › Laser Clean › Save / Whole drawing /
 // Apply to Drawing + Ctrl+Z (originals never touched), a selection of everything (doubles shown), Undo of the nest
-// (no choice, cleaned whole as before) and the nest saved as DXF and opened again (said, not guessed).
+// (no choice, cleaned whole as before) and the nest saved as DXF and opened again with and without its production tags.
 // Every file is read back without the Desk2D parser.
 
 import { readStoredZip } from './dxf_laser_cleanup.mjs';
@@ -205,7 +205,7 @@ export default {
         return note;
       });
 
-      await recordStep('DXF Laser Cleanup', 'Save as DXF › open again › Laser Clean', 'Without the nest tags it is said, not guessed', async () => {
+      await recordStep('DXF Laser Cleanup', 'Save as DXF › open again › Laser Clean', 'Keep the saved sheets and warn for an older file without tags', async () => {
         const doc = await getActiveDoc(page);
         // DXFOUT asks Sheets only / Whole drawing; Whole drawing saves the nest drawing as it is, frames and originals too.
         await ctx.submitCli(page, 'DXFOUT');
@@ -216,6 +216,18 @@ export default {
         assert(dxf.includes('ENTITIES'), `DXFOUT wrote a DXF: ${dl.suggestedFilename()}`);
         await page.getByTestId('file-open-input').setInputFiles({ name: 'beslag-nest-gemt.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
         await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('beslag-nest-gemt'), null, { timeout: 10000 });
+        await waitRaf(page);
+        await openLaserClean();
+        assert(await page.getByTestId('laser-nest-sheets').isChecked(), 'Reopening a tagged nest must default to Sheets only');
+        const cuts = await saveFile();
+        assert(cuts.closed === 8 && cuts.marks === 3 && !cuts.bigFrame, 'Reopened sheet cuts and engraving must be kept once');
+        await closeStudio();
+
+        // Simulate an older DXF by removing only production XDATA from the saved drawing.
+        const legacy = dxf.replace(/^[ \t]*1001\r?\nDESK2D\r?\n[ \t]*1000\r?\nPRODUCTION\r?\n(?:[ \t]*1000\r?\n[^\r\n]*\r?\n)+/gm, '');
+        assert(legacy !== dxf, 'The saved DXF must contain production tags');
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'beslag-legacy.dxf', mimeType: 'application/dxf', buffer: Buffer.from(legacy) });
+        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('beslag-legacy'), null, { timeout: 10000 });
         await waitRaf(page);
         await openLaserClean();
         const note = await page.getByTestId('laser-nest-tags-missing').innerText();

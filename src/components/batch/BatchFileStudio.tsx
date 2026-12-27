@@ -68,7 +68,11 @@ export interface BatchColumn<R> {
    * otherwise `value(item)` (e.g. the template result). Typing stores `fields[id]` and re-processes the
    * item; the ↺ button clears the per-file value again. ↑/↓ move between rows like the note column.
    */
-  editable?: { placeholder?: string; ariaLabel?: string; maxLength?: number };
+  editable?: {
+    placeholder?: string; ariaLabel?: string; maxLength?: number;
+    readOnly?: (item: BatchItem<R>) => boolean;
+    paste?: (item: BatchItem<R>, text: string) => Record<string, string | undefined> | undefined;
+  };
 }
 
 /** Callbacks handed to `renderPreview` / `renderDetails` so an operation can edit one item (e.g. drag to place). */
@@ -251,9 +255,9 @@ export interface BatchOperation<R> {
     canApply: (item: BatchItem<R>) => boolean;
     /**
      * `ctx.itemCount` = rows in the studio. Return `false` when nothing was applied (e.g. a live re-check
-     * failed): the studio then neither closes nor marks the row as applied.
+     * failed), or a localized explanation to also show in the studio. Both leave the row available.
      */
-    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean;
+    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean | string;
     /** Default true: Apply is one-shot per result. `false` for operations whose row re-checks the live drawing. */
     oneShot?: boolean;
     /** Default false: when true, Apply is also available for uploaded file rows (e.g. importing cleaned .ai directly into the active drawing). */
@@ -1956,7 +1960,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     if (!canApplySelected) return;
     const tokenBefore = props.drawingToken;
-    if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
+    const result = applyAction.apply(selected, { itemCount: items.length });
+    if (typeof result === 'string') {
+      setBanner({ kind: 'error', text: result });
+      return;
+    }
+    if (result === false) return;
     if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
     lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
@@ -2138,6 +2147,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {it.error ? <span className="bfs-err-text">{shown(it.error)}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
           </td>
           {operation.columns.map((c) => {
+            if (c.editable?.readOnly?.(it)) {
+              return <td key={c.id} data-col={c.id}>{c.render?.(it)}</td>;
+            }
             if (c.editable) {
               const own = it.fields?.[c.id];
               return (
@@ -2150,6 +2162,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
                     placeholder={c.editable.placeholder ?? ''}
                     maxLength={c.editable.maxLength}
+                    onPaste={c.editable.paste && ((e) => {
+                      const patch = c.editable?.paste?.(it, e.clipboardData.getData('text/plain'));
+                      if (patch) {
+                        e.preventDefault();
+                        rowActionsRef.current.setFields(it.id, patch);
+                      }
+                    })}
                     value={own ?? String(c.value(it) ?? '')}
                     title={own ?? String(c.value(it) ?? '')}
                     onFocus={() => rowActionsRef.current.pick(it.id)}

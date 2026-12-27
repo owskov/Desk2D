@@ -1,3 +1,5 @@
+import { compass } from './siteSymbols';
+import { weldBlock } from './tradeSymbols';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -11,7 +13,7 @@ import { METRIC_FASTENER_TABLE } from './isoFasteners';
 
 export interface SymbolLibraryItem {
   id: string;
-  category: 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
+  category: 'Site' | 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
   name: string;
   description: string;
   block: BlockDefinition;
@@ -479,45 +481,7 @@ const sofa3Seat: SymbolLibraryItem = {
   },
 };
 
-const northArrow: SymbolLibraryItem = {
-  id: 'NORTH-ARROW',
-  category: 'Architectural',
-  name: 'Compass North Arrow',
-  description: 'Architectural plan North arrow compass rose with cardinal ticks and N label.',
-  block: {
-    name: 'NORTH-ARROW',
-    basePoint: { x: 0, y: 0 },
-    description: 'Plan North arrow symbol',
-    entities: [
-      { ...symBase('NORTH-ARROW', 1), type: 'circle', center: { x: 0, y: 0 }, radius: 15 },
-      { ...symBase('NORTH-ARROW', 2), type: 'line', p1: { x: -18, y: 0 }, p2: { x: 18, y: 0 } },
-      { ...symBase('NORTH-ARROW', 3), type: 'line', p1: { x: 0, y: -18 }, p2: { x: 0, y: 24 } },
-      // Compass pointer chevron
-      {
-        ...symBase('NORTH-ARROW', 4),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 24 },
-          { x: -6, y: -8 },
-          { x: 0, y: -3 },
-          { x: 6, y: -8 },
-        ],
-        closed: true,
-      },
-      // North indicator text
-      {
-        ...symBase('NORTH-ARROW', 5),
-        type: 'text',
-        position: { x: 0, y: 27 },
-        text: 'N',
-        height: 7,
-        rotation: 0,
-        align: 'center',
-        bold: true,
-      },
-    ],
-  },
-};
+const northArrow: SymbolLibraryItem = { ...compass, category: 'Site' };
 
 // ============================================================================
 // MECHANICAL SYMBOLS (3 active + legacy ISO fastener fallbacks)
@@ -694,47 +658,8 @@ const weldFillet: SymbolLibraryItem = {
   id: 'WELD-FILLET',
   category: 'Mechanical',
   name: 'Fillet Weld Symbol',
-  description: 'AWS/ISO fillet weld leader arrow, reference line, and perpendicular fillet flag.',
-  block: {
-    name: 'WELD-FILLET',
-    basePoint: { x: 0, y: 0 },
-    description: 'Fillet weld callout symbol',
-    entities: [
-      // Arrowhead at joint (0,0)
-      {
-        ...symBase('WELD-FILLET', 1),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 0 },
-          { x: 4.2, y: 1.8 },
-          { x: 1.8, y: 4.2 },
-        ],
-        closed: true,
-      },
-      // Leader + horizontal reference line
-      {
-        ...symBase('WELD-FILLET', 2),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 0 },
-          { x: 12, y: 12 },
-          { x: 42, y: 12 },
-        ],
-        closed: false,
-      },
-      // Fillet right-triangle symbol on reference line
-      {
-        ...symBase('WELD-FILLET', 3),
-        type: 'polyline',
-        vertices: [
-          { x: 22, y: 12 },
-          { x: 22, y: 20 },
-          { x: 30, y: 12 },
-        ],
-        closed: true,
-      },
-    ],
-  },
+  description: 'Fillet weld with throat and length fields',
+  block: weldBlock('WELD-FILLET'),
 };
 
 // ============================================================================

@@ -5,6 +5,7 @@ export interface ConfirmDialogRequest {
   title: string;
   message: string;
   detail?: string;
+  checkbox?: { label: string; onChange: (checked: boolean) => void };
   confirmLabel: string;
   confirmTone?: 'danger' | 'primary';
   defaultFocus?: 'cancel' | 'confirm';
@@ -123,6 +124,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             {request.message}
           </p>
           {request.detail && <p className="confirm-dialog-detail">{request.detail}</p>}
+          {request.checkbox && (
+            <label>
+              <input type="checkbox" onChange={event => request.checkbox?.onChange(event.target.checked)} />
+              {' '}{request.checkbox.label}
+            </label>
+          )}
         </div>
         <div className="modal-footer confirm-dialog-footer">
           <button

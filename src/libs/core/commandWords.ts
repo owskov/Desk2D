@@ -15,7 +15,7 @@ import { resolveCommandName } from './commands';
 export const LATER_ALIASES: ReadonlySet<string> = new Set([
   'BH', 'SU', 'IN', 'QLEADER', 'MLD', 'CHPROP', 'PROPS', 'PAINTER', 'DIMCENTER', 'DCE', 'JOG', 'DST', 'DIMSTY',
   'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'DWGUNITS', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
-  'RENAME', 'REN',
+  'RENAME', 'REN', 'DIMEDIT', 'DIMOBLIQUE', 'DED',
 ]);
 
 /** True when a shortcut target names a built-in command that is not one of `LATER_ALIASES`. */
@@ -39,17 +39,14 @@ export const UNAVAILABLE_TEXT = {
   limits: 'The drawing has no limits: the grid covers the whole view.',
   textToFront: 'Select the texts and dimensions (for example with QSELECT), then bring them to the front with DRAWORDER.',
   massProp: 'AREA shows the area and perimeter of a closed object or region.',
-  dimEdit: 'To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.',
-  dimOblique: 'Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.',
   dimTextEdit: 'To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.',
-  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).',
+  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (viewport) or PSPACE (layout).',
   dwgProps: 'With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.',
   noReplacement: 'There is no command that does the same.',
-  isocircleWord: 'Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.',
-  isocircle: 'ELLIPSE: Isocircle (I) is not available. Pick the center and give the half-axes: r × 1.2247 and r × 0.7071 for a circle of radius r.',
+  isocircleWord: 'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.',
 } as const;
 
-type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable' | 'isocircle'>;
+type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable'>;
 
 const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   ED: 'textEdit', DDEDIT: 'textEdit', TEXTEDIT: 'textEdit', TEDIT: 'textEdit',
@@ -62,7 +59,7 @@ const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   FI: 'filter', FILTER: 'filter',
   SCALETEXT: 'scaleText', JUSTIFYTEXT: 'noReplacement',
   LIMITS: 'limits', TEXTTOFRONT: 'textToFront', MASSPROP: 'massProp',
-  DED: 'dimEdit', DIMEDIT: 'dimEdit', DIMOBLIQUE: 'dimOblique', DIMTEDIT: 'dimTextEdit',
+  DIMTEDIT: 'dimTextEdit',
   TI: 'tileMode', TILEMODE: 'tileMode',
   DWGPROPS: 'dwgProps',
   ISOCIRCLE: 'isocircleWord',
@@ -108,3 +105,11 @@ export function unavailableCommandLines(word: string): [string, string] | null {
 }
 
 export const UNAVAILABLE_COMMAND_WORDS: readonly string[] = Object.keys(HINT_BY_WORD);
+
+export const LAYER_WITH_ARGUMENT_HINT =
+  'LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.';
+
+/** When the user types LAYER / LA / -LAYER with a layer name after it, point to the command that works on the command line. */
+export function layerWithArgumentHint(rawCmd: string): string | null {
+  return /^['._-]*la(?:yer)?\s+\S/i.test(rawCmd.trim()) ? LAYER_WITH_ARGUMENT_HINT : null;
+}

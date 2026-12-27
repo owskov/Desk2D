@@ -865,6 +865,7 @@ export function sheetDarkensLightColors(sheet: { monochrome?: boolean; autoDarke
 
 /** Shared sheet plot-style context used by vector PDF export, Paper Space on screen, and Plot Preview. */
 export interface SheetPlotColorContext {
+  pdfA?: boolean;
   ctb?: readonly PlotStyleEntry[];
   stb?: readonly NamedPlotStyleEntry[];
   useStb: boolean;
@@ -875,7 +876,7 @@ export interface SheetPlotColorContext {
 
 export function buildSheetPlotColorContext(
   doc: CadDocument,
-  layout: Pick<LayoutConfig, 'monochrome' | 'autoDarkenLightColors' | 'plotStyleName'>,
+  layout: Pick<LayoutConfig, 'monochrome' | 'autoDarkenLightColors' | 'plotStyleName' | 'pdfA'>,
 ): SheetPlotColorContext {
   const styleName = (layout.plotStyleName ?? '').toLowerCase();
   const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
@@ -883,6 +884,7 @@ export function buildSheetPlotColorContext(
   // lineweight, never through the CTB pens (plotstil-stb-graatone-01).
   const stbMode = doc.plotStyleMode === 'stb';
   return {
+    pdfA: Boolean(layout.pdfA),
     ctb: styleName.startsWith('none') || stbMode ? undefined : doc.ctbTable,
     stb: styleName.startsWith('none') ? undefined : doc.stbTable,
     useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),

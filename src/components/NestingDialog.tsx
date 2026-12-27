@@ -43,6 +43,7 @@ import {
   nestPartGeomSig,
   nestPartStableKey,
   reconcileRememberedParts,
+  repeatedQtyOffers,
   removeNestDuplicates,
   scaleDoubtfulLayersByQty,
   getDefaultCamParamsForUnits,
@@ -54,12 +55,15 @@ import {
   NEST_PART_ROTATION_OPTIONS,
   NEST_ROTATION_PRESETS,
   grainRotationsDeg,
+  nestDrawingScope,
   nestPartGrainDeg,
   nestPartKerf,
   nestPartThickness,
   nestParts2D,
   nestTimeBudgetMs,
   nestWorkerTimeoutMs,
+  highQualityProbeOptions,
+  savesWholeSheet,
   parseSpreadsheetPaste,
   parseStrictQtyToken,
   parseTypedQty,
@@ -114,8 +118,8 @@ import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, withoutReplacedNests, type PriorNest } from '../libs/cam/nestReplace';
-import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
-import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
+import { isKerfToolpath, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
+import { camAddedHolesText, camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
 import { earlierNestParts, isEarlierNestSheetFile, keptNestPartCount } from '../libs/cam/nestEarlierSheets';
 
 export interface NestingOpenTabOption {
@@ -572,15 +576,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [excludeNonCutting, setExcludeNonCutting] = usePanelState(true);
 
   const includeBaseDoc = effectiveScope !== 'files-only';
-  const baseEntityIds = useMemo(() => {
-    if (!includeBaseDoc) return [];
-    if (effectiveScope === 'selection' && selectedPartIds.length > 0) {
-      return remnantEntityIds ? nestSourceIds(doc, selectedPartIds, remnantEntityIds) : selectedPartIds;
-    }
-    return doc.entities
-      .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
-      .map((e) => e.id);
-  }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
   // Nests of the same parts already in the drawing (User Test r2 bug 5): an untouched one is replaced by Apply, one
   // changed by hand (or holding only some of these parts) is kept unless the user chooses to replace it.
@@ -634,7 +629,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // A title block or drawing frame is never a part without a word: a sure one is left out (it can be nested with one
   // click), an unsure one stays with a warning. Leaving a frame out can free the parts it held, so look again.
-  const { composite, suspects } = useMemo(() => {
+  const { composite, suspects, skippedHoles, addedHoles } = useMemo(() => {
     const opts = {
       groupHoles,
       attachMarkings: true,
@@ -645,7 +640,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       layerChoices,
       undecidedLayers: 'mark' as const,
     };
-    let ids = baseEntityIds;
+    const selection = effectiveScope === 'selection' ? selectedPartIds : null;
+    const source = includeBaseDoc ? nestDrawingScope(doc, selection, remnantEntityIds, opts) : null;
+    let ids = source?.ids ?? [];
     let comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     const found: NestNonPartSuspect[] = [];
     const seen = new Set<string>();
@@ -662,8 +659,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       ids = ids.filter((id) => !drop.has(id));
       comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     }
-    return { composite: comp, suspects: found };
-  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+    let addedHoles = 0;
+    if (selection && source) {
+      for (const part of comp.parts) {
+        if (comp.partMetaById.get(part.id)?.sourceKind !== 'drawing') continue;
+        for (const hole of part.holes) {
+          if (!hole.sourceEntityIds.some(id => source.picked.has(id))) addedHoles++;
+        }
+      }
+    }
+    return { composite: comp, suspects: found, skippedHoles: source?.skippedHoles, addedHoles };
+  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
@@ -858,7 +864,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // in a cutting file without seeing the tick.
   const [remnantOutlineInDxf, setRemnantOutlineInDxf] = useState(false);
   const [includeFramesInDxf, setIncludeFramesInDxf] = usePanelState(
-    restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? false,
+    restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? true,
   );
   const [includeLabelsInDxf, setIncludeLabelsInDxf] = usePanelState(
     restored?.includeLabelsInDxf ?? recalled?.includeLabelsInDxf ?? false,
@@ -1080,6 +1086,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partOrderKeys.push(key);
       partStates[key] = {
         qty: Math.max(1, partQty[p.id] ?? defaultQtyForPart(p)),
+        automaticQty: partQty[p.id] === undefined && Boolean(p.suggestedQty || p.repeatedQty),
         enabled: isPartOn(p.id),
         rot: partRot[p.id] ?? 'auto',
         ...(partCustomNames[p.id]?.trim() ? { customName: partCustomNames[p.id].trim() } : {}),
@@ -1587,6 +1594,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const {
     nestOptions: baseNestOptions,
     configSignature: baseConfigSignature,
+    highSignature,
     requestedQtyByPart,
   } = useMemo(() => {
     const quantities: Record<string, number> = {};
@@ -1656,7 +1664,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     };
 
     const extToken = externalSources.map((s) => `${s.sourceId}:${s.fileName}`).join(',');
-    const sig = [
+    const layoutKey = [
       doc.id,
       doc.modifiedAt,
       doc.settings.units,
@@ -1671,7 +1679,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       kerfAllowance,
       rotationPreset,
       grainByPartId.size > 0 ? `grain:${sheetGrain}` : '-',
-      quality,
       gravity,
       allowPartInHole,
       groupHoles,
@@ -1692,7 +1699,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partKeyTokens.join('|'),
     ].join('#');
 
-    return { nestOptions: opts, configSignature: sig, requestedQtyByPart: reqMap };
+    return { nestOptions: opts, configSignature: `${quality}#${layoutKey}`, highSignature: `high#${layoutKey}`, requestedQtyByPart: reqMap };
   }, [
     activeRemnantMaterial,
     allowPartInHole,
@@ -1761,6 +1768,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     for (const q of requestedQtyByPart.values()) sum += q;
     return sum;
   }, [requestedQtyByPart]);
+
+  const [saving, setSaving] = useState<{ signature: string; result: NestResult } | null>(null);
+  const acceptedHigh = useRef<typeof saving>(null);
 
   // Execute nesting preview in dedicated Web Worker
   const runPreview = useCallback(() => {
@@ -1835,16 +1845,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         : __tr('Computing 2D true-shape nesting in background worker...'),
     );
 
-    void dispatchWorkerOrFallback(
-      { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
-      () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
-      {
-        timeoutMs: nestWorkerTimeoutMs(nestOptions),
-        signal: ctrl.signal,
-        dedicatedWorker: true,
-        allowFallbackOnError: !hw.workerSupported,
-      },
-    )
+    // Reuse only the exact preview the user accepted. Any intervening edit invalidates it.
+    const accepted = acceptedHigh.current;
+    acceptedHigh.current = null;
+    setSaving(null);
+    const preview = accepted?.signature === snapSig
+      ? Promise.resolve({ result: accepted.result, usedWorker: true })
+      : dispatchWorkerOrFallback(
+          { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
+          () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
+          {
+            timeoutMs: nestWorkerTimeoutMs(nestOptions),
+            signal: ctrl.signal,
+            dedicatedWorker: true,
+            allowFallbackOnError: !hw.workerSupported,
+          },
+        );
+    void preview
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
         const over100 =
@@ -1896,6 +1913,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           if (relabeledResult.sheetsUsed === 0) return 0;
           return prev >= relabeledResult.sheetsUsed ? 0 : prev;
         });
+
+        // Never delay the first preview, or fall back to doing speculative work on the UI thread.
+        const probe = usedWorker && snapCompositeDoc.entities.length <= 512
+          ? highQualityProbeOptions(nestOptions, res, totalRequestedCopies)
+          : null;
+        if (probe) {
+          void dispatchWorkerOrFallback<NestResult>(
+            { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: probe },
+            () => res,
+            { timeoutMs: 800, signal: ctrl.signal, dedicatedWorker: true, allowFallbackOnError: false },
+          ).then(({ result }) => {
+            if (mountedRef.current && jobIdRef.current === jobId && savesWholeSheet(res, result)) {
+              setSaving({ signature: highSignature, result });
+            }
+          }).catch(() => { /* The original preview remains usable on timeout or cancellation. */ });
+        }
 
         // A Fill Sheet that stopped early says so in its own notice with a Continue button (see `fillStopNotice`).
         const fillNote = '';
@@ -1961,6 +1994,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     composite.skipped,
     composite.sourceEntityIds,
     configSignature,
+    highSignature,
+    totalRequestedCopies,
     doc.entities,
     doc.id,
     doc.modifiedAt,
@@ -2016,6 +2051,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return map;
   }, [composite.parts, previewSnapshot?.extractedParts]);
 
+  const hoveredSize = hoveredPlacement && (extractedPartById.get(hoveredPlacement.partId)?.cutSize ?? hoveredPlacement);
   const placementsBySheet = useMemo(() => {
     const map = new Map<number, NestedPartPlacement[]>();
     if (!previewResult) return map;
@@ -2113,6 +2149,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [activeMaterialFilter, activeRemnantMaterial, composite.partMetaById, composite.parts, hasMultipleMaterials, materialDetection.materialByPartId, partCustomNames, partFilter]);
 
   const isFiltered = partFilter.trim().length > 0 || (hasMultipleMaterials && activeMaterialFilter !== 'all');
+  const qtyOffers = useMemo(() => repeatedQtyOffers(visibleParts, isPartOn, partQty), [visibleParts, isPartOn, partQty]);
 
   // Master select-all checkbox state
   const enabledVisibleCount = useMemo(
@@ -2587,7 +2624,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               }
             }
             const custom = customNameByEntityId.get(e.id);
-            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom } };
+            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom, customPartName: true } };
             return e;
           });
 
@@ -2671,13 +2708,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Normalize export scope cleanly against current preview sheets and material groups
   const exportSheetCount = previewResult?.sheets.length ?? 0;
-  const exportMaterialScopeName =
-    typeof exportScope === 'string' && exportScope.startsWith('mat:')
-      ? (() => {
-          const wanted = exportScope.slice(4);
-          return previewMaterialSheets.some((g) => g.name === wanted) ? wanted : null;
-        })()
-      : null;
+  const exportMaterial = typeof exportScope === 'string' && exportScope.startsWith('mat:')
+    ? previewMaterialSheets.find((group) => group.name === exportScope.slice(4))
+    : undefined;
+  const exportMaterialScopeName = exportMaterial?.name;
   const exportScopeNow: NestExportScope = exportMaterialScopeName
     ? 'each'
     : normalizeNestExportScope(
@@ -2719,6 +2753,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const withRemnantOutline = Boolean(previewResult.remnant) && remnantOutlineInDxf;
     const opts = {
       includeFrames: includeFramesInDxf,
+      includeSheetNumber: includeFramesInDxf,
       includeLabels: includeLabelsInDxf,
       includeRemnantOutline: withRemnantOutline,
       lang,
@@ -3702,14 +3737,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <input type="checkbox" checked={zoomOnApply} onChange={(e) => setZoomOnApply(e.target.checked)} />
                     <span>{__tr("Zoom Extents on apply")}</span>
                   </label>
-                  <label className="nest-check" title={__tr('Include sheet boundary rectangle on its own NEST_SHEET layer in exported DXF')}>
+                  <label className="nest-check" title="NEST_SHEET · NEST_LABELS">
                     <input
                       type="checkbox"
                       data-testid="nest-opt-dxf-frames"
                       checked={includeFramesInDxf}
                       onChange={(e) => setIncludeFramesInDxf(e.target.checked)}
                     />
-                    <span>{__tr('Sheet frame in DXF (NEST_SHEET)')}</span>
+                    <span>{__tr('Frame and sheet number in DXF')}</span>
                   </label>
                   <label className="nest-check" title={__tr('Include sheet titles and part labels on their own NEST_LABELS layer in exported DXF')}>
                     <input
@@ -3818,6 +3853,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               );
             })()}
+            {(addedHoles > 0 || skippedHoles) && (
+              <div className="nest-parts-changed-banner" data-testid="nest-selection-info" role="status">
+                <span>
+                  {addedHoles > 0 && camAddedHolesText(addedHoles, lang)}
+                  {skippedHoles && __tr('Holes selected without their part are left out. Select the outer outline or use Whole Drawing.')}
+                </span>
+              </div>
+            )}
             {displayDoubtfulLayers.length > 0 && (
               <NestLayerQuestions
                 layers={displayDoubtfulLayers}
@@ -4196,6 +4239,33 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {/* Excel-Style Parts Spreadsheet */}
             {composite.parts.length > 0 ? (
               <div className="nest-grid-scroll">
+                {!fillSheetMode && qtyOffers.map(({ first, qty, values }) => {
+                  const source = composite.partMetaById.get(first.id);
+                  const name = first.partName ?? showPartLabel(first.label);
+                  return (
+                    <div className="nest-holes-off-banner nest-repeated-qty" key={first.id}>
+                      <span>{__trFmt('{name} ({count}) may already be laid out. Each counts once.', {
+                        name: externalSources.length && source ? `${source.sourceName} · ${name}` : name,
+                        count: Object.keys(values).length,
+                      }, 'nestMat')}</span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        data-testid="nest-use-text-qty"
+                        onClick={() => {
+                          setPartQty(prev => ({ ...prev, ...values }));
+                          setQtyDrafts(prev => {
+                            const next = { ...prev };
+                            for (const id of Object.keys(values)) delete next[id];
+                            return next;
+                          });
+                        }}
+                      >
+                        {__trFmt('Use ×{qty} for each', { qty }, 'nestMat')}
+                      </button>
+                    </div>
+                  );
+                })}
                 {visibleParts.length === 0 ? (
                   <div className="nest-empty-parts">
                     <p style={{ margin: 0 }}>{__tr("No parts match \"")}{partFilter}".</p>
@@ -4252,6 +4322,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           (partQty[part.id] === undefined || partQty[part.id] === part.suggestedQty) &&
                           qtyDrafts[part.id] === undefined,
                         );
+                        const size = part.cutSize ?? part;
+                        const kerf = nestPartKerf(part);
                         const qtyDisplay =
                           qtyDrafts[part.id] !== undefined ? qtyDrafts[part.id] : enabled ? String(qty) : '0';
                         const partMaterialName = hasMultipleMaterials ? materialDetection.materialByPartId.get(part.id) : undefined;
@@ -4363,18 +4435,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       {rowLabel.file}
                                     </div>
                                   )}
-                                  <div className={`nest-part-sub${nestPartKerf(part) !== undefined ? ' nest-part-sub-wrap' : ''}`}>
-                                    {nestPartKerf(part) !== undefined ? (
+                                  <div className={`nest-part-sub${kerf !== undefined ? ' nest-part-sub-wrap' : ''}`}>
+                                    {kerf !== undefined ? (
                                       <span className="nest-part-dims nest-part-finished-cut" data-testid="nest-part-finished-cut">
                                         {/* Finished size and cut size each on their own line; in a narrow column they wrap
                                             between words and never run under the tags below them. */}
-                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)
+                                        {formatFinishedAndCutSize(size.width, size.height, kerf, doc.settings.units, lang)
                                           .split(' · ')
                                           .map((line, i) => <span key={i} className="nest-part-size-line">{line}</span>)}
                                       </span>
                                     ) : (
                                     <span className="nest-part-dims">
-                                      {fmtUi(part.width, dimPrec)}×{fmtUi(part.height, dimPrec)} {doc.settings.units}
+                                      {fmtUi(size.width, dimPrec)}×{fmtUi(size.height, dimPrec)} {doc.settings.units}
                                     </span>
                                     )}
                                     {nestPartThickness(part) !== undefined && (
@@ -4723,6 +4795,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
           {/* RIGHT PANE: Live KPI Bar + Interactive Sheet Preview */}
           <section className="nest-preview-pane" aria-label={__tr("Nested Sheet Preview")}>
+            {isPreviewFresh && previewResult && saving && saving.signature === highSignature && quality !== 'high' && (
+              <div className="nest-sheet-saving" role="status">
+                <strong>{__tr('Sheets Used')} {previewResult.sheetsUsed} → {saving.result.sheetsUsed}</strong>
+                <button type="button" className="mini-btn accent" data-testid="nest-use-high" onClick={() => {
+                  acceptedHigh.current = saving;
+                  setQuality('high');
+                }}>
+                  {__tr('Use High quality', 'nestQuality')}
+                </button>
+              </div>
+            )}
             {/* KPI Bar */}
             <div className="nest-kpi-bar">
               <div className="nest-kpi">
@@ -5114,11 +5197,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               )}
 
-              {hoveredPlacement && (
+              {hoveredPlacement && hoveredSize && (
                 <div className="nest-hover-hud">
                   <strong>{partCustomNames[hoveredPlacement.partId]?.trim() || showPartLabel(hoveredPlacement.partLabel)}</strong>
                   <span>
-                    {fmtUi(hoveredPlacement.width, dimPrec)} × {fmtUi(hoveredPlacement.height, dimPrec)} {doc.settings.units}
+                    {fmtUi(hoveredSize.width, dimPrec)} × {fmtUi(hoveredSize.height, dimPrec)} {doc.settings.units}
                   </span>
                   <span>{__tr("Rot:")} {hoveredPlacement.rotationDeg}°</span>
                   <span>
@@ -5617,12 +5700,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   : __tr('Download the sheets zeroed at (0, 0) as clean DXF', 'nestFiles')
               }
             >
-              {exportMaterialScopeName
-                ? __trFmt(
-                    'Export DXF ({material})',
-                    { material: exportMaterialScopeName },
-                    'nestMat',
-                  )
+              {exportMaterial
+                ? exportMaterial.sheetIndices.length > 1
+                  ? `ZIP · ${exportMaterial.name}`
+                  : __trFmt('Export DXF ({material})', { material: exportMaterial.name }, 'nestMat')
                 : nestExportButtonLabel(exportScopeNow, exportSheetCount, lang)}
             </button>
             <button

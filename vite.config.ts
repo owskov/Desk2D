@@ -137,7 +137,7 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
       const messages = JSON.parse(source) as Record<string, string>;
       aiScriptKeys ??= aiScriptOnlyKeys();
       for (const key of Object.keys(messages)) {
-        if (key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
+        if (key.startsWith('aiStart::') || key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
             key.includes('Connect AI Agent') || key.includes('AI Chat') ||
             key.startsWith('AI Agent') || key.startsWith('AI agent ') ||
             key.startsWith('Your AI provider may receive') ||

@@ -3,8 +3,8 @@ import type {
   CadDocument,
   CadEntity,
   CadUnit,
-  DimStyle,
   DimensionEntity,
+  DimStyle,
   DrawingSettings,
   HatchEntity,
   InsertClipFilter,
@@ -12,7 +12,10 @@ import type {
   TextStyle,
 } from './types';
 import { scaleEntity } from './entityOps';
+import { convertDimStyleUnits, preserveAngle, scaleDimLengths } from './dimensionUnits';
 import { tableNameKey } from './tableNames';
+
+export { convertDimStyleUnits, scaleDimLengths } from './dimensionUnits';
 
 // kopi-enheder-01: objects copied from one drawing keep their real size when they are pasted into a drawing
 // with other units. A drawing whose units were not declared (or not representable) is never converted.
@@ -163,25 +166,12 @@ export function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   return e;
 }
 
-/** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
-export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
-  const out: Partial<DimStyle> = { ...s };
-  for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
-    const v = out[k];
-    if (typeof v === 'number') out[k] = v * f;
-  }
-  return out as T;
-}
-
-// indsaet-tommer-rest-01: the number in a dimension text is read in the unit its label names. Pasted into a drawing
-// with other units, the label, the alternate factor and the values written in the shown unit follow, so the text
-// states the real length in the receiving drawing's unit. The geometry, and so the real length, is never touched here.
-
 /** The source and receiving units of a paste, and the copied dimension styles (to read what an override belongs to). */
 export interface DimUnitContext {
   from: CadUnit;
   to: CadUnit;
   styles: readonly DimStyle[];
+  swappedPrecision?: Set<Partial<DimStyle>>;
   /**
    * For a copy of block `name`: by how much its scale and the numbers of the definition it will use change. Missing:
    * the definition is converted with the objects (scale kept, definition numbers × the paste factor), as before.
@@ -189,119 +179,18 @@ export interface DimUnitContext {
   blockFactor?: (name: string) => { scale: number; defs: number } | undefined;
 }
 
-const DRAWING_LENGTHS = ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth'] as const;
-// Added to or rounding the shown number, so written in the shown unit.
-const SHOWN_LENGTHS = ['roundOff', 'toleranceUpper', 'toleranceLower'] as const;
-const UNIT_TOKEN = String.raw`(mm|cm|m|in|ft|"|')`;
-const SUFFIX_RE = new RegExp(String.raw`^(\s*)${UNIT_TOKEN}(\s*)$`, 'i');
-const AFTER_VALUE_RE = new RegExp(String.raw`(<>\s*)${UNIT_TOKEN}(?=\s|$)`, 'i');
-const AFTER_ALT_RE = new RegExp(String.raw`(\[\]\s*)${UNIT_TOKEN}(?=\s|$)`, 'i');
-const unitOfToken = (t: string): CadUnit => (t === '"' ? 'in' : t === "'" ? 'ft' : (t.toLowerCase() as CadUnit));
-
-interface UnitLabel {
-  unit: CadUnit;
-  token: string;
-  /** The same text with another unit token. */
-  with: (token: string) => string;
-}
-
-function labelBy(text: string, re: RegExp): UnitLabel | null {
-  const m = re.exec(text);
-  if (!m) return null;
-  const at = m.index + m[1].length;
-  return { unit: unitOfToken(m[2]), token: m[2], with: (token) => text.slice(0, at) + token + text.slice(at + m[2].length) };
-}
-
-/** The unit named after the value: DIMPOST (`<> in`, or a plain suffix) wins over the unit suffix, as in the text. */
-function primaryLabel(s: Partial<DimStyle>): { field: 'dimPost' | 'unitSuffix'; label: UnitLabel } | null {
-  if (s.dimPost !== undefined) {
-    const label = labelBy(s.dimPost, s.dimPost.includes('<>') ? AFTER_VALUE_RE : SUFFIX_RE);
-    return label ? { field: 'dimPost', label } : null;
-  }
-  const label = s.unitSuffix ? labelBy(s.unitSuffix, SUFFIX_RE) : null;
-  return label ? { field: 'unitSuffix', label } : null;
-}
-
-/** The unit named in the brackets: DIMAPOST (`[] mm`, `<> mm` or a suffix) wins over the alternate suffix. */
-function altLabel(s: Partial<DimStyle>): { field: 'altPost' | 'altSuffix'; label: UnitLabel } | null {
-  if (s.altPost !== undefined) {
-    const post = s.altPost;
-    const label = post.includes('[]') ? labelBy(post, AFTER_ALT_RE) : /^<>\s+\S/.test(post) ? labelBy(post, AFTER_VALUE_RE) : labelBy(post, SUFFIX_RE);
-    return label ? { field: 'altPost', label } : null;
-  }
-  const label = s.altSuffix ? labelBy(s.altSuffix, SUFFIX_RE) : null;
-  return label ? { field: 'altSuffix', label } : null;
-}
-
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
-
-/**
- * Convert a dimension style, or one dimension's overrides (`part`), from `from` to `to` drawing units. `whole` is
- * what `part` belongs to (the copied style with the overrides on top) and decides which unit the number is in:
- * - labelled with the source unit (or not labelled): the number becomes the receiving unit, and so does the label;
- * - labelled with another unit through DIMLFAC (an mm drawing showing inches): that unit stays, DIMLFAC follows;
- * - an alternate unit that would now repeat the main unit trades places with it (`4.000 in [101.6 mm]` becomes
- *   `101.6 mm [4.000 in]`), with the same digits as before.
- * Only fields `part` has are written, plus the ones a trade of places needs.
- */
-export function convertDimStyleUnits<T extends Partial<DimStyle>>(part: T, whole: Partial<DimStyle>, from: CadUnit, to: CadUnit): T {
-  const f = UNIT_TO_MM[from] / UNIT_TO_MM[to];
-  if (from === to || !Number.isFinite(f) || f <= 0) return part;
-  const out: Partial<DimStyle> = { ...part };
-  const has = (k: keyof DimStyle) => part[k] !== undefined;
-  // A style is converted whole; an override only where it says something of its own.
-  const isStyle = (part as Partial<DimStyle>) === whole;
-  for (const k of DRAWING_LENGTHS) if (typeof part[k] === 'number') out[k] = part[k]! * f;
-
-  const main = primaryLabel(whole);
-  const lfac = whole.linearFactor ?? 1;
-  // DIMLFAC that turns the source unit into the labelled one: the label is the shown unit.
-  const viaFactor = Boolean(main && main.label.unit !== from && lfac > 0 && near(lfac, UNIT_TO_MM[from] / UNIT_TO_MM[main.label.unit]));
-  const shownFrom: CadUnit = viaFactor ? main!.label.unit : from;
-  const shownTo: CadUnit = viaFactor ? shownFrom : to;
-  const g = UNIT_TO_MM[shownFrom] / UNIT_TO_MM[shownTo];
-  for (const k of SHOWN_LENGTHS) if (typeof part[k] === 'number') out[k] = part[k]! * g;
-  if (viaFactor && has('linearFactor')) {
-    const next = lfac / f;
-    out.linearFactor = near(next, 1) ? 1 : next;
-  }
-  if (!viaFactor && main && main.label.unit === from) {
-    const own = primaryLabel(part);
-    if (own) out[own.field] = own.label.with(to);
-  }
-  // Feet-and-inches formats read inches; any other unit is decimal.
-  if (has('unitFormat') && (part.unitFormat === 3 || part.unitFormat === 4) && shownTo !== 'in' && shownTo !== 'ft') out.unitFormat = 2;
-
-  const altOwn = isStyle ? Boolean(whole.altUnits || has('altScale')) : has('altScale') || has('altUnits');
-  if (whole.altUnits || has('altScale')) {
-    const alt = altLabel(whole);
-    const trade = Boolean(whole.altUnits && alt && shownFrom !== shownTo && alt.label.unit === shownTo);
-    if (trade) {
-      if (altOwn) out.altScale = UNIT_TO_MM[shownTo] / UNIT_TO_MM[shownFrom];
-      const ownMain = primaryLabel(part);
-      const ownAlt = altLabel(part);
-      if (ownMain && main) out[ownMain.field] = ownMain.label.with(alt!.label.token);
-      if (ownAlt && main) out[ownAlt.field] = ownAlt.label.with(main.label.token);
-      else if (ownAlt) out[ownAlt.field] = ownAlt.label.with(shownFrom);
-      if (isStyle || has('precision') || has('altPrecision')) {
-        const prec = whole.precision ?? 2;
-        out.precision = whole.altPrecision ?? Math.max(prec, 2);
-        out.altPrecision = prec;
-      }
-      if ((isStyle || has('unitFormat')) && (whole.unitFormat === 3 || whole.unitFormat === 4)) out.unitFormat = 2;
-    } else if (altOwn) {
-      out.altScale = (whole.altScale || 1 / 25.4) * (UNIT_TO_MM[shownTo] / UNIT_TO_MM[shownFrom]);
-    }
-  }
-  return out as T;
-}
 
 function dimForUnits(dim: DimensionEntity, ctx: DimUnitContext): void {
   const key = dim.styleName?.toLowerCase();
   const style = key !== undefined ? ctx.styles.find((s) => s.name.toLowerCase() === key) : undefined;
   const ov = dim.styleOverrides;
-  if (!ov) return;
-  dim.styleOverrides = convertDimStyleUnits(ov, { ...style, ...ov }, ctx.from, ctx.to);
+  if (dim.dimType === 'angular') {
+    const scaled = scaleDimLengths(ov ?? {}, UNIT_TO_MM[ctx.from] / UNIT_TO_MM[ctx.to]);
+    dim.styleOverrides = preserveAngle(dim, scaled, style).styleOverrides;
+  } else if (ov) {
+    dim.styleOverrides = convertDimStyleUnits(ov, { ...style, ...ov }, ctx.from, ctx.to, ctx.swappedPrecision);
+  }
 }
 
 /**
@@ -344,7 +233,10 @@ export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitConte
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
     if (dims) dimForUnits(dim, dims);
-    else if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);
+    else if (dim.styleOverrides) {
+      const scaled = scaleDimLengths(dim.styleOverrides, f);
+      dim.styleOverrides = dim.dimType === 'angular' ? preserveAngle(dim, scaled).styleOverrides : scaled;
+    }
   } else if (out.type === 'hatch') {
     const h = out as HatchEntity;
     if (h.gapTolerance !== undefined) h.gapTolerance *= Math.abs(f);
@@ -426,14 +318,15 @@ export function scalePayloadForUnits<P extends UnitScalablePayload>(
       const scale = (mm(from) / mm(to)) / defs;
       return { scale: near(scale, 1) ? 1 : scale, defs };
     };
-    dims = { from, to, styles: payload.dimStyles, blockFactor };
+    dims = { from, to, styles: payload.dimStyles, blockFactor, swappedPrecision: new Set() };
   }
   return {
     ...payload,
+    ...(dims ? { convertedFrom: dims.from, swappedPrecision: dims.swappedPrecision } : {}),
     entities: payload.entities.map((e) => scaleEntityForUnits(e, f, dims)),
     // A definition with its own unit keeps its numbers in that unit.
-    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, dims && blk.units ? blk : scaleBlockForUnits(blk, f, dims)])),
+    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, blk.units ? blk : scaleBlockForUnits(blk, f, dims)])),
     textStyles: payload.textStyles.map(scaleTextStyle),
-    dimStyles: payload.dimStyles.map((ds) => (dims ? convertDimStyleUnits(ds, ds, from!, to!) : scaleDimLengths(ds, f))),
+    dimStyles: payload.dimStyles.map((ds) => (dims ? convertDimStyleUnits(ds, ds, dims.from, dims.to, dims.swappedPrecision) : scaleDimLengths(ds, f))),
   };
 }

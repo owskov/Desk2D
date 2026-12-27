@@ -202,10 +202,10 @@ describe('Arrays through DWG and DXF', () => {
     expect([...arraysOf(onlyMoved).keys()].sort()).toEqual(['path', 'polar']);
   });
 
-  it('names an array it cannot keep, with its count, before a DWG or DXF save (F6)', async () => {
+  it('keeps a patterned hatch array editable in DWG and DXF (F6)', async () => {
     const doc = drawing();
     const base = makeBaseProps(doc);
-    // A patterned hatch is written as many lines: its array cannot be kept on the objects.
+    // Each pattern is one HATCH, so it can carry the array metadata.
     const h0 = {
       ...base, id: 'h0', type: 'hatch', pattern: 'ANSI31', scale: 1, angle: 0,
       loops: [[pt(600, 0), pt(640, 0), pt(640, 40), pt(600, 40)]],
@@ -213,16 +213,11 @@ describe('Arrays through DWG and DXF', () => {
     const meta: AssociativeArrayMeta = { arrayId: 'arr_h', kind: 'rect', rows: 1, cols: 2, rowSpacing: 10, colSpacing: 60, sourceIds: ['h0'] };
     doc.entities.push(...[h0, ...createRectangularArray([h0], 1, 2, 10, 60)].map((e) => ({ ...e, arrayMeta: meta }) as CadEntity));
     const saved = serializeDrawingDwg(doc);
-    const q = dwgLossQuestion(saved.notices, 'en');
-    expect(q?.message).toContain('1 array is saved as separate objects. After the file is opened again, its objects can only be edited one by one.');
-    expect(q?.alsoF2d).toBe('Also save a .f2d (recommended)');
-    expect(saved.info.map((n) => saveDetail(n, 'en'))).toContain('3 arrays stay editable in Desk2D. Other CAD programs show their objects one by one.');
-    expect(q?.message).not.toContain('Some Desk2D data');
-    expect(dwgLossQuestion(saved.notices, 'da')?.message).toContain('1 mønster gemmes som separate objekter.');
-    // The arrays it keeps still open as arrays; the hatch array opens as loose objects, as said.
+    expect(dwgLossQuestion(saved.notices, 'en')).toBeNull();
+    expect(saved.info.map(n => saveDetail(n, 'en'))).toContain('4 arrays stay editable in Desk2D. Other CAD programs show their objects one by one.');
     const back = await byDwg(doc);
-    expect([...arraysOf(back).keys()].sort()).toEqual(['path', 'polar', 'rect']);
-    expect(back.entities.filter((e) => e.type === 'hatch').every((e) => !e.arrayMeta)).toBe(true);
+    expect(back.entities.filter(e => e.type === 'hatch')).toHaveLength(2);
+    expect(updateAssociativeArray(back, 'arr_h', { cols: 3 }).itemCount).toBe(3);
     // DXF writes a hatch as one HATCH object, which carries the array: nothing is said, and all four open as arrays.
     expect(inspectDxfExport(doc, 'en').arrayNotice).toBeUndefined();
     const dxfBack = await byDxf(doc);

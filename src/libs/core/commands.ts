@@ -80,8 +80,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
   { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
+  { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
-  { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from vertex and two ray points' },
+  { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from two lines, an arc, or a vertex and two points' },
   { name: 'DIMRADIUS', aliases: ['DRA', 'DIMRAD'], label: 'Radius Dim', category: 'annotate', description: 'Create radius dimension on circle or arc' },
   { name: 'DIMDIAMETER', aliases: ['DDI', 'DIMDIA'], label: 'Diameter Dim', category: 'annotate', description: 'Create diameter dimension on circle or arc' },
   { name: 'DIMARC', aliases: ['DAR'], label: 'Arc Length Dim', category: 'annotate', description: 'Create arc length dimension on an arc' },
@@ -133,7 +134,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYER', aliases: ['LA'], label: 'Layers', category: 'layers', description: 'Open Layer Properties Manager' },
   { name: 'LAYISO', aliases: ['LI2'], label: 'Layer Isolate', category: 'layers', description: 'Isolate layer of selected object' },
   { name: 'LAYOFF', aliases: ['LOF'], label: 'Layer Off', category: 'layers', description: 'Turn off layer of selected object' },
-  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on and thaw all layers' },
+  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on all off layers (keeps frozen layers frozen)' },
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
@@ -180,7 +181,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // MODIFY v3
   { name: 'BLEND', aliases: ['BLD'], label: 'Blend Curves', category: 'modify', description: 'Create tangent-continuous blend spline between two open curves' },
-  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, arc, or circle into two at a single point' },
+  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, polyline, arc, ellipse arc, or spline at one point' },
   { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Edit Spline', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
   { name: 'OOPS', aliases: ['OOPS'], label: 'Unerase (Oops)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
   { name: 'REVERSE', aliases: ['REV'], label: 'Reverse Direction', category: 'modify', description: 'Reverse vertex direction on selected lines, polylines & splines' },
@@ -258,6 +259,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
   { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
   { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'SCALEBAR', aliases: [], label: 'Scale bar', category: 'blocks', description: 'Scale bar' },
+  { name: 'NORTHARROW', aliases: [], label: 'North arrow', category: 'blocks', description: 'North arrow' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
@@ -272,8 +275,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
-  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right (Preview)' },
-  { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Toggle dynamic hover distance & angle measurement overlay' },
+  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right' },
+  { name: 'QUICKBAR', aliases: ['QUICKBAND'], label: 'Quick Bar', category: 'view', description: 'Show or hide the Quick Bar below the Ribbon: icon buttons for your recently used and most used commands and suggestions for the next one (Preview)' },
+  { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Measure Distance, Radius, Angle, Area, or live Quick clearances without drawing — stays active until Esc or Exit' },
   { name: 'DWGCOMPARE', aliases: ['COMPARE'], label: 'DWG Compare', category: 'inquiry', description: 'Visually compare current drawing with another DWG/DXF/F2D revision' },
   { name: 'DATAEXTRACTION', aliases: ['DX', 'ATTEXT'], label: 'Parts List (BOM)', category: 'inquiry', description: 'Parts list / BOM: grouped rows with quantities and attribute columns, as CSV or a table placed on the canvas' },
   { name: 'AUDIT', aliases: ['RECOVER'], label: 'Audit & Fix', category: 'inquiry', description: 'Check the drawing database and repair it; asks before deleting broken objects' },
