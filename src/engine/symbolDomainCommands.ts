@@ -502,7 +502,7 @@ function railInput(state: ActiveCommandState, doc: CadDocument, raw: string): Co
   return {
     nextState: null, pushUndo: true, selection: new Set(),
     docPatch: d => ({ ...d, entities: id ? d.entities.map(e => e.id === id ? named : e) : [...d.entities, named] }),
-    logs: [railText('Rail') + ' ' + name],
+    logs: [historyLine('Rail {name}', { name })],
   };
 }
 
@@ -842,7 +842,7 @@ export function handleSymbolDomainPoint(
       if (!hit) {
         return {
           nextState: state,
-          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : doc.entities.some(isRail) ? railText('Click a pin or a rail. Enter or Esc finishes.') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
+          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : doc.entities.some(isRail) ? 'Click a pin or a rail. Enter or Esc finishes.' : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
         };
       }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
@@ -863,7 +863,7 @@ export function handleSymbolDomainPoint(
       const fromRef = state.wireStart;
       const toRef = hit.ref;
       if (!fromRef || (fromRef.kind === 'rail' && hit.rail)) {
-        return { nextState: state, logs: [railText('Click a symbol pin. Esc cancels.')] };
+        return { nextState: state, logs: ['Click a symbol pin. Esc cancels.'] };
       }
       if (fromRef.insertId === toRef.insertId && fromRef.pinId === toRef.pinId) {
         return { nextState: state, logs: ['WIRECONNECT: Pick a different pin for the other end.'] };
@@ -875,16 +875,18 @@ export function handleSymbolDomainPoint(
       if (check.existingWire) {
         return { nextState: state, logs: [historyLine('WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.', { wire: check.existingWire.wireNumber })] };
       }
-      if (!check.wireNet) return { nextState: state, logs: [railText('No clear route. Pick another point on the rail or press Esc.')] };
+      if (!check.wireNet) return { nextState: state, logs: ['No clear route. Pick another point on the rail or press Esc.'] };
       return {
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
-        logs: [check.wireNet.from.kind === 'rail' && !hiddenLayerNote(doc, WIRE_LAYER)
-          ? `WIRECONNECT: ${check.wireNet.wireNumber} ${hit.rail ? label : firstLabel} → ${hit.rail ? firstLabel : label}. ${railText('Click a pin or a rail. Enter or Esc finishes.')}`
+        logs: [check.wireNet.from.kind === 'rail'
+          ? historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.', {
+              wire: check.wireNet.wireNumber, from: hit.rail ? label : firstLabel, to: hit.rail ? firstLabel : label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+            })
           : historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
-          wire: check.wireNet.wireNumber, from: hit.rail ? label : firstLabel, to: hit.rail ? firstLabel : label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
-        })],
+              wire: check.wireNet.wireNumber, from: firstLabel, to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+            })],
       };
     }
     default:

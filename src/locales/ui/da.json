@@ -6869,6 +6869,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Ledningslisten er placeret som tabel (1 ledning). Den er et øjebliksbillede — kør Ledningsliste igen efter ændringer.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Ledningslisten er placeret som tabel ({count} ledninger). Den er et øjebliksbillede — kør Ledningsliste igen efter ændringer.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Disse ben er allerede forbundet med {wire}. Vælg et andet ben, eller tryk Enter/Esc for at afslutte.",
+  "cmd.history::Rail {name}": "Skinne {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klik på et ben eller en skinne. Afslut med Enter eller Esc.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klik på næste første ben, eller tryk Enter/Esc, når du er færdig.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Rumnavn sat til \"{name}\". Klik inden i rummet.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Disse ben er allerede forbundet med {wire}. Klik på det første ben til en ny forbindelse.",

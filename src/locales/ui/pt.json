@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Lista de fios posicionada como tabela (1 fio). É um instantâneo — execute Lista de fios novamente após alterações.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Lista de fios posicionada como tabela ({count} fios). É um instantâneo — execute Lista de fios novamente após alterações.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Esses terminais já estão conectados por {wire}. Escolha outro segundo terminal ou pressione Enter/Esc para terminar.",
+  "cmd.history::Rail {name}": "Barramento {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Clique em um pino ou barramento. Enter ou Esc para concluir.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Clique no próximo primeiro terminal ou pressione Enter/Esc ao terminar.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Nome do ambiente definido como \"{name}\". Clique dentro do ambiente.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Esses terminais já estão conectados por {wire}. Clique no primeiro terminal para uma nova conexão.",

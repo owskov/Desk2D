@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Leiterliste als Tabelle platziert (1 Leitung). Sie ist eine Momentaufnahme — führen Sie Leiterliste nach Änderungen erneut aus.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Leiterliste als Tabelle platziert ({count} Leitungen). Sie ist eine Momentaufnahme — führen Sie Leiterliste nach Änderungen erneut aus.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Diese Anschlusspunkte sind bereits durch {wire} verbunden. Wählen Sie einen anderen zweiten Anschlusspunkt oder drücken Sie Enter/Esc zum Beenden.",
+  "cmd.history::Rail {name}": "Stromschiene {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Anschluss oder Schiene anklicken. Enter oder Esc beendet.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klicken Sie den nächsten ersten Anschlusspunkt an oder Enter/Esc, wenn Sie fertig sind.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Raumname auf \"{name}\" gesetzt. Klicken Sie in den Raum.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Diese Anschlusspunkte sind bereits durch {wire} verbunden. Klicken Sie den ersten Anschlusspunkt für eine neue Verbindung an.",

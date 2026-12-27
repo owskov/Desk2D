@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Draadlijst geplaatst als tabel (1 draad). Het is een momentopname — voer Draadlijst opnieuw uit na wijzigingen.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Draadlijst geplaatst als tabel ({count} draden). Het is een momentopname — voer Draadlijst opnieuw uit na wijzigingen.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Deze pinnen zijn al verbonden door {wire}. Kies een andere tweede pin, of druk op Enter/Esc om te beëindigen.",
+  "cmd.history::Rail {name}": "Rail {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klik op een aansluiting of rail. Enter of Esc sluit af.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klik op de volgende eerste pin, of Enter/Esc als je klaar bent.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Ruimtenaam ingesteld op \"{name}\". Klik binnen de ruimte.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Deze pinnen zijn al verbonden door {wire}. Klik op de eerste pin voor een nieuwe verbinding.",

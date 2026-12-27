@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.",
+  "cmd.history::Rail {name}": "Rail {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Room name set to \"{name}\". Click inside the room.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.",

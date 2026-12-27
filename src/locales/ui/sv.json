@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Ledningslistan placerades som en tabell (1 ledning). Den är en ögonblicksbild — kör Ledningslista igen efter ändringar.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Ledningslistan placerades som en tabell ({count} ledningar). Den är en ögonblicksbild — kör Ledningslista igen efter ändringar.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: De här anslutningspunkterna är redan kopplade med {wire}. Välj en annan andra anslutningspunkt, eller tryck Enter/Esc för att avsluta.",
+  "cmd.history::Rail {name}": "Skena {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klicka på ett stift eller en skena. Retur eller Esc avslutar.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Klicka på nästa första anslutningspunkt, eller Enter/Esc när du är klar.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Rumsnamnet är nu \"{name}\". Klicka inuti rummet.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: De här anslutningspunkterna är redan kopplade med {wire}. Klicka på den första anslutningspunkten för en ny koppling.",

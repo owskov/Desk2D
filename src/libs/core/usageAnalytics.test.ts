@@ -93,6 +93,7 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
     expect(ALLOWED_USAGE_COMMANDS.has('QUICKBAR')).toBe(false);
     expect(UNCOUNTED_COMMANDS.has('DIMEDIT')).toBe(true);
     expect(ALLOWED_USAGE_COMMANDS.has('DIMEDIT')).toBe(false);
+    expect(ALLOWED_USAGE_COMMANDS.has('MAKERAIL')).toBe(false);
 
     const eqSets = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
       expect([...a].sort()).toEqual([...b].sort());

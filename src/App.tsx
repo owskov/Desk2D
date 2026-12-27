@@ -10196,7 +10196,7 @@ export const App: React.FC = () => {
         return;
       }
       if (resolved === 'MAKERAIL' && (currentTab.beditSession || doc.activeTraceId || doc.activeSpace !== 'model')) {
-        appendLogs([trUi('Select one unlocked horizontal or vertical line in model space.', uiLang)]);
+        appendLogs(['Select one unlocked horizontal or vertical line in model space.']);
         return;
       }
       if (resolved === 'TRACE' && currentTab.beditSession) {

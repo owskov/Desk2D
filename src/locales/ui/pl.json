@@ -7482,6 +7482,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Wstawiono listę przewodów jako tabelę (1 przewód). To migawka — po zmianach ponownie uruchom Lista przewodów.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Wstawiono listę przewodów jako tabelę (przewody: {count}). To migawka — po zmianach ponownie uruchom Lista przewodów.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Te zaciski są już połączone przewodem {wire}. Wybierz inny drugi zacisk lub naciśnij Enter/Esc, aby zakończyć.",
+  "cmd.history::Rail {name}": "Szyna {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Kliknij styk lub szynę. Enter lub Esc kończy.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Kliknij następny pierwszy zacisk lub Enter/Esc, aby zakończyć.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Ustawiono nazwę pomieszczenia „{name}”. Kliknij wewnątrz pomieszczenia.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Te zaciski są już połączone przewodem {wire}. Kliknij pierwszy zacisk nowego połączenia.",

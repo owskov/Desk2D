@@ -7471,6 +7471,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT：导线清单已作为表格放置（1 条导线）。这是一个快照——更改后请再次运行“导线清单”。",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT：导线清单已作为表格放置（{count} 条导线）。这是一个快照——更改后请再次运行“导线清单”。",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT：这些引脚已由 {wire} 连接。请选择另一个第二引脚，或按 Enter/Esc 结束。",
+  "cmd.history::Rail {name}": "母线 {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} 单击引脚或母线。按回车键或 Esc 结束。",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT：{wire} {from} → {to}。{hidden} 请单击下一个起始引脚，或完成后按 Enter/Esc。",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG：房间名称已设为“{name}”。请在房间内部单击。",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT：这些引脚已由 {wire} 连接。请单击新连接的第一个引脚。",

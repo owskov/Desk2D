@@ -7471,6 +7471,8 @@
   "cmd.history::WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Kablo listesi tablo olarak yerleştirildi (1 kablo). Bu bir anlık görüntüdür — değişikliklerden sonra Kablo listesi komutunu yeniden çalıştırın.",
   "cmd.history::WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.": "WIREREPORT: Kablo listesi tablo olarak yerleştirildi ({count} kablo). Bu bir anlık görüntüdür — değişikliklerden sonra Kablo listesi komutunu yeniden çalıştırın.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.": "WIRECONNECT: Bu pinler zaten {wire} ile bağlı. Farklı bir ikinci pin seçin veya bitirmek için Enter/Esc tuşuna basın.",
+  "cmd.history::Rail {name}": "Bara {name}",
+  "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Bir pime veya baraya tıklayın. Enter veya Esc ile bitirin.",
   "cmd.history::WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.": "WIRECONNECT: {wire} {from} → {to}.{hidden} Sonraki ilk pine tıklayın veya bitince Enter/Esc tuşuna basın.",
   "cmd.history::ROOMTAG: Room name set to \"{name}\". Click inside the room.": "ROOMTAG: Oda adı \"{name}\" olarak ayarlandı. Odanın içine tıklayın.",
   "cmd.history::WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.": "WIRECONNECT: Bu pinler zaten {wire} ile bağlı. Yeni bir bağlantı için ilk pine tıklayın.",

@@ -1,3 +1,5 @@
+import { loadAppLanguage } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
 import { autoNumberWireNets, buildOrthogonalRoute, connectBlockPinsWithWire, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
 import { bboxIntersects } from '@geom/index';
 import { prepareSelectionCopy } from './copySelection';
@@ -36,6 +38,18 @@ function connect(doc: CadDocument, a: LineEntity['p1'], b: LineEntity['p1']) {
 }
 
 describe('Electrical rails', () => {
+  it('displays the rail and connection in the history language with the rail first', async () => {
+    await loadAppLanguage('fr');
+    const { doc, line, k1, pin } = fixture();
+    const make = startCommand('MAKERAIL', doc, new Set([line.id]));
+    const named = handleCommandInput(make.nextState!, '+24V', doc, null, 1);
+    expect(commandHistoryLine(named.logs![0], 'da')).toBe('Skinne +24V');
+    const wired = connect(named.docPatch!(doc), pin(k1.id), { x: 20, y: 0 });
+    expect(commandHistoryLine(wired.logs![0], 'da')).toBe(
+      'WIRECONNECT: W001 +24V → K1:A1. Klik på et ben eller en skinne. Afslut med Enter eller Esc.');
+    expect(commandHistoryLine(wired.logs![0], 'fr')).toContain('Cliquez sur une borne ou une barre. Enter ou Esc');
+  });
+
   it('does not silently pick the last of two equally near pins or rails', () => {
     const { doc, line, k2 } = fixture();
     line.rail = { key: 'r1', name: 'L1' };
