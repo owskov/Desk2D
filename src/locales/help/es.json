@@ -915,8 +915,8 @@
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
         "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
         "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
-        "Radio o diámetro: haz clic en una circunferencia, un arco o un tramo curvo de polilínea. Haz clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
-        "Ángulo: haz clic en una línea y después en una segunda línea o lado recto que no sea paralelo. Mueve el ratón hacia el ángulo que quieras (la cota muestra cuál) y haz clic para colocarla.",
+        "Radio o diámetro: Haga clic en el centro o el borde de un círculo, en un arco o en un segmento curvo de polilínea. Haga clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
+        "Haga clic en una línea, elija Ángulo y haga clic en otra arista recta que no sea paralela. Haga clic dentro del ángulo deseado para colocar la cota.",
         "Escribe el valor en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Tanto 12,5 como 12.5 funcionan. Intro sin un valor nuevo mantiene el valor actual. Esc en el cuadro vuelve atrás para que puedas hacer clic en otro objeto; un segundo Esc termina la herramienta.",
         "Si otras cotas o reglas lo impiden, el cuadro las nombra con palabras sencillas y las marca en rojo en el dibujo. Cambia o elimina primero esa, o haz clic en Añadir como conducida para mantener la nueva cota entre paréntesis.",
         "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."

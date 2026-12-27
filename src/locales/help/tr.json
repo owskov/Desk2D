@@ -904,8 +904,8 @@
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
         "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
         "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
-        "Yarıçap veya çap: bir daireye, yaya ya da eğri bir çoklu çizgi parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
-        "Açı: bir çizgiye, sonra paralel olmayan ikinci bir çizgiye veya düz kenara tıklayın. Fareyi istediğiniz açının içine getirin (ölçü hangisi olduğunu gösterir) ve yerleştirmek için tıklayın.",
+        "Yarıçap veya çap: Bir çemberin merkezine veya kenarına, bir yaya ya da çoklu çizginin eğri bir parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
+        "Bir çizgiye tıklayın, Açı seçeneğini seçin ve paralel olmayan ikinci bir düz kenara tıklayın. Ölçüyü yerleştirmek için istediğiniz açının içine tıklayın.",
         "Değeri ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Hem 12,5 hem 12.5 çalışır. Yeni değer olmadan Enter geçerli değeri korur. Kutudaki Esc geri döner, böylece başka bir nesneye tıklayabilirsiniz; bir kez daha Esc aracı bitirir.",
         "Başka ölçüler veya kurallar engel oluyorsa kutu bunları sade sözlerle belirtir ve çizimde kırmızıyla çerçeveler. Önce onu değiştirin veya silin ya da yeni ölçüyü parantez içinde tutmak için Sürülen ölçü olarak ekle'ye tıklayın.",
         "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
