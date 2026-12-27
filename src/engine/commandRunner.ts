@@ -120,6 +120,7 @@ import {
   DimensionalConstraintKind,
   DimensionEntity,
   directDistancePoint,
+  trackUnlinkedDimensionsInPatch,
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
@@ -2577,7 +2578,7 @@ function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: numbe
   logs.push(...move.logs);
   return {
     nextState: null,
-    docPatch: copy ? copy.apply : (d) => rotateSelection(d, move.ids, center, angle).doc,
+    docPatch: copy ? copy.apply : (d) => trackUnlinkedDimensionsInPatch(d, rotateSelection(d, move.ids, center, angle).doc, 'ROTATE'),
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
     logs,
@@ -7136,7 +7137,7 @@ function handleCommandPointInner(
             entities: d.entities.map((e) => (move.ids.has(e.id) ? translate(e) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
-          return rerouteConnectedWires(healed, move.ids).doc;
+          return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healed, move.ids).doc, 'MOVE');
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
@@ -7223,7 +7224,7 @@ function handleCommandPointInner(
             const src = d.entities.filter((e) => ids.has(e.id));
             return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
-          return scaleSelection(d, move.ids, center, factor).doc;
+          return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
@@ -8124,7 +8125,7 @@ function handleCommandPointInner(
           ...d,
           entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
         };
-        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+        return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc, 'STRETCH');
       };
       const rawStretched = stretchDoc(doc);
       const boundStretch = adaptBoundStretch(doc, rawStretched, move.ids, 'STRETCH');
@@ -8136,7 +8137,11 @@ function handleCommandPointInner(
         };
       }
       if (boundStretch.kind === 'applied') {
-        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        const solvedDoc = trackUnlinkedDimensionsInPatch(
+          doc,
+          rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc,
+          'STRETCH',
+        );
         return {
           nextState: null,
           docPatch: () => solvedDoc,
@@ -11556,7 +11561,7 @@ function handleCommandInputInner(
             const src = d.entities.filter((e) => ids.has(e.id));
             return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
-          return scaleSelection(d, move.ids, center, factor).doc;
+          return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),

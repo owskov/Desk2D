@@ -20,6 +20,7 @@ import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
+import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -199,7 +200,7 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks' | 'sheetViewports';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports';
 export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
@@ -324,6 +325,7 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
     ...dimRes.unresolvedIds,
   ];
   const lockedDimCount = dimRes.unresolvedIds.length - dimRes.unresolvedCount;
+  const unlinkedDims = findLeftBehindDimensions(doc);
   const excludedLayers = new Set(doc.layers.filter(l => !l.printable || !l.visible || l.frozen).map(l => l.name));
   const affectedLayers = new Set<string>();
   const hiddenIds: string[] = [];
@@ -424,6 +426,16 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       entityIds: dimIds,
       points: [],
       ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
+    },
+    {
+      key: 'unlinkedDims',
+      title: trUi('Dimensions left behind', lang),
+      explanation: unlinkedDims.entityIds.length > 0
+        ? trUi('These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.', lang)
+        : trUi('No unlinked dimensions were left behind after geometry edits.', lang),
+      count: unlinkedDims.entityIds.length,
+      entityIds: unlinkedDims.entityIds,
+      points: unlinkedDims.points,
     },
     {
       key: 'stackedBlocks',

@@ -428,6 +428,19 @@ import { dialogTabCheck, discardMatchesQuestion, type DialogOwner } from '@core/
 import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import { duplicatePendingBlockText } from '@core/saveExportText';
 import {
+  applyUnlinkedDimensionLinks,
+  clearLastUnlinkedDimEdit,
+  clearUnlinkedDimBannerSuppression,
+  getLastUnlinkedDimEdit,
+  linkDimensionsActionLabel,
+  markUnlinkedDimBannerSuppressed,
+  shouldShowUnlinkedDimBanner,
+  unlinkedDimsBannerText,
+  unlinkedDimsLinkedHistoryLine,
+  unlinkedDimsLinkedText,
+  type UnlinkedDimEditAnalysis,
+} from '@core/unlinkedDimensionGuard';
+import {
   BatchExportFormat,
   BatchPdfConfig,
   BrowserDirectoryHandle,
@@ -3853,6 +3866,9 @@ export const App: React.FC = () => {
             emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTableFormulas(nextDoc);
+            if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
+              nextDoc = clearLastUnlinkedDimEdit(nextDoc);
+            }
           }
           const pushedBedit = pushUndo
             ? pushUndoToStack(
@@ -4105,6 +4121,10 @@ export const App: React.FC = () => {
             screenWarningsRef.current.add(text);
             warningSet.add(text);
           }
+          // Prevent an earlier MOVE/STRETCH/ROTATE/SCALE unlinked-dim analysis from leaking onto unrelated commits.
+          if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
+            nextDoc = clearLastUnlinkedDimEdit(nextDoc);
+          }
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
             ...nextDoc,
@@ -4328,6 +4348,7 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, doc.id);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();
@@ -8991,6 +9012,72 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  // maal-modtaget-kobling-01: warn once per drawing when MOVE/STRETCH/ROTATE/SCALE leaves unlinked dimensions behind,
+  // with 1-click "Show" and "Link dimensions". Reset suppression when the user clicks "Link dimensions".
+  const unlinkedDimNoticeSuppressedRef = useRef(new Set<string>());
+  const unlinkedDimLinkAction = useCallback(
+    (analysis: UnlinkedDimEditAnalysis, docId: string, tabId: string): CommandOutcomeAction => ({
+      label: linkDimensionsActionLabel(uiLang),
+      labelForLang: linkDimensionsActionLabel,
+      tone: 'primary',
+      testId: 'outcome-link-dims-btn',
+      onClick: () => {
+        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, docId);
+        let res: ReturnType<typeof applyUnlinkedDimensionLinks> | null = null;
+        commitDocChange(
+          (d) => {
+            res = applyUnlinkedDimensionLinks(d, analysis, syncAssociativeDimensions);
+            return res.linkedIds.length > 0 ? res.doc : d;
+          },
+          true,
+          {
+            undoLabel: 'Link dimensions',
+            onOutcome: (applied, rejected, finalDoc) => {
+              if (rejected || !res) return;
+              const linked = res.linkedIds.length;
+              const ambiguous = res.ambiguousIds.length;
+              appendLogs([unlinkedDimsLinkedHistoryLine(analysis.cmd, linked, ambiguous)]);
+              if (applied && linked > 0) {
+                const activeTabNow = tabsRef.current.find((t) => t.tabId === tabId);
+                const depthNow = activeTabNow
+                  ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                  : undefined;
+                publishOutcome(
+                  {
+                    cmd: analysis.cmd,
+                    summary: unlinkedDimsLinkedText(linked, ambiguous, 'en'),
+                    summaryForLang: (l) => unlinkedDimsLinkedText(linked, ambiguous, l),
+                    tone: ambiguous > 0 ? 'warn' : 'success',
+                    changedIds: ambiguous > 0 ? res.ambiguousIds : res.linkedIds,
+                    undoDepth: depthNow,
+                    tabId,
+                  },
+                  finalDoc ?? doc,
+                );
+              } else if (ambiguous > 0) {
+                publishOutcome(
+                  {
+                    cmd: analysis.cmd,
+                    summary: unlinkedDimsLinkedText(0, ambiguous, 'en'),
+                    summaryForLang: (l) => unlinkedDimsLinkedText(0, ambiguous, l),
+                    tone: 'warn',
+                    persistent: true,
+                    changedIds: res.ambiguousIds,
+                    tabId,
+                  },
+                  finalDoc ?? doc,
+                );
+              } else {
+                setCommandOutcome(null);
+              }
+            },
+          },
+        );
+      },
+    }),
+    [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -9622,8 +9709,44 @@ export const App: React.FC = () => {
               if (restoredPrevCmd?.pendingHatchGap && !res.nextState?.pendingHatchGap) {
                 setUxOverlay(withoutGapMarks);
               }
-              setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
-              if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+              const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
+              if (unlinkedEdit) {
+                const suppressKey = finalDoc?.id ?? currentTab.tabId;
+                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
+                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
+                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                  const depthNow = activeTabNow
+                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                    : undefined;
+                  publishOutcome(
+                    {
+                      cmd: unlinkedEdit.cmd,
+                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
+                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
+                      tone: 'warn',
+                      persistent: true,
+                      changedIds: unlinkedEdit.dimIds,
+                      undoDepth: res.pushUndo ? depthNow : undefined,
+                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
+                      tabId: currentTab.tabId,
+                    },
+                    finalDoc ?? doc,
+                  );
+                } else {
+                  setCommandOutcome((prev) =>
+                    prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                      ? null
+                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
+                  );
+                }
+              } else {
+                setCommandOutcome((prev) =>
+                  prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                    ? null
+                    : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
+                );
+                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+              }
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -9995,6 +10118,7 @@ export const App: React.FC = () => {
       unlockLayersAction,
       hatchGapAction,
       offerWholePart,
+      unlinkedDimLinkAction,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
