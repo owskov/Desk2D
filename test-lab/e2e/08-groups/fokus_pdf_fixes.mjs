@@ -119,8 +119,8 @@ export default {
         await clickCmd('PLOT');
         await page.getByTestId('plot-scale-presets').waitFor({ state: 'visible', timeout: 5000 });
 
-        // Quick scale presets: Fit, 1:1, 1:10, 1:20, 1:50, 1:100 + free custom scale (no new modal).
-        for (const p of [0, 1, 10, 20, 50, 100]) {
+        // Quick scale presets: Fit, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50, 1:100 + free custom scale (no new modal).
+        for (const p of [0, 1, 2, 5, 10, 20, 50, 100]) {
           assert.equal(await page.getByTestId(`plot-scale-preset-${p}`).count(), 1, `Missing preset ${p}`);
         }
         await page.locator('.modal-plot select').first().selectOption('A3');

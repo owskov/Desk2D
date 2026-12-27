@@ -19,6 +19,8 @@ import {
   mixedMonochromeText,
   nothingToPrintText,
   openLayersLabel,
+  pdfFileBase,
+  safeFileBase,
   untouchedSheetsLeftOutText,
   sheetPrintsNothing,
   formatSheetLabelWithPaper,
@@ -35,6 +37,8 @@ import {
   drawingBaseName,
   isPristineDefaultLayout,
   newPaperSheet,
+  isStoredUserSheetTitle,
+  typedSheetTitle,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
@@ -195,10 +199,6 @@ export interface SheetsDialogProps {
   onRunCommand?: (cmd: string) => void;
   /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
   plotMemory?: PlotMemoryHandle;
-}
-
-function sanitizeFileBase(name: string): string {
-  return name.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
 }
 
 export const SheetsDialog: React.FC<SheetsDialogProps> = ({
@@ -424,7 +424,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // The suggestion follows a single sheet through Undo/Redo. Never rewrite a name the user typed.
   const sheetName = !modelOnly && selectedSheets.length === 1 ? selectedSheets[0].name.trim() : '';
-  const publishName = customPublishName ?? sanitizeFileBase(drawingBaseName(publishDoc.name) + (sheetName ? '_' + sheetName : ''));
+  // The same rule as PLOT (pdf-ark-filnavn-01): one sheet is named, and black and white pages add _mono.
+  const publishMono = selectedSheets.length > 0 && selectedSheets.every((l) => l.monochrome);
+  const publishName = customPublishName ?? pdfFileBase({ drawing: publishDoc.name, sheet: sheetName, monochrome: publishMono });
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
@@ -469,15 +471,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const sheetsOnly = nestInfo.ask && nestSheetsOnly;
     // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
     const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
-    // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
       ...plotDoc,
-      layouts: plotDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name), showTitleBlock: titleBlockOn(l) })),
+      layouts: plotDoc.layouts.map((l) => ({ ...l, showTitleBlock: titleBlockOn(l) })),
     };
-    const fileName = `${sanitizeFileBase(publishName)}${sheetsOnly ? '_sheets' : ''}.pdf`;
+    const fileName = `${safeFileBase(`${publishName}${sheetsOnly ? '_sheets' : ''}`)}.pdf`;
     try {
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
-      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
+      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
       const download = onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
       if (modelOnly && download) void download.then(({ saved }) => {
@@ -943,8 +944,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 testId="sheets-title"
                 focusOnOpen={initialTab === 'page:title'}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
-                value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
-                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}
+                value={isStoredUserSheetTitle(activeLayout.title, activeLayout.autoTitle) ? activeLayout.title : ''}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, ...typedSheetTitle(v) }))}
               />
             </label>
             <label>

@@ -117,26 +117,27 @@ import {
   isPureModelLayout,
   isViewportSheet,
   MODEL_PLOT_SOURCE_ID,
+  plotPaperUnit,
+  takesInchPaperSuggestion,
   resolveInitialPlotSource,
+  resolvePlotArea,
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
 /** An estimated (Fit) scale in whole steps: ≈1:37 or ≈20:1. */
 const roughScale = (s: number) => (s >= 1 ? Math.round(s) : 1 / Math.max(1, Math.round(1 / s)));
-/** The PDF dialog's scale field: 50 stays "50" as before, an enlargement reads "5:1" (never "0.2"). */
-const scaleFieldText = (s: number) => (s > 0 && s < 1 ? formatDrawingScale(s) : String(s));
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
-import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
+import { applyLegibleDimScale, checkDimLegibility, formatPlotScaleText, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, normalizePlotScaleText, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateFieldText, evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
-import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
+import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents, suggestInchPaper, windowSheetViewport } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
 import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPaper';
 import { NestExportChoice } from './NestExportChoice';
@@ -276,7 +277,7 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, names?: { footer?: string; fileSheet?: string }) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
   onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
@@ -1083,8 +1084,8 @@ const PlotModal: React.FC<{
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  /** `sheetName`: what the PDF's footer calls the sheet (the translated word Model when plotting from Model). */
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
+  /** Model has a translated footer and no sheet in the file name. A sheet uses its actual name in the file. */
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, names?: { footer?: string; fileSheet?: string }) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
@@ -1138,7 +1139,7 @@ const PlotModal: React.FC<{
         ...clearDemoTitleFields(base),
         name: isPureModelLayout(base) ? base.name : resizedSheetName(base, base.paperSize, doc.layouts),
         title: resolveSheetTitle(base, doc.name),
-        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
+        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? base.autoTitle : resolveSheetTitle(base, doc.name),
         includeLayers: base.includeLayers ?? false,
         pdfA: base.pdfA ?? false,
         tiledPrint: forceTiled ? true : Boolean(base.tiledPrint),
@@ -1163,6 +1164,11 @@ const PlotModal: React.FC<{
           c.scale = metric.scale;
           if (!isPureModelLayout(base)) c.name = resizedSheetName(base, metric.paperSize, doc.layouts);
         }
+      } else if (takesInchPaperSuggestion(doc, base)) {
+        const { paperSize, orientation } = suggestInchPaper(doc, c);
+        c.paperSize = paperSize;
+        c.orientation = orientation;
+        if (!isPureModelLayout(base)) c.name = resizedSheetName(base, paperSize, doc.layouts);
       }
       return c;
     },
@@ -1182,12 +1188,19 @@ const PlotModal: React.FC<{
       if (carryOutput) {
         nextCfg = { ...nextCfg, ...carryOutput };
       }
+      // An automatic suggestion can be stale after Save As. Keep a typed title, even if it matches the old name.
+      if (nextCfg.autoTitle && nextCfg.title === nextCfg.autoTitle) {
+        const title = resolveSheetTitle(nextCfg, doc.name);
+        nextCfg = { ...nextCfg, title, autoTitle: title };
+      }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
       // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
-      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? scaleFieldText(nextCfg.scale);
+      const nextScaleText = rec && rec.choices.fields.scale !== undefined
+        ? normalizePlotScaleText(rec.choices.scaleText ?? String(nextCfg.scale))
+        : formatPlotScaleText(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
-    [baseLayoutForSource, buildFreshCfg, memory],
+    [baseLayoutForSource, buildFreshCfg, memory, doc.name],
   );
 
   const [sourceId, setSourceId] = usePanelState<PlotSourceId>(() => resolveInitialPlotSource(doc, initialSource));
@@ -1266,6 +1279,12 @@ const PlotModal: React.FC<{
   const [viewportFixedPrev, setViewportFixedPrev] = usePanelState<LayoutConfig | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
+  // pdf-tommer-papir: sizes on paper in the drawing's own unit (inches for inch and feet drawings, else mm).
+  const paperUnit = plotPaperUnit(doc);
+  const fmtLen = (mm: number) =>
+    paperUnit === 'in' ? new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 25.4 ? 3 : 2 }).format(mm / 25.4) : fmtMm(mm);
+  const paperNum = (mm: number) => (paperUnit === 'in' ? Number((mm / 25.4).toFixed(2)) : mm);
+  const paperName = (sz: PaperSizeName) => (paperUnit === 'in' && sz === 'ANSI B' ? 'ANSI B / Tabloid' : sz);
   const fmtInt = (n: number) => new Intl.NumberFormat(uiLang).format(n);
   const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
   const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
@@ -1342,7 +1361,7 @@ const PlotModal: React.FC<{
     memory?.forget(choiceBaseFor(sourceId, baseSheet));
     const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
-    setScaleText(scaleFieldText(c.scale));
+    setScaleText(formatPlotScaleText(c.scale));
     setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
@@ -1402,6 +1421,13 @@ const PlotModal: React.FC<{
     [sheetFit, hasViewports, cfgVps, plotDoc]);
   const [acceptedCrop, setAcceptedCrop] = useState(false);
   useEffect(() => setAcceptedCrop(false), [effectiveCfg, effectivePlotArea, plotDoc, sourceId]);
+
+  // pdf-vindue-ark: a sheet made from a picked window gets one viewport showing exactly that window at the chosen scale.
+  // Without a window (or for a tiled print) the sheet is saved as before.
+  const sheetWithPlotWindow = (): LayoutConfig => {
+    const windowBox = effectivePlotArea?.kind === 'window' && !cfg.tiledPrint ? resolvePlotArea(plotDoc, effectivePlotArea).windowBox : undefined;
+    return windowBox ? { ...cfg, viewports: [windowSheetViewport(plotDoc, cfg, windowBox)] } : cfg;
+  };
   const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
     () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
@@ -1462,8 +1488,8 @@ const PlotModal: React.FC<{
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
     cfg.orientation === 'landscape'
-      ? `${Math.max(paperDim.width, paperDim.height)} × ${Math.min(paperDim.width, paperDim.height)} mm`
-      : `${Math.min(paperDim.width, paperDim.height)} × ${Math.max(paperDim.width, paperDim.height)} mm`;
+      ? `${paperNum(Math.max(paperDim.width, paperDim.height))} × ${paperNum(Math.min(paperDim.width, paperDim.height))} ${paperUnit}`
+      : `${paperNum(Math.min(paperDim.width, paperDim.height))} × ${paperNum(Math.max(paperDim.width, paperDim.height))} ${paperUnit}`;
 
   const stbCount = doc.plotStyleMode === 'stb' ? (doc.stbTable?.length ?? 0) : 0;
   const ctbCount = doc.plotStyleMode !== 'stb' ? (doc.ctbTable?.length ?? 0) : 0;
@@ -1635,7 +1661,7 @@ const PlotModal: React.FC<{
                       setCfg({ ...cfg, tiledPrint: false });
                     } else {
                       setCfg({ ...cfg, tiledPrint: false, scale: tiledWarning.singleSheetScale });
-                      setScaleText(formatDrawingScale(tiledWarning.singleSheetScale));
+                      setScaleText(formatPlotScaleText(tiledWarning.singleSheetScale));
                     }
                   }}
                 >
@@ -1694,11 +1720,12 @@ const PlotModal: React.FC<{
               <span>
                 {'⚠ ' +
                   trFmt(sheetFit.empty
-                    ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
-                    : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                    ? 'At {scale} the drawing needs {need} {unit}, but the sheet has room for {free} {unit}. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
+                    : 'At {scale} the drawing needs {need} {unit}, but the sheet has room for {free} {unit}. Part of it would be cut off at the sheet edge or under the title block.', {
                     scale: formatDrawingScale(cfg.scale),
-                    need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
-                    free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
+                    need: `${fmtLen(sheetFit.needMm.width)} × ${fmtLen(sheetFit.needMm.height)}`,
+                    free: `${fmtLen(sheetFit.freeMm.width)} × ${fmtLen(sheetFit.freeMm.height)}`,
+                    unit: paperUnit,
                   })}
               </span>
               <span className="plot-sheet-fit-fixes">
@@ -1709,7 +1736,7 @@ const PlotModal: React.FC<{
                     data-testid="plot-fit-full-page"
                     onClick={() => setCfg({ ...cfg, pageMargin: 'full' })}
                   >
-                    {tr('Full page (0 mm margin)')}
+                    {trFmt('Full page ({size} margin)', { size: `${fmtLen(0)} ${paperUnit}` })}
                   </button>
                 )}
                 {sheetFit.turn && (
@@ -1729,8 +1756,8 @@ const PlotModal: React.FC<{
                   >
                     {trFmt('Larger sheet: {paper}', {
                       paper: sheetFit.larger.orientation === cfg.orientation
-                        ? sheetFit.larger.paperSize
-                        : `${sheetFit.larger.paperSize} ${tr(sheetFit.larger.orientation === 'portrait' ? 'Portrait' : 'Landscape')}`,
+                        ? paperName(sheetFit.larger.paperSize)
+                        : `${paperName(sheetFit.larger.paperSize)} ${tr(sheetFit.larger.orientation === 'portrait' ? 'Portrait' : 'Landscape')}`,
                     })}
                   </button>
                 )}
@@ -1740,10 +1767,10 @@ const PlotModal: React.FC<{
                   data-testid="plot-fit-scale"
                   onClick={() => {
                     setCfg({ ...cfg, scale: sheetFit.scale });
-                    setScaleText(scaleFieldText(sheetFit.scale));
+                    setScaleText(formatPlotScaleText(sheetFit.scale));
                   }}
                 >
-                  {trFmt('Smaller scale: {scale}', { scale: formatDrawingScale(sheetFit.scale) })}
+                  {trFmt('Smaller scale: {scale}', { scale: formatPlotScaleText(sheetFit.scale) })}
                 </button>
               </span>
             </div>
@@ -1779,36 +1806,41 @@ const PlotModal: React.FC<{
               role="alert"
               title={
                 dimCheck.status === 'tooLarge'
-                  ? trFmt('Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.', {
-                      max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
-                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                  ? trFmt('Dimension text prints larger than {max} {unit} on paper. The fix sets the overall dimension scale so text prints about {target} {unit} high.', {
+                      max: fmtLen(MAX_PRINTED_DIM_TEXT_MM),
+                      target: fmtLen(TARGET_PRINTED_DIM_TEXT_MM),
+                      unit: paperUnit,
                     })
-                  : trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
-                      min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
-                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                  : trFmt('ISO 3098-1: the smallest lettering height is {min} {unit}. The fix sets the overall dimension scale so text prints about {target} {unit} high.', {
+                      min: fmtLen(MIN_PRINTED_DIM_TEXT_MM),
+                      target: fmtLen(TARGET_PRINTED_DIM_TEXT_MM),
+                      unit: paperUnit,
                     })
               }
             >
               <span>
                 {'⚠ ' +
                   (dimCheck.status === 'tooLarge'
-                    ? trFmt('Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).', {
+                    ? trFmt('Dimensions print too large at {scale}: text {text} {unit}, arrows {arrow} {unit} (maximum {max} {unit}).', {
                         scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
-                        text: fmtMm(dimCheck.textMm),
-                        arrow: fmtMm(dimCheck.arrowMm),
-                        max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
+                        text: fmtLen(dimCheck.textMm),
+                        arrow: fmtLen(dimCheck.arrowMm),
+                        max: fmtLen(MAX_PRINTED_DIM_TEXT_MM),
+                        unit: paperUnit,
                       })
                     : dimCheck.fixKind === 'arrows'
-                      ? trFmt('Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).', {
+                      ? trFmt('Dimension arrows print too small at {scale}: {arrow} {unit} (minimum {min} {unit}).', {
                           scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
-                          arrow: fmtMm(dimCheck.arrowMm),
-                          min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                          arrow: fmtLen(dimCheck.arrowMm),
+                          min: fmtLen(MIN_PRINTED_DIM_TEXT_MM),
+                          unit: paperUnit,
                         })
-                      : trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
+                      : trFmt('Dimensions print too small at {scale}: text {text} {unit}, arrows {arrow} {unit} (minimum {min} {unit}).', {
                           scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
-                          text: fmtMm(dimCheck.textMm),
-                          arrow: fmtMm(dimCheck.arrowMm),
-                          min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                          text: fmtLen(dimCheck.textMm),
+                          arrow: fmtLen(dimCheck.arrowMm),
+                          min: fmtLen(MIN_PRINTED_DIM_TEXT_MM),
+                          unit: paperUnit,
                         }))}
                 {onFixDimScale && dimCheck.fixKind === 'scale' && dimCheck.fixFactor !== null && overlapsAfterFix > overlapsNow && (
                   <span className="plot-dim-overlap-note" data-testid="plot-dim-overlap-note">
@@ -1930,7 +1962,7 @@ const PlotModal: React.FC<{
             >
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
                 <option key={sz} value={sz}>
-                  {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} {tr("mm)")}
+                  {paperName(sz)} ({paperNum(PAPER_SIZES_MM[sz].width)} × {paperNum(PAPER_SIZES_MM[sz].height)} {paperUnit === 'in' ? 'in)' : tr("mm)")}
                 </option>
               ))}
             </select>
@@ -1976,6 +2008,7 @@ const PlotModal: React.FC<{
                     const n = parsePlotScaleText(e.target.value);
                     if (n !== null) setCfg({ ...cfg, scale: n });
                   }}
+                  onBlur={() => setScaleText(normalizePlotScaleText(scaleText))}
                 />
                 {scaleInvalid && (
                   <span className="field-error" data-testid="plot-scale-invalid">
@@ -1990,8 +2023,8 @@ const PlotModal: React.FC<{
                   value={cfg.pageMargin ?? 'standard'}
                   onChange={(e) => setCfg({ ...cfg, pageMargin: e.target.value as 'standard' | 'full' })}
                 >
-                  <option value="standard">{tr('Standard (10 mm)')}</option>
-                  <option value="full">{tr('Full page (0 mm)')}</option>
+                  <option value="standard">{trFmt('Standard ({size})', { size: `${fmtLen(10)} ${paperUnit}` })}</option>
+                  <option value="full">{trFmt('Full page ({size})', { size: `${fmtLen(0)} ${paperUnit}` })}</option>
                 </select>
               </label>
               <label>
@@ -2003,7 +2036,7 @@ const PlotModal: React.FC<{
                   onChange={(e) => {
                     const n = Number(e.target.value);
                     setCfg({ ...cfg, scale: n });
-                    setScaleText(scaleFieldText(n));
+                    setScaleText(formatPlotScaleText(n));
                   }}
                 >
                   {drawingScaleOptions(cfg.scale).map((s) => (
@@ -2023,10 +2056,10 @@ const PlotModal: React.FC<{
                       aria-pressed={active}
                       onClick={() => {
                         setCfg({ ...cfg, scale: preset });
-                        setScaleText(preset === 0 ? '0' : formatDrawingScale(preset));
+                        setScaleText(formatPlotScaleText(preset));
                       }}
                     >
-                      {preset === 0 ? tr('Fit') : formatDrawingScale(preset)}
+                      {preset === 0 ? tr('Fit') : formatPlotScaleText(preset)}
                     </button>
                   );
                 })}
@@ -2076,7 +2109,7 @@ const PlotModal: React.FC<{
           </div>
           <label>
             {tr("Drawing Title")}
-            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value, autoTitle: undefined })} />
+            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, ...typedSheetTitle(e.target.value) })} />
           </label>
           <label>
             {tr("Drawing Number")}
@@ -2189,13 +2222,16 @@ const PlotModal: React.FC<{
                 />
               </label>
               <label>
-                {tr("Tile Overlap (mm)")}
+                {trFmt('Tile Overlap ({unit})', { unit: paperUnit })}
                 <NumberInput
                   min={0}
-                  max={40}
-                  step={1}
-                  value={cfg.tileOverlapMm ?? 10}
-                  onChange={(e) => setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, parseFloat(e.target.value) || 0)) })}
+                  max={paperNum(40)}
+                  step={paperUnit === 'in' ? 0.05 : 1}
+                  value={paperNum(cfg.tileOverlapMm ?? 10)}
+                  onChange={(e) => {
+                    const v = (parseFloat(e.target.value) || 0) * (paperUnit === 'in' ? 25.4 : 1);
+                    setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, v)) });
+                  }}
                 />
               </label>
               <label className="check-inline span-2">
@@ -2204,7 +2240,7 @@ const PlotModal: React.FC<{
               </label>
               {tileGrid && (
                 <div className="span-2" data-testid="plot-tiled-grid-summary" style={{ fontSize: 12 }}>
-                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> ({formatDrawingScale(tileGrid.scale)}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> ({formatDrawingScale(tileGrid.scale)}{tr(", overlap")} {paperUnit === 'in' ? `${fmtLen(tileGrid.overlapMm)} in).` : <>{tileGrid.overlapMm} {tr("mm).")}</>}
                 </div>
               )}
             </>
@@ -2225,7 +2261,7 @@ const PlotModal: React.FC<{
             height: tileGrid.sheetHeightMm + (tileGrid.rows - 1) * Math.max(10, tileGrid.sheetHeightMm - tileGrid.overlapMm),
           } : undefined} />
           <div className="plot-preview-caption">
-            <span>{sheetDimText}</span>
+            <span data-testid="plot-preview-size">{sheetDimText}</span>
             <span data-testid="plot-preview-style">
               {(() => {
                 const styleName = (cfg.plotStyleName ?? '').toLowerCase();
@@ -2258,7 +2294,7 @@ const PlotModal: React.FC<{
           {tr("Cancel")}
         </button>
         {!isPureModelLayout(baseSheet) && (
-          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
+          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(sheetWithPlotWindow()); onClose(); }}>
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
@@ -2276,8 +2312,8 @@ const PlotModal: React.FC<{
             doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
-          // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
-          onExportPdf(printCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
+          const names = fromModelSpace ? { footer: tr('Model') } : { fileSheet: baseSheet.name };
+          onExportPdf(printCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, names);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

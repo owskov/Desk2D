@@ -52,7 +52,7 @@ import {
 import type { CadDocument, CadEntity, LayoutConfig, PaperSizeName, PaperViewport } from './types';
 
 /** Quick-select plot scale denominators in the Plot dialog (`0` = Fit to paper). */
-export const PLOT_SCALE_PRESETS = [0, 1, 10, 20, 50, 100] as const;
+export const PLOT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 50, 100] as const;
 
 export type ViewportIssueReason = 'tiny' | 'outside' | 'empty';
 
