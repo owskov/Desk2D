@@ -183,7 +183,7 @@ interface CadCanvasProps {
   theme: 'dark' | 'light';
   /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
   modalOpen?: boolean;
-  /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
+  /** When a file card or dimension preview takes room, a drawing shown whole stays whole when the canvas gets lower. */
   keepDrawingWhole?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;

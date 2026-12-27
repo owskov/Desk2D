@@ -15021,7 +15021,7 @@ export const App: React.FC = () => {
           activeCommand={activeCommand}
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
-          keepDrawingWhole={fileCardShown}
+          keepDrawingWhole={fileCardShown || (activeCommand?.name === 'SMARTDIM' && !!activeCommand.pendingEntities?.length)}
           quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
