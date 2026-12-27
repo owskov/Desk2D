@@ -770,6 +770,8 @@ function lightDrawingSave(save: DrawingSave): DrawingSave {
 const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
+/** Point modifiers typed while placing a symbol: F and R there are instant flip/rotate keys until a word shows (FROM). */
+const POINT_MODIFIER_WORDS = ['FROM', 'M2P', 'MTP'];
 
 interface BeditTabSession {
   historyId: symbol;
@@ -10645,7 +10647,8 @@ export const App: React.FC = () => {
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
+  // `letter` holds every R/F pressed in a row (F, R = "FR"); `undos` are the inputs that take each of them back, in order.
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; undos: string[]; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
       followLogs();
@@ -13883,10 +13886,24 @@ export const App: React.FC = () => {
           placeStep === lastInstant.step
         ) {
           const typed = lastInstant.letter + e.key.toUpperCase();
-          const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
+          // FROM and M2P are typed while placing too (F, R, O = FROM), not only command names (vaeg-doer-maal-01).
+          const continuesCommand = POINT_MODIFIER_WORDS.some((w) => w.startsWith(typed)) ||
+            COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
           if (continuesCommand) {
             e.preventDefault();
-            handleCliSubmit(lastInstant.undo);
+            // Several instant keys in a row (F then R): take each back, last first, so the history ends with what the
+            // screen shows (vaeg-doer-maal-01 User Test R3). One key: as before.
+            if (lastInstant.undos.length > 1 && activeCommand) {
+              let back: ActiveCommandState = activeCommand;
+              const lines: string[] = [];
+              for (const u of [...lastInstant.undos].reverse()) {
+                const r = handleCommandInput(back, u, doc, null, 0);
+                if (r.nextState) back = r.nextState;
+                if (r.logs) lines.push(...r.logs);
+              }
+              setActiveCommand(back);
+              appendLogs(lines);
+            } else handleCliSubmit(lastInstant.undo);
             const input = cliInputRef.current;
             if (input) {
               const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -13911,7 +13928,9 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
+          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === placeStep ? lastInstant : null;
+          const undo = instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + 'R', undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -13927,7 +13946,9 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
+          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === (activeCommand.step ?? 0) ? lastInstant : null;
+          const undo = instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + k.toUpperCase(), undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!

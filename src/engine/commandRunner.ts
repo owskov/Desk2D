@@ -5774,7 +5774,8 @@ function handleCommandPointInner(
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
-  if (state.name === 'PLACEBLOCK') {
+  // While FROM or M2P is building the point, the shared modifier handling below takes the click first.
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -5862,13 +5863,15 @@ function handleCommandPointInner(
       };
     };
     const placed = placement ? cutPlacedOpening(addCopy(doc), placement) : undefined;
+    // Where the copy really is (on a wall: on its centre line), for the message and for the next @dx,dy.
+    const at = placement?.ins.position ?? worldPt;
     return {
       nextState: {
         ...state,
         step: placedCount,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
-        basePoint: worldPt,
+        basePoint: at,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
       docPatch: (d) => {
@@ -5879,7 +5882,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -10019,8 +10022,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`${state.name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`] };
   }
 
-  // Interactive Symbol & Block Canvas Placement keyboard / chip options
-  if (state.name === 'PLACEBLOCK') {
+  // Interactive Symbol & Block Canvas Placement keyboard / chip options. FROM and M2P (and the points they ask for) go to
+  // the shared point modifiers below, so a door can be placed by a measured point (vaeg-doer-maal-01).
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier &&
+    !((state.mode ?? 'PLACE') === 'PLACE' && (upper === 'FROM' || upper === 'M2P' || upper === 'MTP'))) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }

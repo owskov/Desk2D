@@ -1229,7 +1229,11 @@ export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
   return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
 }
 
-/** The cursor marks the opening centre on a wall, but keeps the symbol's own base point elsewhere. */
+/**
+ * The cursor (or a typed point) is the symbol's own base point, the hinge of a door, on a wall as elsewhere: the ghost,
+ * a click and a typed point put it in the same place (vaeg-doer-maal-01). On a wall the symbol is turned along the
+ * wall and set on its centre line, and the opening is cut around it. Doors already drawn never move.
+ */
 export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: BlockDefinition) {
   const name = raw.blockName;
   if (block.connectionPins?.length || (block.wallCenterY === undefined && !OPENING_NAME_RE.test(name))) return;
@@ -1288,7 +1292,12 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
   if (!face) return { ins };
   if (wall && isEntityLocked(wall,doc)) return { ins, failed:true };
   const ctx = doc.blocks[name] === block ? doc : { ...doc, blocks: { ...doc.blocks, [name]: block } };
-  const aligned = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  const centred = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  // Slide it along the wall until its base point is level with the point given.
+  const flen = dist(face.a,face.b);
+  const fu = pt((face.b.x-face.a.x)/flen,(face.b.y-face.a.y)/flen);
+  const slide = (p.x-centred.position.x)*fu.x+(p.y-centred.position.y)*fu.y;
+  const aligned = { ...centred, position: pt(centred.position.x+fu.x*slide, centred.position.y+fu.y*slide) };
   if (wall) {
     const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
     if (span && wall.joints?.length) {
