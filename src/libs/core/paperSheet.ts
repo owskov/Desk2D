@@ -772,7 +772,7 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
   const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
     layout.autoName === undefined && isDefaultLayoutName(layout.name) &&
-    (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
+    (!layout.title || (layout.title === DEFAULT_LAYOUT_TITLE && layout.autoTitle !== '')) &&
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
     (!sizeInName || sizeInName === layout.paperSize) &&
@@ -809,16 +809,30 @@ export function drawingBaseName(name: string): string {
   return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
 }
 
+const AUTO_PARSER_TITLE = 'Imported_DXF';
+
+/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
+export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
+  return Boolean(t) && t !== a && (autoTitle === '' || (t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE));
+}
+
+/** An explicit empty marker distinguishes a typed legacy placeholder from an untouched one. */
+export function typedSheetTitle(title: string): Pick<LayoutConfig, 'title' | 'autoTitle'> {
+  return { title, autoTitle: title.trim() && !isStoredUserSheetTitle(title) ? '' : undefined };
+}
+
 /**
  * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  const title = (layout.title ?? '').trim();
-  const auto = (layout.autoTitle ?? '').trim();
-  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
-  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
-  if (layout.name && (layout.autoName === false || !isDefaultLayoutName(layout.name))) return layout.name;
+  if (isStoredUserSheetTitle(layout.title, layout.autoTitle)) return layout.title;
+  const name = layout.name?.trim();
+  if (name && (layout.autoName === false || (name !== 'Model' && !isDefaultLayoutName(name) && !automaticSheetWord(name)))) {
+    return layout.name;
+  }
   return drawingBaseName(drawingName);
 }
 

@@ -121,7 +121,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
@@ -1138,7 +1138,7 @@ const PlotModal: React.FC<{
         ...clearDemoTitleFields(base),
         name: isPureModelLayout(base) ? base.name : resizedSheetName(base, base.paperSize, doc.layouts),
         title: resolveSheetTitle(base, doc.name),
-        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
+        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? base.autoTitle : resolveSheetTitle(base, doc.name),
         includeLayers: base.includeLayers ?? false,
         pdfA: base.pdfA ?? false,
         tiledPrint: forceTiled ? true : Boolean(base.tiledPrint),
@@ -1182,12 +1182,17 @@ const PlotModal: React.FC<{
       if (carryOutput) {
         nextCfg = { ...nextCfg, ...carryOutput };
       }
+      // An automatic suggestion can be stale after Save As. Keep a typed title, even if it matches the old name.
+      if (nextCfg.autoTitle && nextCfg.title === nextCfg.autoTitle) {
+        const title = resolveSheetTitle(nextCfg, doc.name);
+        nextCfg = { ...nextCfg, title, autoTitle: title };
+      }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
       // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
       const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? scaleFieldText(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
-    [baseLayoutForSource, buildFreshCfg, memory],
+    [baseLayoutForSource, buildFreshCfg, memory, doc.name],
   );
 
   const [sourceId, setSourceId] = usePanelState<PlotSourceId>(() => resolveInitialPlotSource(doc, initialSource));
@@ -2076,7 +2081,7 @@ const PlotModal: React.FC<{
           </div>
           <label>
             {tr("Drawing Title")}
-            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value, autoTitle: undefined })} />
+            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, ...typedSheetTitle(e.target.value) })} />
           </label>
           <label>
             {tr("Drawing Number")}

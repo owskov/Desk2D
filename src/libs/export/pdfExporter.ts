@@ -1,3 +1,4 @@
+import { resolveSheetTitle } from '@core/paperSheet';
 import { CadDocument, LayoutConfig } from '@core/index';
 import { exportMultiLayoutPdf, exportTiledPdf, PdfExportOptions } from './multiPagePdf';
 
@@ -26,7 +27,7 @@ export function exportDocumentToPdf(
       plotStyleName: layout.plotStyleName,
       includeLayers,
       pdfA,
-      title: options?.title ?? layout.title ?? doc.name,
+      title: options?.title ?? resolveSheetTitle(layout, doc.name),
       plotArea: options?.plotArea,
     });
   }
@@ -41,7 +42,7 @@ export function exportDocumentToPdf(
   return exportMultiLayoutPdf(singleDoc, [layout.id], {
     includeLayers,
     pdfA,
-    title: options?.title ?? layout.title ?? doc.name,
+    title: options?.title,
     lang: options?.lang,
     plotArea: options?.plotArea,
     sheetName: options?.sheetName,

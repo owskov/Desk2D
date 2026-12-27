@@ -3295,6 +3295,7 @@ function* buildDxfSteps(
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
       layouts: layoutsList.map(({ paperEntities: _pe, autoTitle: _at, ...rest }) => ({
         ...rest,
+        ...(_at === '' ? { autoTitle: '' } : {}),
         title:
           rest.title === 'UNTITLED DRAWING' || isStoredUserSheetTitle(rest.title, _at)
             ? rest.title

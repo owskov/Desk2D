@@ -132,6 +132,7 @@ const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import {
   autoLayoutNameForPaper,
+  drawingBaseName,
   clearDemoTitleFields,
   computeViewportModelTransform,
   fitPlotViewport,
@@ -2979,6 +2980,7 @@ function renderTitleBlock(
   sheetCount: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  sheetName = printedSheetName(layout),
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -2996,7 +2998,7 @@ function renderTitleBlock(
   }
   for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
+  const footer = L.footer(sheetName, sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -3009,6 +3011,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
+  sheetName = printedSheetName(layout),
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -3052,7 +3055,7 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
@@ -3077,7 +3080,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: sheetName };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3106,7 +3109,7 @@ export interface PdfExportOptions {
   includeLayers?: boolean;
   /** Emit archival XMP metadata, embedded sRGB ICC OutputIntent, deterministic /ID, and suppress transparency (GAP-05) */
   pdfA?: boolean;
-  /** Optional document title override for archival XMP metadata */
+  /** Optional document title for PDF properties and archival XMP */
   title?: string;
   /** Language of Desk2D's title block labels (default English) */
   lang?: AppLanguage;
@@ -3508,6 +3511,9 @@ function assemblePdfBinary(
     `<< /Type /Pages /Kids [${pageObjNums.map((num) => `${num} 0 R`).join(' ')}] /Count ${renderedPages.length} >>`,
   );
 
+  // The document property is independent of page bookmarks. Append it after the numbered page objects.
+  const info = pdfObjects.push(asciiBytes(`<< /Title ${encodePdfNameString(options.title || 'Desk2D Drawing')} >>`));
+
   // Byte-accurate PDF binary assembly (handles arbitrary raw binary Image XObject streams!)
   const chunks: Uint8Array[] = [];
   let totalLen = 0;
@@ -3536,7 +3542,7 @@ function assemblePdfBinary(
         return ` /ID [<${hex}> <${hex}>]`;
       })()
     : '';
-  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R /Info ${info} 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
   emit(asciiBytes(trailer));
 
   const out = new Uint8Array(totalLen);
@@ -3584,12 +3590,12 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea, options?.sheetName),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? doc.name,
+    title: options?.title ?? (layouts.length === 1 ? resolveSheetTitle(layouts[0], doc.name) : drawingBaseName(doc.name)),
   });
 }
 
@@ -3620,7 +3626,11 @@ function exportMultiDocumentPdfPages(
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? 'Desk2D Sheet Set',
+    title: sheets.length === 1
+      ? resolveSheetTitle(sheets[0].layout, sheets[0].doc.name)
+      : sheets.every(s => s.doc === sheets[0].doc)
+        ? drawingBaseName(sheets[0].doc.name)
+        : options?.title ?? 'Desk2D Sheet Set',
   });
 }
 
