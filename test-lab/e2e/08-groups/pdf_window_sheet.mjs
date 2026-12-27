@@ -170,6 +170,12 @@ export default {
 
       await recordStep('2) Wide, low window in a rotated UCS with the title block', 'UCS 30° › Plot › A4 landscape 1:2 › Pick window › Add Layout Sheet › Plot the sheet', 'Dialog → sheet → PDF', async () => {
         await open({ ucsRotation: Math.PI / 6, entities: [...rect('plate', PLATE, 0, 0, 120, 300), ...rect('det', DETAIL, 0, 340, 400, 380)], camera: { x: 200, y: 200, zoom: 1.2 } });
+        // Opening the drawing fits the view. Pan the first corner clear of the OSNAP button.
+        const center = await worldToPagePoint(page, 200, 190);
+        await page.mouse.move(center.x, center.y);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(center.x, center.y + 100, { steps: 10 });
+        await page.mouse.up({ button: 'middle' });
         await openPlot();
         await setup({ paper: 'A4', orientation: 'landscape', preset: 2, titleBlock: true });
         await pickWindow({ x: -10, y: 390 }, { x: 410, y: 330 });
