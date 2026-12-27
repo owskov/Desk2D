@@ -18,6 +18,7 @@ import { getCachedParametricDof, paramMsg } from '@parametric/index';
 import { SheetActions } from './SheetActions';
 import { VisibilityStatus } from './VisibilityStatus';
 import { spaceEntities } from '@core/spaceEntities';
+import { formatDrawingScale } from '@core/drawingScale';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -689,7 +690,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           }}
           data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
         >
-          1:{activeScale}
+          {formatDrawingScale(activeScale)}
         </button>
         <button
           type="button"
@@ -769,6 +770,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         entities={doc.entities}
         layers={doc.layers}
         activeSpace={doc.activeSpace}
+        currentLayer={doc.currentLayer}
+        layerIsolation={doc.layerIsolation}
+        activeTraceId={doc.activeTraceId}
         lang={uiLang}
         onRunCommand={onRunCommand}
       />

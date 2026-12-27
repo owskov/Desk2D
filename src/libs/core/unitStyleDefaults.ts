@@ -17,8 +17,10 @@
 import { isMaterial } from '@geom/index';
 import { materialUnitScale } from './hatchSize';
 import { isPristineDefaultLayout } from './paperSheet';
+import { switchDocumentUnits } from './v4BlockAndDataOps';
 import {
   type CadDocument,
+  type CadEntity,
   type CadUnit,
   type DimStyle,
   type DrawingSettings,
@@ -55,12 +57,21 @@ export function withFirstWallDimensions(doc: CadDocument): CadDocument {
 const BUILTIN_UNIT_DIM_STYLE_NAMES = new Set(['ISO-25', 'ISO-CM', 'ISO-M', 'ANSI-IN', 'ANSI-FT']);
 
 /** True when the drawing contains at least one dimension entity in model space or any layout sheet. */
-export function hasExistingDimensions(doc: Pick<CadDocument, 'entities' | 'layouts'>): boolean {
-  if (doc.entities.some((e) => e.type === 'dimension')) return true;
+export function hasExistingDimensions(doc: Pick<CadDocument, 'entities' | 'layouts' | 'blocks'>): boolean {
+  const hasDim = (e: CadEntity): boolean => e.type === 'dimension' || (e.type === 'xref' && e.entities.some(hasDim));
+  if (doc.entities.some(hasDim) || Object.values(doc.blocks).some(b => b.entities.some(hasDim))) return true;
   for (const lay of doc.layouts ?? []) {
     if (lay.paperEntities?.some((e) => e.type === 'dimension')) return true;
   }
   return false;
+}
+
+export function hasManualDimensionText(doc: CadDocument): boolean {
+  const manual = (e: CadEntity): boolean => e.type === 'dimension'
+    ? !!e.textOverride?.trim() && e.textOverride.trim() !== '<>'
+    : e.type === 'xref' && e.entities.some(manual);
+  return doc.entities.some(manual) || Object.values(doc.blocks).some(b => b.entities.some(manual)) ||
+    doc.layouts.some(l => l.paperEntities?.some(manual));
 }
 
 /** True when the drawing has no entities in model space and no paper-space annotations on layouts. */
@@ -174,19 +185,35 @@ export interface UnitChangeResult {
   adapted: boolean;
 }
 
+/** Match from a notice after the unit label has already changed. Never reassign the
+ * drawing's unit from a stale notice, or replace a customized style with the preset. */
+export function matchUnitNotice(doc: CadDocument, from: CadUnit, to: CadUnit): CadDocument {
+  if (doc.settings.units !== to) return doc;
+  const original = { ...doc, settings: { ...doc.settings, units: from } };
+  const matched = applyUnitChange(original, { units: to }, { adaptSizes: true }).doc;
+  const preset = createDefaultDimStyle(from);
+  const defaults = createDefaultDimStyle(to);
+  if (Object.keys(doc.dimStyle).length !== Object.keys(preset).length ||
+      (Object.keys(preset) as (keyof DimStyle)[]).some(k => doc.dimStyle[k] !== preset[k]) ||
+      matched.dimStyles?.some(s => s.name === defaults.name)) return matched;
+  // Keep the new-dimension preset that the one-click action has always offered.
+  return { ...matched, dimStyle: defaults, dimStyles: [...(matched.dimStyles ?? [matched.dimStyle]), defaults] };
+}
+
 /**
  * Apply a settings update that may change `settings.units`.
  * - Empty drawing: adapts dimension style, text height, grid/snap, command defaults, and camera automatically,
  *   while honoring any explicit gridSpacing/snapSpacing/precision edit passed in `patch`.
  * - Drawing with geometry but 0 dimensions: adapts upcoming dimension style, text height, and command defaults
  *   without touching geometry, camera, or unedited grid.
- * - Drawing with existing dimensions: keeps existing dimension styles untouched unless `options.adaptSizes` is true,
+ * - Explicit conversion rescales the complete drawing. Match only converts sizes, leaving coordinates alone.
+ * - Drawing with existing dimensions: keeps existing dimension styles untouched unless either choice is selected,
  *   and sets `needsStylePrompt = true` so the UI offers a one-click adaptation banner.
  */
 export function applyUnitChange(
   doc: CadDocument,
   patch: Partial<DrawingSettings>,
-  options?: { adaptSizes?: boolean },
+  options?: { adaptSizes?: boolean; convertDrawing?: boolean },
 ): UnitChangeResult {
   if (patch.units === undefined || patch.units === doc.settings.units) {
     return {
@@ -201,6 +228,17 @@ export function applyUnitChange(
   const cleanPatch = stripPatchProvenance(patch);
   const empty = isDrawingEmpty(doc);
   const hasDims = hasExistingDimensions(doc);
+
+  if (!empty && (options?.convertDrawing || (options?.adaptSizes && hasDims))) {
+    const convert = !!options.convertDrawing;
+    const moved = switchDocumentUnits(doc, nextUnits, convert).doc;
+    // Settings sends the entire form. Only actual edits may replace converted lengths.
+    const edits = Object.fromEntries(Object.entries(cleanPatch).filter(([key, value]) =>
+      key !== 'units' && value !== cleanBase[key as keyof DrawingSettings]));
+    const settings = { ...stripImportUnitProvenance(moved.settings),
+      ...(!convert ? unitSizedSettingsPatch(nextUnits, true) : {}), ...edits };
+    return { doc: { ...moved, settings }, needsStylePrompt: false, adapted: true };
+  }
 
   // Preserve explicit user edits to grid/snap/precision made in the same Settings commit.
   const userEditedGrid = cleanPatch.gridSpacing !== undefined && cleanPatch.gridSpacing !== doc.settings.gridSpacing;

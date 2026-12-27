@@ -1640,6 +1640,8 @@ export function drawQuickMeasureOverlay(
   qm: QuickMeasureOverlay,
   toScreen: ToScreen,
   precision: number,
+  units?: string,
+  areaLabel = 'Area',
 ): void {
   const cur = toScreen(qm.cursor);
   if (!isFinitePoint(cur)) return;
@@ -1651,12 +1653,17 @@ export function drawQuickMeasureOverlay(
     text: '#ffedd5',
   };
   const orange = '#f97316';
+  const padGap = 3;
 
   ctx.save();
   setSolidCrisp(ctx);
-  const badges: { text: string; x: number; y: number }[] = [];
+  ctx.font = pill.font;
+  const candidates: Array<{ text: string; x: number; y: number; len: number; order: number }> = [];
+  const unitSuffix = units ? ` ${units}` : '';
 
-  for (const ray of [qm.left, qm.right, qm.up, qm.down]) {
+  const rays = [qm.left, qm.right, qm.up, qm.down];
+  for (let i = 0; i < rays.length; i++) {
+    const ray = rays[i];
     if (!ray || !Number.isFinite(ray.dist)) continue;
     const end = toScreen(ray.point);
     const len = dist(cur, end);
@@ -1690,14 +1697,57 @@ export function drawQuickMeasureOverlay(
     ctx.fill();
 
     const mid = midpoint(cur, end);
-    badges.push({ text: formatNumber(ray.dist, precision), x: mid.x, y: mid.y });
+    candidates.push({ text: `${formatNumber(ray.dist, precision)}${unitSuffix}`, x: mid.x, y: mid.y, len, order: i });
   }
 
-  if (qm.enclosedArea !== undefined && Number.isFinite(qm.enclosedArea) && qm.enclosedArea > 0) {
-    badges.push({ text: `Area ${formatNumber(qm.enclosedArea, precision)}`, x: cur.x, y: cur.y + 22 });
+  // Place non-overlapping pills: keep longer/clearer rays first, drop any pill that would collide.
+  const placed: Array<{ text: string; x: number; y: number; minX: number; maxX: number; minY: number; maxY: number; order: number }> = [];
+  const pillBox = (text: string, cx: number, cy: number) => {
+    const w = Math.max(pill.height, ctx.measureText(text).width + pill.height * 0.7);
+    const h = pill.height;
+    return { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - h / 2, maxY: cy + h / 2, w, h };
+  };
+  const collides = (box: { minX: number; maxX: number; minY: number; maxY: number }) =>
+    placed.some(
+      (p) =>
+        box.minX - padGap < p.maxX &&
+        box.maxX + padGap > p.minX &&
+        box.minY - padGap < p.maxY &&
+        box.maxY + padGap > p.minY,
+    );
+
+  // Preserve ray order when spacing permits; prefer longer rays when tight.
+  const sorted = [...candidates].sort((a, b) => (Math.abs(b.len - a.len) > 12 ? b.len - a.len : a.order - b.order));
+  for (const c of sorted) {
+    const box = pillBox(c.text, c.x, c.y);
+    if (!collides(box)) {
+      placed.push({ text: c.text, x: c.x, y: c.y, ...box, order: c.order });
+    }
   }
+  placed.sort((a, b) => a.order - b.order);
+
+  if (qm.enclosedArea !== undefined && Number.isFinite(qm.enclosedArea) && qm.enclosedArea > 0) {
+    const areaText = `${areaLabel} ${formatNumber(qm.enclosedArea, precision)}${units ? ` ${units}²` : ''}`;
+    const sample = pillBox(areaText, 0, 0);
+    const halfW = sample.w / 2;
+    const spots: Point2D[] = [
+      { x: cur.x + halfW + 24, y: cur.y + 24 },
+      { x: cur.x - halfW - 24, y: cur.y + 24 },
+      { x: cur.x + halfW + 24, y: cur.y - 24 },
+      { x: cur.x - halfW - 24, y: cur.y - 24 },
+      { x: cur.x, y: cur.y + 42 },
+    ];
+    for (const spot of spots) {
+      const box = pillBox(areaText, spot.x, spot.y);
+      if (!collides(box)) {
+        placed.push({ text: areaText, x: spot.x, y: spot.y, ...box, order: 99 });
+        break;
+      }
+    }
+  }
+
   // Badges last, so no ray crosses their text.
-  for (const b of badges) drawPill(ctx, b.text, b.x, b.y, pill);
+  for (const b of placed) drawPill(ctx, b.text, b.x, b.y, pill);
   ctx.restore();
 }
 

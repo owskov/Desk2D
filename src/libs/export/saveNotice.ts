@@ -368,7 +368,10 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 }
 
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
+export const productionLossNote = 'Sheet, material or toolpath data omitted';
+
 function writerNote(note: string, lang: AppLanguage): string {
+  if (note === productionLossNote) return say('productionExchange.save', lang);
   if (FIXED_NOTES.has(note)) return say2(note, lang);
   const states = layerStatesParts(note);
   if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
@@ -540,7 +543,7 @@ function dwgLosses(notices: readonly string[]) {
   const parametric = notices.map(parametricParts).find(Boolean) ?? null;
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
-  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
+  const named = (n: string) => n === productionLossNote || isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
     !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
     !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
@@ -549,6 +552,7 @@ function dwgLosses(notices: readonly string[]) {
     underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
     images: notices.map(imageLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
+    production: notices.includes(productionLossNote),
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
@@ -562,7 +566,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.production || l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -585,6 +589,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...(l.production ? [say('productionExchange.save', lang)] : []),
     ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
     ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
     ...notKeptItems(l, lang),
@@ -629,6 +634,7 @@ export function dwgLossQuestion(
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
   }
   // Arrays the file cannot open as arrays again (dwg-moenster-advarsel-01). Those it keeps are not a loss.
+  if (losses.production) sentences.push(say('productionExchange.save', lang));
   if (losses.arrays) sentences.push(say(losses.arrays === 1 ? 'arrayExchange.dwgAsk.one' : 'arrayExchange.dwgAsk.many', lang, { n: losses.arrays }));
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));

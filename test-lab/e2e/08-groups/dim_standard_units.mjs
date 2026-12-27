@@ -49,6 +49,35 @@ export default {
 
         const adaptBtn = page.getByTestId('file-notice-adapt-unit-sizes');
         await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.units === 'mm' && !(await adaptBtn.isVisible()), 'Undo must dismiss the old unit offer');
+
+        const mmView = (await getActiveDoc(page)).camera;
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('in');
+        await page.getByTestId('settings-convert-drawing').check();
+        await page.locator('.modal-card .btn-primary').click();
+        await page.locator('.modal-card').waitFor({ state: 'hidden' });
+        doc = await getActiveDoc(page);
+        const dim = doc.entities.find(e => e.type === 'dimension');
+        assert(doc.settings.units === 'in' && Math.abs(dim.p2.x * 25.4 - 90) < 1e-6 &&
+          Math.abs(doc.dimStyle.textHeight * 25.4 - 2.5) < 1e-6, 'Conversion scales coordinates and style together');
+        const inchView = doc.camera;
+        assert(Math.abs(inchView.zoom / mmView.zoom - 25.4) < 1e-8, 'Keep the same framing in inches');
+        for (const [key, unit, view] of [['z', 'mm', mmView], ['y', 'in', inchView], ['z', 'mm', mmView]]) {
+          await page.keyboard.press('Control+' + key);
+          await waitRaf(page);
+          const restored = await getActiveDoc(page);
+          assert(restored.settings.units === unit &&
+            ['x', 'y', 'zoom'].every(k => Math.abs(restored.camera[k] - view[k]) < 1e-8),
+            'Undo and Redo must restore the view in ' + unit);
+        }
+
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('m');
+        await page.locator('.modal-card .btn-primary').click();
+        await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
         await adaptBtn.click();
         await waitRaf(page);
         doc = await getActiveDoc(page);

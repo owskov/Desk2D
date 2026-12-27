@@ -89,6 +89,7 @@ import {
   searchHelpContent,
   HELP_ARTICLES,
   setRibbonTabVisibility,
+  computeTableLayout,
   TableEntity,
   tUi,
   trBi,
@@ -122,12 +123,18 @@ import {
 } from '@core/index';
 import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
+import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
+
+/** An estimated (Fit) scale in whole steps: ≈1:37 or ≈20:1. */
+const roughScale = (s: number) => (s >= 1 ? Math.round(s) : 1 / Math.max(1, Math.round(1 / s)));
+/** The PDF dialog's scale field: 50 stays "50" as before, an enlargement reads "5:1" (never "0.2"). */
+const scaleFieldText = (s: number) => (s > 0 && s < 1 ? formatDrawingScale(s) : String(s));
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
+import { evaluateFieldText, evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -135,6 +142,7 @@ import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPa
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { isAppRenderedDialog } from './appRenderedDialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
@@ -367,7 +375,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -504,16 +512,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   }, []);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
-  const isExternalDialog =
-    dialog === 'v4Studio' ||
-    dialog === 'camStudio' ||
-    dialog === 'v5Studio' ||
-    dialog === 'nesting' ||
-    dialog === 'splitParts' ||
-    dialog === 'laserClean' ||
-    dialog === 'aiToLaser' ||
-    dialog === 'engrave';
+  // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
+  const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
   useEffect(() => {
     if (!isOwnedDialog) {
@@ -832,6 +832,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             dimStyle={doc.dimStyle}
             isEmptyDrawing={isDrawingEmpty(doc)}
             hasExistingDims={hasExistingDimensions(doc)}
+            hasReferences={doc.entities.some(e => e.type === 'xref') || Object.values(doc.blocks).some(b => b.entities.some(e => e.type === 'xref'))}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
@@ -1175,7 +1176,7 @@ const PlotModal: React.FC<{
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
       // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
-      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
+      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? scaleFieldText(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1260,6 +1261,7 @@ const PlotModal: React.FC<{
   const fmtInt = (n: number) => new Intl.NumberFormat(uiLang).format(n);
   const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
   const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
+
   // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
   // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
   // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
@@ -1332,7 +1334,7 @@ const PlotModal: React.FC<{
     memory?.forget(choiceBaseFor(sourceId, baseSheet));
     const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
-    setScaleText(String(c.scale));
+    setScaleText(scaleFieldText(c.scale));
     setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
@@ -1622,7 +1624,7 @@ const PlotModal: React.FC<{
                       setCfg({ ...cfg, tiledPrint: false });
                     } else {
                       setCfg({ ...cfg, tiledPrint: false, scale: tiledWarning.singleSheetScale });
-                      setScaleText(`1:${tiledWarning.singleSheetScale}`);
+                      setScaleText(formatDrawingScale(tiledWarning.singleSheetScale));
                     }
                   }}
                 >
@@ -1683,7 +1685,7 @@ const PlotModal: React.FC<{
                   trFmt(sheetFit.empty
                     ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
                     : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
-                    scale: `1:${Number(cfg.scale.toFixed(2))}`,
+                    scale: formatDrawingScale(cfg.scale),
                     need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
                     free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
                   })}
@@ -1727,10 +1729,10 @@ const PlotModal: React.FC<{
                   data-testid="plot-fit-scale"
                   onClick={() => {
                     setCfg({ ...cfg, scale: sheetFit.scale });
-                    setScaleText(String(sheetFit.scale));
+                    setScaleText(scaleFieldText(sheetFit.scale));
                   }}
                 >
-                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                  {trFmt('Smaller scale: {scale}', { scale: formatDrawingScale(sheetFit.scale) })}
                 </button>
               </span>
             </div>
@@ -1780,19 +1782,19 @@ const PlotModal: React.FC<{
                 {'⚠ ' +
                   (dimCheck.status === 'tooLarge'
                     ? trFmt('Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).', {
-                        scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                         text: fmtMm(dimCheck.textMm),
                         arrow: fmtMm(dimCheck.arrowMm),
                         max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
                       })
                     : dimCheck.fixKind === 'arrows'
                       ? trFmt('Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).', {
-                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                           arrow: fmtMm(dimCheck.arrowMm),
                           min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
                         })
                       : trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
-                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                           text: fmtMm(dimCheck.textMm),
                           arrow: fmtMm(dimCheck.arrowMm),
                           min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
@@ -1810,7 +1812,7 @@ const PlotModal: React.FC<{
                     className="mini-btn accent"
                     data-testid="plot-dim-fix-btn"
                     onClick={() => {
-                      const scaleStr = `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`;
+                      const scaleStr = `${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`;
                       if (dimCheck.fixKind === 'arrows') {
                         onFixDimScale(
                           dimCheck.scale,
@@ -1950,14 +1952,14 @@ const PlotModal: React.FC<{
           ) : !cfg.tiledPrint ? (
             <>
               <label>
-                {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
+                {tr("Plot Scale (0 = Fit, 50 = 1:50, 5:1 enlarges)")}
                 <input
                   type="text"
                   inputMode="decimal"
                   value={scaleText}
                   aria-invalid={scaleInvalid || undefined}
                   data-number-invalid={scaleInvalid ? '' : undefined}
-                  title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+                  title={scaleInvalid ? tr('Type the scale as 50, 1:50 or 5:1 (0 = Fit to paper).') : undefined}
                   onChange={(e) => {
                     setScaleText(e.target.value);
                     const n = parsePlotScaleText(e.target.value);
@@ -1966,7 +1968,7 @@ const PlotModal: React.FC<{
                 />
                 {scaleInvalid && (
                   <span className="field-error" data-testid="plot-scale-invalid">
-                    {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+                    {tr('Type the scale as 50, 1:50 or 5:1 (0 = Fit to paper).')}
                   </span>
                 )}
               </label>
@@ -1981,6 +1983,23 @@ const PlotModal: React.FC<{
                   <option value="full">{tr('Full page (0 mm)')}</option>
                 </select>
               </label>
+              <label>
+                {/* The shared list (also in Page Setup and the viewport); it shows the scale the typed text gives. */}
+                {tr("Scale")}
+                <select
+                  data-testid="plot-scale-preset"
+                  value={cfg.scale}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCfg({ ...cfg, scale: n });
+                    setScaleText(scaleFieldText(n));
+                  }}
+                >
+                  {drawingScaleOptions(cfg.scale).map((s) => (
+                    <option key={s} value={s}>{formatDrawingScale(s, tr('Fit'))}</option>
+                  ))}
+                </select>
+              </label>
               <div className="span-2 plot-scale-presets" data-testid="plot-scale-presets" role="group" aria-label={tr("Plot scale presets")}>
                 {PLOT_SCALE_PRESETS.map((preset) => {
                   const active = !scaleInvalid && cfg.scale === preset;
@@ -1993,10 +2012,10 @@ const PlotModal: React.FC<{
                       aria-pressed={active}
                       onClick={() => {
                         setCfg({ ...cfg, scale: preset });
-                        setScaleText(preset === 0 ? '0' : `1:${preset}`);
+                        setScaleText(preset === 0 ? '0' : formatDrawingScale(preset));
                       }}
                     >
-                      {preset === 0 ? tr('Fit') : `1:${preset}`}
+                      {preset === 0 ? tr('Fit') : formatDrawingScale(preset)}
                     </button>
                   );
                 })}
@@ -2174,7 +2193,7 @@ const PlotModal: React.FC<{
               </label>
               {tileGrid && (
                 <div className="span-2" data-testid="plot-tiled-grid-summary" style={{ fontSize: 12 }}>
-                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> ({formatDrawingScale(tileGrid.scale)}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
                 </div>
               )}
             </>
@@ -2186,7 +2205,7 @@ const PlotModal: React.FC<{
             <strong>{tr("Live Page Preview")}</strong>
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
-                ? `${tileGrid.cols}×${tileGrid.rows} = ${fmtInt(tileGrid.totalSheets)} ${cfg.paperSize} (1:${tileGrid.scale})${areaPreviewBadge}`
+                ? `${tileGrid.cols}×${tileGrid.rows} = ${fmtInt(tileGrid.totalSheets)} ${cfg.paperSize} (${formatDrawingScale(tileGrid.scale)})${areaPreviewBadge}`
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
@@ -3005,7 +3024,7 @@ export const HatchModal: React.FC<{
                     onChange={(e) => setPaperScale(Number(e.target.value))}
                   >
                     {paperScales.map((n) => (
-                      <option key={n} value={n}>1:{n}</option>
+                      <option key={n} value={n}>{formatDrawingScale(n)}</option>
                     ))}
                   </select>
                 )}
@@ -3661,15 +3680,17 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onOpenDimStyles?: () => void;
   isEmptyDrawing?: boolean;
   hasExistingDims?: boolean;
+  hasReferences?: boolean;
 }> = ({
   settings,
   dimStyle,
   isEmptyDrawing = false,
   hasExistingDims = false,
+  hasReferences = false,
   defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
@@ -3707,6 +3728,7 @@ const UnitsModal: React.FC<{
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
+  const [convertDrawing, setConvertDrawing] = useState(false);
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -3860,7 +3882,7 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS, adaptUnitSizes ? { adaptSizes: true } : undefined);
+    onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
   };
 
   return (
@@ -4453,6 +4475,7 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
+              setConvertDrawing(false);
             }}
           >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
@@ -4491,33 +4514,36 @@ const UnitsModal: React.FC<{
                 <strong>{settings.units} → {s.units}</strong> ·{' '}
                 {isEmptyDrawing
                   ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
-                  : __tr("Changing units does not scale geometry.")}
+                  : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
               </div>
               {!isEmptyDrawing && (
-                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                  {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
-                </div>
+                <label className="check-inline" style={{ margin: 0 }}>
+                  <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
+                    onChange={(e) => {
+                      setConvertDrawing(e.target.checked);
+                      if (e.target.checked) setAdaptUnitSizes(false);
+                    }} />
+                  <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
+                </label>
+              )}
+              {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
+              {hasExistingDims && !convertDrawing && (
+                <div>{__tr("SCALE leaves tolerances unchanged. Match converts them.")}</div>
               )}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {hasExistingDims && (
+                  {hasExistingDims && !convertDrawing && (
                     <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
                       <input
                         type="checkbox"
                         data-testid="settings-adapt-unit-sizes"
                         checked={adaptUnitSizes}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setAdaptUnitSizes(checked);
-                          if (checked) {
-                            setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap, precision: unitDefs.precision });
-                          }
-                        }}
+                        onChange={(e) => setAdaptUnitSizes(e.target.checked)}
                       />
-                      <span>{__tr("Match dimension style, text and grid to")} {s.units}</span>
+                      <span>{__tr("Match dimension styles, tolerances, text and grid only (after SCALE)")}</span>
                     </label>
                   )}
-                  {!matchesTypical && !adaptUnitSizes && (
+                  {!matchesTypical && !adaptUnitSizes && !convertDrawing && (
                     <button
                       type="button"
                       className="btn-secondary"
@@ -5750,6 +5776,7 @@ const TableModal: React.FC<{
               return;
             }
             const effTh = Math.max(0.001, th);
+            const trimmedTitle = title.trim() || undefined;
             const rawTbl = {
               id: 'tmp',
               type: 'table' as const,
@@ -5765,27 +5792,26 @@ const TableModal: React.FC<{
               rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
               cells,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             };
             const evaluated = evaluateTableFormulas(rawTbl, {
               decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
             });
-            const autoColWidths = Array.from({ length: cols }, (_, ci) => {
-              const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
+            const layout = computeTableLayout(evaluated.cells, effTh, {
+              title: trimmedTitle,
+              evaluateText: (raw) => evaluateFieldText(raw, doc),
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
               position: { x: px, y: py },
               rows,
               cols,
-              colWidths: autoColWidths,
-              rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
+              colWidths: layout.colWidths,
+              rowHeights: layout.rowHeights,
               cells: evaluated.cells,
               formulas: evaluated.formulas,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             });
             onClose();
           }}

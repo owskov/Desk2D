@@ -1,6 +1,8 @@
 // superhatch-dxf-gruppe-01: a SUPERHATCH fill with whole and cut edge tiles stays ONE selectable group after
 // saving as DXF (twice) and as DWG and reopening — clicking a cut edge tile with the real mouse selects the whole fill.
 // Also verifies GRADIENT comes back intact from DXF without a false loss warning.
+import { waitForPageCondition } from '../../harness/browser.mjs';
+
 export default {
   id: 'superhatch_dxf_group',
   title: 'SuperHatch cut edge tiles stay in SUPERHATCH_1 after DXF/DWG save & reopen (mouse click)',
@@ -49,7 +51,12 @@ export default {
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
         await chooser.setFiles([{ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
         await page.waitForFunction((n) => (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').startsWith(n),
-          name, { timeout: 15000 });
+          name, { timeout: 15000 }).catch(async (err) => {
+          // Say which step waited and what the app said instead (the 8.G evidence keeps a screenshot).
+          const notice = await page.getByTestId('file-open-notice').innerText({ timeout: 1000 }).catch(() => '');
+          throw new Error(`Reopen "${name}" (${bytes.length} bytes): the tab did not open within 15 s.` +
+            `${notice ? ` App: ${notice.replace(/\s+/g, ' ').slice(0, 200)}` : ''} (${String(err.message).split('\n')[0]})`);
+        });
         await waitRaf(page);
       };
       const recentLogs = async () => ((await summary()).lastLogs ?? []).join('\n');
@@ -181,10 +188,11 @@ export default {
           if (await question.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
             await page.getByTestId('confirm-dialog-secondary').click();
           }
-          await page.waitForFunction(async () => {
+          // The save picker makes the file at once and empty; the DWG is in it when the write closes. Read it only then.
+          await waitForPageCondition(page, async () => {
             const root = await navigator.storage.getDirectory();
             try { return (await (await root.getFileHandle('superhatch-dwg.dwg')).getFile()).size > 0; } catch { return false; }
-          }, null, { timeout: 10000 });
+          }, null, { timeout: 10000, label: 'superhatch-dwg.dwg to be written (Save As DWG)' });
           const bytes = await storedBytes('superhatch-dwg.dwg');
           await reopen(bytes, 'reopened-superhatch.dwg');
           return await clickCutTileSelectsAll('DWG reopen', false);

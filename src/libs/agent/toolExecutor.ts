@@ -21,6 +21,7 @@ import {
   explodeEntity,
   isEntityLocked,
   Layer,
+  layerMakeCurrent,
   LinetypeName,
   makeBaseProps,
   mirrorEntity,
@@ -2174,7 +2175,7 @@ export async function executeAgentTool(
             return await notifyIfMutated({
               ok: true,
               mutated: true,
-              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}).`,
+              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}). Current layer stays "${doc.currentLayer}"; use set_current_layer to draw on it.`,
               data: { layer },
             });
           }
@@ -2316,7 +2317,8 @@ export async function executeAgentTool(
                 data: { currentLayer: targetLayer.name },
               };
             }
-            sessionMgr.setSessionDocument(sessionId, { ...doc, currentLayer: targetLayer.name }, { recordUndo: true });
+            // Same as -LAYER Set: a frozen layer is thawed, or new objects would be invisible.
+            sessionMgr.setSessionDocument(sessionId, layerMakeCurrent(doc, targetLayer.name), { recordUndo: true });
             return await notifyIfMutated({
               ok: true,
               mutated: true,

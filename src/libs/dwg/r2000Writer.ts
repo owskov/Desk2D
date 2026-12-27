@@ -83,6 +83,7 @@ import {
   sampleSplineEntity,
   scaleRichMTextAbsHeights,
   tableCellInset,
+  tableTextWidthFactor,
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
@@ -97,6 +98,7 @@ import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStr
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -903,6 +905,7 @@ export interface DwgR2000WriteReport {
    * the objects), and arrays written as separate objects only (dwg-moenster-advarsel-01).
    */
   arrays: { kept: number; lost: number };
+  productionLost: boolean;
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -932,7 +935,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc);
+  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc));
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -945,6 +948,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
     xrefs: builder.xrefs,
+    productionLost: builder.productionLost,
     arrays: { kept: builder.arraysKept, lost: builder.arraysLost },
   };
 }
@@ -1042,6 +1046,7 @@ class R2000Builder {
   private readonly ltypeByKey = new Map<string, number>();
   private styles: Array<{ handle: number; name: string; style: TextStyle }> = [];
   private readonly styleByKey = new Map<string, number>();
+  private readonly inlineStyleByKey = new Map<string, number>();
   private styleDefsByKey = new Map<string, TextStyle>();
   private dimstyles: Array<{ handle: number; name: string; ds: DimStyle }> = [];
 
@@ -1094,6 +1099,7 @@ class R2000Builder {
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
   arraysLost = 0;
+  productionLost = false;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1195,6 +1201,32 @@ class R2000Builder {
       this.styleByKey.set(key, h);
       this.styleDefsByKey.set(key, ts);
     }
+    const scanInlineStyles = (list: readonly CadEntity[]) => {
+      for (const ent of list) {
+        if (ent.type !== 'text' && ent.type !== 'mtext' && ent.type !== 'leader') continue;
+        if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
+        const baseKey = ent.styleName?.trim().toLowerCase();
+        const base = (baseKey && this.styleDefsByKey.get(baseKey)) || std;
+        const baseHandle = (baseKey && this.styleByKey.get(baseKey)) || this.H_STYLE_STANDARD;
+        const effFam = ent.fontFamily ?? base.fontFamily ?? 'sans';
+        const effBold = Boolean(ent.bold ?? base.bold);
+        const effItalic = Boolean(ent.italic ?? base.italic);
+        if (effFam === (base.fontFamily ?? 'sans') && effBold === Boolean(base.bold) && effItalic === Boolean(base.italic)) continue;
+        const inlineKey = `${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`;
+        if (this.inlineStyleByKey.has(inlineKey)) continue;
+        const famTag = effFam === 'mono' ? 'Mono' : effFam === 'serif' ? 'Serif' : 'Sans';
+        const weightTag = effBold && effItalic ? '_BI' : effBold ? '_B' : effItalic ? '_I' : '';
+        const basePrefix = baseHandle === this.H_STYLE_STANDARD ? 'Desk2D' : sanitizeSymbolName(base.name, 'STYLE');
+        const name = uniqueName(sanitizeSymbolName(`${basePrefix}_${famTag}${weightTag}`, 'STYLE'), usedStyle);
+        const h = this.alloc();
+        const synth: TextStyle = { ...base, name, fontFamily: effFam, bold: effBold, italic: effItalic, sourceFont: undefined };
+        this.styles.push({ handle: h, name, style: synth });
+        this.inlineStyleByKey.set(inlineKey, h);
+      }
+    };
+    scanInlineStyles(doc.entities);
+    for (const lay of doc.layouts ?? []) if (lay.paperEntities?.length) scanInlineStyles(lay.paperEntities);
+    for (const blk of Object.values(doc.blocks ?? {})) if (blk.entities?.length) scanInlineStyles(blk.entities);
 
     // Layers: '0' first
     const usedLayer = new Set<string>();
@@ -1465,6 +1497,15 @@ class R2000Builder {
       const prim = single.get(id)!;
       prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
     }
+    const production = planProductionExchange(doc, e => {
+      const prim = single.get(e.id);
+      return !!prim && !prim.eed?.some(b => b.app === this.H_APPID_DESK2D);
+    });
+    this.productionLost = production.lost;
+    for (const [id, strings] of production.tags) {
+      const prim = single.get(id)!;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
+    }
     this.arraysKept = plan.kept;
     this.arraysLost = plan.lost;
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
@@ -1646,6 +1687,21 @@ class R2000Builder {
     };
   }
 
+  private styleHandleForEntity(
+    e: { styleName?: string; fontFamily?: TextStyle['fontFamily']; bold?: boolean; italic?: boolean },
+  ): number {
+    const baseHandle = this.styleHandle(e.styleName);
+    if (e.fontFamily !== undefined || e.bold !== undefined || e.italic !== undefined) {
+      const base = this.styleDef(e.styleName) ?? this.styleDefsByKey.get('standard');
+      const effFam = e.fontFamily ?? base?.fontFamily ?? 'sans';
+      const effBold = Boolean(e.bold ?? base?.bold);
+      const effItalic = Boolean(e.italic ?? base?.italic);
+      const synth = this.inlineStyleByKey.get(`${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`);
+      if (synth) return synth;
+    }
+    return baseHandle;
+  }
+
   private pushText(
     out: Prim[],
     sty: Sty,
@@ -1657,6 +1713,7 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
+    styleHandleOverride?: number,
   ): void {
     const text = encodeText(raw ?? '');
     if (!text.trim()) return;
@@ -1671,7 +1728,7 @@ class R2000Builder {
         align: align === 'center' ? 1 : align === 'right' ? 2 : 0,
         wf: widthFactor && widthFactor > 0 ? widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
         obl: (((obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
-        style: this.styleHandle(styleName),
+        style: styleHandleOverride ?? this.styleHandle(styleName),
         text,
       },
     });
@@ -1875,6 +1932,7 @@ class R2000Builder {
           e.styleName,
           e.widthFactor,
           e.obliqueDeg,
+          this.styleHandleForEntity(e),
         );
         return;
       case 'mtext': {
@@ -1934,7 +1992,10 @@ class R2000Builder {
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, this.fieldContext()), 0, 'left');
+          const titleText = evaluateFieldText(e.title, doc, e, this.fieldContext());
+          const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+          const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+          this.pushText(out, sty, { x: x0 + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, 'center', undefined, titleWf);
           cy -= titleH;
           hline(cy);
         }
@@ -1944,7 +2005,11 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, this.fieldContext()), 0, 'left');
+            if (val) {
+              const cellText = evaluateFieldText(val, doc, e, this.fieldContext());
+              const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+              this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, 'left', undefined, cellWf);
+            }
             cx += cw;
           }
           cy -= rh;
