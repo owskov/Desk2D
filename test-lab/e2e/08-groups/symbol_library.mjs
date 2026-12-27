@@ -1009,6 +1009,8 @@ export default {
         await field.fill('H9');
         await field.press('Enter');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await esc(); // ATTEDIT keeps its insert selected. Start the wire-list and deletion checks with no selection.
+        assert((await summary()).selectionIds.length === 0, 'Esc did not clear the edited lamp');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-fix-designators"]', { timeout: 3000 });
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
