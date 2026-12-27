@@ -14527,14 +14527,14 @@ div.ribbon-smart-wide {
   .ribbon-row:not(:lang(en)) .ribbon-welcome { padding-inline: 6px; margin-inline: 4px; }
 }
 @media (min-width: 1261px) and (max-width: 1380px) {
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-group-body { gap: 0; }
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .cad-tool-btn.compact { gap: 0; min-width: 36px; }
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .ribbon-group-body { gap: 0; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { gap: 0; min-width: 36px; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
 }
 /* Reserve the actual width of the translated block actions, even when
    their labels need more room than the layer picker. */
