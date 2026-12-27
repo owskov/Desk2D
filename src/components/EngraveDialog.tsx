@@ -40,7 +40,7 @@ import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
 import { useUiI18n } from './UiLanguageContext';
 import {
-  SIGN_LIST, SIGN_ONE, SIGN_HINT, SIGN_COUNT, SIGN_MISSING, SIGN_HEIGHT, SIGN_MAX, SIGN_BAD, SIGN_UP, SIGN_DOWN,
+  SIGN_EXAMPLE, SIGN_LIST, SIGN_ONE, SIGN_HINT, SIGN_COUNT, SIGN_MISSING, SIGN_HEIGHT, SIGN_MAX, SIGN_BAD, SIGN_UP, SIGN_DOWN,
   ADDS_ANOTHER, APPLY_TO_DRAWING, CLICK_TO_PLACE, COL_FIT, COL_FIT_TITLE, COL_SUB, COL_SUB_ARIA, COL_SUB_PLACEHOLDER, COL_SUB_TITLE,
   COL_TEXT, COL_TEXT_TITLE, ENGRAVE_PLACEMENTS, ENGRAVE_SUBTITLE, ENGRAVE_TITLE, EXAMPLE_EXTRA_ERROR, EXAMPLE_SUB_ERROR,
   EXAMPLE_TEXT_ERROR, FRAME_ENGRAVE_INSIDE, FRAME_FIND_INSIDE, FRAME_INNER_NOTE, FRAME_OUTER_QUESTION, FRAME_OUTER_USED,
@@ -635,6 +635,14 @@ const DraftInput = React.forwardRef<
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const { tr, lang } = useUiI18n();
   const et = (k: string, vars?: Record<string, string | number>) => engraveText(k, lang, vars);
+  const signProblem = (list: SignList, plan: EngravePlan, count: number) => {
+    const mismatch = list.rejectedCount ?? (list.order.length !== count ? list.order.length : undefined);
+    if (mismatch !== undefined) return et(SIGN_COUNT, { n: mismatch, count });
+    const missing = list.texts.flatMap((v, i) => !v.trim() ? [i + 1] : []);
+    if (missing.length) return et(SIGN_MISSING, { parts: missing.join(', ') });
+    const bad = plan.signs?.flatMap((p, i) => p.text && !p.fits ? [i + 1] : []) ?? [];
+    return bad.length ? et(SIGN_BAD, { parts: bad.join(', ') }) : '';
+  };
   const [profile, setProfileState] = usePanelState<EngraveProfile>(() => sanitizeEngraveProfile({
     ...loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE), ...props.preferences?.profile,
   }));
@@ -986,7 +994,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <span className="bfs-err-text">⚠ {templateErrors.join(' · ')}</span>
           ) : (
             <>
-              e.g. “{sampleFileName}” → <b>{normalizeEngraveText(exampleCheck.text, profile.font) || '(empty)'}</b>
+              {et(SIGN_EXAMPLE)} “{sampleFileName}” → <b>{normalizeEngraveText(exampleCheck.text, profile.font) || '—'}</b>
               {exampleCheck.subText && (
                 <>
                   {' '}
@@ -1493,6 +1501,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const warnings = [...(cached?.warnings ?? []), ...plan.warnings];
       // The list has a numbered, actionable error instead of the single-text placement instructions.
       const shown = warnings.filter(w => !plan.signs || !/^(Nothing to engrave:|Text does not fit inside the part)/.test(w));
+      const problem = input.signs && signProblem(input.signs, plan, outlines.length);
+      const messages = shown.map(w => engraveWarning(w, lang));
+      if (problem) messages.push(problem);
       return {
         result: {
           plan, outlines,
@@ -1502,7 +1513,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           units: doc.settings.units,
         },
         // The cache and the plan keep English (lossyWarning, reports); the studio shows the UI language.
-        warnings: shown.map((w) => engraveWarning(w, lang)),
+        warnings: messages,
       };
     },
     columns: [
@@ -1571,10 +1582,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         write({ ...list, order });
         selectSign(j);
       };
-      const missing = list.texts.flatMap((v, i) => !v.trim() ? [i + 1] : []);
-      const bad = plan.signs?.flatMap((p, i) => p.text && !p.fits ? [i + 1] : []) ?? [];
       const height = list.heightMm ?? Number((plan.height * unitToMm(item.result.units)).toFixed(2));
-      const mismatch = list.rejectedCount ?? (list.order.length !== count ? list.order.length : undefined);
+      const problem = signProblem(list, plan, count);
       return (
         <section className="eng-signs" aria-label={et(SIGN_LIST)}>
           <div className="eng-detail-actions">
@@ -1593,15 +1602,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </div>
           <div className="bfs-dim">{et(SIGN_HINT)}</div>
           <div role="status">
-            {mismatch !== undefined ? <span className="bfs-err-text">{et(SIGN_COUNT, { n: mismatch, count })}</span>
-              : missing.length ? <span>{et(SIGN_MISSING, { parts: missing.join(', ') })}</span>
-              : bad.length > 0 && <span className="bfs-err-text">{et(SIGN_BAD, { parts: bad.join(', ') })}</span>}
+            {problem && <span className="bfs-err-text">{problem}</span>}
           </div>
           {list.texts.map((text, i) => (
             <div className="eng-sign-row" key={i} data-active={activeSign === i}>
               <label htmlFor={`eng-sign-${i}`}>{i + 1}</label>
               <input ref={el => { signInputs.current[i] = el; }} id={`eng-sign-${i}`} className="bfs-edit"
-                aria-label={`${et(COL_TEXT)} ${i + 1}`} aria-invalid={bad.includes(i + 1)}
+                aria-label={`${et(COL_TEXT)} ${i + 1}`} aria-invalid={!!text.trim() && plan.signs?.[i]?.fits === false}
                 data-testid="eng-sign-text" value={text} onFocus={() => setActiveSign(i)}
                 onChange={e => {
                   const texts = [...list.texts];

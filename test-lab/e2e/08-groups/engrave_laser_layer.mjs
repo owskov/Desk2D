@@ -182,6 +182,7 @@ export default {
       for (const units of ['mm', 'in']) {
         await recordStep(`Four signs (${units})`, 'Output > Engrave Name > One text per part', 'Paste, reorder, DXF and one Undo', async () => {
           const k = units === 'mm' ? 1 : 25.4;
+          await page.setViewportSize({ width: 1280, height: 800 });
           const names = ['RUM 101', 'RUM 102', 'RUM 103', 'TEKNIKRUM'];
           const signs = buildDxf({
             units: k === 1 ? 4 : 1,
@@ -197,9 +198,17 @@ export default {
           await clickRibbonTool(page, /^Engrave Name$/i);
           const id = name => page.getByTestId(name);
           await id('eng-output').selectOption('text');
+          assert((await id('eng-template-example').innerText()).includes('Example'), 'Missing localized example');
           await id('eng-sign-list').click();
           const fields = id('eng-sign-text');
           const apply = id('bfs-apply-drawing');
+          const checkBlocked = async () => {
+            await page.locator('.bfs-status-pill-warning').waitFor();
+            assert(/0 OK/.test(await id('bfs-summary').innerText()), 'Blocked list counted as OK');
+            const overflow = await id('bfs-list').evaluate(el => el.scrollWidth - el.clientWidth);
+            assert(overflow <= 1, `Part list overflow at 1280px: ${overflow}px`);
+          };
+          await checkBlocked();
           const paste = async lines => {
             await fields.first().evaluate((el, text) => {
               const clipboardData = new DataTransfer();
@@ -211,6 +220,7 @@ export default {
           };
           for (const rows of [names.slice(1), [...names, 'EXTRA']]) {
             await paste(rows);
+            await checkBlocked();
             assert(await apply.isDisabled() && await fields.first().inputValue() === '', 'Wrong line count must not apply or partially fill');
             assert((await page.locator('.eng-signs [role=status]').innerText()).includes(String(rows.length)), 'Missing count warning');
           }
@@ -225,6 +235,7 @@ export default {
           await height.fill(String(max + 1));
           await height.press('Enter');
           await page.locator('.eng-signs [role=status]').filter({ hasText: '4' }).waitFor();
+          await checkBlocked();
           assert(await apply.isDisabled(), 'The long name does not fit at this height');
           await height.fill('9');
           await height.press('Enter');

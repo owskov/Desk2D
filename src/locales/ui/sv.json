@@ -916,6 +916,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} måttext behöver granskas. Kontrollera förhandsgranskningen före export.",
   "engrave::Engrave File Name / Text": "Gravera filnamn / text",
   "engrave::Single-line text inside each part on its own layer & pen": "Enlinjes text inuti varje detalj på eget lager & penna",
+  "engrave::Example": "Exempel",
   "engrave::One text per part": "En text per del",
   "engrave::Single text": "En enda text",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Skriv ett namn per rad eller klistra in en kolumn. Klicka på en del i förhandsvisningen för att ändra namnet. Pilarna ändrar ordningen.",

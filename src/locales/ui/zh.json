@@ -811,6 +811,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} 个标注文字需要检查。导出前请查看预览。",
   "engrave::Engrave File Name / Text": "雕刻文件名 / 文字",
   "engrave::Single-line text inside each part on its own layer & pen": "在每个零件内部放置单行文字，使用独立的图层和笔",
+  "engrave::Example": "示例",
   "engrave::One text per part": "每个零件一段文字",
   "engrave::Single text": "单段文字",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "每行输入一个名称，或粘贴一列。点击预览中的零件可编辑名称。用箭头调整顺序。",

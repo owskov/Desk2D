@@ -916,6 +916,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} texto de cota necesita revisión. Revise la vista previa antes de exportar.",
   "engrave::Engrave File Name / Text": "Grabar nombre de archivo / texto",
   "engrave::Single-line text inside each part on its own layer & pen": "Texto de línea única dentro de cada pieza en su propia capa y plumilla",
+  "engrave::Example": "Ejemplo",
   "engrave::One text per part": "Un texto por pieza",
   "engrave::Single text": "Texto único",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Escriba un nombre por fila o pegue una columna. Pulse una pieza en la vista previa para editar su nombre. Las flechas cambian el orden.",

@@ -916,6 +916,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} dimension label needs review. Inspect the preview before export.",
   "engrave::Engrave File Name / Text": "Engrave File Name / Text",
   "engrave::Single-line text inside each part on its own layer & pen": "Single-line text inside each part on its own layer & pen",
+  "engrave::Example": "Example",
   "engrave::One text per part": "One text per part",
   "engrave::Single text": "Single text",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.",

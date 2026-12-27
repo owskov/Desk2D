@@ -916,6 +916,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} tekst wymiaru wymaga sprawdzenia. Obejrzyj podgląd przed eksportem.",
   "engrave::Engrave File Name / Text": "Graweruj nazwę pliku / tekst",
   "engrave::Single-line text inside each part on its own layer & pen": "Tekst jednowierszowy wewnątrz każdej części, z własną warstwą i piórem",
+  "engrave::Example": "Przykład",
   "engrave::One text per part": "Jeden tekst na część",
   "engrave::Single text": "Pojedynczy tekst",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Wpisz nazwę w każdym wierszu lub wklej jedną kolumnę. Kliknij część na podglądzie, aby zmienić nazwę. Strzałki zmieniają kolejność.",

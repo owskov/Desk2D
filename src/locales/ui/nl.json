@@ -916,6 +916,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} maattekst moet worden gecontroleerd. Bekijk de voorvertoning voor het exporteren.",
   "engrave::Engrave File Name / Text": "Bestandsnaam / tekst graveren",
   "engrave::Single-line text inside each part on its own layer & pen": "Enkellijnige tekst in elk onderdeel op een eigen laag & pen",
+  "engrave::Example": "Voorbeeld",
   "engrave::One text per part": "Eén tekst per onderdeel",
   "engrave::Single text": "Eén tekst",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Typ een naam per rij of plak één kolom. Klik op een onderdeel in het voorbeeld om de naam te wijzigen. Met de pijlen wijzigt u de volgorde.",

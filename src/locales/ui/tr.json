@@ -811,6 +811,7 @@
   "smartdim::{count} dimension label needs review. Inspect the preview before export.": "{count} ölçü metninin incelenmesi gerekiyor. Dışa aktarmadan önce önizlemeyi kontrol edin.",
   "engrave::Engrave File Name / Text": "Dosya adı / metin gravürü",
   "engrave::Single-line text inside each part on its own layer & pen": "Her parçanın içinde, kendi katmanı ve kalemiyle tek satırlı metin",
+  "engrave::Example": "Örnek",
   "engrave::One text per part": "Her parçaya bir metin",
   "engrave::Single text": "Tek metin",
   "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Her satıra bir ad yazın veya bir sütun yapıştırın. Adı düzenlemek için önizlemede parçaya tıklayın. Oklar sırayı değiştirir.",

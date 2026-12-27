@@ -33,6 +33,7 @@ function counted(n: number, [one, many]: Pair, lang: AppLanguage, vars: Record<s
 
 export const ENGRAVE_TITLE = key('Engrave File Name / Text');
 export const ENGRAVE_SUBTITLE = key('Single-line text inside each part on its own layer & pen');
+export const SIGN_EXAMPLE = key('Example');
 export const SIGN_LIST = key('One text per part');
 export const SIGN_ONE = key('Single text');
 export const SIGN_HINT = key('Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.');
