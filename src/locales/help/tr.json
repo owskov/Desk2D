@@ -590,6 +590,45 @@
         "Bağlı olmayan ölçüler içeren açılmış bir çizimde geometriyi taşıdığınızda, esnettiğinizde, döndürdüğünüzde veya ölçeklediğinizde, sonuç çubuğu kaç ölçünün takip etmediğini gösterir ve Göster ile Ölçüleri bağla düğmelerini sunar. Seçiminiz olmadan hiçbir şey bağlanmaz ve belirsiz eşleşmeler bir mesajla atlanır. PDF dışa aktarımından önce dışa aktarım öncesi kontrol de bu tür bir ölçü hâlâ geometriye değmiyorsa uyarır."
       ]
     },
+    "tables-formulas": {
+      "title": "Tablolar ve Formül Hataları (#VALUE!, #ERR!)",
+      "summary": "Özellikler panelinde tablo hücrelerini ve formülleri düzenleyin, ondalık virgül ile birimleri kullanın ve #VALUE!, #ERR!, #CIRC! ile #DIV/0! hatalarını düzeltin.",
+      "keywords": [
+        "tablo",
+        "tablolar",
+        "parça listesi",
+        "bom",
+        "formül",
+        "formüller",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "hata",
+        "sum",
+        "average",
+        "count",
+        "birimler",
+        "ondalık",
+        "virgül",
+        "csv"
+      ],
+      "steps": [
+        "Çizimdeki bir tablonun herhangi bir hücresine çift tıklayarak (veya tabloyu seçip Ctrl+1 ile Özellikler panelini açarak) metin ya da formülleri düzenleyin. Enter tuşu veya alandan çıkmak değişikliği tek bir Geri Al adımı olarak kaydeder; Esc önceki değeri korur.",
+        "Formüller = ile başlar ve SUM, AVERAGE, MIN, MAX, COUNT, C2 veya C2:C5 gibi hücre başvurularını, dört işlemi (+, -, *, /) ve bağımsız değişkenler arasında \";\" veya \",\" kullanımını destekler. Formülde ondalık virgül varsa bağımsız değişkenler arasında \";\" kullanın (ör. =SUM(15,5; 4,5)).",
+        "Ondalık virgüllü (15,5 veya 15,5 mm gibi) ya da ondalık noktalı (15.5) sayılar her dilde çalışır. Açık binlik ayırıcılar (1.250,00, 1,250.00 veya 1 250,50) otomatik okunur. Tek ayırıcı ve ardından üç basamak içeren belirsiz değerler (1,234 veya 1.234 gibi) #VALUE! gösterir; böylece kayıtlı bir dosya diller arasında anlam değiştirmez.",
+        "Tablo formülleri birimleri otomatik dönüştürmez. Aynı formüldeki hücreler tek bir birim (ör. hepsi mm) paylaşmalı veya birimsiz olmalıdır. mm ve cm karıştırmak ya da sayısal bir hücreye metin yazmak #VALUE! verir.",
+        "Bir hücre #VALUE!, #ERR!, #CIRC! veya #DIV/0! gösterdiğinde, imleci üzerine getirin veya tabloyu seçin: tam neden, hangi hücrenin buna yol açtığı ve nasıl düzeltileceği doğrudan hücrenin yanında ve Özellikler panelinde görünür. Bu açıklamalar yalnızca ekranda görünür, asla yazdırılmaz veya dosyaya kaydedilmez. PDF dışa aktarmadan önce Yazdır penceresi hatalı tablo hücrelerini uyarır ve yazdırmayı engellemeden tek tıkla o hücreye atlar.",
+        "Önizleme özellikleri açıkken TABLE ile yeni tablolar ekleyin veya DATALINK ile CSV/Excel tablolarını içe aktarın."
+      ],
+      "tips": [
+        "#VALUE! karışık birimler, sayı yerine metin veya 1,234 gibi belirsiz bir değer anlamına gelir. #ERR! geçersiz formül, formül içine yazılmış birim (=12 cm gibi), bilinmeyen işlev veya tablo dışı hücre başvurusu demektir. #CIRC! formüllerin birbirine başvurduğunu gösterir. #DIV/0! sıfıra bölme hatasıdır."
+      ]
+    },
     "dimension-value-place": {
       "title": "Ölçü değerini taşıma veya dışarı koyma",
       "summary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
@@ -791,7 +830,7 @@
       "steps": [
         "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu revizyona, dosyada kayıtlı tarihe, dosya tarihine veya açılma sırasına göre önerir, hiçbiri belirlemiyorsa sorar; Değiştir sırayı tersine çevirir. Kırmızı − = kaldırılan, yeşil + = eklenen, mavi → = taşınan, turuncu Δ = değiştirilen (önce → sonra; yakınlaştırmak için değişiklik listesinde bir satıra tıklayın); eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır. \"Bulutları çizime kaydet\", değişiklik bulutlarını kendi katmanlarında (REVISION_CLOUDS) revizyon bulutu olarak saklar: tek Ctrl+Z bunları kaldırır, F2D, DXF ve DWG içinde kaydedilir ve hiçbir zaman kesim dosyasına girmez. Yalnızca bir çizim açıkken \"Karşılaştırılacak çizimi aç →\" Karşılaştır'ı açık tutar ve seçtiğiniz çizimle karşılaştırır; farklı birimlerdeki çizimler gerçek boyutlarında karşılaştırılır.",
         "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir. Diğer blokların içindeki bloklar da sayılır: bir satır örneğin \"TABURE 4 (1 çizimde, 3 diğer blokların içinde)\" gösterir ve Seç, ayrı kopyaları ve kalanları içeren blokları seçer.",
-        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin. \"Diğer blokların içindeki blokları say\" varsayılan olarak açıktır: başka blokları içeren bir blok (ör. bir mutfak adası) kendi satırını korur ve içindeki her blok kendi satırında bir kez sayılır; böylece hiçbir şey iki kez sayılmaz. Yalnızca doğrudan çizime yerleştirilen blokları listelemek için kapatın. Say, parça listesi, tablosu ve CSV aynı sayıları verir. Gizli veya dondurulmuş katmanlardaki nesneler, blokların içinde de, \"Gizli katmanlardaki nesneleri dahil et\" işaretlenmedikçe sayılmaz.",
+        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin. \"Diğer blokların içindeki blokları say\" varsayılan olarak açıktır: başka blokları içeren bir blok (ör. bir mutfak adası) kendi satırını korur ve içindeki her blok kendi satırında bir kez sayılır; böylece hiçbir şey iki kez sayılmaz. Yalnızca doğrudan çizime yerleştirilen blokları listelemek için kapatın. Say, parça listesi, tablosu ve CSV aynı sayıları verir. Gizli veya dondurulmuş katmanlardaki nesneler, blokların içinde de, \"Gizli katmanlardaki nesneleri dahil et\" işaretlenmedikçe sayılmaz. Her blok adı için her kopyada farklı ve boş olmayan bir değere sahip alanlar birlikte listelenir. Diğer farklar ayrı satırlar oluşturur. Bloklar düzenlendiğinde tablo güncellenir.",
         "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır). PDF penceresinden açıldığında kontrol edilecek maddeyi adlandırır ve seçimlerinizi koruyarak ‹ PDF penceresine dön seçeneği sunar. Lazer ve CNC için açık uçlar ve çift yollar Lazer stüdyosu ile aynı kurallara uyar; tek tıkla Lazer stüdyosunda temizlenebilir. Kesim işine benzemeyen bir çizim, örneğin bir kat planı, bunun yerine tek bir kısa not alır. AUDIT yalnızca çizim verilerini denetler, dosyanın kesilip kesilemeyeceğini denetlemez. Paftadan yalnızca model temizlenir ve pafta açık kalır. Esc önizlemeyi iptal eder. Onay verdiğinizde etkin inceleme sona erer ve yorumlar korunur.",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir. Sayfa uygulamanın dilindedir ve dosya yalnızca bilgisayarınıza kaydedilir: hiçbir şey gönderilmez."
       ]

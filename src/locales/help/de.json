@@ -636,6 +636,47 @@
         "Wenn Sie in einer geöffneten Zeichnung mit unverknüpften Bemaßungen Geometrie verschieben, strecken, drehen oder skalieren, zeigt die Ergebnisleiste an, wie viele Bemaßungen nicht mitgefolgt sind, und bietet Anzeigen und Bemaßungen verknüpfen an. Nichts wird ohne Ihre Auswahl verknüpft, und mehrdeutige Treffer werden mit einem Hinweis übersprungen. Vor dem PDF-Export warnt die Prüfung vor dem Export ebenfalls, wenn eine solche Bemaßung noch keine Geometrie trifft."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabellen & Formelfehler (#VALUE!, #ERR!)",
+      "summary": "Bearbeiten Sie Tabellenzellen und Formeln in den Eigenschaften, nutzen Sie Dezimalkomma und Einheiten und beheben Sie #VALUE!, #ERR!, #CIRC! und #DIV/0!.",
+      "keywords": [
+        "tabelle",
+        "tabellen",
+        "tabellenfehler",
+        "formelfehler",
+        "stückliste",
+        "bom",
+        "formel",
+        "formeln",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fehler",
+        "sum",
+        "average",
+        "count",
+        "einheiten",
+        "dezimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Doppelklicken Sie auf eine Zelle einer Tabelle in der Zeichnung (oder wählen Sie die Tabelle aus und öffnen Sie die Eigenschaften mit Ctrl+1), um Text oder Formeln zu bearbeiten. Mit Enter oder beim Verlassen des Felds wird die Änderung als ein Rückgängig-Schritt gespeichert; Esc behält den bisherigen Wert.",
+        "Formeln beginnen mit = und unterstützen SUM, AVERAGE, MIN, MAX, COUNT, Zellbezüge wie C2 oder C2:C5, Rechenzeichen (+, -, *, /) sowie „;“ oder „,“ zwischen Argumenten. Verwenden Sie „;“ zwischen Argumenten, wenn eine Formel Dezimalkommas enthält (z. B. =SUM(15,5; 4,5)).",
+        "Zahlen mit Dezimalkomma (z. B. 15,5 oder 15,5 mm) oder Dezimalpunkt (15.5) funktionieren in jeder Sprache. Eindeutige Tausendertrennzeichen (1.250,00, 1,250.00 oder 1 250,50) werden automatisch gelesen. Mehrdeutige Werte mit einem Trennzeichen und drei Nachkommastellen (z. B. 1,234 oder 1.234) zeigen #VALUE!, damit eine gespeicherte Datei zwischen Sprachen nie ihre Bedeutung ändert.",
+        "Tabellenformeln rechnen Einheiten nicht automatisch um. Zellen in derselben Formel müssen dieselbe Einheit (z. B. alle mm) oder keine Einheiten haben. Wenn Sie mm und cm mischen oder Text in eine Zahlenzelle schreiben, erscheint #VALUE!.",
+        "Zeigt eine Zelle #VALUE!, #ERR!, #CIRC! oder #DIV/0!, zeigen Sie auf die Zelle oder wählen Sie die Tabelle aus, um die genaue Ursache, die auslösende Zelle und die Lösung direkt neben der Zelle und in den Eigenschaften zu sehen. Diese Hinweise erscheinen nur am Bildschirm und werden nie gedruckt oder in der Datei gespeichert. Vor dem PDF-Export warnt der Druckdialog bei fehlerhaften Tabellenzellen und springt mit einem Klick zur Zelle, ohne den Druck zu blockieren.",
+        "Bei aktivierten Vorschaufunktionen fügen Sie neue Tabellen mit TABLE ein oder importieren CSV-/Excel-Tabellen mit DATALINK."
+      ],
+      "tips": [
+        "#VALUE! steht für gemischte Einheiten, Text statt einer Zahl oder einen mehrdeutigen Wert wie 1,234. #ERR! steht für eine ungültige Formel, eine Einheit in der Formel (z. B. =12 cm), eine unbekannte Funktion oder einen Zellbezug außerhalb der Tabelle. #CIRC! bedeutet gegenseitige Formelbezüge. #DIV/0! bedeutet Division durch null."
+      ]
+    },
     "dimension-value-place": {
       "title": "Maßtext verschieben oder nach außen setzen",
       "summary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",
@@ -843,7 +884,7 @@
       "steps": [
         "Extras › DWG-Vergleich: Öffnen Sie beide Revisionen und klicken Sie auf „Vergleichen“; der Dialog schlägt die ältere Zeichnung anhand der Revision, des in der Datei gespeicherten Datums, des Dateidatums oder der Öffnungsreihenfolge vor, fragt nach, wenn nichts davon entscheidet, und „Tauschen“ dreht die Reihenfolge um. Rot − = entfernt, Grün + = hinzugefügt, Blau → = verschoben, Orange Δ = geändert (vorher → nachher; klicken Sie auf eine Zeile in der Liste der Änderungen, um dorthin zu zoomen), jeweils von der älteren zur neueren Zeichnung gezählt. Die Ergebniskarte bleibt neben der Zeichnung geöffnet — mit Filtern, CSV-Export und „Hinzugefügte Objekte kopieren“ (überspringt Duplikate und Linien der Länge Null). „Wolken in Zeichnung speichern“ behält die Änderungswolken als Revisionswolken auf einem eigenen Layer, REVISION_CLOUDS: Ein Ctrl+Z entfernt sie, sie werden in F2D, DXF und DWG gespeichert und gelangen nie in eine Schneiddatei. Ist nur eine Zeichnung geöffnet, lässt „Zeichnung zum Vergleichen öffnen →“ den Vergleich offen und vergleicht mit der Zeichnung, die Sie wählen; Zeichnungen in verschiedenen Einheiten werden in realer Größe verglichen.",
         "Extras › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle. Blöcke in anderen Blöcken werden mitgezählt: Eine Zeile zeigt z. B. „HOCKER 4 (1 in der Zeichnung, 3 in anderen Blöcken)“, und Auswählen markiert die einzelnen Kopien und die Blöcke, die die übrigen enthalten.",
-        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche. „Blöcke in anderen Blöcken mitzählen“ ist standardmäßig aktiviert: Ein Block, der andere enthält (z. B. eine Kücheninsel), behält seine eigene Zeile, und jeder Block darin wird einmal in seiner eigenen Zeile gezählt, sodass nichts doppelt gezählt wird. Deaktivieren Sie die Option, um nur die direkt in der Zeichnung platzierten Blöcke aufzulisten. Zählen, Stückliste, deren Tabelle und die CSV liefern dieselben Zahlen. Objekte auf ausgeblendeten oder gefrorenen Layern werden nicht gezählt, auch nicht in Blöcken, außer Sie aktivieren „Objekte auf ausgeblendeten Layern einschließen“.",
+        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche. „Blöcke in anderen Blöcken mitzählen“ ist standardmäßig aktiviert: Ein Block, der andere enthält (z. B. eine Kücheninsel), behält seine eigene Zeile, und jeder Block darin wird einmal in seiner eigenen Zeile gezählt, sodass nichts doppelt gezählt wird. Deaktivieren Sie die Option, um nur die direkt in der Zeichnung platzierten Blöcke aufzulisten. Zählen, Stückliste, deren Tabelle und die CSV liefern dieselben Zahlen. Objekte auf ausgeblendeten oder gefrorenen Layern werden nicht gezählt, auch nicht in Blöcken, außer Sie aktivieren „Objekte auf ausgeblendeten Layern einschließen“. Je Blockname werden Felder zusammengefasst, wenn jede Kopie einen eigenen, nicht leeren Wert hat. Andere Unterschiede ergeben separate Zeilen. Die Tabelle folgt Blockänderungen.",
         "Extras › Prüfung vor Export → Bereinigen & vorbereiten zeigt eine Vorschau von Reparaturen, überlappenden Linien und optionalem Verbinden auf demselben Layer (0,001 mm). Einmal anwenden, mit Ctrl+Z rückgängig machen. Prüfen Sie verbleibende Hinweise vor dem DXF-Export. Die Prüfung listet Zeichnungsfehler, Objekte der Länge Null, Z-Höhenwerte, lose Linienenden, überlappende Bemaßungen und gestapelte Kopien auf — jeweils mit „Auswählen & zoomen“ und direkter Korrektur. „Prüfen & Reparieren“ fragt vor jedem Löschvorgang nach (Ctrl+Z macht rückgängig). Aus dem PDF-Dialog geöffnet, nennt die Prüfung den zu prüfenden Punkt und bietet ‹ Zurück zum PDF-Dialog mit Ihrer Auswahl an. Für Laser und CNC gelten für offene Enden und doppelte Pfade dieselben Regeln wie in Laser Studio, mit einem Klick zur Bereinigung in Laser Studio. Eine Zeichnung, die nicht nach Schneidarbeit aussieht, etwa ein Grundriss, erhält stattdessen einen kurzen Hinweis. AUDIT prüft nur die Daten der Zeichnung, nicht, ob die Datei geschnitten werden kann. Auf einem Blatt bereinigen Sie nur das Modell. Das Blatt bleibt geöffnet. Esc bricht die Vorschau ab. Beim Bestätigen endet eine aktive Überprüfung und die Kommentare bleiben erhalten.",
         "Ansicht › Prüf-Band (Trace): Eine rote Kommentarebene über der Zeichnung; die Zeichnung selbst bleibt unverändert. Extras › Zur Prüfung teilen speichert eine offline nutzbare HTML-Seite für Ihren Kunden; dessen gespeicherte .json-Datei kommt über „Markierungen importieren“ als neuer (inaktiver) Prüflayer zurück. Die Seite ist in der Sprache der App, und die Datei wird nur auf Ihrem Computer gespeichert: Es wird nichts gesendet."
       ]

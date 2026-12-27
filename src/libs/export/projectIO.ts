@@ -392,6 +392,15 @@ function isValidConnectionPin(p: unknown): boolean {
   );
 }
 
+function validPartsListBinding(binding: unknown): boolean {
+  const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
+  return isPlainObject(binding) && strings(binding.columns) &&
+    (binding.ids === undefined || strings(binding.ids)) &&
+    (binding.blockNames === undefined || strings(binding.blockNames)) &&
+    typeof binding.includeHidden === 'boolean' && typeof binding.blocksOnly === 'boolean' &&
+    typeof binding.nested === 'boolean';
+}
+
 function isValidEntityRecord(e: unknown, depth = 0): boolean {
   if (depth > MAX_ENTITY_DEPTH) return false;
   if (!isPlainObject(e)) return false;
@@ -672,7 +681,10 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.position) &&
         Number.isInteger(e.rows) &&
         (e.rows as number) >= 0 &&
-        (e.rows as number) <= 5000 &&
+        (e.bomBinding === undefined ? (e.rows as number) <= 5000 :
+          // A complete grouped list may exceed the static table limit. Require real, dense rows.
+          validPartsListBinding(e.bomBinding) && Array.isArray(e.cells) && e.cells.length === e.rows &&
+          e.cells.every(row => Array.isArray(row) && row.length === e.cols)) &&
         Number.isInteger(e.cols) &&
         (e.cols as number) >= 0 &&
         (e.cols as number) <= 1000 &&

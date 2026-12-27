@@ -593,6 +593,46 @@
         "Gdy przesuwasz, rozciągasz, obracasz lub skalujesz geometrię w otwartym rysunku z niepowiązanymi wymiarami, pasek wyników pokazuje, ile wymiarów nie podążyło za zmianą, i oferuje Pokaż oraz Powiąż wymiary. Nic nie jest wiązane bez Twojego wyboru, a niejednoznaczne dopasowania są pomijane z komunikatem. Przed eksportem do PDF kontrola przed eksportem ostrzega również, jeśli taki wymiar nadal nie dotyka geometrii."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabele i błędy formuł (#VALUE!, #ERR!)",
+      "summary": "Edytuj komórki i formuły tabel we Właściwościach, używaj przecinka dziesiętnego i jednostek oraz naprawiaj #VALUE!, #ERR!, #CIRC! i #DIV/0!.",
+      "keywords": [
+        "tabela",
+        "tabele",
+        "zestawienie",
+        "bom",
+        "formuła",
+        "formula",
+        "formuły",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "błąd",
+        "sum",
+        "average",
+        "count",
+        "jednostki",
+        "dziesiętny",
+        "przecinek",
+        "csv"
+      ],
+      "steps": [
+        "Kliknij dwukrotnie dowolną komórkę tabeli na rysunku (lub zaznacz tabelę i otwórz Właściwości skrótem Ctrl+1), aby edytować tekst lub formuły. Enter lub opuszczenie pola zapisuje zmianę jako jeden krok Cofnij; Esc zachowuje poprzednią wartość.",
+        "Formuły zaczynają się od = i obsługują SUM, AVERAGE, MIN, MAX, COUNT, odwołania takie jak C2 lub C2:C5, działania (+, -, *, /) oraz \";\" lub \",\" między argumentami. Używaj \";\" między argumentami, gdy formuła zawiera przecinki dziesiętne (np. =SUM(15,5; 4,5)).",
+        "Liczby z przecinkiem dziesiętnym (np. 15,5 lub 15,5 mm) albo kropką dziesiętną (15.5) działają w każdym języku. Jednoznaczne separatory tysięcy (1.250,00, 1,250.00 lub 1 250,50) są odczytywane automatycznie. Niejednoznaczne zapisy z jednym separatorem i trzema cyframi po nim (np. 1,234 lub 1.234) pokazują #VALUE!, dzięki czemu zapisany plik nigdy nie zmienia znaczenia między językami.",
+        "Formuły tabel nie przeliczają jednostek automatycznie. Komórki w jednej formule muszą mieć tę samą jednostkę (np. wszystkie w mm) albo nie mieć jednostek. Mieszanie mm i cm lub wpisanie tekstu w komórce liczbowej daje #VALUE!.",
+        "Gdy komórka pokazuje #VALUE!, #ERR!, #CIRC! lub #DIV/0!, najedź na nią albo zaznacz tabelę, aby zobaczyć dokładną przyczynę, komórkę źródłową i sposób naprawy obok komórki oraz we Właściwościach. Wyjaśnienia są widoczne tylko na ekranie i nigdy nie trafiają na wydruk ani do pliku. Przed eksportem PDF okno drukowania ostrzega o błędach w tabeli i pozwala jednym kliknięciem przejść do komórki bez blokowania wydruku.",
+        "Po włączeniu funkcji podglądu wstawiaj nowe tabele poleceniem TABLE lub importuj arkusze CSV/Excel poleceniem DATALINK."
+      ],
+      "tips": [
+        "#VALUE! oznacza różne jednostki, tekst zamiast liczby albo niejednoznaczną wartość jak 1,234. #ERR! oznacza błędną formułę, jednostkę wpisaną wewnątrz formuły (np. =12 cm), nieznaną funkcję lub odwołanie poza tabelę. #CIRC! oznacza wzajemne odwołania formuł. #DIV/0! oznacza dzielenie przez zero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Przesuń wartość wymiaru lub umieść ją na zewnątrz",
       "summary": "Umieść wartość wymiaru tam, gdzie chcesz, na przykład poza linią wymiarową, i przywróć ją jednym kliknięciem.",
@@ -795,7 +835,7 @@
       "steps": [
         "Narzędzia › Porównaj DWG: otwórz obie rewizje i kliknij Porównaj; okno proponuje starszy rysunek na podstawie rewizji, daty zapisanej w pliku, daty pliku lub kolejności otwarcia, pyta, gdy nic tego nie rozstrzyga, a Zamień odwraca kolejność. Czerwony − = usunięte, zielony + = dodane, niebieski → = przesunięte, pomarańczowy Δ = zmienione (przed → po; kliknij wiersz na liście zmian, aby go przybliżyć), liczone od starszego do nowszego rysunku. Karta wyników pozostaje obok rysunku z filtrami, Eksportuj CSV i „Kopiuj dodane obiekty” (pomija duplikaty i linie o zerowej długości). „Zapisz chmurki w rysunku” zachowuje chmurki zmian jako chmurki rewizyjne na osobnej warstwie REVISION_CLOUDS: jedno Ctrl+Z je usuwa, zapisują się w F2D, DXF i DWG i nigdy nie trafiają do pliku cięcia. Gdy otwarty jest tylko jeden rysunek, „Otwórz rysunek do porównania →” pozostawia porównanie otwarte i porównuje z wybranym rysunkiem; rysunki w różnych jednostkach są porównywane w rzeczywistym rozmiarze.",
         "Narzędzia › Zlicz (COUNT): zlicza cały rysunek lub zaznaczenie, ostrzega o blokach nałożonych jeden na drugi („Zaznacz nadmiarowe kopie”, a potem Delete) i wstawia tabelę zliczeń we wskazane miejsce. Liczone są też bloki wewnątrz innych bloków: wiersz pokazuje np. „TABORET 4 (1 w rysunku, 3 w innych blokach)”, a Zaznacz wybiera pojedyncze kopie i bloki, które zawierają pozostałe.",
-        "Narzędzia › Lista części (BOM): jeden wiersz na blok z ilością i jedna kolumna na atrybut (np. numer pozycji). Wybierz wiersze, typy bloków i kolumny, a potem Pobierz CSV (użyj „;” dla polskiego/europejskiego Excela) lub wstaw tabelę na obszar rysowania z podglądem i OSNAP. Opcja „Licz bloki wewnątrz innych bloków” jest domyślnie włączona: blok zawierający inne (np. wyspa kuchenna) ma własny wiersz, a każdy blok w nim jest liczony raz we własnym wierszu, więc nic nie jest liczone dwa razy. Wyłącz ją, aby pokazać tylko bloki wstawione bezpośrednio do rysunku. Zliczanie, lista części, jej tabela i plik CSV dają te same liczby. Obiekty na ukrytych lub zamrożonych warstwach nie są liczone, także wewnątrz bloków, chyba że zaznaczysz „Uwzględnij obiekty na ukrytych warstwach”.",
+        "Narzędzia › Lista części (BOM): jeden wiersz na blok z ilością i jedna kolumna na atrybut (np. numer pozycji). Wybierz wiersze, typy bloków i kolumny, a potem Pobierz CSV (użyj „;” dla polskiego/europejskiego Excela) lub wstaw tabelę na obszar rysowania z podglądem i OSNAP. Opcja „Licz bloki wewnątrz innych bloków” jest domyślnie włączona: blok zawierający inne (np. wyspa kuchenna) ma własny wiersz, a każdy blok w nim jest liczony raz we własnym wierszu, więc nic nie jest liczone dwa razy. Wyłącz ją, aby pokazać tylko bloki wstawione bezpośrednio do rysunku. Zliczanie, lista części, jej tabela i plik CSV dają te same liczby. Obiekty na ukrytych lub zamrożonych warstwach nie są liczone, także wewnątrz bloków, chyba że zaznaczysz „Uwzględnij obiekty na ukrytych warstwach”. Dla każdej nazwy bloku pola z różnymi, niepustymi wartościami we wszystkich kopiach są łączone. Inne różnice tworzą osobne wiersze. Tabela aktualizuje się po edycji bloków.",
         "Narzędzia › Kontrola przed eksportem → Wyczyść i przygotuj pokazuje podgląd napraw, nakładających się linii i opcjonalnego łączenia na tej samej warstwie (0,001 mm). Zastosuj raz, cofnij przez Ctrl+Z. Przed eksportem DXF sprawdź pozostałe problemy. Lista obejmuje błędy rysunku, obiekty o zerowej długości, wartości wysokości (Z), luźne końce linii, nakładające się wymiary i zdublowane kopie — przy każdym dostępna jest opcja „Zaznacz i zbliż” oraz naprawa. Audyt i naprawa pyta przed usunięciem czegokolwiek (Ctrl+Z cofa). Otwarta z okna PDF wskazuje punkt do sprawdzenia i oferuje ‹ Wróć do okna PDF z zachowanymi ustawieniami. Dla lasera i CNC otwarte końce i podwójne ścieżki podlegają tym samym regułom co w Studio Laser, a jedno kliknięcie prowadzi do ich wyczyszczenia w Studio Laser; rysunek, który nie wygląda na pracę do cięcia, np. plan budynku, dostaje zamiast tego jedną krótką uwagę. AUDIT sprawdza tylko dane rysunku, a nie to, czy plik da się wyciąć. Na arkuszu czyszczony jest tylko model. Arkusz pozostaje otwarty. Esc anuluje podgląd. Zatwierdzenie kończy aktywny przegląd i zachowuje komentarze.",
         "Widok › Ślad przeglądu: czerwona warstwa komentarzy nad rysunkiem; sam rysunek nigdy nie ulega zmianie. Narzędzia › Udostępnij do przeglądu zapisuje stronę HTML działającą offline dla klienta; zapisany przez niego plik .json wraca przez Importuj uwagi jako nowa (nieaktywna) warstwa przeglądu. Strona jest w języku aplikacji, a plik zapisuje się tylko na Twoim komputerze: nic nie jest wysyłane."
       ]

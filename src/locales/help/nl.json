@@ -641,6 +641,45 @@
         "Wanneer u geometrie verplaatst, rekt, roteert of schaalt in een geopende tekening waarvan de maatvoeringen niet gekoppeld zijn, toont de resultaatbalk hoeveel maatvoeringen niet meevolgden met Tonen en Maatvoeringen koppelen. Niets wordt zonder uw keuze gekoppeld en dubbelzinnige overeenkomsten worden met een melding overgeslagen. Vóór PDF-export waarschuwt de controle vóór export ook als zo’n maatvoering nog steeds geen geometrie raakt."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabellen & formulefouten (#VALUE!, #ERR!)",
+      "summary": "Bewerk tabelcellen en formules in Eigenschappen, gebruik decimaalkomma’s en eenheden en los #VALUE!, #ERR!, #CIRC! en #DIV/0! op.",
+      "keywords": [
+        "tabel",
+        "tabellen",
+        "stuklijst",
+        "bom",
+        "formule",
+        "formules",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fout",
+        "sum",
+        "average",
+        "count",
+        "eenheden",
+        "decimaal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dubbelklik op een cel van een tabel in de tekening (of selecteer de tabel en open Eigenschappen met Ctrl+1) om tekst of formules te bewerken. Enter of het veld verlaten slaat de wijziging op als één stap Ongedaan maken; Esc behoudt de vorige waarde.",
+        "Formules beginnen met = en ondersteunen SUM, AVERAGE, MIN, MAX, COUNT, celverwijzingen zoals C2 of C2:C5, rekenbewerkingen (+, -, *, /) en \";\" of \",\" tussen argumenten. Gebruik \";\" tussen argumenten wanneer een formule decimaalkomma’s bevat (bijv. =SUM(15,5; 4,5)).",
+        "Getallen met een decimaalkomma (zoals 15,5 of 15,5 mm) of decimaalpunt (15.5) werken in elke taal. Eenduidige duizendtalscheidingstekens (1.250,00, 1,250.00 of 1 250,50) worden automatisch gelezen. Dubbelzinnige waarden met één scheidingsteken en drie cijfers erachter (zoals 1,234 of 1.234) tonen #VALUE!, zodat een opgeslagen bestand nooit van betekenis verandert tussen talen.",
+        "Tabelformules rekenen eenheden niet automatisch om. Cellen in dezelfde formule moeten dezelfde eenheid gebruiken (bijvoorbeeld allemaal mm) of geen eenheid hebben. Het mengen van mm en cm, of tekst in een getalcel, toont #VALUE!.",
+        "Wanneer een cel #VALUE!, #ERR!, #CIRC! of #DIV/0! toont, beweeg de muisaanwijzer over de cel of selecteer de tabel om de exacte oorzaak, de verantwoordelijke cel en de oplossing direct bij de cel en in Eigenschappen te zien. Deze uitleg staat alleen op het scherm en komt nooit op de afdruk of in het bestand. Vóór PDF-export waarschuwt Afdrukken voor tabelfouten en springt met één klik naar de cel zonder het afdrukken te blokkeren.",
+        "Met voorbeeldfuncties ingeschakeld voegt u nieuwe tabellen in met TABLE of importeert u CSV-/Excel-bestanden met DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betekent verschillende eenheden, tekst in plaats van een getal of een dubbelzinnige waarde zoals 1,234. #ERR! betekent een ongeldige formule, een eenheid in de formule (zoals =12 cm), een onbekende functie of een verwijzing buiten de tabel. #CIRC! betekent dat formules naar elkaar verwijzen. #DIV/0! betekent deling door nul."
+      ]
+    },
     "dimension-value-place": {
       "title": "De waarde van een maat verplaatsen of buiten zetten",
       "summary": "Zet de waarde van een maat waar je wilt, bijvoorbeeld buiten de maatlijn, en zet hem met één klik terug.",
@@ -854,7 +893,7 @@
       "steps": [
         "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster stelt voor welke tekening ouder is op basis van de revisie, de in het bestand opgeslagen datum, de bestandsdatum of de volgorde van openen, vraagt het als niets dat bepaalt, en Omwisselen draait de volgorde om. Rood − = verwijderd, groen + = toegevoegd, blauw → = verplaatst, oranje Δ = gewijzigd (voor → na; klik op een regel in de lijst met wijzigingen om erop in te zoomen), geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over). \"Wolken in tekening opslaan\" bewaart de wijzigingswolken als revisiewolken op een eigen laag, REVISION_CLOUDS: één Ctrl+Z haalt ze weg, ze worden opgeslagen in F2D, DXF en DWG en komen nooit in een snijbestand. Met maar één tekening open laat \"Tekening openen om te vergelijken →\" Vergelijken open en vergelijkt met de tekening die u kiest; tekeningen in verschillende eenheden worden op ware grootte vergeleken.",
         "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt. Blokken in andere blokken worden ook geteld: een rij toont bijv. \"KRUK 4 (1 in de tekening, 3 in andere blokken)\", en Selecteren kiest de losse kopieën en de blokken die de rest bevatten.",
-        "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps. \"Blokken in andere blokken meetellen\" staat standaard aan: een blok dat andere bevat (bijv. een kookeiland) houdt een eigen rij, en elk blok daarin wordt één keer in een eigen rij geteld, zodat niets dubbel wordt geteld. Zet het uit om alleen de blokken te tonen die direct in de tekening staan. Tellen, de onderdelenlijst, de tabel en de CSV geven dezelfde aantallen. Objecten op verborgen of bevroren lagen worden niet geteld, ook niet in blokken, tenzij je \"Objecten op verborgen lagen opnemen\" aanvinkt.",
+        "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps. \"Blokken in andere blokken meetellen\" staat standaard aan: een blok dat andere bevat (bijv. een kookeiland) houdt een eigen rij, en elk blok daarin wordt één keer in een eigen rij geteld, zodat niets dubbel wordt geteld. Zet het uit om alleen de blokken te tonen die direct in de tekening staan. Tellen, de onderdelenlijst, de tabel en de CSV geven dezelfde aantallen. Objecten op verborgen of bevroren lagen worden niet geteld, ook niet in blokken, tenzij je \"Objecten op verborgen lagen opnemen\" aanvinkt. Per bloknaam worden velden samengevoegd als elke kopie een eigen, niet-lege waarde heeft. Andere verschillen geven aparte rijen. De tabel volgt wijzigingen in de blokken.",
         "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard. Voor laser en CNC volgen open einden en dubbele paden dezelfde regels als Laser Studio, met één klik naar het opschonen in Laser Studio; een tekening die geen snijwerk lijkt, zoals een plattegrond, krijgt in plaats daarvan één korte opmerking. AUDIT controleert alleen de gegevens van de tekening, niet of het bestand gesneden kan worden. Vanaf een blad wordt alleen het model opgeschoond. Het blad blijft open. Esc annuleert het voorbeeld. Bevestigen sluit de actieve controle af en behoudt de opmerkingen.",
         "Beeld › Revisielaag: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor controle slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag. De pagina is in de taal van de app, en het bestand wordt alleen op uw computer opgeslagen: er wordt niets verzonden."
       ]
