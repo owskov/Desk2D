@@ -102,7 +102,8 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2" (A4 landscape, 2).']));
+    // Plot PDF history lines now come localized from buildPdfExportFeedback (exportFeedback.test.ts).
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
   });
 

@@ -82,6 +82,7 @@ import {
 } from '@cam/index';
 import { checkCutPaths } from '../libs/laser/cutPathCheck';
 import { createZipArchive } from '@export/zipPackager';
+import { buildGcodeExportFeedback, type ExportFeedback } from '@export/exportFeedback';
 import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import {
@@ -160,7 +161,9 @@ export interface CamStudioDialogProps {
     onOutcome?: (applied: boolean) => void,
   ) => void;
   /** Downloads one file: text, or bytes (the ZIP of one file per nest sheet). */
-  onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
+  onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string, skipLog?: boolean) => void;
+  /** Publishes the concise export summary and expandable details list after G-code export. */
+  onExportOutcome?: (cmd: string, feedback: ExportFeedback) => void;
   /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
   onRunCommand: (cmd: string, scopeIds?: readonly string[], resume?: CamStudioScope) => void;
@@ -269,6 +272,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   selectedIds,
   onApplyDoc,
   onDownloadText,
+  onExportOutcome,
   onRunCommand,
   resumeScope,
   onZoomWindow,
@@ -1330,8 +1334,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const sims = results.map(r => r.sim!);
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
     const fileName = files.length === 1 ? files[0].name : nestSheetsZipName(baseName);
-    if (files.length === 1) onDownloadText(fileName, files[0].data, 'text/plain');
-    else onDownloadText(fileName, createZipArchive(files), 'application/zip');
+    if (files.length === 1) onDownloadText(fileName, files[0].data, 'text/plain', Boolean(onExportOutcome));
+    else onDownloadText(fileName, createZipArchive(files), 'application/zip', Boolean(onExportOutcome));
     // Simulate the exported program (the chosen sheet) using the same interpreter as the Simulate button.
     const shown = results[Math.min(simJobIndex, results.length - 1)];
     runSimulation(shown.res.gcode, shown.job.sheet);
@@ -1353,6 +1357,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         n: r.job.sheet,
         text: `${camToolpathCountText(r.res.pathCount, r.res.passCount, uiLang)}, ≈ ${formatMachineTime(sims[i].estimatedTimeSec)}`,
       })), uiLang));
+    } else {
+      parts.push(camSavedAsText(fileName, uiLang));
     }
     parts.push(...skippedNarrowParts(gcodeJobs, tooSmall.skip, (n) => camSkippedNarrowText(n, uiLang)));
     if (hasNonRoundLeftOut && leftOutDetailsMsg) parts.push(leftOutDetailsMsg);
@@ -1374,6 +1380,18 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (effectiveMode === 'selection' && skippedScope.blocks > 0) parts.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
     if (skippedTextMsg) parts.push(`⚠ ${skippedTextMsg}`);
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
+    const gcodeFeedback = buildGcodeExportFeedback({
+      fileName,
+      post: camPost.toUpperCase(),
+      unitLabel: format,
+      pathCount,
+      passCount,
+      sheetCount: results.length,
+      skippedCount: tooSmall.skip.length,
+      detailLines: parts.slice(1),
+      lang: uiLang,
+    });
+    onExportOutcome?.('GCODEOUT', gcodeFeedback);
     setStatusMsg(parts.join(' '), isPartial || skippedTextMsg ? 'warn' : 'ok');
     revealResult();
   };

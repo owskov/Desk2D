@@ -141,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Engrave several signs at once. Paste one name per part, check the numbered preview and use the largest text height that fits them all.
 
 ### Fixed
+- **Clear export summary, safer quick-export names, distinct PDF names, and clear Save As DXF notice.** After every DWG, DXF, SVG, PDF, or G-code export, Desk2D shows a concise one-line summary at the end of the command log and in the result bar with the file name, format and version, and key details (such as hidden layers included as off or tiled sheet count), while longer notes (such as color mapping details) live in the expandable Details list. Top-bar and File-menu quick export suggest a separate `_export` name (and protect existing drawings on desktop) for opened external drawings without changing user-named files or adding extra dialogs. PDF exports from the same sheet get distinct names per area, tiling, orientation, or scale. Save As DXF from an `.f2d` drawing states what the tab is bound to and what DXF cannot save, and regular Save never silently changes format.
 
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
