@@ -1217,7 +1217,8 @@ function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
 
 function makeStartupTab(prefs: StartupPreferences, format: DefaultDrawingFormat): DocTabState {
   const { doc, example } = createStartupDocument(prefs.drawing, prefs.units, untitledDrawingBase(prefs.language) + '1');
-  if (example) return { ...makeFreshTab(doc), example };
+  // Quick setup can replace the original tab id. An untouched example must still give way to Open.
+  if (example) return { ...makeNewDrawingTab(doc), example };
   const fromTemplate = prefs.drawing === 'floorplan-empty-mm' || prefs.drawing === 'workshop-part-mm'
     ? getDrawingTemplate(prefs.drawing).label : undefined;
   return { ...makeNewDrawingTab(doc, formatDrawingFileName(doc.name, format)), example, fromTemplate };
