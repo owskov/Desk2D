@@ -13958,7 +13958,7 @@ export const App: React.FC = () => {
         }}
         onExportLaserDxf={() => {
           // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, true), false) : handleExportDxf(undefined, true, 'ask')));
+          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, false), false) : handleExportDxf(undefined, true, 'ask')));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}

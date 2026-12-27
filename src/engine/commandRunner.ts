@@ -450,6 +450,7 @@ export interface ActiveCommandState {
   placeAnchor?: Point2D;
   /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
   placeNoun?: string;
+  placeReport?: string[];
   /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
   placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** PLACEENTITIES stamping (geometry parts): rotation in degrees (R = +90°), how many copies are placed, and the

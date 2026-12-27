@@ -39,7 +39,8 @@ export function profileFromPoints(points: readonly PolylineVertex[]) {
 
 export function profilePoints(p: Profile) {
   const points = [{x: 0, y: 0}];
-  let heading = -Math.PI / 2;
+  // Orient the hat with its feet on the baseline.
+  let heading = p.bends.length === 4 && p.bends.map(b => +b.up).join('') === '1001' ? 0 : -Math.PI / 2;
   p.lengths.forEach((length, i) => {
     points.push({x: points[i].x + length * Math.cos(heading), y: points[i].y + length * Math.sin(heading)});
     const bend = p.bends[i];
@@ -124,5 +125,14 @@ export function flatPattern(doc: CadDocument, p: Profile, flat: Development, not
     entities.push({...makeBaseProps(doc),type:'text',layer:marking,text,height,align:'center',
       position:{x:x-height*0.6,y:w/2},rotation:Math.PI/2});
   });
-  return {label:'UNFOLD',entities,layers,anchor:{x:0,y:0},stamp:true,returnTo:{dialog:'unfold',draftKey:'UNFOLD'}};
+  const units = doc.settings.units;
+  const n = (value: number) => +value.toPrecision(12);
+  const report = p.bends.map(({angle,mode,value},i) => {
+    const {x,ba} = flat.bends[i];
+    const formula = mode === 'K' ? `${n(angle)} × π/180 × (${n(p.radius)} + ${n(value)} × ${n(p.thickness)}) = `
+      : mode === 'BD' ? `2 × (${n(p.radius)} + ${n(p.thickness)}) × tan(${n(angle/2)}°) − ${n(value)} = ` : '';
+    return `UNFOLD #${i+1} · ${mode} = ${n(value)} · BA = ${formula}${n(ba)} ${units} · x = ${n(x)} ${units}`;
+  });
+  report.push(`UNFOLD · S = ${p.inside?'R':'(R + t)'} × tan(α/2) · L = Σ l − 2Σ S + Σ BA = ${n(l)} ${units}`);
+  return {label:'UNFOLD',entities,layers,report,anchor:{x:0,y:0},stamp:true,returnTo:{dialog:'unfold',draftKey:'UNFOLD'}};
 }

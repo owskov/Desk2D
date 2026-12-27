@@ -44,6 +44,8 @@ export interface PlaceEntitiesRequest {
   entities: CadEntity[];
   /** Missing layers created atomically with the first stamp. */
   layers?: Layer[];
+  /** Calculation record to keep in history after the user commits a stamp. */
+  report?: string[];
   /** Reference point that follows the cursor (e.g. the table's top-left corner). */
   anchor: Point2D;
   /** Offer a leader: first click = arrow tip on the feature, second click = where the object goes. */
@@ -135,6 +137,7 @@ export function createPlaceEntitiesCommandState(req: PlaceEntitiesRequest): Acti
     pendingText: req.label,
     pendingEntities: req.entities,
     pendingLayers: req.layers,
+    placeReport: req.report,
     placeAnchor: { ...req.anchor },
     numbers: [],
     points: [],
@@ -301,7 +304,7 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
       pushUndo: true,
       selection: new Set(placed.map((e) => e.id)),
       ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
-      logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
+      logs: state.placeReport ?? [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
     };
   }
   return {

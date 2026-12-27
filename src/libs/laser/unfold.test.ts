@@ -76,6 +76,7 @@ describe('UNFOLD', () => {
     const req = flatPattern(doc,u,unfold(u),true,'Up','Down');
     const state = createPlaceEntitiesCommandState(req);
     const out = handlePlaceEntitiesPoint(state,{x:10,y:15},doc);
+    expect(out.logs?.join(' ')).toContain('K = 0.44 · BA = 90 × π/180 × (2 + 0.44 × 2)');
     const placed = out.docPatch!(doc);
     const laser = parseDxf(writeDxf(laserFileDocument(placed,true)),'cut.dxf');
     expect(laser.entities.map(e=>e.layer)).toEqual(['CUT']);

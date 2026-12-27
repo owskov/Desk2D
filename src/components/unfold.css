@@ -1,6 +1,7 @@
 .modal-card.modal-unfold { width: 960px; }
 .unfold-body { display:grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap:16px; font-size:13px; }
 .unfold-body .uf-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+.modal-unfold .modal-footer .check-inline { display:flex; align-items:center; gap:6px; }
 .unfold-body .uf-row .check-inline { flex-direction:row; align-items:center; font-size:13px; color:var(--text-main); }
 .unfold-body .uf-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-items:start; }
 .unfold-body table { width:100%; margin:14px 0 6px; table-layout:fixed; }
