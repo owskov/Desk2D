@@ -15,6 +15,7 @@ export default {
         await dialog.waitFor();
         const k = dialog.getByLabel('K 1', {exact:true});
         await k.fill('abc');
+        assert(await k.inputValue() === 'abc', 'The offending entry must stay visible');
         assert(await dialog.locator('.btn-primary').isDisabled(), 'Rejected K must block placement');
         await k.fill('0.44');
         await dialog.getByLabel('Method 1').selectOption('BA');

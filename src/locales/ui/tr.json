@@ -1,4 +1,5 @@
 {
+  "The laser file always omits lines and labels on BEND.": "Lazer dosyasında BEND katmanındaki çizgiler ve etiketler her zaman dışarıda bırakılır.",
   "Unfold sheet": "Sac açınımı",
   "Flat pattern with bend lines": "Büküm çizgileriyle açınım",
   "Bend up": "Yukarı",

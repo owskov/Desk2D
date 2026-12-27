@@ -5844,14 +5844,15 @@ export const App: React.FC = () => {
    * them out is the first choice, also on Enter, and the question names in plain words what is left out (dimensions,
    * the sheets and the text on them) and that the drawing stays as it is. Keep them is one click away.
    */
-  const askLaserExtras = useCallback((x: LaserFileExtras) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
+  const askLaserExtras = useCallback((x: LaserFileExtras, hasBends: boolean) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
     title: trUi('Laser file (DXF)', uiLang),
     message: x.dimensions > 0 && x.sheets > 0
       ? trFmt('Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.', { v0: x.dimensions, v1: x.sheets }, uiLang)
       : x.sheets > 0
         ? trFmt('Besides the part, the file would also get the sheets ({v0}) with the text on them.', { v0: x.sheets }, uiLang)
         : trFmt('Besides the part, the file would also get the dimensions ({v0}).', { v0: x.dimensions }, uiLang),
-    detail: trUi('A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.', uiLang),
+    detail: trUi('A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.', uiLang)
+      + (hasBends ? ' ' + trUi('The laser file always omits lines and labels on BEND.', uiLang) : ''),
     confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
     secondaryLabel: trUi('Keep them', uiLang), cancelLabel: trUi('Cancel', uiLang),
     onConfirm: () => resolve('leave'), onSecondary: () => resolve('keep'), onCancel: () => resolve('cancel'),
@@ -6236,7 +6237,7 @@ export const App: React.FC = () => {
       const found = laserFileExtras(targetDoc);
       let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
       if (extras === 'ask' && hasLaserFileExtras(found)) {
-        const answer = await askLaserExtras(found);
+        const answer = await askLaserExtras(found, targetDoc.entities.some(e => e.layer.toUpperCase() === 'BEND'));
         if (answer === 'cancel') {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
