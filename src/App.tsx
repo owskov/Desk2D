@@ -2279,7 +2279,7 @@ export const App: React.FC = () => {
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
     // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
-    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the Illustrator → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
@@ -6490,7 +6490,7 @@ export const App: React.FC = () => {
       // graveringsramme-konflikt-01: the Ribbon's DXF is an ordinary drawing file; a drawing prepared for laser gets
       // one short line pointing to the laser file (no new dialog, nothing blocked).
       const laserHint = interactive && isLaserPreparedDoc(targetDoc)
-        ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: LASER_STUDIO_LABEL }, uiLang)
+        ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: trUi(LASER_STUDIO_LABEL, uiLang) }, uiLang)
         : null;
       if (laserHint) setFileNotice(laserHint);
       appendLogs([
@@ -17400,7 +17400,7 @@ export const App: React.FC = () => {
                   // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
                   if (applyOpts?.notice) {
                     setFileNotice(trUi(
-                      'Illustrator → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
+                      'Laser Studio: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
                       uiLang,
                     ));
                   }

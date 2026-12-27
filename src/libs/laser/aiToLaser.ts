@@ -65,7 +65,8 @@ import {
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 import { sheetThicknessMm } from './cutPathCheck';
-import { classifyLayerAutoRole } from './layerRoles';
+import { classifyColorRole, classifyLayerAutoRole, isLaserLayerNameKnown } from './layerRoles';
+import { LC_STUDIO, lcText } from './laserCleanText';
 import { brokenOutlinePaths, findOutlineGapBridges, type OutlineGapBridge } from './outlineGaps';
 export { classifyLayerAutoRole };
 
@@ -90,6 +91,11 @@ export interface AiLaserOptions {
   ignoreMarkLayers?: boolean;
   /** Per-layer role override (`layerName -> 'auto' | 'cut' | 'score' | 'engrave' | 'ignore'`). */
   layerRoles: Record<string, AiLaserLayerOverride>;
+  /**
+   * The drawing is .ai, SVG or PDF artwork: a program's default layer name (`Layer 1`, `Lag 1`) is no real name there,
+   * so such a layer follows its colour without asking. In a CAD drawing (DXF, DWG, the open drawing) it is a name.
+   */
+  artworkLayerNames?: boolean;
   /** Join open segment chains whose endpoints are within this tolerance (mm). */
   joinToleranceMm: number;
   /** Auto-close a single open contour when its own start/end gap is <= this distance (mm). */
@@ -294,6 +300,11 @@ export interface AiLaserLayerInfo {
   textCount: number;
   autoRole: AiLaserRole;
   effectiveRole: AiLaserRole;
+  /**
+   * No word list knows the layer's name and the user has not chosen its role: it is cut, scored or engraved only
+   * because of its colour or by default, so the studio warns and offers Cut / Engrave / Leave out (ailaser-ukendt-lag-01).
+   */
+  unknown?: boolean;
 }
 
 /**
@@ -6500,6 +6511,18 @@ function prepareAiForLaserPass(
     const override = options.layerRoles[name];
     const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
     layerRoleMap.set(name, effectiveRole);
+    // Paths on a layer whose name says nothing, with no choice made: same warning as Laser Clean (ailaser-ukendt-lag-01).
+    // In .ai / SVG / PDF artwork the laser colours (red cut, blue score, green engrave) are the usual way to say it:
+    // a layer with any line in a laser colour follows the colours (User Test R1: "Art" with red, blue and green lines).
+    // A layer the .ai / PDF importer made keeps that note, also when the imported drawing is the open drawing.
+    const artwork = options.artworkLayerNames === true || /^Imported /.test(getLayer(doc, name)?.description ?? '');
+    const laserColoured = artwork && [domColor, ...st.colors.keys()].some((c) => classifyColorRole(c) !== null);
+    const unknown =
+      (!override || override === 'auto') &&
+      effectiveRole !== 'ignore' &&
+      st.closedCount + st.openCount > 0 &&
+      !isLaserLayerNameKnown(name, artwork) &&
+      !laserColoured;
     layers.push({
       name,
       visible: st.visible,
@@ -6510,6 +6533,7 @@ function prepareAiForLaserPass(
       textCount: st.textCount,
       autoRole,
       effectiveRole,
+      ...(unknown ? { unknown: true } : {}),
     });
   }
 
@@ -8676,6 +8700,12 @@ function prepareAiForLaserPass(
   const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
     `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
 
+  // One line per unknown layer, before the others: the file is not laser-ready without a warning until it is chosen.
+  for (const l of layers) {
+    if (!l.unknown) continue;
+    const text = l.effectiveRole === 'engrave' ? LC_STUDIO.planUnknownEngraved : l.effectiveRole === 'score' ? LC_STUDIO.planUnknownScored : LC_STUDIO.planUnknown;
+    warnings.push(lcText(text, lang, { name: l.name }));
+  }
   if (allEntities.length === 0) {
     warnings.push(
       trBi("No laser output geometry remains. Check layer role overrides or uncheck \"Ignore hidden layers\".", "Ingen laser-geometri tilbage. Tjek lag-mapping eller slå \"Ignorér skjulte lag\" fra.", lang),

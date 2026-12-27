@@ -276,6 +276,11 @@ export const LC_STUDIO = {
   planBend: key('Bend lines: {layers}'),
   planRemoved: key('Left out: {layers}'),
   planUnknown: key('{name}: unknown layer name, cut for now.'),
+  /** Laser Studio: an unknown layer that its colour sends to engraving or scoring (ailaser-ukendt-lag-01). */
+  planUnknownEngraved: key('{name}: unknown layer name, engraved for now.'),
+  planUnknownScored: key('{name}: unknown layer name, scored for now.'),
+  /** Laser Studio keeps a file out of Save and Apply until every unknown layer has a choice (ailaser-ukendt-lag-01 User Test R1). */
+  unknownBlocker: key('choose Cut, Engrave or Leave out for {names}'),
   planMerged: key('The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.'),
   planRenamed: key('{name} is called {file} in the file.'),
   planChange: key('Change a layer'),

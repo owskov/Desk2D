@@ -95,7 +95,7 @@
       "tips": [
         "Zapis DWG korzysta z formatu R2000. W aplikacji desktopowej Windows polecenie Zapisz jako może utworzyć zweryfikowaną kopię 2018 przy użyciu zainstalowanej konsoli CAD Core Console (accoreconsole.exe). Zachowuj plik .f2d dla pełnych edytowalnych danych Desk2D.",
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
-        "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
+        "Użyj Studio Laser (Narzędzia → Studio Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
         "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą.",
         "Aby zrobić plik do lasera z części, użyj Wyjście › Części, laser i nesting › Plik do lasera (DXF). Wybierz obrys, aby zapisać tylko część z otworami, grawerem i tekstem, lub wybierz cały rysunek. W tym samym oknie można zachować wymiary i arkusze z własną treścią. Domyślnie pomijane są wszystkie arkusze i wymiary, także w blokach. Same arkusze automatyczne nie powodują pytania.",
@@ -1060,7 +1060,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
+      "title": "Studio Laser — pliki DXF, Illustrator (.ai), SVG i PDF gotowe na laser (AILASER)",
       "summary": "Przygotuj rysunki .ai, SVG, PDF lub CAD do cięcia laserem. Czyszczenie może usunąć powielone ścieżki, zamknąć szczeliny i uprościć krzywe w granicach wybranej tolerancji. Przed zastosowaniem lub eksportem porównaj widoki Przed i Po.",
       "keywords": [
         "ai",
@@ -1084,11 +1084,16 @@
         "wsadowo",
         "zmiany",
         "różnice",
-        "porównaj"
+        "porównaj",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Otwórz Narzędzia → Illustrator → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
-        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) wyszarza niezmienione elementy w Po i podświetla tylko to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby widzieć normalne kolory CUT/SCORE/ENGRAVE. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
+        "Otwórz Narzędzia → Studio Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .dxf/.ai/.svg/.pdf.",
+        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) zachowuje kolory CUT/SCORE/ENGRAVE (czerwony, niebieski, zielony) niezmienionych elementów w Po i rysuje na nich to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby ukryć podświetlenia. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
         "Kliknij dowolny wiersz w podsumowaniu zmian (np. „Usunięto 1 duplikat…”), aby zbliżyć Przed i Po dokładnie w miejsce zmiany; kliknij ponownie, aby przeskoczyć do kolejnego miejsca (1/3, 2/3 …). Naciśnij Esc lub Dopasuj całość, aby wyczyścić podświetlenie i oddalić widok.",
         "Sprawdź tablicę wyników (Otwarte cięcia, Przecięcia, Wyspy, Dopasowane łuki, Węzły, Rozmiar w mm) i w razie potrzeby nadpisz rolę dowolnej warstwy Illustratora (Auto / CUT / SCORE / ENGRAVE / Ignoruj).",
         "Wybierz preset (Auto Cut + Score, Tylko cięcie lub Zachowaj dokładne krzywe), dostosuj szerokość mostka, tolerancję szczelin, tolerancję krzywych (domyślnie 0,03 mm) lub opcjonalną szerokość docelową w mm.",
@@ -1101,7 +1106,8 @@
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików.",
-        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie."
+        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie.",
+        "Nazwy warstw są odczytywane we wszystkich 13 językach aplikacji. Warstwa nazwana od otworów (HOLES, OTWORY, AGUJEROS, HULLER …) jest zawsze cięta, nawet gdy jest narysowana na zielono lub niebiesko. Warstwa, której nazwa nic nie mówi (KONTROLA_QC), dostaje żółte ostrzeżenie z przyciskami Tnij, Graweruj i Pomiń: plakietka pokazuje ⚠, a plik nie zostanie zapisany ani zastosowany, dopóki nie wybierzesz, a wybór obowiązuje dla wszystkich plików na liście, Zapisz i Zastosuj do rysunku. Domyślne nazwy w plikach .ai, SVG i PDF (Warstwa 1) jak dotąd podążają za kolorem."
       ]
     },
     "academy-mode": {
@@ -1161,8 +1167,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
+      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Laser (LASERHEAL)",
+      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1175,7 +1181,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Illustrator → Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Illustrator → Laser pod listą plików.",
+        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Studio Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Laser pod listą plików.",
         "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
         "Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
         "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."

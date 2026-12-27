@@ -234,15 +234,15 @@ export default {
         return 'Danish button and dialog say "Feedback om Opdel emner" and identify the report name "Split Parts"';
       });
 
-      // ------------------------------------------------------------------ Illustrator → Laser Studio (Batch File Studio)
-      await recordStep('Feedback from Illustrator → Laser Studio', 'Tools > Illustrator → Laser > ⚑ Feedback > Download ZIP only', 'Mouse-first, report content', async () => {
+      // ------------------------------------------------------------------ Laser Studio (Batch File Studio)
+      await recordStep('Feedback from Laser Studio', 'Tools > Laser Studio > ⚑ Feedback > Download ZIP only', 'Mouse-first, report content', async () => {
         await clickRibbonTab(page, 'Tools');
         await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await waitRaf(page);
         const studioTitle = (await studio.locator('.bfs-header h3').innerText()).trim();
-        const toolLabel = 'Illustrator → Laser Studio';
+        const toolLabel = 'Laser Studio';
         const search = page.getByTestId('bfs-search');
         await search.fill('plaque');
 
@@ -263,7 +263,7 @@ export default {
         // Cancel is the labelled, deliberate discard: it closes at once even with typed text.
         await overlay.getByRole('button', { name: 'Cancel', exact: true }).click();
         await overlay.waitFor({ state: 'detached', timeout: 3000 });
-        assert(await studio.isVisible(), 'Illustrator → Laser Studio closed after feedback');
+        assert(await studio.isVisible(), 'Laser Studio closed after feedback');
         assert((await search.inputValue()) === 'plaque', 'Studio search text lost after feedback');
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 3000 });

@@ -3437,7 +3437,7 @@
   {
    "cmd": "AILASER",
    "at": "ribbon",
-   "label": "Illustrator → Laser",
+   "label": "Laser Studio",
    "tab": "tools",
    "group": "Automation, Compare & Data",
    "icon": "AILASER",
@@ -4246,6 +4246,19 @@
    ]
   },
   {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "preview",
+   "order": [
+    -1,
+    269
+   ]
+  },
+  {
    "cmd": "GEOMDOCTOR",
    "at": "ribbon",
    "label": "Geometry Doctor",
@@ -4255,7 +4268,7 @@
    "mode": "preview",
    "order": [
     -1,
-    269
+    270
    ]
   },
   {
@@ -4268,7 +4281,7 @@
    "mode": "preview",
    "order": [
     -1,
-    270
+    271
    ]
   },
   {
@@ -4281,7 +4294,7 @@
    "mode": "preview",
    "order": [
     -1,
-    271
+    272
    ]
   },
   {
@@ -4294,7 +4307,7 @@
    "mode": "preview",
    "order": [
     -1,
-    272
+    273
    ]
   },
   {
@@ -4307,7 +4320,7 @@
    "mode": "preview",
    "order": [
     -1,
-    273
+    274
    ]
   },
   {
@@ -4320,7 +4333,7 @@
    "mode": "preview",
    "order": [
     -1,
-    274
+    275
    ]
   },
   {
@@ -4332,8 +4345,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    245,
-    275
+    246,
+    276
    ]
   },
   {
@@ -4345,8 +4358,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    246,
-    276
+    247,
+    277
    ]
   },
   {
@@ -4357,8 +4370,8 @@
    "group": "Cleanup & Setup",
    "mode": "both",
    "order": [
-    247,
-    277
+    248,
+    278
    ]
   },
   {
@@ -4368,8 +4381,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    248,
-    278
+    249,
+    279
    ]
   },
   {
@@ -4379,8 +4392,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    249,
-    279
+    250,
+    280
    ]
   },
   {
@@ -4390,8 +4403,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    250,
-    280
+    251,
+    281
    ]
   },
   {
@@ -4401,8 +4414,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    251,
-    281
+    252,
+    282
    ]
   },
   {
@@ -4412,8 +4425,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    252,
-    282
+    253,
+    283
    ]
   },
   {
@@ -4423,8 +4436,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    253,
-    283
+    254,
+    284
    ]
   },
   {
@@ -4434,8 +4447,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    254,
-    284
+    255,
+    285
    ]
   },
   {
@@ -4445,8 +4458,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    255,
-    285
+    256,
+    286
    ]
   },
   {
@@ -4456,8 +4469,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    256,
-    286
+    257,
+    287
    ]
   },
   {
@@ -4467,8 +4480,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    257,
-    287
+    258,
+    288
    ]
   },
   {
@@ -4478,8 +4491,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    258,
-    288
+    259,
+    289
    ]
   },
   {
@@ -4490,7 +4503,7 @@
    "mode": "preview",
    "order": [
     -1,
-    289
+    290
    ]
   },
   {
@@ -4500,8 +4513,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    259,
-    290
+    260,
+    291
    ]
   },
   {
@@ -4511,8 +4524,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    260,
-    291
+    261,
+    292
    ]
   },
   {
@@ -4522,8 +4535,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    261,
-    292
+    262,
+    293
    ]
   },
   {
@@ -4533,8 +4546,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    262,
-    293
+    263,
+    294
    ]
   },
   {
@@ -4544,8 +4557,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    263,
-    294
+    264,
+    295
    ]
   },
   {
@@ -4555,8 +4568,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    264,
-    295
+    265,
+    296
    ]
   },
   {
@@ -4566,8 +4579,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    265,
-    296
+    266,
+    297
    ]
   },
   {
@@ -4577,8 +4590,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    266,
-    297
+    267,
+    298
    ]
   },
   {
@@ -4588,8 +4601,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    267,
-    298
+    268,
+    299
    ]
   },
   {
@@ -4599,8 +4612,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    268,
-    299
+    269,
+    300
    ]
   },
   {
@@ -4610,8 +4623,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    269,
-    300
+    270,
+    301
    ]
   },
   {
@@ -4620,8 +4633,8 @@
    "label": "GRID",
    "mode": "both",
    "order": [
-    270,
-    301
+    271,
+    302
    ]
   },
   {
@@ -4630,8 +4643,8 @@
    "label": "SNAP",
    "mode": "both",
    "order": [
-    271,
-    302
+    272,
+    303
    ]
   },
   {
@@ -4640,8 +4653,8 @@
    "label": "ORTHO",
    "mode": "both",
    "order": [
-    272,
-    303
+    273,
+    304
    ]
   },
   {
@@ -4650,8 +4663,8 @@
    "label": "POLAR 45°",
    "mode": "both",
    "order": [
-    273,
-    304
+    274,
+    305
    ]
   },
   {
@@ -4660,8 +4673,8 @@
    "label": "OSNAP",
    "mode": "both",
    "order": [
-    274,
-    305
+    275,
+    306
    ]
   },
   {
@@ -4670,8 +4683,8 @@
    "label": "OTRACK",
    "mode": "both",
    "order": [
-    275,
-    306
+    276,
+    307
    ]
   },
   {
@@ -4680,8 +4693,8 @@
    "label": "DYN",
    "mode": "both",
    "order": [
-    276,
-    307
+    277,
+    308
    ]
   },
   {
@@ -4690,8 +4703,8 @@
    "label": "CONSTR",
    "mode": "both",
    "order": [
-    277,
-    308
+    278,
+    309
    ]
   },
   {
@@ -4700,8 +4713,8 @@
    "label": "LWT",
    "mode": "both",
    "order": [
-    278,
-    309
+    279,
+    310
    ]
   },
   {
@@ -4710,8 +4723,8 @@
    "label": "ISO",
    "mode": "both",
    "order": [
-    279,
-    310
+    280,
+    311
    ]
   },
   {
@@ -4720,8 +4733,8 @@
    "label": "1:1",
    "mode": "both",
    "order": [
-    280,
-    311
+    281,
+    312
    ]
   },
   {
@@ -4730,8 +4743,8 @@
    "label": "WCS",
    "mode": "both",
    "order": [
-    281,
-    312
+    282,
+    313
    ]
   },
   {
@@ -4740,8 +4753,8 @@
    "label": "MM",
    "mode": "both",
    "order": [
-    282,
-    313
+    283,
+    314
    ]
   },
   {
@@ -4750,8 +4763,8 @@
    "label": "Repeat Last Command",
    "mode": "both",
    "order": [
-    283,
-    314
+    284,
+    315
    ]
   },
   {
@@ -4760,8 +4773,8 @@
    "label": "Zoom Extents",
    "mode": "both",
    "order": [
-    284,
-    315
+    285,
+    316
    ]
   },
   {
@@ -4770,8 +4783,8 @@
    "label": "Move",
    "mode": "both",
    "order": [
-    285,
-    316
+    286,
+    317
    ]
   },
   {
@@ -4780,8 +4793,8 @@
    "label": "Copy",
    "mode": "both",
    "order": [
-    286,
-    317
+    287,
+    318
    ]
   },
   {
@@ -4790,8 +4803,8 @@
    "label": "Rotate",
    "mode": "both",
    "order": [
-    287,
-    318
+    288,
+    319
    ]
   },
   {
@@ -4800,8 +4813,8 @@
    "label": "Mirror",
    "mode": "both",
    "order": [
-    288,
-    319
+    289,
+    320
    ]
   },
   {
@@ -4810,8 +4823,8 @@
    "label": "Copy to Clipboard",
    "mode": "both",
    "order": [
-    289,
-    320
+    290,
+    321
    ]
   },
   {
@@ -4820,8 +4833,8 @@
    "label": "Paste",
    "mode": "both",
    "order": [
-    290,
-    321
+    291,
+    322
    ]
   },
   {
@@ -4830,8 +4843,8 @@
    "label": "Erase Selected",
    "mode": "both",
    "order": [
-    291,
-    322
+    292,
+    323
    ]
   },
   {
@@ -4928,6 +4941,19 @@
    ]
   },
   {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "core",
+   "order": [
+    244,
+    -1
+   ]
+  },
+  {
    "cmd": "ENGRAVETEXT",
    "at": "ribbon",
    "label": "Engrave Name",
@@ -4936,7 +4962,7 @@
    "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
-    244,
+    245,
     -1
    ]
   }

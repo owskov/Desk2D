@@ -173,7 +173,7 @@ export default {
           const heightMm = (Math.max(...ys) - Math.min(...ys)) * k;
           assert(Math.abs(heightMm - shownH) <= Math.max(0.05 * shownH, 0.2), `Letters in the DXF are ${heightMm.toFixed(2)} mm high, the studio showed ${shownH}`);
           const notice = (await page.locator('.sw-update-banner__text').allInnerTexts()).join(' ');
-          assert(/prepared for laser/.test(notice) && /save the laser file in Illustrator → Laser/.test(notice), `No laser-file line after Export DXF: "${notice}"`);
+          assert(/prepared for laser/.test(notice) && /save the laser file in Laser Studio/.test(notice), `No laser-file line after Export DXF: "${notice}"`);
           assert((await page.locator('[role="dialog"]').count()) === 0 || !(await page.locator('[role="dialog"]').first().isVisible()), 'Export DXF opened a dialog');
           return `ENGRAVE pen 3 · ${eng.length} objects · letters ${heightMm.toFixed(2)} mm (shown ${shownH}) · CUT ${cut.length} · "${notice.trim()}"`;
         });

@@ -95,7 +95,7 @@
       "tips": [
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), gjenkjenner jevne sirkelbuer og sirkler for laserskjæring, og støtter både PDF-kompatible CS+-filer og eldre PostScript .ai-filer. Hold «Create PDF Compatible File» aktivert når du lagrer i Illustrator.",
-        "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
+        "Bruk Laser-studio (Verktøy → Laser-studio eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
         "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal.",
         "Velger du en annen starttegning i Hjem → Velkommen og klikker Lagre innstillinger, tilbyr resultatlinjen Ny tegning nå. Den åpnes i en ny fane; tegningen du har åpen, blir som den er, også med ulagret arbeid.",
         "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Velg en ytterkant for å lagre bare emnet med hull, gravering og tekst, eller velg hele tegningen. I samme vindu kan du beholde mål og ark med eget innhold. Som standard utelates alle ark og mål, også i blokker. Automatiske ark alene gir ikke spørsmål.",
@@ -1090,7 +1090,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio – Illustrator-filer (.ai) til laserklare filer (AILASER)",
+      "title": "Laser-studio – DXF-, Illustrator- (.ai), SVG- og PDF-filer til laserklare filer (AILASER)",
       "summary": "Klargjør .ai-, SVG-, PDF- eller CAD-tegninger for laserskjæring. Rensingen kan fjerne doble baner, lukke gap og forenkle kurver innenfor valgt toleranse. Sammenlign Før og Etter før du bruker eller eksporterer resultatet.",
       "keywords": [
         "ai",
@@ -1116,11 +1116,16 @@
         "endringer",
         "forskjell",
         "diff",
-        "sammenlign"
+        "sammenlign",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Åpne Verktøy → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .ai-/.svg-/.pdf-filer.",
-        "Sammenlign Før og Etter side ved side eller med skyveknappen. Vis endringer (på som standard) toner ned alt som forble uendret i Etter og fremhever bare det som ble endret – fjernede dobbeltkutt (stiplet, ✕), lukkede spalter og sammenslåtte segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerte eller sammenslåtte konturer (□), tillagte brofester (■) og punkter som fortsatt krever oppmerksomhet (▲) – hver med egen farge, linjestil og symbol. Utjevnede baner (kurver omgjort til buer, prikket) er også en egen kategori. Klikk på en tegnforklaringsbrikke for å skjule eller vise en kategori; slå av Vis endringer for vanlige CUT/SCORE/ENGRAVE-farger. I Før forklarer tegnforklaringen også problemmerkene i originalen: frittstående øyer (stiplet lilla), åpne ender (røde prikker) og krysninger (oransje ringer).",
+        "Åpne Verktøy → Laser-studio (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .dxf-/.ai-/.svg-/.pdf-filer.",
+        "Sammenlign Før og Etter side ved side eller med skyveknappen. Vis endringer (på som standard) beholder CUT/SCORE/ENGRAVE-fargene (rødt, blått, grønt) på alt som forble uendret i Etter og tegner det som ble endret oppå – fjernede dobbeltkutt (stiplet, ✕), lukkede spalter og sammenslåtte segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerte eller sammenslåtte konturer (□), tillagte brofester (■) og punkter som fortsatt krever oppmerksomhet (▲) – hver med egen farge, linjestil og symbol. Utjevnede baner (kurver omgjort til buer, prikket) er også en egen kategori. Klikk på en tegnforklaringsbrikke for å skjule eller vise en kategori; slå av Vis endringer for å skjule markeringene. I Før forklarer tegnforklaringen også problemmerkene i originalen: frittstående øyer (stiplet lilla), åpne ender (røde prikker) og krysninger (oransje ringer).",
         "Klikk på en hvilken som helst linje i endringsoppsummeringen (for eksempel «Fjernet 1 duplikat…») for å zoome Før og Etter nøyaktig til stedet der det skjedde; klikk en gang til for å hoppe til neste sted (1/3, 2/3 …). Trykk Esc eller Tilpass alt for å fjerne markeringen og zoome ut.",
         "Kontroller statusoversikten (Åpne kutt, Krysninger, Øyer, Tilpassede buer, Noder, Størrelse i mm) og overstyr eventuelle Illustrator-lagroller direkte (Auto / CUT / SCORE / ENGRAVE / Ignorer).",
         "Velg en forhåndsinnstilling (Auto Cut + Score, Kun Cut eller Bevar eksakte kurver), og juster brobredde, spaltetoleranse, kurvetoleranse (standard 0,03 mm) eller valgfri målbredde i mm.",
@@ -1133,7 +1138,8 @@
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
         "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten.",
-        "Kerf-baner laget i CNC/CAM skjæres i stedet for omrisset, aldri begge, og snittbredden her legges ikke til en gang til; detaljene sier hvilken snittbredde som brukes. Er et omriss endret etter at banen ble laget, lages filen først når du klikker Beregn banene på nytt."
+        "Kerf-baner laget i CNC/CAM skjæres i stedet for omrisset, aldri begge, og snittbredden her legges ikke til en gang til; detaljene sier hvilken snittbredde som brukes. Er et omriss endret etter at banen ble laget, lages filen først når du klikker Beregn banene på nytt.",
+        "Lagnavn leses på alle 13 språk i appen. Et lag som heter noe med hull (HOLES, HULLENE, OTWORY, AGUJEROS …), skjæres alltid, også når det er tegnet grønt eller blått. Et lag der navnet ikke sier noe (KONTROLA_QC), får en gul advarsel med Skjær, Graver og Utelat: merket viser ⚠, og filen blir verken lagret eller brukt før du har valgt, og valget gjelder alle filene i listen, Lagre og Bruk på tegning. Standardnavn i .ai-, SVG- og PDF-filer (Lag 1) følger fargen som før."
       ]
     },
     "academy-mode": {
@@ -1193,8 +1199,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal – handlingsplan ut fra snittbredden i Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-funksjon: en handlingsplan ut fra snittbredden i Illustrator → Laser Studio som finner støv, små gap, mikrohull, doble snitt, ultraspisse hjørner, overdetaljerte kurver, tynne spalter og løse øyer, viser funn, anbefalt verdi og din verdi for hver regel, og bruker planen på tegningen i ett angre-trinn.",
+      "title": "Laser-Heal – handlingsplan ut fra snittbredden i Laser-studio (LASERHEAL)",
+      "summary": "Preview-funksjon: en handlingsplan ut fra snittbredden i Laser-studio som finner støv, små gap, mikrohull, doble snitt, ultraspisse hjørner, overdetaljerte kurver, tynne spalter og løse øyer, viser funn, anbefalt verdi og din verdi for hver regel, og bruker planen på tegningen i ett angre-trinn.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1207,7 +1213,7 @@
         "handlingsplan"
       ],
       "steps": [
-        "Laser-Heal er en Preview-funksjon: slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner. Åpne deretter Utdata → Laser-Heal (under Eksporter DXF) eller Verktøy → Illustrator → Laser, eller skriv LASERHEAL. Handlingsplanen vises i Illustrator → Laser Studio under fillisten.",
+        "Laser-Heal er en Preview-funksjon: slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner. Åpne deretter Utdata → Laser-Heal (under Eksporter DXF) eller Verktøy → Laser-studio, eller skriv LASERHEAL. Handlingsplanen vises i Laser-studio under fillisten.",
         "Les Laser-Heal-handlingsplanen under fillisten. Angi snittbredden (kerf, vanligvis 0,1–0,3 mm): hver regel får en anbefalt verdi ut fra den. Hver regel viser antall funn, anbefalingen og Din verdi — fjern haken for å hoppe over en regel, eller skriv din egen verdi. Tegningen endres ikke ennå.",
         "Forhåndsinnstillingen setter også de tilsvarende Laser-Heal-hakene; gap-, kurve- og broverdier redigeres i planen.",
         "Klikk Utfør på tegningen for å erstatte det aktive lerretet med rene CUT/SCORE/ENGRAVE-lag i ett angre-trinn (Ctrl+Z) — visningen zoomer til resultatet. En fil du har lagt til, plasseres ved siden av den eksisterende tegningen; med flere filer trer studioet til side så du kan sjekke resultatet, og Tilbake henter batchen igjen. Eller klikk Lagre for å eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkeltfil eller batch-ZIP + CSV/JSON-rapport)."

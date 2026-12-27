@@ -95,7 +95,7 @@
       "tips": [
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
         "AIIMPORT conserva i layer Adobe Illustrator (Cut, Engrave, Score…), riconosce archi circolari e cerchi fluidi per il taglio laser e supporta sia i file CS+ compatibili PDF sia i file .ai PostScript legacy. In Illustrator, mantieni attiva l'opzione \"Crea file compatibile PDF\" al salvataggio.",
-        "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
+        "Usa Studio Laser (Strumenti → Studio Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
         "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile.",
         "Se scegli un altro disegno iniziale in Inizio → Benvenuto e fai clic su Salva impostazioni, la barra dei risultati offre Nuovo disegno ora. Si apre in una nuova scheda; il disegno aperto resta com’è, anche con lavoro non salvato.",
         "Per un file laser di un pezzo usa Output › Parti, laser e nesting › File laser (DXF). Seleziona un contorno per salvare solo il pezzo con fori, incisioni e testo oppure scegli tutto il disegno. Nella stessa finestra puoi conservare quote e fogli con contenuto proprio. Per impostazione iniziale sono esclusi tutti i fogli e le quote, anche nei blocchi. I soli fogli automatici non generano domande.",
@@ -1058,7 +1058,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Da file Illustrator (.ai) a file pronti per il laser (AILASER)",
+      "title": "Studio Laser — Da file DXF, Illustrator (.ai), SVG e PDF a file pronti per il laser (AILASER)",
       "summary": "Prepara i disegni .ai, SVG, PDF o CAD per il taglio laser. La pulizia può eliminare tracciati duplicati, chiudere spazi e semplificare le curve entro la tolleranza scelta. Confronta Prima e Dopo prima di applicare o esportare il risultato.",
       "keywords": [
         "ai",
@@ -1084,11 +1084,16 @@
         "modifiche",
         "differenze",
         "diff",
-        "confronta"
+        "confronta",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Apri Strumenti → Illustrator → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
-        "Confronta Prima e Dopo affiancati o con lo slider a tendina. Mostra modifiche (attivo per impostazione predefinita) attenua in grigio tutto ciò che è rimasto invariato in Dopo ed evidenzia solo ciò che è cambiato — tagli doppi rimossi (tratteggiato, ✕), aperture chiuse e segmenti uniti (○), percorsi spostati su SCORE/ENGRAVE (◇), contorni riparati o fusi (□), ponticelli aggiunti (■) e punti che richiedono ancora attenzione (▲) — ciascuno con colore, tipo di linea e simbolo dedicati. Anche i percorsi levigati (curve riadattate ad archi, punteggiato) hanno una categoria propria. Fai clic su un chip della legenda per nascondere o mostrare una categoria; disattiva Mostra modifiche per vedere i normali colori CUT/SCORE/ENGRAVE. In Prima, la legenda spiega anche i marcatori di anomalia rilevati nell'originale: isole flottanti (viola tratteggiato), estremità aperte (punti rossi) e incroci (anelli arancioni).",
+        "Apri Strumenti → Studio Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .dxf/.ai/.svg/.pdf.",
+        "Confronta Prima e Dopo affiancati o con lo slider a tendina. Mostra modifiche (attivo per impostazione predefinita) mantiene i colori CUT/SCORE/ENGRAVE (rosso, blu, verde) di tutto ciò che è rimasto invariato in Dopo e disegna sopra ciò che è cambiato — tagli doppi rimossi (tratteggiato, ✕), aperture chiuse e segmenti uniti (○), percorsi spostati su SCORE/ENGRAVE (◇), contorni riparati o fusi (□), ponticelli aggiunti (■) e punti che richiedono ancora attenzione (▲) — ciascuno con colore, tipo di linea e simbolo dedicati. Anche i percorsi levigati (curve riadattate ad archi, punteggiato) hanno una categoria propria. Fai clic su un chip della legenda per nascondere o mostrare una categoria; disattiva Mostra modifiche per nascondere le evidenziazioni. In Prima, la legenda spiega anche i marcatori di anomalia rilevati nell'originale: isole flottanti (viola tratteggiato), estremità aperte (punti rossi) e incroci (anelli arancioni).",
         "Fai clic su qualsiasi riga del riepilogo modifiche (ad esempio \"Rimosso 1 duplicato…\") per eseguire lo zoom su Prima e Dopo nel punto esatto dell'intervento; fai clic di nuovo per passare al punto successivo (1/3, 2/3 …). Premi Esc o Adatta tutto per rimuovere l'evidenziazione e tornare alla vista completa.",
         "Controlla il riepilogo metriche (Tagli aperti, Incroci, Isole, Archi adattati, Nodi, Dimensioni in mm) e sovrascrivi direttamente il ruolo di qualsiasi layer Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignora).",
         "Scegli una preimpostazione (Auto Cut + Score, Solo Cut o Mantieni curve esatte), regola larghezza ponticelli, tolleranza aperture, tolleranza curve (predefinita 0.03 mm) o la larghezza target opzionale in mm.",
@@ -1101,7 +1106,8 @@
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
         "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file.",
-        "I percorsi kerf creati in CNC / CAM vengono tagliati al posto del loro contorno, mai entrambi, e il kerf impostato qui non viene aggiunto di nuovo; i dettagli indicano quale kerf viene usato. Se un contorno è cambiato dopo la creazione del suo percorso, il file viene creato solo dopo aver fatto clic su Ricalcola i percorsi utensile."
+        "I percorsi kerf creati in CNC / CAM vengono tagliati al posto del loro contorno, mai entrambi, e il kerf impostato qui non viene aggiunto di nuovo; i dettagli indicano quale kerf viene usato. Se un contorno è cambiato dopo la creazione del suo percorso, il file viene creato solo dopo aver fatto clic su Ricalcola i percorsi utensile.",
+        "I nomi dei layer vengono letti in tutte le 13 lingue dell’app. Un layer con un nome per i fori (HOLES, FORI, OTWORY, AGUJEROS …) viene sempre tagliato, anche se è disegnato in verde o in blu. Un layer il cui nome non dice nulla (KONTROLA_QC) riceve un avviso giallo con Taglia, Incidi ed Escludi: il badge mostra ⚠ e il file non viene salvato né applicato finché non scegli, e la scelta vale per tutti i file dell’elenco, Salva e Applica al disegno. I nomi predefiniti dei file .ai, SVG e PDF (Livello 1) seguono il loro colore come prima."
       ]
     },
     "academy-mode": {
@@ -1161,8 +1167,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Funzione Preview: un piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio che trova polvere, piccole aperture, microfori, tagli doppi, angoli ultra-acuti, curve troppo dettagliate, fessure sottili e isole libere, mostra per ogni regola i rilevamenti, il valore consigliato e il tuo valore, e applica il piano al disegno in un solo passo di Annulla.",
+      "title": "Laser-Heal — Piano d’azione in base alla larghezza di taglio in Studio Laser (LASERHEAL)",
+      "summary": "Funzione Preview: un piano d’azione in base alla larghezza di taglio in Studio Laser che trova polvere, piccole aperture, microfori, tagli doppi, angoli ultra-acuti, curve troppo dettagliate, fessure sottili e isole libere, mostra per ogni regola i rilevamenti, il valore consigliato e il tuo valore, e applica il piano al disegno in un solo passo di Annulla.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1176,7 +1182,7 @@
         "piano"
       ],
       "steps": [
-        "Laser-Heal è una funzione Preview: attiva Impostazioni → Mostra funzioni in anteprima / sperimentali. Poi apri Output → Laser-Heal (sotto Esporta DXF) o Strumenti → Illustrator → Laser, oppure digita LASERHEAL. Il piano d’azione compare in Illustrator → Laser Studio, sotto l’elenco dei file.",
+        "Laser-Heal è una funzione Preview: attiva Impostazioni → Mostra funzioni in anteprima / sperimentali. Poi apri Output → Laser-Heal (sotto Esporta DXF) o Strumenti → Studio Laser, oppure digita LASERHEAL. Il piano d’azione compare in Studio Laser, sotto l’elenco dei file.",
         "Leggi il piano d’azione Laser-Heal sotto l’elenco dei file. Imposta la larghezza di taglio (kerf, di solito 0,1–0,3 mm): ogni regola ne ricava un valore consigliato. Ogni regola mostra quanti punti ha rilevato, il valore consigliato e Il tuo valore: togli la spunta per saltare una regola o inserisci un valore tuo. Il disegno non cambia ancora.",
         "Il preset imposta anche le spunte Laser-Heal corrispondenti; i valori di aperture, curve e ponticelli si modificano nel piano.",
         "Fai clic su Applica piano al disegno per sostituire l’area di disegno attiva con layer CUT/SCORE/ENGRAVE puliti in un solo passo di annullamento (Ctrl+Z): la vista si adatta al risultato. Un file aggiunto viene posizionato accanto al disegno esistente; con più file lo studio si fa da parte per farti controllare il risultato e Torna riporta il lotto. Oppure fai clic su Salva per esportare DXF R12, DXF R2000 o SVG 1:1 mm pronti per il laser (singolo file o ZIP batch + report CSV/JSON)."
