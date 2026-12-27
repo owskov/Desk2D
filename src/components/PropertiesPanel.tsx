@@ -13,6 +13,9 @@ import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  bomToCsv,
+  boundPartsList,
+  localeCsvSeparator,
   getInsertAttributeRows,
   syncBlockAttrParamLinks,
   syncBlockAttributes,
@@ -1730,7 +1733,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                 key={ci}
                                 editField={`cell-${ri}-${ci}`}
                                 ariaLabel={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
-                                disabled={singleLocked}
+                                disabled={singleLocked || !!single.bomBinding}
                                 value={display}
                                 onCommit={(nextVal) => {
                                   if (singleLocked) return;
@@ -1779,7 +1782,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           downloadBlob(blob, cutListCsvFileName(doc, single.cutList.language as AppLanguage));
                           return;
                         }
-                        const csv = exportTableToCsv(single);
+                        const csv = single.bomBinding
+                          ? bomToCsv(boundPartsList(doc, single.bomBinding), single.bomBinding.columns, localeCsvSeparator())
+                          : exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}
