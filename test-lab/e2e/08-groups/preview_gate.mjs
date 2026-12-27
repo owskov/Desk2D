@@ -11,9 +11,9 @@ import path from 'node:path';
  * - a drawing with a Preview object (a table) still shows, saves and reopens with Preview off.
  * Set PREVIEW_GATE_REVIEW_DIR to keep screenshots (1280 and 1920 px, English and Danish).
  */
-const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'SKETCHDIM', 'LASERCLEAN', 'SPLITPARTS', 'QDIM', 'CUTLIST'];
-// Moved from Preview to the standard workspace: offered with Preview off (Nest on Remnant; Find Blocks, scripts, LISP, JS macro, aliases).
-const GRADUATED = [['NESTREM', 'NESTREMNANT'], ['FINDBL', 'FINDBLOCKS'], ['SCRIP', 'SCRIPT'], ['APPLO', 'APPLOAD'], ['JSR', 'JSRUN'], ['ALIASED', 'ALIASEDIT']];
+const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'SKETCHDIM', 'SPLITPARTS', 'QDIM', 'CUTLIST'];
+// Moved from Preview to the standard workspace: offered with Preview off (Laser Clean, Nest on Remnant, Find Blocks, scripts, LISP, JS macro, aliases).
+const GRADUATED = [['LASERC', 'LASERCLEAN'], ['NESTREM', 'NESTREMNANT'], ['FINDBL', 'FINDBLOCKS'], ['SCRIP', 'SCRIPT'], ['APPLO', 'APPLOAD'], ['JSR', 'JSRUN'], ['ALIASED', 'ALIASEDIT']];
 
 export default {
   id: 'preview_gate',

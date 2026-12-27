@@ -90,9 +90,11 @@ describe('F1 Help finds the Box Maker guide by its Ribbon name (User Test r1)', 
     ['en', 'box maker'],
     ['da', 'Æskegenerator'],
     ['da', 'box maker'],
-  ] as const)('%s: "%s" finds the finger-joint box guide with Preview on', (lang, query) => {
-    const result = searchHelpContent(query, COMMAND_CATALOG, true, lang);
-    expect(result.articles.map((a) => a.id).slice(0, 3)).toContain('finger-joint-box');
+  ] as const)('%s: "%s" finds the finger-joint box guide with or without Preview', (lang, query) => {
+    for (const preview of [false, true]) {
+      const result = searchHelpContent(query, COMMAND_CATALOG, preview, lang);
+      expect(result.articles.map((a) => a.id).slice(0, 3)).toContain('finger-joint-box');
+    }
   });
 
   it('describes stamping, R and one Undo per copy (User Test r3 F1)', () => {
@@ -105,9 +107,5 @@ describe('F1 Help finds the Box Maker guide by its Ribbon name (User Test r1)', 
     const da = guide('da').steps.join(' ');
     expect(da).toMatch(/Tryk R \(eller Rotér 90°\)/);
     expect(da).toMatch(/Hver kopi er ét Fortryd-trin/);
-  });
-
-  it('keeps the guide hidden while Preview is off', () => {
-    expect(searchHelpContent('Box Maker', COMMAND_CATALOG, false, 'en').articles.map((a) => a.id)).not.toContain('finger-joint-box');
   });
 });

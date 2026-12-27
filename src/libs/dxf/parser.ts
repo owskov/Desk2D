@@ -1,4 +1,5 @@
 import { HATCH_PATTERNS } from '@geom/index';
+import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
@@ -3144,6 +3145,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (!isPaper) noteArrayXdata(ent, body);
+    if (!isPaper && acceptsPaperHeight(ent)) {
+      const i = body.findIndex(p => p.code === 1001 && p.value.trim().toUpperCase() === PAPER_HEIGHT_APP);
+      if (i >= 0 && body[i+1]?.code === 1000) readPaperHeight(ent, body[i+1].value.trim());
+    }
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;

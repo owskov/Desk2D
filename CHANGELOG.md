@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **desk2d.com counts daily totals without cookies.** The server now counts how often each page is opened, clicks on Open in browser and on downloads, clicks on the Bilibili channel link and visits through the Bilibili profile link, and a rough source (YouTube, Bilibili, Facebook, Google, other or direct). Nothing is stored in or read from the browser, and no IP address, ID, browser details or full referring address is kept. Only the day's totals are kept, not the time of a visit; the texts also say that Cloudflare keeps a 7-day restore copy of the database. Links from videos carry a short label such as ?via=youtube; ?notrack=1 is not counted and robots are counted separately. The privacy texts on every language page say this. The optional statistics after consent are unchanged.
 - **Calibrate Scale has the same clear name in all 13 languages.** It was called PowerScale in several of them. After attaching a PDF underlay or a picture, the message has a Calibrate Scale button, and after calibrating the view shows the whole drawing.
 - CNC / CAM Studio lets you set work zero, check XY travel and hold large cutouts with two tabs. The preview shows the cut order and tabs. Depth warnings now follow the sheet thickness.
+- Laser Clean is now part of the standard tools. Find it on Output → Laser Clean without turning on Preview features. It cleans one drawing or a batch of DXF and DWG files for the laser and never changes the original files.
+- Maximizing Laser Cleanup, Illustrator → Laser or Engrave File Name gives the extra space to Before and After, including the comparison slider.
+- Laser Cleanup now opens as large as Illustrator → Laser. Press F for a full comparison, wheel to zoom both views together, drag to pan and press Esc to return.
+- Maximize CNC/CAM or open the simulated toolpath full screen. Replay stays at the same move.
+- Zoom around the pointer with the wheel in the Nesting sheet preview.
+- Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
+- Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.
+- In Properties, give dimensions, text, leaders and tables one height on paper across different viewport scales. Older drawings keep their sizes until you turn this on.
+- View → Academy and its setting are available by default. Turn it on to see short guides. Reopening the panel keeps the current command. The LINE exercise also works offline.
+- Box Maker is available under Output by default. It warns about very thin material and suggests a smaller finger width when a finger exceeds the shortest edge.
 
 ### Added
 
@@ -104,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scripts answer the dash commands.** In a .scr script, -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line. -PLOT writes a PDF of Model and -WBLOCK a drawing file: in the browser they go to Downloads, on the desktop the save dialog asks where. -HATCH P also takes the scale and the angle of the pattern. If an answer is missing, the script stops with the line, the command and the question it waits for. The same commands without a dash still open their windows.
 
 ### Fixed
+
+- When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
+
+- The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
 
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.
 - 2D Nesting: with Box Maker plates the parts list is a little wider, so at 1366 × 768 the finished size and the cut size are each on one line.
@@ -247,6 +261,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser file (DXF) now counts and removes dimensions inside blocks when you choose Leave them out.
 - CNC holding tabs keep their height above the bottom of the sheet even when the bit cuts deeper. With no sheet thickness entered, confirm the thickness before exporting.
 - **PDF import uses the labelled drawing scale.** Slopes, mixing ratios and detail views no longer set the sheet scale. If the scale is unclear, choose one before importing and check a known length afterwards.
+- Laser Clean marks a file with an unknown cut layer. A hole or part on a layer whose name says nothing (such as LAG_X17) was cut without a word on the file itself, so among 100 files you could not find the ones to look at. Such a file is now listed under To check with the layer name, and searching for the layer finds it. Choosing Cut, Engrave or Leave out for the layer settles it for every file.
+- Laser Clean after 2D Nesting cuts every part once. When the drawing held both the original parts and their packed copies, Laser Clean kept both, so every part was cut twice, and the edge of a remnant became a cut as well. Now it cleans Sheets only by default: the packed parts with their engraving, without the originals, sheet frames, labels and remnant. The studio says how many parts it cleans and what it leaves out, and Whole drawing is still a choice. A selection you made yourself is used as it is, and the studio says which parts it holds twice. Apply to Drawing never changes the originals. A nest saved as DXF or DWG and opened again no longer knows which parts are the copies; Laser Clean then says so instead of guessing.
+- Laser Clean removes a Spanish, French, Italian, Dutch or Swedish title block. A title block inserted as a block named CAJETÍN, CARTOUCHE, CARTIGLIO, TITELVELD or NAMNRUTA (also with A3 or A4 in the name) was saved as cutting lines. It is now removed like TEGNINGSHOVED and SCHRIFTFELD, in DXF and DWG files.
+- Laser-Heal keeps stepped, bent and tapered slots as cut contours. Only straight slots with the entire score line inside are converted.
+- Laser-Heal can remove dust even when that leaves the drawing or selection empty. Undo restores the strokes in one step. Empty results cannot be saved as cutting files.
+- Laser file (DXF) skips saved comparison clouds even when you keep dimensions and sheets. A regular DXF still saves the clouds.
+- Laser Clean leaves saved comparison clouds out of the file even when a profile keeps all layers or a layer is marked for cutting or engraving.
+- Share for Review: the offline review page is now in the app language (all 13 languages, also for a reviewer whose browser is set to another language), and after saving, a visible notice names the file and says it is saved only on this computer and nothing was sent. Before, the page was in English and the only sign was a line in the command history. Comments saved from the page still come back with Import Markups.
+- DWG Compare: "Open drawing to compare →" keeps Compare open, takes the drawing you pick as the other revision and shows the result at once (it asks first only when nothing tells which drawing is newer). A cancelled file picker changes nothing. Before, Compare closed and the new drawing became the active tab, so you had to switch back and start again. Drawings in different units (mm and inches) are now compared at their real size instead of showing every object as removed and added.
+- DWG Compare: changes far apart now get a cloud each, and a cloud goes round the whole text of a changed text or dimension value instead of through it. Before, the clouds of a plate merged into one cloud over the whole part that cut through its text. "Save clouds in drawing" in the result card keeps the clouds as revision clouds on their own layer, REVISION_CLOUDS, made only when you save them: one Ctrl+Z removes them, they stay in F2D, DXF and DWG, and 2D Nesting, CNC / CAM, Illustrator → Laser, Laser Clean and the cutting-file SVG never cut them.
+- DWG Compare: the list of changes and the CSV now say what changed. A dimension shows its old and new value (200.00 → 220.00 mm) instead of a removed and an added "Dimension (0, 0)", a circle its diameter (Ø40 → Ø50 mm), an arc its radius (R15 → R20 mm) and a text its old and new text, in the drawing's unit and decimals. Long lines wrap instead of being cut off, and coordinates have no thousands separator. The CSV is in the app language, with the same decimal mark and separator as the app's other lists. A click on a line still zooms to the change.
+- DWG Compare: the title and the ✕ of the result card now stay at the top while you scroll the list of changes, also on a 1366 × 768 screen with hundreds of changes. Before, they scrolled out of sight, and the next ✕ you could see closed a drawing tab.
+- Settings now says that Laser-Heal requires Preview.
+- Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
+- Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
+- 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
+- Closing a large drawing now frees its memory so there is room to open the next one.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

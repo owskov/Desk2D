@@ -69,9 +69,11 @@ export {
   filterCompareResult,
   compareResultToCsv,
   resolvePlotColorSafe,
+  type CompareCsvFormat,
   type CompareFilterKind,
   type ImageTraceOptions,
 } from './v4Export';
+export { compareChangeText, formatCompareLength, type CompareChangeFormat, type CompareChangeText } from './compareChangeText';
 export {
   buildFeedbackZipBundle,
   dataUrlToPngBytes,

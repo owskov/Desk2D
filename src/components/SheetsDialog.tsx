@@ -1,3 +1,4 @@
+import { editedView } from '@core/paperHeight';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -275,7 +276,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const updateViewport = (vpId: string, updater: (vp: PaperViewport) => PaperViewport) => {
     if (!activeLayout) return;
-    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)) }));
+    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: editedView((l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)), vpId) }));
   };
 
   const commitLayoutRename = () => {

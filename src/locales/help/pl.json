@@ -550,6 +550,7 @@
         "skala"
       ],
       "steps": [
+        "W modelu zaznacz wymiary, tekst, linie odniesienia lub tabele. We właściwościach włącz tę samą wysokość na papierze w każdej skali i podaj wysokość jeden raz. Do tego czasu starszy tekst z opcją Annotative zachowa swój rozmiar.",
         "Opis → Wymiar inteligentny (SMARTDIM) wyświetla podgląd płaskiej części w obszarze modelu. Zaznacz najpierw kontur i wszystkie otwory lub użyj Wskaż część. Od bazy (bazowy) mierzy od lewej i dolnej krawędzi, a Łańcuchowy od poprzedniego środka. Zastosuj lub Enter dodaje edytowalne wymiary, znaczniki środków otworów oraz zweryfikowane poziome lub pionowe osie symetrii na warstwie CENTER. Esc anuluje, a Ctrl+Z cofa. Obrócone części wyrównaj najpierw. Bazy, otwory podłużne, promienie, wycięcia i tolerancje sprawdź osobno.",
         "Opis → Rysunek roboczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
         "Tryb Auto używa tabeli otworów dla gęsto rozmieszczonych pozycji i zaokrąglonych końców bez prostych krawędzi odniesienia. Wirtualny lewy dolny róg to narożnik prostokąta otaczającego. Bazę obróbczą potwierdź osobno. Wiersze P podążają za zamkniętym schodkowym konturem. Otwory podłużne podają szerokość × długość całkowitą i kąt od osi X. Ścięcia pokazują boki poziomy × pionowy względem pierwotnego narożnika. Po edycji zaktualizuj tabele.",
@@ -769,11 +770,11 @@
         "audyt"
       ],
       "steps": [
-        "Narzędzia › Porównaj DWG: otwórz obie rewizje i kliknij Porównaj; okno proponuje starszy rysunek na podstawie rewizji, daty zapisanej w pliku, daty pliku lub kolejności otwarcia, pyta, gdy nic tego nie rozstrzyga, a Zamień odwraca kolejność. Czerwony − = usunięte, zielony + = dodane, niebieski → = przesunięte, pomarańczowy Δ = zmienione (przed → po; kliknij wiersz na liście zmian, aby go przybliżyć), liczone od starszego do nowszego rysunku. Karta wyników pozostaje obok rysunku z filtrami, Eksportuj CSV i „Kopiuj dodane obiekty” (pomija duplikaty i linie o zerowej długości).",
+        "Narzędzia › Porównaj DWG: otwórz obie rewizje i kliknij Porównaj; okno proponuje starszy rysunek na podstawie rewizji, daty zapisanej w pliku, daty pliku lub kolejności otwarcia, pyta, gdy nic tego nie rozstrzyga, a Zamień odwraca kolejność. Czerwony − = usunięte, zielony + = dodane, niebieski → = przesunięte, pomarańczowy Δ = zmienione (przed → po; kliknij wiersz na liście zmian, aby go przybliżyć), liczone od starszego do nowszego rysunku. Karta wyników pozostaje obok rysunku z filtrami, Eksportuj CSV i „Kopiuj dodane obiekty” (pomija duplikaty i linie o zerowej długości). „Zapisz chmurki w rysunku” zachowuje chmurki zmian jako chmurki rewizyjne na osobnej warstwie REVISION_CLOUDS: jedno Ctrl+Z je usuwa, zapisują się w F2D, DXF i DWG i nigdy nie trafiają do pliku cięcia. Gdy otwarty jest tylko jeden rysunek, „Otwórz rysunek do porównania →” pozostawia porównanie otwarte i porównuje z wybranym rysunkiem; rysunki w różnych jednostkach są porównywane w rzeczywistym rozmiarze.",
         "Narzędzia › Zlicz (COUNT): zlicza cały rysunek lub zaznaczenie, ostrzega o blokach nałożonych jeden na drugi („Zaznacz nadmiarowe kopie”, a potem Delete) i wstawia tabelę zliczeń we wskazane miejsce. Liczone są też bloki wewnątrz innych bloków: wiersz pokazuje np. „TABORET 4 (1 w rysunku, 3 w innych blokach)”, a Zaznacz wybiera pojedyncze kopie i bloki, które zawierają pozostałe.",
         "Narzędzia › Lista części (BOM): jeden wiersz na blok z ilością i jedna kolumna na atrybut (np. numer pozycji). Wybierz wiersze, typy bloków i kolumny, a potem Pobierz CSV (użyj „;” dla polskiego/europejskiego Excela) lub wstaw tabelę na obszar rysowania z podglądem i OSNAP. Opcja „Licz bloki wewnątrz innych bloków” jest domyślnie włączona: blok zawierający inne (np. wyspa kuchenna) ma własny wiersz, a każdy blok w nim jest liczony raz we własnym wierszu, więc nic nie jest liczone dwa razy. Wyłącz ją, aby pokazać tylko bloki wstawione bezpośrednio do rysunku. Zliczanie, lista części, jej tabela i plik CSV dają te same liczby. Obiekty na ukrytych lub zamrożonych warstwach nie są liczone, także wewnątrz bloków, chyba że zaznaczysz „Uwzględnij obiekty na ukrytych warstwach”.",
         "Narzędzia › Kontrola przed eksportem → Wyczyść i przygotuj pokazuje podgląd napraw, nakładających się linii i opcjonalnego łączenia na tej samej warstwie (0,001 mm). Zastosuj raz, cofnij przez Ctrl+Z. Przed eksportem DXF sprawdź pozostałe problemy. Lista obejmuje błędy rysunku, obiekty o zerowej długości, wartości wysokości (Z), luźne końce linii, nakładające się wymiary i zdublowane kopie — przy każdym dostępna jest opcja „Zaznacz i zbliż” oraz naprawa. Audyt i naprawa pyta przed usunięciem czegokolwiek (Ctrl+Z cofa). Otwarta z okna PDF wskazuje punkt do sprawdzenia i oferuje ‹ Wróć do okna PDF z zachowanymi ustawieniami. Dla lasera i CNC otwarte końce i podwójne ścieżki podlegają tym samym regułom co w Studio Laser, a jedno kliknięcie prowadzi do ich wyczyszczenia w Studio Laser; rysunek, który nie wygląda na pracę do cięcia, np. plan budynku, dostaje zamiast tego jedną krótką uwagę. AUDIT sprawdza tylko dane rysunku, a nie to, czy plik da się wyciąć. Na arkuszu czyszczony jest tylko model. Arkusz pozostaje otwarty. Esc anuluje podgląd. Zatwierdzenie kończy aktywny przegląd i zachowuje komentarze.",
-        "Widok › Ślad przeglądu: czerwona warstwa komentarzy nad rysunkiem; sam rysunek nigdy nie ulega zmianie. Narzędzia › Udostępnij do przeglądu zapisuje stronę HTML działającą offline dla klienta; zapisany przez niego plik .json wraca przez Importuj uwagi jako nowa (nieaktywna) warstwa przeglądu."
+        "Widok › Ślad przeglądu: czerwona warstwa komentarzy nad rysunkiem; sam rysunek nigdy nie ulega zmianie. Narzędzia › Udostępnij do przeglądu zapisuje stronę HTML działającą offline dla klienta; zapisany przez niego plik .json wraca przez Importuj uwagi jako nowa (nieaktywna) warstwa przeglądu. Strona jest w języku aplikacji, a plik zapisuje się tylko na Twoim komputerze: nic nie jest wysyłane."
       ]
     },
     "autosave-recovery": {
@@ -952,7 +953,7 @@
         "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek. Gdy ponownie rozmieszczasz te same części, Zastosuj zastępuje wcześniejsze rozmieszczenie, jeśli jego arkusze są nietknięte, z komunikatem i Cofnij; jeśli arkusze zmieniono ręcznie lub tylko część elementów jest w nowym, okno najpierw pyta i proponuje Zastąp wcześniejszy nesting. Obiekty narysowane przez Ciebie i rozmieszczenia innych części zawsze zostają. Zastąp usuwa tylko wcześniejsze kopie części, które rozmieszczasz ponownie; arkusze z innymi częściami zostają.",
         "Sprawdź przed cięciem w oknie nestingu liczy linie i łuki narysowane dwukrotnie (zostałyby wycięte dwa razy) i usuwa je jednym kliknięciem (Usuń duplikaty). Pokazuje każdy niezamknięty kontur z przyczyną i pomija w nestingu tabliczkę rysunkową lub ramkę (Zagnieźdź jako część przywraca ją). Eksportuj arkusz DXF zapisuje jeden DXF na arkusz, wyzerowany w 0,0, w jednym ZIP. Resztka (jej warstwa, blok lub tekst wewnątrz mówi RESZTKA BLACHY, REMNANT, OFFCUT …) wchodzi bez zaznaczenia i z oznaczeniem „resztka”: Nesting na tej resztce → układa na niej pozostałe części, a Zagnieźdź jako część przywraca ją. Liczą się tylko całe słowa i nic nie jest zgadywane z kształtu. Blacha, której wcześniejszy nesting w rysunku użył jako resztki, jest oznaczana tak samo.",
         "Elementy przejmują tekst obok lub wewnątrz konturu albo nazwę bloku (niejednoznaczny tekst zachowuje numer, a każdy element można nazwać bezpośrednio na liście) i utrzymują kolejność z rysunku. Plik DXF arkusza domyślnie zachowuje oryginalne warstwy i kolory (np. CUT i HOLES), umieszcza obrys arkusza na NEST_SHEET, a etykiety na NEST_LABELS jako osobne opcje do wyłączenia oraz pozostawia jedną warstwę NESTED jako wybór. Skrót Tylko arkusze (DXF) po Zastosuj zapisuje te same współrzędne od 0,0 bez nakładania arkuszy. Przy ponownym otwarciu dla tych samych elementów pamiętane są liczby sztuk, etykiety, rozmiar arkusza, odstęp, Wypełnij arkusz i odpowiedzi o warstwach, a zmiana elementów jest sygnalizowana komunikatem.",
-        "Gdy części znajdują się na wielu warstwach materiałów lub grubości (np. STEEL_3MM i ALU_5MM), Nesting Studio wyświetla kolumnę Materiał i pyta raz, czy układać każdy materiał na osobnym arkuszu, czy wszystkie razem (warstwy otworów, gięcia i grawerowania wewnątrz części nie są traktowane jako osobne materiały). W trybie osobnych arkuszy przegląd arkuszy, PDF, pliki DXF, Zastosuj do rysunku i resztki pozostają rozdzielone według materiału, nazwy plików zawierają materiał i nie nadpisują kolejnych eksportów, teksty typu „ST-01 x2”, „2 x ST-01”, „ST-03 ×3” lub „2 szt.” sugerują ilość (wymiary typu 40x20 są ignorowane), okrągłe tarcze pobierają nazwy z tekstu jak inne części, a komunikaty warstw gięcia i grawerowania wyraźnie pokazują aktywny wybór, skalują licznik z ilością i zachowują linie przerywane w plikach DXF.",
+        "Gdy części znajdują się na wielu warstwach materiałów lub grubości (np. STEEL_3MM i ALU_5MM), Nesting Studio wyświetla kolumnę Materiał i pyta raz, czy układać każdy materiał na osobnym arkuszu, czy wszystkie razem (warstwy otworów, gięcia i grawerowania wewnątrz części nie są traktowane jako osobne materiały). W trybie osobnych arkuszy przegląd arkuszy, PDF, pliki DXF, Zastosuj do rysunku i resztki pozostają rozdzielone według materiału, nazwy plików zawierają materiał i nie nadpisują kolejnych eksportów, teksty typu „ST-01 x2”, „2 x ST-01”, „ST-03 ×3” lub „2 szt.” sugerują ilość (wymiary typu 40x20 są ignorowane), okrągłe tarcze pobierają nazwy z tekstu jak inne części, a komunikaty warstw gięcia i grawerowania wyraźnie pokazują aktywny wybór, skalują licznik z ilością i zachowują linie przerywane w plikach DXF. Dla opisu „A-01, 5 szt., zgiąć 90°” program proponuje 5. Jeśli liczba może dotyczyć kilku części, sprawdź oznaczone wiersze i wpisz liczby sztuk.",
         "Okno nestingu wykorzystuje całe okno przeglądarki z wąską ramką i wyświetla zestawienie arkuszy z materiałem, grubością, wymiarem, częściami, wykorzystaniem i odpadem, a także sumę wg materiału (liczba arkuszy, powierzchnia i liczba części) oraz nieumieszczone części. Identyczne arkusze są łączone w jeden wiersz (np. „3 × Arkusz 1”); kliknij wiersz lub użyj strzałek i klawisza Enter, aby powiększyć arkusz. To samo zestawienie trafia na pierwszą stronę pliku Eksportuj PDF oraz do pliku CSV dla programu Excel (Eksportuj CSV), a etykiety części zmniejszają się, używają numeru opisanego w zestawieniu lub są pomijane, aby nigdy nie wychodzić poza część."
       ]
     },
@@ -1019,7 +1020,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
-      "summary": "Automatycznie przygotowuj złożone pliki Adobe Illustrator (.ai), SVG, PDF lub otwarte rysunki CAD pod cięcie laserowe bez utraty detali: mapowanie warstw/operacji (CUT / SCORE / ENGRAVE), zamykanie mikroszczelin, łączenie nakładających się linii, automatyczne mostki szablonowe dla wysp, dopasowywanie stycznych łuków i eksport DXF/SVG jednym kliknięciem.",
+      "summary": "Przygotuj rysunki .ai, SVG, PDF lub CAD do cięcia laserem. Czyszczenie może usunąć powielone ścieżki, zamknąć szczeliny i uprościć krzywe w granicach wybranej tolerancji. Przed zastosowaniem lub eksportem porównaj widoki Przed i Po.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1053,7 +1054,8 @@
         "Kliknij Zastosuj do rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku Cofnij (Ctrl+Z), lub kliknij Zapisz, aby wyeksportować gotowy na laser DXF R12, DXF R2000 albo SVG 1:1 w mm (pojedynczy plik lub paczka ZIP + raport CSV/JSON)."
       ],
       "tips": [
-        "Wewnętrzne otwarte kreski wewnątrz zamkniętych kształtów (detale dekoracyjne, żyłki, linie zgięcia) są automatycznie kierowane na SCORE, dzięki czemu żaden drobny detal nie ginie, a CUT pozostaje w 100% zamknięte.",
+        "Otwarte ścieżki wewnątrz zamkniętego konturu można przenieść do SCORE, aby je znakować zamiast wycinać.",
+        "Laser-Heal może usunąć drobne kreski i mikrootwory poniżej ustawionych progów oraz zastąpić wąskie proste szczeliny linią SCORE. Jeśli są tylko drobne kreski, polecenie Zastosuj usuwa je z rysunku lub zaznaczenia. Ctrl+Z je przywraca. Pustego wyniku nie można zapisać.",
         "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
@@ -1063,7 +1065,7 @@
     },
     "academy-mode": {
       "title": "Tryb Academy — krótki film do uruchamianego polecenia (ACADEMY)",
-      "summary": "Pomoc w nauce w wersji podglądowej: gdy jest włączona, każde polecenie uruchomione ze wstążki lub z wiersza poleceń pokazuje swój krótki film w wąskiej kolumnie obok rysunku, na przykład film o LINE po uruchomieniu LINE.",
+      "summary": "Academy pokazuje obok rysunku krótkie filmy o poleceniach takich jak LINE. Możesz ćwiczyć bez internetu i bez filmu.",
       "keywords": [
         "academy",
         "tryb academy",
@@ -1078,7 +1080,7 @@
         "youtube"
       ],
       "steps": [
-        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne, zaznacz poniżej Tryb Academy i kliknij Zapisz. Możesz go też włączać i wyłączać przez Widok → Academy lub wpisując ACADEMY.",
+        "Włącz lub wyłącz Academy w menu Widok → Academy lub w ustawieniach. Wypróbuj LINE na pustym arkuszu. Kliknij dwa punkty i naciśnij Enter, aby zakończyć.",
         "Uruchom polecenie jak zwykle, przyciskiem na wstążce lub wpisując je (na przykład L dla LINE). Polecenie działa normalnie; wąska kolumna obok rysunku (nigdy na nim) pokazuje miniaturę i tytuł jego krótkiego filmu.",
         "Kliknij miniaturę, aby obejrzeć film. Otwiera się w serwisie YouTube w osobnym oknie przeglądarki; jeśli przeglądarka na to nie pozwala, otwiera się jak dotąd w nowej karcie. Nic nie jest pobierane z YouTube przed kliknięciem.",
         "Na dole kolumny wybierz, jak ma się pokazywać. Wysuwaj samoczynnie (domyślnie): czeka jako wąski pasek przy krawędzi, wysuwa się sama po uruchomieniu polecenia z filmem i zwija się z powrotem przy poleceniu bez filmu. Nigdy nie otwiera się pod wskaźnikiem myszy ani gdy przytrzymujesz przycisk myszy; czeka, aż odsuniesz mysz. Zawsze: pozostaje otwarta. Ręcznie: pozostaje paskiem, dopóki go nie klikniesz.",
@@ -1088,7 +1090,7 @@
       ],
       "tips": [
         "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
-        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
+        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
       ]
     },
     "laser-heal": {
@@ -1137,7 +1139,7 @@
         "r12"
       ],
       "steps": [
-        "Otwórz Wyjście -> Czyszczenie pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
+        "Otwórz Wyjście -> Czyszczenie pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek. Po Nestingu 2D otwarty rysunek jest czyszczony jako Tylko arkusze (rozmieszczone części z grawerem), bez oryginałów, ramek arkuszy i resztki; wybierz Cały rysunek, aby wyczyścić wszystko.",
         "Kliknij + Dodaj pliki… lub + Dodaj folder… (albo upuść pliki/foldery na okno), aby wyczyścić wiele plików DXF/DWG naraz — nic jeszcze nie jest zapisywane.",
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
@@ -1154,7 +1156,7 @@
         "Jeśli po czyszczeniu plik ma komunikat „Nie pozostała żadna geometria cięcia”, dodaj warstwę części do Warstw do zachowania lub wyłącz odpowiednią regułę dla tego pliku.",
         "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser.",
         "Aby zachować linie gięcia jako oznaczenia, odznacz Linie gięcia w sekcji Usuń albo dodaj warstwę gięcia do Zachowaj warstwy. Nigdy nie są cięte: zostają na własnej warstwie (BEND albo pod nazwą tej warstwy) w widoku Po, po Zastosuj do rysunku i w zapisanym pliku DXF, więc program do cięcia może pominąć tę warstwę. Jeśli obiekt na warstwie gięcia nie jest prostą linią, Laser Clean przed zapisem pyta, czy to linia gięcia, czy cięcie.",
-        "Nad listą plików czyszczenie pod laser pokazuje, które warstwy są cięte, grawerowane i pomijane, dla wszystkich plików naraz. Nazwy warstw są odczytywane we wszystkich 13 językach aplikacji, także bez znaków diakrytycznych. Warstwa cięcia o nieznanej nazwie jest oznaczona ⚠: wybierz jednym kliknięciem Tnij, Graweruj lub Pomiń. Zapisany plik umieszcza wszystkie warstwy cięcia na jednej warstwie; Zastosuj do rysunku zachowuje ich nazwy."
+        "Nad listą plików czyszczenie pod laser pokazuje, które warstwy są cięte, grawerowane i pomijane, dla wszystkich plików naraz. Nazwy warstw są odczytywane we wszystkich 13 językach aplikacji, także bez znaków diakrytycznych. Warstwa cięcia o nieznanej nazwie jest oznaczona ⚠: wybierz jednym kliknięciem Tnij, Graweruj lub Pomiń. Zapisany plik umieszcza wszystkie warstwy cięcia na jednej warstwie; Zastosuj do rysunku zachowuje ich nazwy. Pliki z taką warstwą są na liście Do sprawdzenia, a wyszukanie nazwy warstwy je znajduje."
       ]
     },
     "finger-joint-box": {
@@ -1190,7 +1192,7 @@
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
         "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
         "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
-        "Płyty to zamknięte polilinie na bieżącej warstwie."
+        "Płyty to zamknięte polilinie na bieżącej warstwie. Użyj NEST dla płyt lub zapisz DXF do lasera. Wybierz, czy uwzględnić wymiary. Lista cięcia wymaga Preview."
       ]
     },
     "cnc-cam-workflow": {

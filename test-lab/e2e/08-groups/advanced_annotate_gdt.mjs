@@ -384,7 +384,7 @@ async function runWorkflow(ctx, page) {
     assert((await byId(text.id)).annotative, 'CANNOSCALE did not mark the picked text on Done');
     await waitForState(page, () => {
       const command = window.__DESK2D_TEST__.getStateSummary().activeCommand;
-      return command?.name === 'CANNOSCALE' && /1 annotative object follows/.test(command.prompt);
+      return command?.name === 'CANNOSCALE' && /Fixed paper height: 0\. Text following 1:[\d.]+: 1\./.test(command.prompt);
     }, null, 'scale list showing one annotative object after Done');
     const before = (await renderedText()).filter((draw) => draw.label === 'SCALE').at(-1)?.font;
     await clickChip(page, /^1:10$/);

@@ -1,3 +1,4 @@
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   BBox,
@@ -2451,7 +2452,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const c of resolveDynamicInsertEntities(entity, doc)) {
         if (c.visible === false) continue;
-        child(c);
+        child(paperBlockChild(doc, c));
       }
       if (clip && clip.length >= 3) ops.push('Q');
       break;
@@ -2753,7 +2754,7 @@ function renderModelWindow(
   windowBox?: BBox,
   viewTwistAngle = 0,
 ): void {
-  const { doc } = ctx;
+  let { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
@@ -2832,8 +2833,9 @@ function renderModelWindow(
     ops.push(`${n(wx)} ${n(wy)} ${n(ww)} ${n(wh)} re W n`);
   }
 
+  doc = forPaper(doc, ptPerUnit / MM_TO_PT);
   const target: RenderTarget = {
-    ctx,
+    ctx: doc === ctx.doc ? ctx : { ...ctx, doc },
     ops,
     ptPerUnit,
     linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { drawingFailure, failureReason, failureToReport, technicalDetail, type Failure } from './DrawingOpenNotice';
+import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { FileOpenNotice } from './UnsupportedFileNotice';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from '../libs/core/i18n';
 import { parseDwg } from '../libs/dwg';
@@ -46,6 +47,20 @@ const CASES: [string, Uint8Array, Failure['reason'], string][] = [
 ];
 
 describe('K1: a DWG or DXF that does not open is named with a reason', () => {
+  it.each(['AC1015 truncated drawing', 'unknown signature'])('gives the same remedy for Open and batch import: %s', async data => {
+    const file = new File([data], 'plate.dwg');
+    const failure = await failureOf(file.name, ascii(data));
+    const message = 'Filen er ikke en læsbar tegning. Gem den igen som DWG eller DXF i det program, den kom fra.';
+    const html = renderToStaticMarkup(createElement(FileOpenNotice, {
+      refused: [], failures: [failure], lang: 'da', close: vi.fn(), openAnother: vi.fn(), report: vi.fn(),
+    }));
+    expect(html).toContain(message);
+    for (const keepUnsupportedUnitDeclaration of [true, false]) {
+      const result = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration, lang: 'da' });
+      expect(result).toMatchObject({ ok: false, fileName: file.name, error: message });
+    }
+  });
+
   it.each(CASES)('%s', async (name, bytes, reason, detail) => {
     const failure = await failureOf(name, bytes);
     expect(failure.reason).toBe(reason);
@@ -70,7 +85,7 @@ describe('K1: a DWG or DXF that does not open is named with a reason', () => {
     expect(html).toContain('Could not open 3 files');
     for (const [name] of CASES.slice(0, 3)) expect(html).toContain(name);
     expect(html).toContain('The file is empty.');
-    expect(html).toContain('The file may be incomplete.');
+    expect(html).toContain('The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.');
   });
 
   it.each(OTHER_LANGS)('says it in %s', async lang => {

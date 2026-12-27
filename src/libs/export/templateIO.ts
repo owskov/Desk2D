@@ -1,3 +1,4 @@
+import { withModelSizes } from '@core/paperHeight';
 import { CadDocument, createBlankDocument } from '@core/index';
 import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { deserializeProject } from './projectIO';
@@ -23,7 +24,7 @@ export const DESK2D_TEMPLATE_EXTENSION = '.f2dt';
 /** The template document: everything except model geometry and review/trace state. */
 export function buildTemplateDocument(doc: CadDocument): CadDocument {
   return {
-    ...doc,
+    ...withModelSizes(doc),
     entities: [],
     groups: {},
     constraints: [],
