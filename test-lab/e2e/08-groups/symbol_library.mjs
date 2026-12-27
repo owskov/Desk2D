@@ -439,9 +439,12 @@ export default {
         await capture('WALLOPENING');
         assert((await activeName()) === 'WALLOPENING', 'Tool did not stay active for the next door');
         await esc();
+        await submitCli(page, 'DXFOUT');
+        const warning = await page.getByTestId('confirm-dialog').innerText({ timeout: 5000 });
+        assert(warning.includes('Walls with openings or joints are saved as fixed lines.'), `Missing wall opening warning: ${warning}`);
         const [cutWallDxf] = await Promise.all([
           page.waitForEvent('download', { timeout: 12000 }),
-          submitCli(page, 'DXFOUT'),
+          page.getByRole('button', { name: 'Create DXF copy', exact: true }).click(),
         ]);
         // Undo: one step reverts cut + alignment
         await undo();
