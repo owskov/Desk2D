@@ -10434,7 +10434,9 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
+        keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
+      });
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {
@@ -16072,6 +16074,10 @@ export const App: React.FC = () => {
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
         onUpdateSettings={(patch) => {
+          if (patch.isometricSnap === false && activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO')) {
+            updateSettings({ isometricSnap: true, isoplane: 'top' });
+            return;
+          }
           if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
           updateSettings(patch);
         }}

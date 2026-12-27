@@ -28,7 +28,7 @@ const NEW_ALIASES: Record<string, string> = {
   PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
   DWGUNITS: 'UNITS', DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
-  RENAME: 'RENAME', REN: 'RENAME',
+  RENAME: 'RENAME', REN: 'RENAME', DIMEDIT: 'DIMEDIT', DIMOBLIQUE: 'DIMEDIT', DED: 'DIMEDIT',
 };
 
 describe('command words CAD users type', () => {
@@ -74,10 +74,7 @@ describe('command words CAD users type', () => {
   });
 
   it('says clearly that a missing command is not available and names the closest thing', () => {
-    expect(unavailableCommandLines('dimedit')).toEqual([
-      'DIMEDIT is not available in Desk2D.',
-      UNAVAILABLE_TEXT.dimEdit,
-    ]);
+    expect(unavailableCommandLines('dimedit')).toBeNull();
     expect(unavailableCommandHint('_DDEDIT')).toBe(UNAVAILABLE_TEXT.textEdit);
     expect(unavailableCommandHint('.TILEMODE')).toBe(UNAVAILABLE_TEXT.tileMode);
     expect(unavailableCommandLines('XYZZY')).toBeNull();
@@ -91,7 +88,7 @@ describe('command words CAD users type', () => {
   });
 
   it('finds the word when the user types more after it, and answers the isocircle as a word of its own', () => {
-    expect(unavailableCommandLines('dimoblique 30')).toEqual(['DIMOBLIQUE is not available in Desk2D.', UNAVAILABLE_TEXT.dimOblique]);
+    expect(unavailableCommandLines('dimoblique 30')).toEqual(null);
     expect(unavailableCommandHint('  _ddedit  ')).toBe(UNAVAILABLE_TEXT.textEdit);
     expect(unavailableCommandLines('isocircle')).toEqual(['ISOCIRCLE is not available in Desk2D.', UNAVAILABLE_TEXT.isocircleWord]);
     expect(UNAVAILABLE_TEXT.isocircleWord).toContain('ELLIPSE');
@@ -224,13 +221,13 @@ describe('command words CAD users type', () => {
 });
 
 describe('the engine', () => {
-  it('answers the ELLIPSE isocircle option with the half-axes and keeps waiting for the center', () => {
+  it('explains how to enable isocircles outside ISO mode and keeps waiting for the center', () => {
     const doc = createBlankDocument();
     const start = startCommand('ELLIPSE', doc, new Set());
     for (const typed of ['I', 'i', 'ISOCIRCLE']) {
       const res = handleCommandInput(start.nextState!, typed, doc, null, 1);
       expect(res.nextState).toBe(start.nextState);
-      expect(res.logs).toEqual([UNAVAILABLE_TEXT.isocircle]);
+      expect(res.logs).toEqual([UNAVAILABLE_TEXT.isocircleWord]);
     }
   });
 
@@ -262,8 +259,8 @@ describe('the engine', () => {
 
   it('names the closest thing in a script that uses an unavailable word, and runs a new alias', () => {
     const doc = createBlankDocument();
-    const res = runCadScript('DIMEDIT\n', doc);
-    expect(res.error).toBe(`Line 1: Unknown command "DIMEDIT". ${UNAVAILABLE_TEXT.dimEdit}`);
+    const res = runCadScript('DDEDIT\n', doc);
+    expect(res.error).toBe(`Line 1: Unknown command "DDEDIT". ${UNAVAILABLE_TEXT.textEdit}`);
     const ok = runCadScript('_REDRAW\n', doc);
     expect(ok.error).toBeUndefined();
   });

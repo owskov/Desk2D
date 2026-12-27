@@ -33,7 +33,7 @@ const overlaps = (a, b) => a.maxX > b.minX && a.minX < b.maxX && a.maxY > b.minY
 export default {
   id: 'annotation_review',
   title: 'Dimension facit on the canvas, table on the current layer, HATCH gap mark, Space them out keeps clear of notes and title block',
-  commands: ['DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'TABLE', 'HATCH', 'PREEXPORTAUDIT'],
+  commands: ['DIMEDIT', 'ELLIPSE', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'TABLE', 'HATCH', 'PREEXPORTAUDIT'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, recordStep } = ctx;
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
@@ -55,6 +55,38 @@ export default {
       };
       const gapMarks = async () => ((await state()).uxMarkers ?? []).filter((m) => m.kind === 'gap');
       try {
+        await ctx.startBlankViaRibbon(page);
+
+        await recordStep('Isometric circle and oblique dimensions', 'View > Iso, Home > Ellipse, Annotate > Oblique', `Mouse, ${viewport.width}`, async () => {
+          await clickRibbonTab(page, 'View');
+          await page.locator('[data-ribbon-cmd="ISOPLANE"]:visible').first().click();
+          await clickRibbonTab(page, 'Home');
+          await clickRibbonTool(page, /^Ellipse$/i);
+          const chip = text => page.locator('.cli-opt-chip').filter({ hasText: text }).click();
+          await chip(/^Isocircle$/);
+          await clickWorld(150, 100);
+          await key('F5');
+          await chip(/^Diameter$/);
+          await ctx.submitCli(page, '40');
+          const ellipse = (await getActiveDoc(page)).entities.find(e => e.type === 'ellipse');
+          assert(ellipse && Math.abs(ellipse.rotation - Math.PI / 3) < 1e-8 && Math.abs(ellipse.rx - Math.sqrt(600)) < 1e-6,
+            'F5 and the diameter must produce a right-plane ellipse');
+          await key('Escape');
+          await cli('DIMLINEAR', '0,0', '100,0', '50,30');
+          await cli('ZOOM', 'W', '-20,-30', '220,180');
+          await clickRibbonTab(page, 'Annotate');
+          await clickRibbonTool(page, /^Oblique$/i);
+          await clickWorld(20, 30);
+          await chip(/^30°$/);
+          const angle = async () => (await getActiveDoc(page)).entities.find(e => e.type === 'dimension')?.extensionAngle;
+          assert(Math.abs(await angle() - Math.PI / 6) < 1e-8, 'Oblique dimension missing');
+          await page.locator('canvas').first().hover();
+          await key('Control+z');
+          assert(await angle() === undefined, 'Undo must restore the perpendicular lines');
+          await key('Control+y');
+          assert(Math.abs(await angle() - Math.PI / 6) < 1e-8, 'Redo must restore the oblique angle');
+          return 'F5 kept the centre, diameter 40, oblique 30°, undo and redo';
+        });
         await ctx.startBlankViaRibbon(page);
 
         await recordStep('Dimension facit on the canvas', 'Command line DIM* > canvas clicks > SCALE', `Typed + mouse, ${viewport.width}`, async () => {
