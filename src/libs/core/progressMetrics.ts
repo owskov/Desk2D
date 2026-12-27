@@ -435,6 +435,8 @@ export async function setProgressOptIn(enabled: boolean, purpose?: Purpose, sect
 
 export function startProgress(rt: string, disabled: boolean, bundle?: string) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  // Tauri reports both Mac app and DMG bundles as "macos".
+  if (rt === 'tauri' && bundle === 'macos') bundle = 'dmg';
   store = bundle === 'msix';
   channel =
     rt === 'web'
