@@ -44,6 +44,8 @@ const LINES: ReadonlySet<string> = new Set([
   'CIRCLE (TTR): Click a line, circle, or arc.',
   'CIRCLE (TTR): Could not resolve tangent geometry.',
   'CIRCLE: Radius/diameter must be greater than 0.',
+  'DONUT: Inside diameter must be 0 or greater.',
+  'DONUT: Outside diameter must be greater than 0.',
   'ARC (Continue): No previous line or arc to continue from.',
   'ARC (Continue): Could not construct tangent arc to point.',
   'ARC (SER): Radius too small for chord distance.',
@@ -357,6 +359,9 @@ const TEMPLATES: readonly Template[] = [
   [/^PEDIT: Joined touching segments into polyline \(removed (\d+) constraint\(s\) on joined entities\)\.$/,
     'PEDIT: Joined touching segments into polyline ({removed}).', ['removed'], { removed: removedFragment('joined') }],
   [re(`PEDIT: Set polyline width = ${NUM}\\.`), 'PEDIT: Set polyline width = {width}.', ['width']],
+  [re(`DONUT: Enter inside diameter or press Enter for ${NUM}\\.`), 'DONUT: Enter inside diameter or press Enter for {value}.', ['value']],
+  [re(`DONUT: Enter outside diameter or press Enter for ${NUM}\\.`), 'DONUT: Enter outside diameter or press Enter for {value}.', ['value']],
+  [re(`DONUT: Outside diameter must be at least the inside diameter \\(${NUM}\\)\\.`), 'DONUT: Outside diameter must be at least the inside diameter ({value}).', ['value']],
 ];
 
 // HATCH pick results (#297): "HATCH: <summary>" in the history and the summary alone in the outcome bar.

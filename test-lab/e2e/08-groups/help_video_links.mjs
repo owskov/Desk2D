@@ -27,7 +27,7 @@ const RIBBON = {
   ALIGN: ['Home', /^Align$/], GROUP: ['Home', /^Group$/], TEXT: ['Home', /^Text$/], LEADER: ['Home', /^Leader$/],
   FIND: ['Home', /^Find$/], DIMLINEAR: ['Home', /^Dim$/], DIST: ['Home', /^Dist$/], QSELECT: ['Home', /^QSelect$/],
   BLOCK: ['Insert', /^Create Block$/], INSERT: ['Insert', /^Insert Block$/], PDFATTACH: ['Insert', /^PDF Attach$/], STDPART: ['Insert', /^Parts & Steel$/],
-  GEAR: ['Insert', /^Spur Gear$/], XLINE: ['Insert', /^XLine$/], RAY: ['Insert', /^Ray$/], DONUT: ['Insert', /^Donut$/],
+  GEAR: ['Insert', /^Spur Gear$/], XLINE: ['Home', /^XLine$/, 'ribbon-draw-more'], RAY: ['Home', /^Ray$/, 'ribbon-draw-more'], DONUT: ['Home', /^Donut$/, 'ribbon-draw-more'],
   REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], DIMALIGNED: ['Annotate', /^Aligned$/],
   DIMANGULAR: ['Annotate', /^Angular$/], CENTERMARK: ['Annotate', /^CtrMark$/], CENTERLINE: ['Annotate', /^CtrLine$/],
   VIEW: ['View', /^Named Views$/], UCS: ['View', /^2D UCS$/], HIDEOBJECTS: ['View', /^Hide Obj$/],
@@ -153,7 +153,13 @@ export default {
           const via = RIBBON[cmd];
           if (via) {
             await clickRibbonTab(page, via[0]);
-            await clickRibbonTool(page, via[1]);
+            if (via[2]) {
+              await page.getByTestId(via[2]).click();
+              await waitRaf(page);
+              await page.locator(`[data-testid="${via[2]}-panel"] .cad-tool-btn`, { hasText: via[1] }).first().click();
+            } else {
+              await clickRibbonTool(page, via[1]);
+            }
           } else {
             assert(cmd === 'OSNAP', `No way to start ${cmd} in this section`);
             await page.locator('.st-btn').filter({ hasText: /^OSNAP$/ }).click(); // status bar, as F3

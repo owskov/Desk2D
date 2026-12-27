@@ -132,7 +132,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'IMAGECLIP', 'STDPART', 'GEAR',
     ],
     primaryCommands: [
-      'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
+      'LINE', 'PLINE', 'CIRCLE', 'DONUT', 'XLINE', 'RAY', 'MOVE', 'TRIM', 'BREAK', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
       'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
     ],

@@ -12222,5 +12222,17 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Could not link 1 dimension: more than one object matched the same point.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Could not link {count} dimensions: more than one object matched the same point.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: No dimensions needed linking."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: No dimensions needed linking.",
+  "Break": "Break",
+  "Break a line, polyline, circle, arc, ellipse, or spline between two picked points": "Break a line, polyline, circle, arc, ellipse, or spline between two picked points",
+  "Place evenly spaced points along a curve without cutting it": "Place evenly spaced points along a curve without cutting it",
+  "More curves: Donut, XLine, Ray, Freehand, CV Spline, Ellip Arc, Blend, Spiral": "More curves: Donut, XLine, Ray, Freehand, CV Spline, Ellip Arc, Blend, Spiral",
+  "More curves: Donut, XLine, Ray": "More curves: Donut, XLine, Ray",
+  "prompt.donut.specifyInsideDiameter": "Specify inside diameter <{v0}>:",
+  "prompt.donut.specifyOutsideDiameter": "Specify outside diameter <{v0}>:",
+  "DONUT: Enter inside diameter or press Enter for {value}.": "DONUT: Enter inside diameter or press Enter for {value}.",
+  "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Enter outside diameter or press Enter for {value}.",
+  "DONUT: Inside diameter must be 0 or greater.": "DONUT: Inside diameter must be 0 or greater.",
+  "DONUT: Outside diameter must be greater than 0.": "DONUT: Outside diameter must be greater than 0.",
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value})."
 }

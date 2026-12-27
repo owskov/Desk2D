@@ -298,8 +298,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
       'Hatch size: in the hatch settings (HATCH › Settings) the real size of the pattern stands under the field, in the drawing unit, for example "Lines 5 mm apart" or "Squares 200 × 200 mm". Choose Size in the drawing to type that size directly, or Size on paper and a sheet scale such as 1:200 to type how large it is printed (in mm, or inches in inch and foot drawings). The pattern scale follows and is what the drawing saves. Patterns without one size (AR-CONC, HEX, ZIGZAG, GRASS) show no number and use the scale. When you open Settings after hatching an area and the scale is still the drawing\'s default, it suggests a clean scale that reads well in that area; Use suggestion sets it for the next hatches.',
+      'Open Home › Draw · More curves for Donut (DONUT — set inside and outside diameters, then stamp filled rings with OSNAP until Enter or Esc), XLine (XLINE — infinite construction lines), and Ray (RAY — one-way construction rays).',
     ],
-    relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'HATCHLEAKS', 'MLINE'],
+    relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'DONUT', 'XLINE', 'RAY', 'HATCH', 'HATCHLEAKS', 'MLINE'],
   },
   {
     id: 'regions-fills-curves',
@@ -317,7 +318,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Choose Joint (gap between items) or Centre-to-centre spacing in drawing units, Grid / Running bond / ⅓ bond, rotation, and what happens at the edge: cut items (tiles), only whole items, or every item whose centre is inside (plants). Ctrl+click several items to mix them.',
       'Click inside areas on the drawing: holes and islands are left empty, the preview shows the result first, and the command line lists the count (whole + cut) and the area — use "Copy material list" in the dialog for a spreadsheet.',
       'GRADIENT uses the same area detection as HATCH: the dashed outline shows what will be filled, holes are kept, and the fill follows its boundary when the shape is edited. Colours and angle are on the Gradient tab of the Hatch & Gradient settings.',
-      'Home › Draw · More curves: Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse), Blend (smooth transition between open curve ends) and Spiral (flat 2D spiral with turns and direction).',
+      'Home › Draw · More curves: Donut (filled ring), XLine (infinite construction line), Ray (one-way construction ray), Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse), Blend (smooth transition between open curve ends) and Spiral (flat 2D spiral with turns and direction).',
       'Blend adds a tangent spline by default. Choose "Result: Joined polyline" to replace two curves of equal width with one editable path of that width. The joined path takes its display properties from the first curve. Spline portions are approximated by polyline segments.',
     ],
     tips: [
@@ -339,7 +340,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S). MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.',
       'In TRIM and EXTEND, all visible objects are cutting edges or boundaries right away — click a segment or open end (or type x,y) to edit immediately. Use Pick boundary (B) to limit the next edit to one chosen edge, or drag across segments in TRIM to trim several in one Undo step.',
       'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
-      'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J). JOIN reports whether each polyline is closed or open, lists circles and other non-joinable objects separately, marks any real gap on the drawing, and offers one-click closing or joining for gaps up to 5 mm.',
+      'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR — on Home › Modify next to Trim), and JOIN (J). DIVIDE (DIV) does not cut objects — it places evenly spaced points or blocks along a curve. JOIN reports whether each polyline is closed or open, lists circles and other non-joinable objects separately, marks any real gap on the drawing, and offers one-click closing or joining for gaps up to 5 mm.',
       'TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height, and the dimensions and hatches on that arc follow it; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.',
       'Use BREAKATPOINT to split a line, polyline, arc, ellipse arc, or spline at one exact point: select one object (or preselect it first), then pick the split point with OSNAP. In BREAK, choose First point (F) after picking an object to place both break points with OSNAP.',
       'After TRIM or BREAK, dimensions follow the original ends. If you cut off an end, the dimension follows the new end. The cut list counts each remaining piece at its own length.',
@@ -353,7 +354,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped.',
       'In SCALE, choose Reference (R) to type the old length or click two points to measure it (including the base point), then type the new length, click from the base point, or choose Points (P) to measure the new length between two points. Undo (U or Ctrl+Z) steps back inside the command.',
     ],
-    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG'],
+    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'BREAK', 'DIVIDE', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG'],
   },
   {
     id: 'layers-properties',
