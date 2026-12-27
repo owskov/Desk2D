@@ -2826,8 +2826,8 @@ export function findPinNearPoint(
   tol: number,
   /** only pins of these inserts (a noun-first pair): others never hide them */
   only?: readonly string[] | null,
-): { insertId: string; pinId: string; point: Point2D } | null {
-  let best: { insertId: string; pinId: string; point: Point2D } | null = null;
+): { insertId: string; pinId: string; point: Point2D; tied?: boolean } | null {
+  let best: { insertId: string; pinId: string; point: Point2D; tied?: boolean } | null = null;
   let bestD = tol;
   for (const e of doc.entities) {
     if (e.type !== 'insert' || (only && !only.includes(e.id))) continue;
@@ -2852,8 +2852,11 @@ export function findPinNearPoint(
       if (!r) continue;
       const d = dist(r.point, p);
       if (d <= bestD) {
+        const tied: boolean = best !== null && Math.abs(bestD - d) <= 1e-9;
         bestD = d;
-        best = { insertId: e.id, pinId: pinDef.id, point: r.point };
+        best = { insertId: e.id, pinId: pinDef.id, point: r.point, tied };
+      } else if (best && Math.abs(bestD - d) <= 1e-9) {
+        best.tied = true;
       }
     }
   }
@@ -2985,11 +2988,34 @@ function placeWireLabel(
   return fallback ?? midpointLabel ?? label;
 }
 
+// Number only the part that identifies the branch. Routes from a common tap
+// may share several bends or split partway along a straight segment.
+function branchForLabel(route: Point2D[], siblings: Point2D[][]): Point2D[] {
+  let index = 0, split = route[0];
+  for (const other of siblings) {
+    if (other === route) continue;
+    for (let i = 1; i < Math.min(route.length, other.length); i++) {
+      const a = route[i - 1], b = route[i], c = other[i];
+      if ((b.x - a.x) * (c.x - a.x) + (b.y - a.y) * (c.y - a.y) <= 0) break;
+      const end = dist(a, b) <= dist(a, c) ? b : c;
+      if (i - 1 > index || (i - 1 === index && dist(a, end) > dist(a, split))) {
+        index = i - 1;
+        split = end;
+      }
+      if (b.x !== c.x || b.y !== c.y) break;
+    }
+  }
+  if (split === route[0]) return route;
+  const branch = split === route[index + 1] ? route.slice(index + 1) : [split, ...route.slice(index + 1)];
+  return branch.length > 1 ? branch : route;
+}
+
 function layoutWireLabels(doc: CadDocument): CadDocument {
   const nets = doc.wireNets ?? [];
   if (nets.length === 0) return doc;
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
-  const wires: { label: TextEntity; route: PolylineEntity['vertices'] }[] = [];
+  const taps = new Map<string, Point2D[][]>();
+  const wires: { label: TextEntity; route: Point2D[]; siblings?: Point2D[][] }[] = [];
   const wireSegments: BBox[] = [];
   for (const net of nets) {
     const wire = entitiesById.get(net.entityId);
@@ -3000,7 +3026,14 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
       wireSegments.push(bboxFromPoints([a, b]));
     }
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
-    if (label?.type === 'text') wires.push({ label, route: wire.vertices });
+    let siblings: Point2D[][] | undefined;
+    if (net.from.kind === 'rail') {
+      const key = JSON.stringify([net.from.railKey, net.from.t]);
+      siblings = taps.get(key) ?? [];
+      siblings.push(wire.vertices);
+      taps.set(key, siblings);
+    }
+    if (label?.type === 'text') wires.push({ label, route: wire.vertices, siblings });
   }
   // The number on a detour must also clear the symbol's visible tag and leads.
   const occupied: BBox[] = [];
@@ -3012,8 +3045,9 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
     }
   }
   const updates = new Map<string, TextEntity>();
-  for (const { label, route } of wires) {
-    const placed = placeWireLabel(doc, route, label, wireSegments, occupied);
+  for (const { label, route, siblings } of wires) {
+    const branch = siblings && siblings.length > 1 ? branchForLabel(route, siblings) : route;
+    const placed = placeWireLabel(doc, branch, label, wireSegments, occupied);
     occupied.push(entityBBox(placed, doc));
     if (placed.position.x !== label.position.x || placed.position.y !== label.position.y || placed.align !== label.align) {
       updates.set(placed.id, placed);
@@ -3028,10 +3062,13 @@ function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: Lin
   if (!rail) return buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, doc.settings.units);
   const vertical = railAxis(rail) === 'vertical';
   const side = vertical ? b.point.x >= a.point.x : b.point.y >= a.point.y;
-  for (const positive of [side, !side]) {
-    const dir = vertical ? (positive ? 'right' : 'left') : (positive ? 'up' : 'down');
-    const route = buildOrthogonalRoute(a.point, b.point, dir, b.direction, doc.settings.units, wireObstacles(doc));
-    if (route.length) return route;
+  const { bodies, withTags } = wireObstacles(doc);
+  for (const boxes of withTags === bodies ? [bodies] : [withTags, bodies]) {
+    for (const positive of [side, !side]) {
+      const dir = vertical ? (positive ? 'right' : 'left') : (positive ? 'up' : 'down');
+      const route = buildOrthogonalRoute(a.point, b.point, dir, b.direction, doc.settings.units, boxes);
+      if (route.length) return route;
+    }
   }
   return [];
 }
@@ -3346,9 +3383,15 @@ export interface ElectricalWireRow {
   toBlock: string;
 }
 
-function symbolLabel(doc: CadDocument, ins: InsertEntity | undefined): string {
+let symbolNames: Map<string, string> | undefined;
+function symbolLabel(doc: CadDocument, ins: InsertEntity | undefined, lang: AppLanguage): string {
   if (!ins) return '';
   const blk = doc.blocks[ins.blockName];
+  if (lang !== 'en' && blk?.description) {
+    symbolNames ??= new Map(getAllBuiltInSymbols().map(s => [s.description, s.name]));
+    const title = symbolNames.get(blk.description);
+    if (title) return trUi(title, lang, 'symbol');
+  }
   return blk?.description || ins.blockName;
 }
 
@@ -3402,7 +3445,7 @@ export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string
   };
 }
 
-export function generateElectricalCrossRefReport(doc: CadDocument): {
+export function generateElectricalCrossRefReport(doc: CadDocument, lang: AppLanguage = readAppLanguage()): {
   wires: ElectricalWireRow[];
   csv: string;
 } {
@@ -3423,8 +3466,8 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
         fromPin: n.from.pinId ?? '',
         toComponent,
         toPin: n.to.pinId,
-        fromSymbol: rail ? trUi('Rail', readAppLanguage()) : symbolLabel(doc, fromIns),
-        toSymbol: symbolLabel(doc, toIns),
+        fromSymbol: rail ? trUi('Rail', lang) : symbolLabel(doc, fromIns, lang),
+        toSymbol: symbolLabel(doc, toIns, lang),
         signal: n.signalName ?? '',
         fromBlock: fromComponent,
         toBlock: toComponent,
@@ -3432,7 +3475,8 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
     })
     .sort((a, b) => naturalWireCompare(a.wireNumber, b.wireNumber));
   const csv = [
-    'Wire,From,FromPin,To,ToPin,FromSymbol,ToSymbol,Signal',
+    ['Wire', 'From', 'FromPin', 'To', 'ToPin', 'FromSymbol', 'ToSymbol', 'Signal']
+      .map(key => csvSafeCell(trUi(key, lang))).join(','),
     ...wires.map((w) =>
       [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.fromSymbol, w.toSymbol, w.signal]
         .map(csvSafeCell)
@@ -3447,12 +3491,13 @@ export function wireReportToTableEntity(
   report: ReturnType<typeof generateElectricalCrossRefReport>,
   doc: CadDocument,
   position: Point2D,
+  lang: AppLanguage = readAppLanguage(),
 ): TableEntity {
   const first = doc.wireNets?.[0];
   const firstIns = first?.from.kind === 'rail' ? first.to : first?.from;
   const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
-    ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
+    ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'].map(key => trUi(key, lang)),
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),
   ];
   // Never drop the list on a hidden layer: E-WIRE when it is shown, else the current layer.
@@ -3462,11 +3507,12 @@ export function wireReportToTableEntity(
     ...makeBaseProps(doc),
     layer,
     type: 'table',
-    title: `WIRE LIST (${report.wires.length})`,
+    title: `${trUi('Wire List', lang)} (${report.wires.length})`,
     position: { ...position },
     rows: cells.length,
     cols: 6,
-    colWidths: [h * 5, h * 5, h * 4, h * 5, h * 4, h * 7],
+    colWidths: [5, 5, 4, 5, 4, 7].map((min, col) => h * cells.reduce(
+      (width, row) => Math.max(width, 1 + Array.from(row[col]).length * 0.85), min)),
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,

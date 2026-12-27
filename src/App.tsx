@@ -4312,6 +4312,8 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        const removedRail = trUi('Removed wires after deleting the rail', editLangRef.current);
+        setFileNotice(message => message?.endsWith(' · ' + removedRail) ? null : message);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();

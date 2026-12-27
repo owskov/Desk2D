@@ -36,6 +36,51 @@ function connect(doc: CadDocument, a: LineEntity['p1'], b: LineEntity['p1']) {
 }
 
 describe('Electrical rails', () => {
+  it('does not silently pick the last of two equally near pins or rails', () => {
+    const { doc, line, k2 } = fixture();
+    line.rail = { key: 'r1', name: 'L1' };
+    k2.position = { x: 80, y: 52 };
+    const between = connect(doc, { x: 20, y: 0 }, { x: 60, y: 51 });
+    expect(between.docPatch).toBeUndefined();
+    expect(between.nextState?.step).toBe(1);
+    expect(between.logs?.[0]).toMatch(/two pins/i);
+    doc.entities.push({ ...line, id: 'rail2', rail: { key: 'r2', name: 'N' },
+      p1: { x: 20, y: -10 }, p2: { x: 20, y: 10 } });
+    const first = handleCommandPoint(startCommand('WIRECONNECT', doc, new Set()).nextState!, { x: 20, y: 0 }, doc, 1);
+    expect(first.nextState?.step).toBe(0);
+    expect(first.logs?.[0]).toMatch(/two rails/i);
+  });
+
+  it('labels individual branches after a shared run, including after renumbering', () => {
+    const { doc, line, k1, k2, pin } = fixture();
+    line.p1 = { x: 0, y: 75 };
+    line.p2 = { x: 0, y: -75 };
+    line.rail = { key: 'r', name: 'L1' };
+    k1.position = { x: 85, y: 35 };
+    k2.position = { x: 85, y: -35 };
+    const tap = { x: 0, y: 0 };
+    const a = connect(doc, tap, pin(k1.id)).docPatch!(doc);
+    const b = connect(a, pin(k2.id), tap).docPatch!(a);
+    for (const wired of [b, autoNumberWireNets(b).doc]) {
+      const labels = wired.entities.filter(e => e.type === 'text');
+      expect(labels[0].position.y).toBeGreaterThan(10);
+      expect(labels[1].position.y).toBeLessThan(-10);
+      expect(railMarks(wired).filter(e => e.type === 'hatch')).toHaveLength(1);
+    }
+  });
+
+  it('uses the drawing language for the placed list, CSV headings and component names', () => {
+    const { doc, line, k1, pin } = fixture();
+    line.rail = { key: 'r', name: '+24V' };
+    const wired = connect(doc, pin(k1.id), { x: 25, y: 0 }).docPatch!(doc);
+    const report = generateElectricalCrossRefReport(wired, 'da');
+    const table = wireReportToTableEntity(report, wired, line.p1, 'da');
+    expect(table.title).toBe('Ledningsliste (1)');
+    expect(table.cells[0]).toEqual(['Ledning', 'Fra', 'Klemme', 'Til', 'Klemme', 'Signal']);
+    expect(report.csv).toContain('Ledning,Fra,Fra-ben,Til,Til-ben,Fra-symbol,Til-symbol,Signal');
+    expect(report.csv).toContain("W001,'+24V,,K1,A1,Skinne,Relæspole (IEC),");
+  });
+
   it('projects a pin-first tap and follows the fraction when moved and lengthened', () => {
     const { doc, line, k1, pin } = fixture();
     line.rail = { key: 'r1', name: 'L1' };
@@ -184,7 +229,7 @@ describe('Rail edits', () => {
     expect(connect(doc, pin(k1.id), { x: 1.1, y: 10 }).docPatch).toBeUndefined();
   });
 
-  it('keeps the number clear of the symbol on the inside of a detour', () => {
+  it.each([35, 35.04])('keeps the wire and number clear of the fuse and tag at y=%s', y => {
     const { doc, line, k1, k2, pin } = fixture();
     line.p2 = { x: 0, y: 120 };
     line.rail = { key: 'r', name: 'L1' };
@@ -192,7 +237,14 @@ describe('Rail edits', () => {
     const fuse = getAllBuiltInSymbols().find(x => x.id === 'ELEC-FUSE')!.block;
     doc.blocks[fuse.name] = fuse;
     Object.assign(k2, { blockName: fuse.name, position: { x: 34, y: 35 }, scaleX: 0.8, scaleY: 0.8 });
-    const wired = connect(doc, pin(k1.id), { x: 0, y: 35 }).docPatch!(doc);
+    const wired = connect(doc, pin(k1.id), { x: 0, y }).docPatch!(doc);
+    const path = wired.entities.find(e => e.type === 'polyline')!.vertices;
+    const fuseBox = entityBBox(k2, wired);
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      expect(Math.min(a.x, b.x) < fuseBox.maxX && Math.max(a.x, b.x) > fuseBox.minX &&
+        Math.min(a.y, b.y) < fuseBox.maxY && Math.max(a.y, b.y) > fuseBox.minY).toBe(false);
+    }
     const number = wired.entities.find(e => e.id === wired.wireNets![0].labelEntityId)!;
     expect(bboxIntersects(entityBBox(number, wired), entityBBox(k2, wired))).toBe(false);
   });

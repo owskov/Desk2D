@@ -1,26 +1,31 @@
 import type { BBox, Point2D } from '@geom/index';
 import { entityBBox, isEntityVisible, resolveInsertEntities, type CadDocument } from '@core/index';
 
-const cache = new WeakMap<CadDocument, BBox[]>();
+const cache = new WeakMap<CadDocument, { bodies: BBox[]; withTags: BBox[] }>();
 
-/** Bounds of the visible symbol graphics, including mirrored leads but excluding attribute text. */
+/** Try to clear tags too, but never let a label spanning a pin make the pin unreachable. */
 export function wireObstacles(doc: CadDocument) {
   const cached = cache.get(doc);
   if (cached) return cached;
-  const boxes: BBox[] = [];
+  const bodies: BBox[] = [], tags: BBox[] = [];
   for (const e of doc.entities) {
     if (e.type !== 'insert' || !doc.blocks[e.blockName]?.connectionPins?.length || !isEntityVisible(e, doc)) continue;
     const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     for (const part of resolveInsertEntities(e, doc)) {
-      if (part.type === 'text' || part.type === 'mtext') continue;
       const r = entityBBox(part, doc);
+      if (!Number.isFinite(r.minX + r.minY + r.maxX + r.maxY)) continue;
+      if (part.type === 'text' || part.type === 'mtext') {
+        tags.push(r);
+        continue;
+      }
       b.minX = Math.min(b.minX, r.minX);
       b.minY = Math.min(b.minY, r.minY);
       b.maxX = Math.max(b.maxX, r.maxX);
       b.maxY = Math.max(b.maxY, r.maxY);
     }
-    if (Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) boxes.push(b);
+    if (Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) bodies.push(b);
   }
+  const boxes = { bodies, withTags: tags.length ? bodies.concat(tags) : bodies };
   cache.set(doc, boxes);
   return boxes;
 }

@@ -532,6 +532,9 @@ function pickPin(
   only?: readonly string[] | null,
 ): WireHit | { error: string } | null {
   const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR, only);
+  if (near?.tied && !only && doc.entities.some(isRail)) {
+    return { error: railText('Two pins are equally close. Click the pin you want.') };
+  }
   if (near) return { ref: { insertId: near.insertId, pinId: near.pinId }, id: near.insertId, point: near.point };
   let best: WireHit | undefined;
   let distance = pickTol, tied = false;
@@ -877,7 +880,9 @@ export function handleSymbolDomainPoint(
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
-        logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
+        logs: [check.wireNet.from.kind === 'rail' && !hiddenLayerNote(doc, WIRE_LAYER)
+          ? `WIRECONNECT: ${check.wireNet.wireNumber} ${hit.rail ? label : firstLabel} → ${hit.rail ? firstLabel : label}. ${railText('Click a pin or a rail. Enter or Esc finishes.')}`
+          : historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
           wire: check.wireNet.wireNumber, from: hit.rail ? label : firstLabel, to: hit.rail ? firstLabel : label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
         })],
       };

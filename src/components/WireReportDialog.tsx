@@ -34,8 +34,8 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   onRunHostAction,
   onUxOverlayChange,
 }) => {
-  const { tr: __tr } = useUiI18n();
-  const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
+  const { tr: __tr, lang, localeRev } = useUiI18n();
+  const report = useMemo(() => generateElectricalCrossRefReport(doc, lang), [doc, lang, localeRev]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -268,7 +268,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
             data-testid="wire-report-csv"
             onClick={() => {
               onDownloadBlob(new Blob([`﻿${report.csv}`], { type: 'text/csv;charset=utf-8' }), `${fileBase}_wires.csv`);
-              onLog([`WIREREPORT: Downloaded "${fileBase}_wires.csv" (${rows.length} wires).`]);
+              onLog([`WIREREPORT: ${__tr('CSV downloaded')} · ${fileBase}_wires.csv · ${__tr('Wire List')} (${rows.length})`]);
             }}
           >
             {__tr("Download CSV")}
@@ -287,7 +287,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 return;
               }
               const place = { x: doc.camera.x, y: doc.camera.y };
-              const tbl = wireReportToTableEntity(report, doc, place);
+              const tbl = wireReportToTableEntity(report, doc, place, lang);
               onCommitDoc((d) => ({ ...d, entities: [...d.entities, tbl] }), true);
               onSelectIds(new Set([tbl.id]));
               onLog([`WIREREPORT: Inserted the wire list as a table (${rows.length} rows) at the view centre.`]);
