@@ -3,7 +3,7 @@
   "Tabs opened: {v0} of {v1}. The original is unchanged.": "Geöffnete Registerkarten: {v0} von {v1}. Das Original bleibt unverändert.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Teile entfernen ({v0}) · Geometrie: {v1} · Texte: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Nur Texte · Löschen: {v0} · Verschieben: {v1}",
-  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Die aufgeführten Teile mit Bohrungen und Texten aus der aktiven Zeichnung entfernen? Es werden keine Dateien gespeichert. Strg+Z stellt alles wieder her.",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Die ausgewählten Teile mit Bohrungen und Texten aus der aktiven Zeichnung entfernen? Es werden keine Dateien gespeichert. Strg+Z stellt alles wieder her.",
   "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Nur die aufgeführten Texte ändern sich in der aktiven Zeichnung. Die Geometrie bleibt erhalten. Strg+Z stellt die Texte wieder her.",
   "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Entfernen nicht möglich. Vollständige, entsperrte Teile mit allen Bohrungen und Texten auswählen oder Kopien exportieren.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie Enter.",

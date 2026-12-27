@@ -609,6 +609,7 @@ export default {
         assert(tabsAfter === tabsBefore + 2, `Expected 2 new tabs opened (${tabsBefore} -> ${tabsBefore + 2}), got ${tabsAfter}`);
 
         const splitTabDoc = await getActiveDoc(page);
+        assert(splitTabDoc.layouts.length === 0, 'Split parts must not create paper viewports');
         assert((await page.locator('.doc-tab.active').innerText()).includes(splitTabDoc.name + '.dxf'),
           'The tab and default DXF name must use the same resolved filename');
         assert(splitTabDoc.customProperties && splitTabDoc.customProperties.KundeProvenu, `Active split part tab missing KundeProvenu custom property: ${JSON.stringify(splitTabDoc.customProperties)}`);
@@ -668,6 +669,30 @@ export default {
         assert(!wrapped, 'The Active Drawing source label must stay on one line');
         assert(await page.getByRole('button', { name: 'Selection (1)', exact: true })
           .evaluate(button => getComputedStyle(button).whiteSpace === 'nowrap'), 'Keep the selection count on the same line');
+        const card = page.locator('.split-part-card').first();
+        await card.locator('.split-input-name').click();
+        assert(await card.getAttribute('aria-current') === 'true', 'Editing the name must show its part');
+        await page.keyboard.press('Escape');
+        assert(!await card.getAttribute('aria-current'), 'Escape must leave the field and the close-up together');
+        await page.getByTestId('split-tab-export').click();
+        assert(await page.locator('.split-extra-hdr').evaluate(header => {
+          const [label, button] = Array.from(header.children, el => el.getBoundingClientRect());
+          return button.left - label.right >= 6 || button.top - label.bottom >= 6;
+        }), 'Keep space between extra fields and their action');
+        await page.getByTestId('split-tab-parts').click();
+        const include = card.locator('input[type=checkbox]').first();
+        await include.uncheck();
+        await include.check();
+        await page.getByTestId('split-clean-active-btn').click();
+        const preview = page.getByTestId('split-clean-preview');
+        assert((await preview.innerText()).includes('Remove the selected parts'), 'Specify which parts are removed');
+        await page.keyboard.press('Escape');
+        assert(!await preview.isVisible(), 'Escape must cancel removal');
+        await page.getByTestId('split-clean-active-btn').click();
+        await page.getByTestId('split-parts-dialog').locator('.dock-close').first().click();
+        assert(!await preview.isVisible() && await page.getByRole('button', { name: 'Discard & Close' }).isVisible(),
+          'Closing must replace the removal prompt without stacking confirmations');
+        await page.keyboard.press('Escape');
         await page.getByTestId('split-clean-active-btn').click();
         const selectedChanges = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
         assert(selectedChanges.length === 1 && selectedChanges[0].includes('Pos 102'),

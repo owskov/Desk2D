@@ -172,7 +172,11 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     profile.fileNameTemplate = 'Job.12_{qty}x';
     const batch = buildSplitPartsExportBatch(doc, analyzeSplitParts(doc, profile), profile);
     expect(new Set(batch.artifacts.map(a => a.serialized.fileName)).size).toBe(2);
-    for (const a of batch.artifacts) expect(a.doc.name + '.dxf').toBe(a.serialized.fileName);
+    for (const a of batch.artifacts) {
+      expect(a.doc.name + '.dxf').toBe(a.serialized.fileName);
+      expect(a.doc.layouts).toEqual([]);
+      expect(writeDxf(a.doc)).not.toMatch(/\nVIEWPORT\r?\n/);
+    }
   });
 
   it('removes each complete checked part with holes and labels or changes nothing', () => {

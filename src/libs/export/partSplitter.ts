@@ -5357,6 +5357,8 @@ export function buildSplitPartDocument(
   return {
     ...blank,
     name: resolved.fileName.replace(/\.[^.]+$/, ''),
+    // A cut part contains model geometry only. Blank drawing templates add two paper viewports.
+    layouts: [],
     entities: outEntities,
     layers,
     currentLayer: layers[0]?.name ?? '0',

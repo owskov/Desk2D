@@ -3,7 +3,7 @@
   "Tabs opened: {v0} of {v1}. The original is unchanged.": "Separadores abertos: {v0} de {v1}. O original mantém-se inalterado.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Remover peças ({v0}) · Geometria: {v1} · Textos: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Só texto · Eliminar: {v0} · Mover: {v1}",
-  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Remover do desenho ativo as peças indicadas com os respetivos furos e textos? Nenhum ficheiro será guardado. Ctrl+Z repõe tudo.",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Remover do desenho ativo as peças selecionadas com os respetivos furos e textos? Nenhum ficheiro será guardado. Ctrl+Z repõe tudo.",
   "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Só os textos indicados mudam no desenho ativo. Toda a geometria permanece. Ctrl+Z repõe os textos.",
   "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Não é possível remover as peças. Selecione peças completas e desbloqueadas com todos os furos e textos ou exporte cópias.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Experimente LINE numa folha em branco. Clique em dois pontos e pressione Enter para terminar.",

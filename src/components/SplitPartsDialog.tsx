@@ -477,6 +477,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const requestClose = useCallback(
     () => {
+      setConfirmCleanPending(false);
       if (hasUnsavedOverrides || isProfileModified) {
         setConfirmClosePending(true);
         return;
@@ -683,12 +684,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           setConfirmClosePending(false);
           return;
         }
-        // Step back one level at a time: leave a text field first, then the zoomed/part view, then close
+        // Editing a part focuses its close-up. Leave both together without closing the dialog.
         const active = document.activeElement as HTMLElement | null;
         if (active && cardRef.current?.contains(active) && isTextEntryElement(active)) {
           const row = active.closest<HTMLElement>('.split-part-card');
           active.blur();
           (row ?? cardRef.current)?.focus({ preventScroll: true });
+          if (row) escapeStepRef.current();
           return;
         }
         if (escapeStepRef.current()) return;
@@ -2166,7 +2168,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {confirmCleanPending && (
           <div className="split-confirm-bar" role="alert" data-testid="split-clean-preview">
             <span>{removal
-              ? tr("Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.")
+              ? tr("Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.")
               : tr("Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.")}</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmCleanPending(false)}>
@@ -4444,7 +4446,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     className="btn-secondary"
                     data-testid="split-clean-active-btn"
                     disabled={enabledParts.length === 0 || cleanupBlocked}
-                    onClick={() => setConfirmCleanPending(true)}
+                    onClick={() => {
+                      setConfirmClosePending(false);
+                      setConfirmCleanPending(true);
+                    }}
                   >
                     {cleanupLabel}…
                   </button>

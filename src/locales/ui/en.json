@@ -3,7 +3,7 @@
   "Tabs opened: {v0} of {v1}. The original is unchanged.": "Tabs opened: {v0} of {v1}. The original is unchanged.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Texts only · Delete: {v0} · Move: {v1}",
-  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.",
   "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.",
   "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Try LINE on a blank sheet. Click two points and press Enter to finish.",

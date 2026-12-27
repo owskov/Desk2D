@@ -3,7 +3,7 @@
   "Tabs opened: {v0} of {v1}. The original is unchanged.": "Öppnade flikar: {v0} av {v1}. Originalet är oförändrat.",
   "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Ta bort delar ({v0}) · Geometri: {v1} · Texter: {v2}",
   "Texts only · Delete: {v0} · Move: {v1}": "Endast text · Ta bort: {v0} · Flytta: {v1}",
-  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Ta bort delarna i listan med hål och texter från den aktiva ritningen? Inga filer sparas. Ctrl+Z återställer allt.",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Ta bort de markerade delarna med hål och texter från den aktiva ritningen? Inga filer sparas. Ctrl+Z återställer allt.",
   "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Endast texterna i listan ändras i den aktiva ritningen. All geometri finns kvar. Ctrl+Z återställer texterna.",
   "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Det går inte att ta bort delarna. Välj hela, olåsta delar med alla hål och texter eller exportera kopior.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Prova LINE på ett tomt ark. Klicka på två punkter och tryck på Enter för att avsluta.",
