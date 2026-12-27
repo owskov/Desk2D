@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Unfold sheet (UNFOLD, Preview) on Output turns a profile into a flat pattern with bend lines. Ordinary DXF keeps the BEND layer. Laser file (DXF) leaves out objects on BEND.
+
 ### Changed
 
 - Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.

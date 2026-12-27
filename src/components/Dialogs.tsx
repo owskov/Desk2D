@@ -154,6 +154,7 @@ import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4Symb
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
+import { UnfoldDialog } from './UnfoldDialog';
 import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
@@ -216,6 +217,7 @@ export type ActiveDialog =
   | 'engrave'
   | 'splitParts'
   | 'laserClean'
+  | 'unfold'
   | 'fingerBox'
   | 'aiToLaser'
   | 'array'
@@ -300,6 +302,7 @@ interface DialogsProps {
   onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onPickUnfold?: (prompt: string) => void;
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
   onStartSectionStylePick?: () => void;
@@ -681,10 +684,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     >
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -741,6 +744,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUndo={props.exportDoc && props.exportDoc !== doc ? undefined : props.onUndo}
           />
         )}
+        {dialog === 'unfold' && <UnfoldDialog doc={doc} selectedIds={selectedIds} onClose={onClose}
+          onPick={props.onPickUnfold} onPlace={props.onStartPlaceEntities} />}
         {dialog === 'fingerBox' && <FingerBoxDialog doc={doc} onClose={onClose} onStartPlaceEntities={props.onStartPlaceEntities} />}
         {dialog === 'array' && (
           <ArrayModal

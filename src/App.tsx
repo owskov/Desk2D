@@ -6013,15 +6013,18 @@ export const App: React.FC = () => {
       ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
       : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
   // Ask about scope and extras together. An invalid selection never silently becomes a whole-drawing download.
-  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null, omitIso: boolean) =>
+  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null, { hasBends, omitIso }: { hasBends: boolean; omitIso: boolean }) =>
     new Promise<{ selected: boolean; keep: boolean } | null>(resolve => {
       const extras = !x ? '' : x.dimensions > 0 && x.sheets > 0
         ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
         : x.sheets > 0
           ? trFmt('Also in the file: sheets with content ({v0}).', { v0: x.sheets }, uiLang)
           : trFmt('Also in the file: dimensions ({v0}).', { v0: x.dimensions }, uiLang);
-      const warning = [x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '',
-        omitIso ? isoCutNotice(uiLang) : ''].filter(Boolean).join(' ');
+      const warning = [
+        x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '',
+        omitIso ? isoCutNotice(uiLang) : '',
+        hasBends ? trUi('The laser file always omits lines and labels on BEND.', uiLang) : '',
+      ].filter(Boolean).join(' ');
       const common = {
         title: trUi('Laser file (DXF)', uiLang),
         cancelLabel: trUi('Cancel', uiLang),
@@ -6446,7 +6449,10 @@ export const App: React.FC = () => {
         ? laserSelection(targetDoc, snapshotTab.beditSession ? EMPTY_ID_SET : snapshotTab.selectedIds) : null;
       let count = scope?.whole;
       if (scope || question) {
-        const answer = await askLaserFile(question, scope, omitIso);
+        const answer = await askLaserFile(question, scope, {
+          omitIso,
+          hasBends: targetDoc.entities.some(e => e.layer.toUpperCase() === 'BEND'),
+        });
         if (!answer) {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
@@ -11318,6 +11324,11 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      if (activeCommand.name === 'UNFOLD') {
+        setActiveCommand(null);
+        openModal('unfold');
+        return;
+      }
       // Esc while picking a remnant from the Nesting Studio: back to the Studio with its settings.
       if (activeCommand.name === NEST_REMNANT_CMD && activeCommand.pendingText === NEST_REMNANT_FROM_DIALOG) {
         setActiveCommand(null);
@@ -14861,7 +14872,7 @@ export const App: React.FC = () => {
         }}
         onExportLaserDxf={() => {
           // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(sheets, false) : handleExportDxf(undefined, true, 'ask')));
+          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, false), false) : handleExportDxf(undefined, true, 'ask')));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
@@ -16644,6 +16655,12 @@ export const App: React.FC = () => {
         }}
         selectedConstraintId={canvasSelectedConstraintId}
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
+        onPickUnfold={(prompt) => {
+          const pick = createVerbFirstPickState('UNFOLD', 'profile').nextState!;
+          setSelectedIds(new Set());
+          setActiveCommand({ ...pick, prompt, options: [] });
+          setDialog(null);
+        }}
         onStartPlaceEntities={handleStartPlaceEntities}
         onStartSectionStylePick={handleStartSectionStylePick}
         onStartSuperHatchFill={(opts, pending) => {

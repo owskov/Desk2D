@@ -995,6 +995,28 @@
         "A janela de aninhamento aproveita toda a janela do navegador com uma borda estreita e exibe um resumo de chapas com material, espessura, medida, peças, aproveitamento e sobra, além do total por material (número de chapas, área e peças) e peças não posicionadas. Chapas idênticas são agrupadas em uma linha (ex.: \"3 × Chapa 1\"); clique em uma linha ou use as setas e Enter para ver a chapa em tamanho grande. O mesmo resumo aparece na primeira página de Exportar PDF e como CSV compatível com Excel (Exportar CSV), e os rótulos das peças diminuem, usam um número explicado no resumo ou são omitidos para nunca ultrapassar a peça."
       ]
     },
+    "sheet-unfold": {
+      "title": "Planificar chapa (UNFOLD)",
+      "summary": "Planificação com linhas de dobra",
+      "keywords": [
+        "Planificar chapa",
+        "Acréscimo de dobra",
+        "Dedução de dobra das medidas externas",
+        "K = 0,44 é um valor inicial. Confira com uma dobra de teste na sua máquina com seu material.",
+        "Rótulos de dobra",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Em Saída, escolha Planificar chapa. Selecione um perfil ou insira os comprimentos até os cantos vivos teóricos. O ângulo indica a mudança de direção.",
+        "Informe espessura, raio interno e largura. Escolha K, BA ou BD para cada dobra. Clique para posicionar. R gira a peça e Esc encerra."
+      ],
+      "tips": [
+        "Comprimento planificado",
+        "O aninhamento mantém BEND com CUT. O arquivo de laser omite BEND. Exporte apenas as chapas aninhadas para excluir o perfil original do corte."
+      ]
+    },
     "nesting-remnant": {
       "title": "Aninhar numa sobra (NESTREMNANT)",
       "summary": "Use uma sobra como chapa: selecione um contorno fechado na área de desenho (uma sobra irregular, um resto em L ou uma chapa com furos) e aninhe peças dentro dele com margem da aresta, folga, largura de corte e rotação.",
