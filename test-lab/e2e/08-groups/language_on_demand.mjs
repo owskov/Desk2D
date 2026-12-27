@@ -260,6 +260,27 @@ export default {
         return `tab states ${s.states.length}; history "${line}"; offline German, F1 "${helpLabel}"`;
       });
 
+      await recordStep('Language on demand', 'Settings › Startup & defaults › Language › Nederlands › Save (online)', 'Dutch at once, no offline notice', async () => {
+        const { page } = tab1;
+        const pick = async (lang) => {
+          await page.getByTestId('ribbon-settings').click();
+          const select = page.getByTestId('settings-language-select');
+          if (!(await select.isVisible())) await page.locator('details.startup-defaults > summary').click();
+          await select.selectOption(lang);
+          await page.locator('.modal-footer .btn-primary').last().click();
+          await page.waitForFunction((l) => document.documentElement.lang === l, lang, { timeout: 10000 });
+        };
+        await pick('nl');
+        const s = await screen(page);
+        assert(englishTabs(s.tabs, 'nl').length === 0, `English tabs in Dutch: ${englishTabs(s.tabs, 'nl')}`);
+        const banners = await page.locator('.sw-update-banner__text').allTextContents();
+        assert(!banners.some((t) => /internet|Internetverbindung|internetverbinding/i.test(t)), `Offline notice although Dutch was fetched: ${banners.join(' | ')}`);
+        // Back to German for the update steps below.
+        await pick('de');
+        await waitStored(page, 'de');
+        return `Dutch shown without reload, ${banners.length} banner(s)`;
+      });
+
       await recordStep('Language on demand', 'Two open tabs, new deployment, connection lost midway', 'Old version stays whole; update completes in German', async () => {
         const tab2 = await openTab(ctxA);
         const tabs = [tab1.page, tab2.page];

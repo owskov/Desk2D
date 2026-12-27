@@ -39,7 +39,11 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
-import { isEarlierBuiltinWord, isOwnCommandWord, layerWithArgumentHint, unavailableCommandLines } from '@core/commandWords';
+import { applyLinetypeToSelection, linetypeChoiceState, linetypeLabel, linetypeSolidReason, withCurrentLinetype } from '@core/linetypeChoice';
+import type { LinetypeName } from '@core/types';
+import { openLinetypeChoice } from './components/LinetypePicker';
+import { isEarlierBuiltinWord, isOwnCommandWord, layerWithArgumentHint, unavailableCommandLines, UNAVAILABLE_TEXT } from '@core/commandWords';
+import { isLinetypeWord } from '@core/linetypeWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
@@ -325,6 +329,7 @@ import {
   powerTrimAlongStroke,
   purgeDocument,
   refreshLiveWorksheet,
+  refreshGroupedPartsLists,
   rotateInstanceId,
   routeAndProtectActiveTrace,
   saveBlockEditorSession,
@@ -744,6 +749,7 @@ import {
   collectLinetypeKeys,
   PASTE_LINETYPE_NOTE,
   planPasteLinetypes,
+  withPastedLinetypes,
   XATTACH_LINETYPE_NOTE,
   type ClipboardLinetypes,
 } from '@core/linetypePatterns';
@@ -1055,6 +1061,7 @@ const TRANSPARENT_COMMANDS = new Set([
   'LAYER',
   '-LAYER',
   'PROPERTIES',
+  'LINETYPE',
   'ZE',
   'ZA',
   'ZW',
@@ -1344,8 +1351,9 @@ function isCadDoc(v: unknown): v is CadDocument {
   );
 }
 
-/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
-function syncDocumentTableFormulas(doc: CadDocument, refreshUnitFormulasOnly = false): CadDocument {
+/** Refresh source-linked parts lists and table formulas in the same undo step as the edit. */
+function syncDocumentTables(source: CadDocument, refreshUnitFormulasOnly = false): CadDocument {
+  const doc = refreshGroupedPartsLists(source);
   const evalOpts = { decimalSeparator: doc.dimStyle?.decimalSeparator, refreshUnitFormulasOnly };
   const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
     let changed = false;
@@ -1633,6 +1641,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           ...tab.doc.settings,
           units: previous.settings.units,
           linetypePatterns: previous.settings.linetypePatterns,
+          linetypeDefinitions: previous.settings.linetypeDefinitions,
           precision: previous.settings.precision,
           gridSpacing: previous.settings.gridSpacing,
           snapSpacing: previous.settings.snapSpacing,
@@ -2002,6 +2011,7 @@ export const App: React.FC = () => {
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   // A double-click asks Properties to put the cursor in an object's field (see handleDoubleClickEdit).
   const [propsEditFocus, setPropsEditFocus] = useState<{ id: string; edit: DoubleClickEdit; nonce: number } | null>(null);
+  const [activeTableCell, setActiveTableCell] = useState<{ entityId: string; row: number; col: number } | null>(null);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
   // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
   // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
@@ -2843,7 +2853,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
-          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
+          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -3872,7 +3882,7 @@ export const App: React.FC = () => {
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
-            nextDoc = syncDocumentTableFormulas(nextDoc);
+            nextDoc = syncDocumentTables(nextDoc);
             if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
               nextDoc = clearLastUnlinkedDimEdit(nextDoc);
             }
@@ -4118,7 +4128,7 @@ export const App: React.FC = () => {
                 nextDoc = refreshLiveWorksheet(nextDoc, wsId);
               }
             }
-            nextDoc = syncDocumentTableFormulas(nextDoc);
+            nextDoc = syncDocumentTables(nextDoc);
           }
           // Drawing on a current layer that is off or frozen: say so on screen once per layer (gns-lag-blokke-01).
           const hiddenNote = hiddenCurrentLayerNote(tab.doc, nextDoc, tab.tabId, hiddenLayerWarnedRef.current);
@@ -4453,6 +4463,7 @@ export const App: React.FC = () => {
               ...tab.doc.settings,
               units: next.settings.units,
               linetypePatterns: next.settings.linetypePatterns,
+              linetypeDefinitions: next.settings.linetypeDefinitions,
               precision: next.settings.precision,
               gridSpacing: next.settings.gridSpacing,
               snapSpacing: next.settings.snapSpacing,
@@ -4894,7 +4905,7 @@ export const App: React.FC = () => {
         // historical snapshots — do not re-prune or re-solve against the aggregate pre-script -> post-script delta!
         let nextDoc = rawNextDoc;
         if (docChanged && !nextDoc.activeTraceId) {
-          nextDoc = syncDocumentTableFormulas(nextDoc);
+          nextDoc = syncDocumentTables(nextDoc);
         }
         const nextControl = undoMeta?.undoControl ?? tab.undoControl;
         const nextAuto = undoMeta?.undoAuto ?? tab.undoAuto;
@@ -5714,7 +5725,7 @@ export const App: React.FC = () => {
       const block = t.beditSession;
       try {
         const document = block?.dirty
-          ? saveBlockEditorSession(block.savedDoc, block.blockName, t.doc.entities, block.basePoint, t.doc.layers, t.doc.blocks, block.fields)
+          ? refreshGroupedPartsLists(saveBlockEditorSession(block.savedDoc, block.blockName, t.doc.entities, block.basePoint, t.doc.layers, t.doc.blocks, block.fields))
           : block?.savedDoc ?? t.doc;
         remainingDirtyDocs.push(rememberAutosaveFileName(document, t.sourceFileName));
       } catch {
@@ -8004,7 +8015,7 @@ export const App: React.FC = () => {
       setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
     }
     if (isoSynced.blockedLinkId) return;
-    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
+    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc)));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -8263,12 +8274,28 @@ export const App: React.FC = () => {
     },
     [appendLogs, dialog, saveDefaults, uiLang],
   );
-  // The chosen language could not be fetched at start, so the window is in English: say why, once.
-  const startupLanguageNoticeShown = useRef(false);
+  // A language chosen but not loaded yet (Settings › Save, or one that could not be fetched at start): fetch it now and
+  // show it. Only when it cannot be fetched (offline, never stored) say why, once per language.
+  const [, setLanguageLoadTick] = useState(0);
+  const languageNoticeShown = useRef(new Set<AppLanguage>());
+  const languageStartChecked = useRef(false);
   useEffect(() => {
-    if (startupLanguageNoticeShown.current || chosenUiLang === uiLang) return;
-    startupLanguageNoticeShown.current = true;
-    setFileNotice(startupLanguageUnavailableNotice(chosenUiLang));
+    const atStart = !languageStartChecked.current;
+    languageStartChecked.current = true;
+    if (chosenUiLang === uiLang) return;
+    let live = true;
+    void loadAppLanguage(chosenUiLang).then((loaded) => {
+      if (!live) return;
+      if (loaded) {
+        rememberLanguageForOffline(chosenUiLang);
+        setLanguageLoadTick((n) => n + 1);
+        return;
+      }
+      if (languageNoticeShown.current.has(chosenUiLang)) return;
+      languageNoticeShown.current.add(chosenUiLang);
+      setFileNotice(atStart ? startupLanguageUnavailableNotice(chosenUiLang) : languageUnavailableNotice(chosenUiLang, uiLang));
+    });
+    return () => { live = false; };
   }, [chosenUiLang, uiLang]);
 
   const handleToggleLanguage = useCallback(() => {
@@ -8368,8 +8395,8 @@ export const App: React.FC = () => {
         const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
         // linjetype-skala-03 / xbind-lagfarver-01: the attached drawing's linetype lengths, as far as this drawing's rule
         // allows; a linetype this drawing names another length keeps the Xref's own as `X$0$NAME`.
-        const { xref: xr, patterns: ltPatterns, note: ltNote } = createXrefWithLinetypes(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
-        const placeState = createXrefPlaceState(xr, file.name, ltPatterns);
+        const { xref: xr, patterns: ltPatterns, definitions: ltDefinitions, note: ltNote } = createXrefWithLinetypes(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
+        const placeState = createXrefPlaceState(xr, file.name, ltPatterns, ltDefinitions);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
@@ -8571,7 +8598,7 @@ export const App: React.FC = () => {
         ...d,
         ...tables,
         blocks,
-        ...(ltPlan.patterns ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } } : {}),
+        ...(ltPlan.patterns || ltPlan.definitions ? { settings: withPastedLinetypes(d.settings, ltPlan) } : {}),
         entities: [...d.entities, ...pasted],
         ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
@@ -8975,6 +9002,103 @@ export const App: React.FC = () => {
       );
     },
     [activeCommand, appendLogs, commitDocChange, currentTab.tabId, doc, publishOutcome],
+  );
+
+  // stregtype-indgang-01: Home › Linetype. With objects selected it changes them (one Ctrl+Z), with nothing selected it
+  // sets the linetype of the next lines. The result bar says which, and explains a pattern that cannot show on screen.
+  const linetypeState = useMemo(() => linetypeChoiceState(doc, selectedIds), [doc, selectedIds]);
+  const handleChooseLinetype = useCallback(
+    (lt: LinetypeName) => {
+      const name = trUi(linetypeLabel(lt), uiLang, 'linetype');
+      const state = linetypeChoiceState(doc, selectedIds);
+      if (state.target === 'next') {
+        commitDocChange((d) => withCurrentLinetype(d, lt), false);
+        publishOutcome({
+          cmd: 'LINETYPE',
+          summary: lt === 'BYLAYER'
+            ? trUi('New lines follow their layer again.', uiLang)
+            : trFmt('New lines will be {name}. Choose {byLayer} to follow the layer again.', { name, byLayer: trUi('ByLayer', uiLang, 'linetype') }, uiLang),
+          tone: 'info',
+        });
+        return;
+      }
+      if (state.count === 0) {
+        publishOutcome({ cmd: 'LINETYPE', summary: trUi('The selected objects are on locked layers. Unlock the layer to change them.', uiLang), tone: 'warn', zero: true });
+        return;
+      }
+      const ids = new Set(selectedIds);
+      if (applyLinetypeToSelection(doc, ids, lt).changedIds.length === 0) {
+        // Nothing to change: say so instead of a silent click (no undo step).
+        publishOutcome({
+          cmd: 'LINETYPE',
+          summary: state.count === 1
+            ? trFmt('The selected object is already {name}.', { name }, uiLang)
+            : trFmt('The {count} selected objects are already {name}.', { count: state.count, name }, uiLang),
+          tone: 'info',
+          zero: true,
+        });
+        return;
+      }
+      let changed: string[] = [];
+      commitDocChange(
+        (d) => {
+          const r = applyLinetypeToSelection(d, ids, lt);
+          changed = r.changedIds;
+          return r.doc;
+        },
+        true,
+        {
+          undoLabel: 'Linetype',
+          onOutcome: (applied, rejected, finalDoc) => {
+            if (!applied || rejected) return;
+            const after = finalDoc ?? doc;
+            const tabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+            const depth = tabNow ? (tabNow.beditSession ? tabNow.beditSession.undoStack.length : tabNow.undoStack.length) : undefined;
+            // Every selected object that is not on a locked layer now has this linetype (some may have had it already).
+            const count = state.count;
+            const done = count === 1
+              ? trFmt('1 object is now {name}.', { name }, uiLang)
+              : trFmt('{count} objects are now {name}.', { count, name }, uiLang);
+            const locked = state.locked > 0 ? ' ' + trFmt('{count} on locked layers were not changed.', { count: state.locked }, uiLang) : '';
+            const shownIds = changed.length > 0 ? changed : [...ids];
+            // Show, Open in Properties and Previous selection (P) all give back exactly what was selected.
+            const reselectIds = [...ids];
+            const reason = linetypeSolidReason(after, shownIds, after.camera.zoom);
+            // The selection is drawn dashed: clear it so the new linetype shows at once.
+            setSelectedIds(new Set());
+            const reselect = {
+              label: trUi('Open in Properties', uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-linetype-properties-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setSelectedIds(new Set(reselectIds));
+                openPropsPanel();
+              },
+            };
+            publishOutcome(
+              {
+                cmd: 'LINETYPE',
+                summary: reason === 'short'
+                  ? `${done} ${trFmt('{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.', { name, field: trUi('LT Scale', uiLang, 'prop') }, uiLang)}${locked}`
+                  : reason === 'fine'
+                    ? `${done} ${trFmt('{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.', { name, field: trUi('LT Scale', uiLang, 'prop') }, uiLang)}${locked}`
+                    : done + locked,
+                tone: reason || state.locked > 0 ? 'warn' : 'success',
+                scopeLabel: 'Selection',
+                changedIds: shownIds,
+                selectOnShow: reselectIds,
+                undoDepth: depth,
+                ...(reason ? { persistent: true, extraAction: reselect } : {}),
+              },
+              after,
+            );
+          },
+        },
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, selectedIds, uiLang, commitDocChange, publishOutcome, setSelectedIds, openPropsPanel, currentTab.tabId],
   );
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
@@ -9979,6 +10103,8 @@ export const App: React.FC = () => {
               changedIds: res.outcome.changedIds,
               gapPoints: res.outcome.gapPoints,
               details: res.outcome.details,
+              // DIST / AREA (stregtype-indgang-01): Copy the number as shown; never cover the measured points.
+              ...(res.outcome.measure ? { copyText: res.outcome.measure.copyText, avoidPoints: res.outcome.measure.points } : {}),
               extraAction:
                 leaksNextAction ??
                 hatchExtraAction ??
@@ -10092,6 +10218,7 @@ export const App: React.FC = () => {
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
       if (res.togglePanel === 'properties') openPropsPanel();
       else if (res.togglePanel === 'layers') openLayersPanel();
+      else if (res.togglePanel === 'linetype') openLinetypeChoice();
 
       if (res.textScreenAction === 'open') setCliHistoryExpanded(true);
       else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
@@ -10413,6 +10540,8 @@ export const App: React.FC = () => {
         // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
         const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
         const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
+        // "stiplet", "dashed" … Entered: name the Linetype choice instead of only "Unknown command" (stregtype-indgang-01).
+        const linetypeHint = !shortcutTarget && !ownWord && !unavailable && isLinetypeWord(rawCmd, uiLang) ? [UNAVAILABLE_TEXT.linetypeWord] : [];
         const layerArgHint = shortcutTarget || ownWord || unavailable ? null : layerWithArgumentHint(rawCmd);
         const trimmedRaw = rawCmd.trim();
         const suggestions =
@@ -10432,6 +10561,7 @@ export const App: React.FC = () => {
               (suggestions.length > 0
                 ? [`Unknown command "${trimmedRaw}". Did you mean: ${suggestions.map((s) => s.label).join(', ')}?`]
                 : [`Unknown command "${trimmedRaw}". Type HELP for all 155+ commands.`])),
+          ...linetypeHint,
         ]);
         if (fromCli && !shortcutTarget && !unavailable) {
           if (suggestions.length > 0) {
@@ -10593,7 +10723,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'LINETYPE', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'MEASUREGEOM', 'VIEW', 'REGEN', 'REDRAW',
@@ -11836,6 +11966,7 @@ export const App: React.FC = () => {
         return true;
       }
       setShowPropsPanel(true);
+      if (edit.kind === 'cell') setActiveTableCell({ entityId: id, row: edit.row, col: edit.col });
       setPropsEditFocus({ id, edit, nonce: Date.now() });
       return true;
     },
@@ -11847,6 +11978,36 @@ export const App: React.FC = () => {
     appendLogs(['> PAGESETUP']);
     applyActionResult({ ...startCommand('PAGESETUP', doc, new Set()), dialogTab: 'page:title' });
   }, [doc, appendLogs, applyActionResult]);
+  useEffect(() => {
+    setActiveTableCell((prev) => (prev && selectedIds.has(prev.entityId) ? prev : null));
+  }, [selectedIds]);
+
+  // Jump straight to a table cell (from the on-canvas error callout or the PDF pre-export check):
+  // switches to its space if needed, zooms to the table, selects it, and focuses the cell in Properties (no new dialog).
+  const handleFocusTableCell = useCallback(
+    (entityId: string, row: number, col: number, space?: 'model' | string, zoomToTable = false) => {
+      if (space && doc.activeSpace !== space) {
+        commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+      }
+      const targetSpace = space ?? doc.activeSpace;
+      const list = targetSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === targetSpace)?.paperEntities ?? []);
+      const tbl = list.find((e) => e.id === entityId);
+      if (zoomToTable && tbl && targetSpace === 'model') {
+        const bb = entityBBoxForReveal(tbl, doc);
+        if (isBBoxValid(bb)) {
+          const w = Math.max(40, bb.maxX - bb.minX);
+          const h = Math.max(40, bb.maxY - bb.minY);
+          // Leave extra room on the left so the open Properties dock never covers column 1 of the table.
+          handleZoomWindow({ x: bb.minX - w * 0.6, y: bb.minY - h * 0.35 }, { x: bb.maxX + w * 0.25, y: bb.maxY + h * 0.3 });
+        }
+      }
+      setSelectedIds(new Set([entityId]));
+      setShowPropsPanel(true);
+      setActiveTableCell({ entityId, row, col });
+      setPropsEditFocus({ id: entityId, edit: { kind: 'cell', row, col }, nonce: Date.now() });
+    },
+    [doc, commitDocChange, handleZoomWindow, setSelectedIds],
+  );
 
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
@@ -12402,7 +12563,7 @@ export const App: React.FC = () => {
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
           // Older files can cache a plausible number for a formula that mixes scales.
-          opened = syncDocumentTableFormulas(opened, true);
+          opened = syncDocumentTables(opened, true);
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
         const productionNote = productionDataDropped(opened) ? tUi('productionExchange.open', uiLang) : '';
@@ -12763,7 +12924,7 @@ export const App: React.FC = () => {
               snap.beditDraft.editedBlocks,
               snap.beditDraft.fields,
             );
-            dirtyDocs.push(rememberAutosaveFileName(mergedBeditDoc, snap.sourceFileName));
+            dirtyDocs.push(rememberAutosaveFileName(refreshGroupedPartsLists(mergedBeditDoc), snap.sourceFileName));
             continue;
           } catch {
             // Fall back to base savedDoc if block cycle prevents merge
@@ -15160,6 +15321,8 @@ export const App: React.FC = () => {
           commitDocChange((d) => layerMakeCurrent(d, layerName), false);
           appendLogs([`Current layer set to "${layerName}".`]);
         }}
+        linetypeState={linetypeState}
+        onChooseLinetype={handleChooseLinetype}
         onToggleTheme={() => saveDefaults({...defaults, theme: theme === 'dark' ? 'light' : 'dark'})}
         onTogglePropsPanel={togglePropsPanel}
         onToggleLayersPanel={toggleLayersPanel}
@@ -15410,6 +15573,8 @@ export const App: React.FC = () => {
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
             editFocusRequest={propsEditFocus}
+            activeTableCell={activeTableCell}
+            onActiveTableCellChange={setActiveTableCell}
           />
         )}
 
@@ -15492,11 +15657,15 @@ export const App: React.FC = () => {
                       : currentTab.undoStack.length) === commandOutcome.undoDepth,
                 )}
                 uiLang={uiLang}
+                camera={doc.activeSpace === 'model' ? doc.camera : undefined}
                 onZoom={
                   commandOutcome?.bounds
                     ? () => {
                         const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(commandOutcome.bounds!, 20));
                         handleZoomWindow(win[0], win[1]);
+                        if (commandOutcome.selectOnShow && commandOutcome.tabId === currentTab.tabId) {
+                          setSelectedIds(new Set(commandOutcome.selectOnShow));
+                        }
                         if (
                           (commandOutcome.removedEntities && commandOutcome.removedEntities.length > 0) ||
                           (commandOutcome.changedIds && commandOutcome.changedIds.length > 0) ||
@@ -15715,6 +15884,8 @@ export const App: React.FC = () => {
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           onDoubleClickEdit={handleDoubleClickEdit}
           onEditTitleBlock={handleEditTitleBlock}
+          activeTableCell={activeTableCell}
+          onFocusTableCell={(id, row, col) => handleFocusTableCell(id, row, col)}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
@@ -17035,6 +17206,9 @@ export const App: React.FC = () => {
         onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
           plotReturnSourceRef.current = fromPlot && returnSourceId ? { tabId: currentTab.tabId, sourceId: returnSourceId } : null;
           openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
+        }}
+        onJumpToTableError={(hit) => {
+          handleFocusTableCell(hit.entityId, hit.row, hit.col, hit.space, true);
         }}
         onOpenPlotStylesFromPlot={(sourceId) => {
           openModal('styles', `ctb:plot:${sourceId}`);

@@ -59,6 +59,7 @@ import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { findOwnTitleBlock } from '@core/titleBlockDetect';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
+import { MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, publishDimChecks, type SheetDimCheck } from '@core/dimLegibility';
 
 /**
  * Sheets & Viewports dialog (LAYOUT / PAGESETUP / PUBLISH) for preview group `sheets_publish_packaging`.
@@ -200,6 +201,9 @@ export interface SheetsDialogProps {
   /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
   plotMemory?: PlotMemoryHandle;
 }
+
+/** Sheets named in full in Publish's dimension check; the rest fold under "+N more sheets". */
+const PUBLISH_DIM_LINES = 3;
 
 export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   initialTab,
@@ -434,6 +438,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const chosen = d.layouts.filter((l) => publishIds.has(l.id));
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
   }, [publishDoc, publishIds, publishSheetsOnly]);
+  // The same dimension check as Plot, for every chosen sheet. It warns and never blocks the export.
+  const publishDims = useMemo(() => {
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
+    return publishDimChecks(d, d.layouts.filter((l) => publishIds.has(l.id)));
+  }, [publishDoc, publishIds, publishSheetsOnly]);
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
   const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;
@@ -503,6 +512,38 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       onLog([historyLine('PUBLISH failed: {error}', { error: m })]);
       notePdfExportOutcome('failed');
     }
+  };
+
+  const mmText = (v: number) => new Intl.NumberFormat(uiLang, { maximumFractionDigits: v < 1 ? 2 : 1 }).format(v);
+  const publishDimLine = (c: SheetDimCheck) => {
+    const r = c.result;
+    const scale = `${r.estimated ? '≈' : ''}${formatDrawingScale(r.scale)}`;
+    const sheet = formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : c.name, c.paperSize);
+    const line = r.status === 'tooLarge'
+      ? trFmt('{sheet}, {scale}: text {text} mm (maximum {max} mm)', { sheet, scale, text: mmText(r.textMm), max: mmText(MAX_PRINTED_DIM_TEXT_MM) }, uiLang)
+      : r.fixKind === 'arrows'
+        ? trFmt('{sheet}, {scale}: arrows {arrow} mm (minimum {min} mm)', { sheet, scale, arrow: mmText(r.arrowMm), min: mmText(MIN_PRINTED_DIM_TEXT_MM) }, uiLang)
+        : trFmt('{sheet}, {scale}: text {text} mm (minimum {min} mm)', { sheet, scale, text: mmText(r.textMm), min: mmText(MIN_PRINTED_DIM_TEXT_MM) }, uiLang);
+    return (
+      <li key={c.layoutId} data-testid="sheets-publish-dim-item">
+        {line}{' '}
+        {onRunCommand && !modelOnly && (
+          <button
+            type="button"
+            className="mini-btn"
+            data-testid="sheets-publish-dim-plot"
+            onClick={() => {
+              // Plot opens on the active sheet: show that sheet and its fix.
+              if (doc.activeSpace !== c.layoutId) onCommitDoc((d) => ({ ...d, activeSpace: c.layoutId }), false);
+              onClose();
+              onRunCommand('PLOT');
+            }}
+          >
+            {tr('Fix in Plot →')}
+          </button>
+        )}
+      </li>
+    );
   };
 
   const sectionBtn = (id: SheetsSection, label: string) => (
@@ -621,7 +662,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">{formatDrawingScale(l.scale)}</span>}
+                      {/* With viewports, each viewport's own scale is what prints (as in Plot); the page scale only without. */}
+                      {(vps.length > 0 ? [...new Set(vps.map((v) => v.scale).filter((s) => s > 0))] : l.scale > 0 ? [l.scale] : []).map((s) => (
+                        <span key={s} className="sheet-meta-pill" data-testid="sheet-overview-scale">{formatDrawingScale(s)}</span>
+                      ))}
                     </div>
                   </div>
                 </button>
@@ -1047,6 +1091,23 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               </span>
             )}
             <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />
+            {publishDims.length > 0 && (
+              <div className="prop-hint publish-dim-check" role="status" data-testid="sheets-publish-dim-check" style={{ margin: 0 }}>
+                <span style={{ color: 'var(--amber)' }}>
+                  {'⚠ ' + trFmt('Dimensions are hard to read on {count} of {total} sheets:', { count: publishDims.length, total: selectedSheets.length }, uiLang)}
+                </span>
+                <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
+                  {publishDims.slice(0, PUBLISH_DIM_LINES).map((c) => publishDimLine(c))}
+                </ul>
+                {publishDims.length > PUBLISH_DIM_LINES && (
+                  <details data-testid="sheets-publish-dim-more">
+                    <summary>{trFmt('+{count} more sheets', { count: publishDims.length - PUBLISH_DIM_LINES }, uiLang)}</summary>
+                    <ul style={{ margin: '2px 0', paddingLeft: 18 }}>{publishDims.slice(PUBLISH_DIM_LINES).map((c) => publishDimLine(c))}</ul>
+                  </details>
+                )}
+                <span>{tr('The PDF can still be saved. Plot shows what can be fixed on each sheet.')}</span>
+              </div>
+            )}
             {publishPrintsNothing && (
               <p className="prop-hint" role="alert" data-testid="sheets-publish-nothing" style={{ color: 'var(--amber)', margin: 0 }}>
                 {'⚠ ' + nothingToPrintText(uiLang)}{' '}

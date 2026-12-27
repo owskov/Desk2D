@@ -3,7 +3,7 @@ import { createBlankDocument, type CadDocument, type CadEntity, type HatchEntity
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { bindXrefGroup } from './blockOps';
 import { resolveCommandName } from './commands';
-import { screenInkColor } from './colors';
+import { darkenLightPlotColor, hexToRgb, screenInkColor } from './colors';
 import { insertFillInDrawOrder, resolveBuiltInHatchPattern } from './fillArea';
 import { writeDxf } from '../dxf/writer';
 import { parseDxf } from '../dxf/parser';
@@ -13,6 +13,9 @@ import { exportDocumentToSvg } from '../export/svgExporter';
 import { importSvgToCadDocument } from '../export/svgImporter';
 import { serializeProject, deserializeProject } from '../export/projectIO';
 import { renderCadScene, type RenderOverlayState } from '../renderer/canvasRenderer';
+
+// Paper ink for a green stroke, which is too pale to print unchanged on white.
+const greenStroke = hexToRgb(darkenLightPlotColor('#00ff00')).map((v) => Number((v / 255).toFixed(3))).join(' ') + ' RG';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 const rectPoly = (id: string, x0: number, y0: number, x1: number, y1: number): CadEntity => ({
@@ -667,12 +670,12 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     expect(idxCanvasGreenLine).toBeGreaterThan(idxCanvasRedHatch);
     expect(idxCanvasText).toBeGreaterThan(idxCanvasGreenLine);
 
-    // 2. PDF: grey XREF fill ('f*') -> red ANSI31 stroke ('1 0 0 RG') -> green line ('0 1 0 RG')
+    // 2. PDF: grey XREF fill ('f*') -> red ANSI31 stroke ('1 0 0 RG') -> green line (darkened on white paper)
     doc.layouts = [{ ...doc.layouts[0], monochrome: false }];
     const pdfText = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc, [doc.layouts[0].id]));
     const posPdfFill = pdfText.indexOf('f*');
     const posPdfRed = pdfText.search(/1(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? RG/);
-    const posPdfGreen = pdfText.search(/0(?:\.0+)? 1(?:\.0+)? 0(?:\.0+)? RG/);
+    const posPdfGreen = pdfText.indexOf(greenStroke);
     expect(posPdfFill).toBeGreaterThan(-1);
     expect(posPdfRed).toBeGreaterThan(posPdfFill);
     expect(posPdfGreen).toBeGreaterThan(posPdfRed);
@@ -873,7 +876,7 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     doc.layouts = [{ ...doc.layouts[0], monochrome: false }];
     const pdfText = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc, [doc.layouts[0].id]));
     const posFill = pdfText.indexOf('f*');
-    const posGreenWall = pdfText.search(/0(?:\.0+)? 1(?:\.0+)? 0(?:\.0+)? RG/);
+    const posGreenWall = pdfText.indexOf(greenStroke);
     expect(posFill).toBeGreaterThan(-1);
     expect(posGreenWall).toBeGreaterThan(posFill);
   });

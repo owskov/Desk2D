@@ -435,12 +435,20 @@
         "rens",
         "purge",
         "lagtilstand",
-        "layerstate"
+        "layerstate",
+        "prikket",
+        "skjult kant",
+        "centerlinje",
+        "linjetype",
+        "stregtypeskala"
       ],
       "steps": [
         "Åbn Lagstyring (LA eller knappen Lag) for at oprette lag, vælge aktivt lag og tildele standardfarve, stregtype, stregtykkelse og plotsynlighed. + Tilføj beholder det aktuelle lag, som står øverst i panelet. Vil du tegne på et andet lag, så klik på ○ ud for det, dobbeltklik på navnet eller klik på Gør aktuelt i beskeden.",
         "Brug lagknapperne til at tænde/slukke lag (☀), fryse/optø (❄), låse/låse op (🔒) eller isolere et enkelt lag (◎ / LAYISO). Gendan isolerede lag med LAYUNISO (eller knappen Gendan lag på statuslinjen) — lag, der allerede var slukket, forbliver slukkede, og det tidligere aktive lag gendannes, medmindre du selv har skiftet lag imens. Hvis det tidligere lag er slettet, viser kommandolinjen, hvilket lag der nu er aktivt. Når ingen lag er isoleret, kan du klikke på Vis alle ved siden af lagantallet for at tænde og optø alle lag. Du kan fortryde det i ét trin. Objekter, du selv har skjult, forbliver skjult.",
         "Hold objektets farve, stregtype og stregtykkelse sat til BYLAYER, så ændringer på et lag slår konsekvent igennem på alle objekter på laget.",
+        "En DXF eller DWG, du åbner, beholder sine egne stregtyper: hver tegnes med filens eget mønster, også når Desk2D ikke kender navnet, og når du gemmer, skrives den tilbage under sit eget navn. Vælger du en anden stregtype i Egenskaber eller Lag, er det dit valg, der gemmes.",
+        "En stregtype med tekst eller figurer i (for eksempel GAS_LINE eller ZIGZAG) vises her uden dem, og det siges, når filen åbnes. Gemmer du som DXF, bliver den som i filen; gemmer du som DWG, skrives den som før, uden teksten eller figurerne.",
+        "Start › Lag & blokke › Stregtype gør streger stiplede, prikkede, til skjulte kanter eller centerlinjer; listen tegner hver stregtype. Markér stregerne først for at ændre dem, eller vælg uden markering til de næste streger, du tegner. Efter lag, det sædvanlige valg, følger laget. Ligner en stiplet streg stadig en hel streg, er den kortere end ét streg-stykke, eller mønsteret er for småt ved denne zoom: zoom ind, eller ret Stregtypeskala i Egenskaber.",
         "Slå LWT til på statuslinjen for at få vist reelle millimeter-stregtykkelser på skærmen.",
         "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger.",
         "Indsæt › Omdøb (RENAME) giver en blok, et lag, en tekststil eller en målsætningsstil et nyt navn, og alt, der bruger den, følger med i ét fortrydtrin. Navne beholder de bogstaver, du skriver: Vægge forbliver Vægge, og Vægge og VÆGGE er samme navn.",
@@ -555,7 +563,7 @@
         "Symboler tegnes i fuld størrelse og konverteres automatisk til tegningens enheder (en 90 cm dør bliver 900 i en mm-tegning). Hver flise viser størrelsen; brug Størrelse % til andre mål. Seneste og ★ Favoritter holder dine mest brugte symboler ét klik væk. Vælg Bredde (W) for at ændre vægtykkelsen. Start eller slut en skillevæg på en anden væg for at samle dem. Klik på væggen for at centrere døren eller vinduet og skære hullet. Ctrl+Z fortryder begge dele. Ret enten dørmål eller hulmål i paletten. En dør på 900 mm kræver et hul på 980 mm med karm. F spejler på stedet. Et nyt symbol starter med sin egen skala og vinkel.",
         "Start -> Plantegning -> Vægåbning (WALLOPENING): klik på en dør eller et vindue placeret på en væg — væggen findes automatisk, døren centreres i den, og der skæres en ret åbning. På MLINE-vægge følger åbningen døren ved MOVE og lukker igen, når døren slettes. Vægge tegnet med LINE/PLINE får en engangsudskæring af begge vægsider; når flere parallelle linjer løber langs døren, klikker du den ene vægside og derefter den anden (parallelle væg-/hulmurslinjer imellem skæres også over). Rummærke måler til vægsiderne: enhver linje fra væg til væg (en skillevæg, en bordpladekant) opdeler rummet.",
         "DXF- og DWG-eksport gemmer MLINE-åbninger som fast væggeometri. Gem et Desk2D .f2d-projekt for at bevare koblingen mellem væggen og dens dør eller vindue.",
-        "Start -> Plantegning -> Areal og rumstempel (ROOMTAG): skriv et rumnavn og klik inde i rummet, eller markér først en lukket rumkontur og skriv navnet. Navn og areal skaleres efter rummet og placeres på laget A-ROOM. Fortsæt med at klikke for at mærke flere rum. Ved automatisk detektion kan synlig indvendig geometri som en tegnet søjle reducere det målte areal. Skjul møbel- og gulvmønsterlag for at udelade dem fra detektionen. For at måle hele arealet inden for en lukket kontur skal du markere den og vælge Brug omridsets areal, før du skriver navnet.",
+        "Start -> Plantegning -> Areal og rumstempel (ROOMTAG): skriv et rumnavn og klik inde i rummet, eller markér først en lukket rumkontur og skriv navnet. Navn og areal bruger samme læsbare teksthøjde på papiret i alle rum ud fra tegningens målestok (og brydes eller rykkes udenfor med en henvisningslinje i smalle rum i stedet for at blive ulæselige) og placeres på laget A-ROOM. Fortsæt med at klikke for at mærke flere rum. Ved automatisk detektion kan synlig indvendig geometri som en tegnet søjle reducere det målte areal. Skjul møbel- og gulvmønsterlag for at udelade dem fra detektionen. For at måle hele arealet inden for en lukket kontur skal du markere den og vælge Brug omridsets areal, før du skriver navnet.",
         "Noter -> Forbind ledning (WIRECONNECT): tilslutningsben lyser op under markøren; klik på det første ben og derefter det andet. En stiplet forhåndsvisning viser føringen. Et ben kan forbindes til flere forskellige ben. Hvis to ben allerede deler en ledning, viser værktøjet dens nummer og lader dig vælge et andet ben. Ledninger får unikke numre (W001 …), som vises på tegningen på laget E-WIRE. El-symboler får automatisk betegnelser (F1, S1, H1 …).",
         "Noter -> Ledningsliste (WIREREPORT) viser hver ledning i en tabel med betegnelser, giver mulighed for at hente CSV eller placere listen som tabel på tegningen (klik placeringen). Omnummerér (AUTOWIRENUM) omnummererer W001… i tegningsrækkefølge."
       ],
@@ -619,8 +627,49 @@
         "Noter › Målsætning, henvisning & data: Målbrud (DIMBREAK, klik på en målsætning for manuelt brud, eller vælg Automatisk for at bryde krydsninger i valgte eller alle synlige målsætninger). Auto-afstand (DIMAUTOSPACE) holder kortere mål inden for længere mål og flytter trang tekst eller krydsende hjælpelinjer udad; viser forhåndsvisning før ændring på hele tegningen. Kontrolmål (DIMINSPECT) vælger etiket, frekvens og form; Juster henvisningslinjer (MLEADERALIGN) retter ind efter en klikket linje; Nummerér (TCOUNT) og Regneark (WORKSHEET) bruger tegningsgeometri. Gravér tekst (STROKEFONT) bevarer en redigerbar kopi på et skjult lag.",
         "Nye mål lægges på det lag, hvor tegningen har sine mål, eller på det aktuelle lag, når du har gjort et lag aktuelt til dem (et tomt lag eller et lag med kun mål eller tekst). I Målstile vælger Lag til nye mål mellem Automatisk, Aktuelt lag eller et navngivet lag. Lægges et mål ikke på det aktuelle lag, nævner linjen under kommandolinjen laget og tilbyder Flyt til aktuelt lag.",
         "Dobbeltklik på en tekst, en flerlinjet tekst, et mål, en henvisning eller en tabel for at skrive den nye tekst i Egenskaber. Enter eller at forlade feltet gemmer den som ét fortryd-trin; Esc beholder den gamle tekst. En tekst inde i en blok, fx et tegningshoved fra et andet program, åbner sit felt eller blok-editoren på netop den tekst; BSAVE gemmer blokken som ét fortryd-trin. Søg & erstat siger, hvor mange fund der ligger i blokke, og erstatter dem også, når du sætter flueben ved Tag tekst i blokke med.",
-        "Nye tomme mm-tegninger starter med 2,5 mm måltekst og tilsvarende pile, og Hurtig opsætning tilbyder også centimeter (cm) og meter (m). Skifter du enhed i en tom tegning, tilpasses mål, tekst, gitter og standardlængder automatisk; har tegningen allerede mål, ændres intet, før du klikker Tilpas størrelser. Skriv DIMSCALE på kommandolinjen for at sætte den samlede målskala. Før PDF-eksport advarer Plot, hvis mål bliver for små eller for store på papiret, og tilbyder rettelse med ét klik.",
+        "Nye tomme mm-tegninger starter med 2,5 mm måltekst og tilsvarende pile, og Hurtig opsætning tilbyder også centimeter (cm) og meter (m). Skifter du enhed i en tom tegning, tilpasses mål, tekst, gitter og standardlængder automatisk; har tegningen allerede mål, ændres intet, før du klikker Tilpas størrelser. Skriv DIMSCALE på kommandolinjen for at sætte den samlede målskala. Før PDF-eksport advarer Plot, hvis mål bliver for små eller for store på papiret, og tilbyder rettelse med ét klik. Før du klikker, siger Plot, hvilke andre ark rettelsen også ændrer, og hvor høj teksten bliver der. Kan én skala ikke passe til alle ark, tilbyder Plot kun at ændre de mål, der udskrives på dette ark, i ét Fortryd-trin; mål, der også vises på et andet ark eller ligger på et låst lag, forbliver som de er.",
         "Når du flytter, strækker, drejer eller skalerer geometri i en åbnet tegning, hvor målene ikke er koblet, viser resultatbjælken hvor mange mål der ikke fulgte med, med knapperne Vis og Kobl målene. Intet kobles uden dit valg, og tvetydige mål springes over med en besked. Før PDF-eksport advarer Kontrollen før eksport også, hvis et sådant mål stadig ikke rammer geometri."
+      ]
+    },
+    "tables-formulas": {
+      "title": "Tabeller & formelfejl (#VALUE!, #ERR!)",
+      "summary": "Rediger tabelceller og formler i Egenskaber, brug decimalkomma og enheder, og ret #VALUE!, #ERR!, #CIRC! og #DIV/0!.",
+      "keywords": [
+        "tabel",
+        "tabeller",
+        "tabelfejl",
+        "formelfejl",
+        "stykliste",
+        "bom",
+        "formel",
+        "formler",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fejl",
+        "sum",
+        "average",
+        "count",
+        "enheder",
+        "decimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dobbeltklik på en celle i en tabel på tegningen (eller vælg tabellen og åbn Egenskaber med Ctrl+1) for at redigere tekst eller formler. Enter eller at forlade feltet gemmer ændringen som ét fortrydelsestrin; Esc beholder den gamle værdi.",
+        "Formler begynder med = og understøtter SUM, AVERAGE, MIN, MAX, COUNT, cellehenvisninger som C2 eller C2:C5, regnetegn (+, -, *, /) samt \";\" eller \",\" mellem argumenter. Brug \";\" mellem argumenter, når formlen indeholder decimalkomma (fx =SUM(15,5; 4,5)).",
+        "Tal med decimalkomma (fx 15,5 eller 15,5 mm) eller decimalpunktum (15.5) virker på alle sprog. Entydige tusindtalsseparatorer (1.250,00 eller 1,250.00 eller 1 250,50) læses automatisk. Tvetydige tal med ét skilletegn og tre cifre efter (fx 1,234 eller 1.234) viser #VALUE!, så en gemt fil aldrig skifter betydning mellem sprog.",
+        "Tabelformler omregner ikke enheder automatisk. Celler i samme formel skal bruge den samme enhed (fx alle i mm) eller ingen enheder. Blander du mm og cm, eller står der tekst i en talcelle, vises #VALUE!.",
+        "Når en celle viser #VALUE!, #ERR!, #CIRC! eller #DIV/0!, kan du pege på cellen eller vælge tabellen for at se den præcise årsag, hvilken celle der udløser fejlen, og hvordan du retter den — både ved cellen og i Egenskaber. Forklaringen vises kun på skærmen og kommer aldrig med på print eller i filen. Før PDF-eksport advarer Udskriv, hvis en tabelcelle stadig har fejl, og giver ét klik hen til cellen uden at spærre for udskrift.",
+        "Med forhåndsvisningsfunktioner slået til kan du indsætte nye tabeller med TABLE eller importere CSV-/Excel-ark med DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betyder forskellige enheder, tekst i stedet for et tal eller et tvetydigt tal som 1,234. #ERR! betyder en forkert formel, en enhed inde i formlen (fx =12 cm), en ukendt funktion eller en henvisning til en celle uden for tabellen. #CIRC! betyder, at formler peger på hinanden. #DIV/0! betyder division med nul."
       ]
     },
     "dimension-value-place": {
@@ -772,7 +821,7 @@
         "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50, 5:1 for en forstørret detalje eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
         "VPLAYER skjuler eller viser et lag i kun ét visningsvindue: skriv lagnavnet (fx MØBLER). Skriv det igen for at vise det. Virker også fra Modelrum — Desk2D skifter automatisk til arket.",
         "PAGESETUP sætter papirformat, retning, målestok, margener (Standard 10 mm eller Fuld side 0 mm), tegningshoved, titel, tegningsnummer, revision og materiale. Dobbeltklik på Desk2D's tegningshoved på arket for at åbne felterne med titlen klar til at skrive i. PLOTSTYLE sætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
-        "PUBLISH gemmer de afkrydsede ark som én samlet PDF (med PDF-lag). SHEETSET gør det samme på tværs af flere tegninger, nummererer arkene og kan placere en indholdsfortegnelse på tegningen. Hver tegning beholder sit eget Tegnet af; Tegnet af / tegnestue bruges kun på ark uden.",
+        "PUBLISH gemmer de afkrydsede ark som én samlet PDF (med PDF-lag). SHEETSET gør det samme på tværs af flere tegninger, nummererer arkene og kan placere en indholdsfortegnelse på tegningen. Hver tegning beholder sit eget Tegnet af; Tegnet af / tegnestue bruges kun på ark uden. Bliver målene på et afkrydset ark for små eller for store på papiret, nævner Publicér arket, dets skala og teksthøjden på papiret. PDF'en kan stadig gemmes; Ret i Plot → åbner Plot for det ark.",
         "Pak og udveksling: ETRANSMIT laver en ZIP med tegning, DXF, pennetabeller og filliste; TEMPLATE gemmer en .dwt (DWG-skabelon) og valgfrit en .f2dt; SAVEGIT gemmer et tekstformat til versionsstyring (committer aldrig); DWGOUTMODERN gemmer DWG + DXF og viser den skrevne DWG-version."
       ],
       "tips": [
@@ -836,7 +885,7 @@
       "steps": [
         "Værktøjer › DWG-sammenlign: åbn begge revisioner og klik Sammenlign; dialogen foreslår hvilken tegning der er ældst ud fra revisionen, datoen gemt i filen, filens dato eller rækkefølgen de blev åbnet i, spørger når intet afgør det, og Byt vender rækkefølgen. Rød − = fjernet, grøn + = tilføjet, blå → = flyttet, orange Δ = ændret (før → efter; klik på en linje i listen over ændringer for at zoome til den), regnet fra den ældre til den nyere tegning. Resultatkortet bliver liggende ved siden af tegningen med filtre, Eksportér CSV og \"Kopiér tilføjede objekter\" (springer dubletter og nullængde-linjer over). »Gem skyer i tegningen« gemmer ændringsskyerne som revisionsskyer på deres eget lag, REVISION_CLOUDS: ét Ctrl+Z fjerner dem, de gemmes i F2D, DXF og DWG, og de kommer aldrig med i en skærefil. Er kun én tegning åben, lader »Åbn tegning til sammenligning →« Sammenlign blive åben og sammenligner med den tegning, du vælger; tegninger i forskellige enheder sammenlignes i rigtig størrelse.",
         "Værktøjer › Antal: optæller hele tegningen eller din markering, advarer om blokke der ligger oven på hinanden (\"Markér de ekstra kopier\" og tryk Delete), og placerer en optællingstabel der hvor du klikker. Blokke inde i andre blokke tælles også: en række viser fx \"TABURET 4 (1 i tegningen, 3 i andre blokke)\", og Vælg markerer de løse kopier og de blokke, der indeholder resten.",
-        "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap. \"Tæl blokke inde i andre blokke\" er slået til fra start: en blok, der indeholder andre (fx en køkkenø), har sin egen række, og hver blok inde i den tælles én gang i sin egen række, så intet tælles to gange. Slå det fra for kun at vise de blokke, der ligger direkte i tegningen. Antal, styklisten, dens tabel og CSV-filen giver de samme tal. Objekter på skjulte eller frosne lag tælles ikke, heller ikke inde i blokke, medmindre du sætter flueben ved \"Medtag objekter på skjulte lag\".",
+        "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap. \"Tæl blokke inde i andre blokke\" er slået til fra start: en blok, der indeholder andre (fx en køkkenø), har sin egen række, og hver blok inde i den tælles én gang i sin egen række, så intet tælles to gange. Slå det fra for kun at vise de blokke, der ligger direkte i tegningen. Antal, styklisten, dens tabel og CSV-filen giver de samme tal. Objekter på skjulte eller frosne lag tælles ikke, heller ikke inde i blokke, medmindre du sætter flueben ved \"Medtag objekter på skjulte lag\". For hvert bloknavn samles et felt, hvis alle kopier har hver sin udfyldte værdi. Andre forskelle giver hver sin række. Tabellen følger ændringer i blokkene.",
         "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder). Åbnet fra PDF-dialogen nævner tjekket det punkt, der skal ses på, og tilbyder ‹ Tilbage til PDF-dialogen med dine valg bevaret. Til laser og CNC følger åbne ender og dobbelte stier de samme regler som Laser Studio, med ét klik videre til oprydning i Laser Studio. En tegning, der ikke ligner skærearbejde, fx en plantegning, får i stedet én kort bemærkning. AUDIT kontrollerer filens opbygning og viser skæreproblemer særskilt for tegningen eller markeringen. PREEXPORTAUDIT viser, hvor problemerne er før eksport, og åbner Laser Studio til gennemgang og oprydning. LASERCLEAN viser, hvad en oprydningsprofil vil fjerne eller samle i én eller flere filer. Fra et ark rydder du kun op i modellen og bliver på arket. Esc lukker forslaget uden ændringer. Godkender du under et gennemsyn, afsluttes det, og kommentarerne bevares.",
         "Visning › Gennemgangsspor (Trace): et rødt kommentarlag oven på tegningen; selve tegningen ændres aldrig. Værktøjer › Del til gennemgang gemmer en offline HTML-side til din kunde; deres gemte .json hentes tilbage med Importér noter som et nyt (inaktivt) gennemgangslag. Siden er på appens sprog, og filen gemmes kun på din computer: intet sendes."
       ]

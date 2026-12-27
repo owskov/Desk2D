@@ -43,6 +43,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   Layer,
+  LeaderEntity,
   LineEntity,
   makeBaseProps,
   mmPerUnit,
@@ -59,6 +60,7 @@ import {
   TEXT_DISPLAY_FONT_SCALE,
   trFmt,
   trUi,
+  TEXT_LINE_PITCH,
 } from '@core/index';
 import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
@@ -1684,13 +1686,63 @@ export function cutOpeningInLineWall(
   return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityRunCount };
 }
 
-/** Text height for room tags: readable at normal zoom, scaled to the room and clamped to 10–30 cm. */
-export function computeRoomTagTextHeight(roomWidth: number, roomHeight: number, units: CadDocument['settings']['units']): number {
-  const perMm = mmPerUnit(units);
-  const minSide = Math.max(0, Math.min(roomWidth, roomHeight));
-  let h = Math.min(300 / perMm, Math.max(100 / perMm, minSide / 22));
-  if (minSide > 0) h = Math.min(h, minSide / 6);
-  return h;
+/** Fixed ISO 3098-1 paper text height for ROOMTAG room names (mm on paper). */
+export const ROOM_TAG_PAPER_HEIGHT_MM = 3.5;
+/** Area line height relative to the room name (0.75 × 3.5 = 2.625 mm on paper). */
+export const ROOM_TAG_AREA_RATIO = 0.75;
+/** Architectural fallback scale when a drawing has no explicit scale set (Fit = 0). */
+export const DEFAULT_ROOM_TAG_SCALE = 50;
+
+/**
+ * Drawing scale denominator (e.g. 50 for 1:50) used to keep ROOMTAG text at a single fixed paper height
+ * across every room in the drawing:
+ * 1. Explicit `doc.settings.annotativeScale` (when different from default 1).
+ * 2. Active sheet's (or first sheet's) fixed viewport scale or fixed layout scale (`> 0`).
+ * 3. Explicit `doc.dimStyle.scale` (when `> 0` and different from default 1).
+ * 4. Standard architectural fallback `1:50` when the drawing is still set to Fit (0) with no scale chosen.
+ */
+export function resolveRoomTagDrawingScale(doc: CadDocument): number {
+  const anno = doc.settings.annotativeScale;
+  if (typeof anno === 'number' && Number.isFinite(anno) && anno > 0 && Math.abs(anno - 1) > 1e-9) {
+    return anno;
+  }
+  const activeLayout =
+    doc.activeSpace && doc.activeSpace !== 'model'
+      ? doc.layouts.find((l) => l.id === doc.activeSpace)
+      : undefined;
+  const layoutsToCheck = activeLayout
+    ? [activeLayout, ...doc.layouts.filter((l) => l.id !== activeLayout.id)]
+    : doc.layouts;
+  for (const layout of layoutsToCheck) {
+    if (layout.viewports?.length) {
+      const fixedVp = layout.viewports.find((vp) => Number.isFinite(vp.scale) && vp.scale > 0);
+      if (fixedVp) return fixedVp.scale;
+    }
+    if (Number.isFinite(layout.scale) && layout.scale > 0) {
+      return layout.scale;
+    }
+  }
+  const dimScale = doc.dimStyle?.scale;
+  if (typeof dimScale === 'number' && Number.isFinite(dimScale) && dimScale > 0 && Math.abs(dimScale - 1) > 1e-9) {
+    return dimScale;
+  }
+  return DEFAULT_ROOM_TAG_SCALE;
+}
+
+/** Fixed-paper-height ROOMTAG text height in model units for `doc`. */
+export function computeRoomTagTextHeightForDoc(doc: CadDocument): number {
+  return (ROOM_TAG_PAPER_HEIGHT_MM * resolveRoomTagDrawingScale(doc)) / mmPerUnit(doc.settings.units);
+}
+
+/** Text height for room tags in model units: fixed 3.5 mm on paper at `scale` (default 1:50). */
+export function computeRoomTagTextHeight(
+  _roomWidth: number,
+  _roomHeight: number,
+  units: CadDocument['settings']['units'],
+  scale = DEFAULT_ROOM_TAG_SCALE,
+): number {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_ROOM_TAG_SCALE;
+  return (ROOM_TAG_PAPER_HEIGHT_MM * safeScale) / mmPerUnit(units);
 }
 
 /** Format a number with a fixed number of decimals and an optional Danish decimal comma. */
@@ -2538,14 +2590,21 @@ export function createRoomAreaTag(
 /** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */
 const ROOM_TAG_AREA_RE = /^\s*\d+(?:[.,]\d+)?\s*(?:m²|ft²|m2|ft2)\s*$/;
 
-/** A room tag (its area line on layer A-ROOM, even while that layer is off) already inside the room `loops`. */
+/** A room tag (its area line or moved-tag leader on layer A-ROOM, even while that layer is off) already inside `loops`. */
 function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boolean {
   const bb = bboxFromPoints(loops[0] as Point2D[]);
+  const insideRoom = (q: Point2D): boolean => {
+    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) return false;
+    return pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  };
   for (const e of doc.entities) {
-    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !ROOM_TAG_AREA_RE.test(e.text)) continue;
-    const q = e.position;
-    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
-    if (pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]))) return true;
+    if (e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase()) continue;
+    if ((e.type === 'text' || e.type === 'mtext') && ROOM_TAG_AREA_RE.test(e.text) && insideRoom(e.position)) {
+      return true;
+    }
+    if (e.type === 'leader' && e.points.length >= 2 && insideRoom(e.points[0])) {
+      return true;
+    }
   }
   return false;
 }
@@ -2594,17 +2653,147 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: 
   return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
-/** Rendered width of a label line (sans-serif with capitals of the text height; wide glyphs such as W/M count wider). */
+/** Rendered width of a label line (sans-serif with capitals of the text height; wide glyphs & CJK count wider). */
 function labelTextWidth(text: string, height: number, bold: boolean): number {
   let em = 0;
   for (const ch of text) {
-    if ('WM@%mw'.includes(ch)) em += 0.95;
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp >= 0x2e80) em += 1.05;
+    else if ('WM@%mw'.includes(ch)) em += 0.95;
     else if ("il.,:;|!'1Ijtf".includes(ch)) em += 0.32;
     else if (ch === ' ') em += 0.3;
     else if (ch >= 'A' && ch <= 'Z') em += 0.72;
     else em += 0.6;
   }
   return em * height * TEXT_DISPLAY_FONT_SCALE * (bold ? 1.06 : 1);
+}
+
+/** Horizontal interior chord span `[xLeft, xRight]` of `loops` containing `(x, y)`, or 0 if outside. */
+function roomHorizontalSpanAt(loops: readonly Point2D[][], p: Point2D): number {
+  const xs: number[] = [];
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], c = loop[(i + 1) % loop.length];
+      if ((a.y <= p.y && c.y > p.y) || (c.y <= p.y && a.y > p.y)) {
+        xs.push(a.x + ((p.y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+  }
+  xs.sort((u, v) => u - v);
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    if (p.x >= xs[i] - 1e-6 && p.x <= xs[i + 1] + 1e-6) return Math.max(0, xs[i + 1] - xs[i]);
+  }
+  return 0;
+}
+
+/** Interior placement candidates in a room: widest-clearance point first, then horizontal/vertical scanline midpoints sorted by horizontal span. */
+function roomLabelCandidates(loops: readonly Point2D[][], primary: Point2D): Point2D[] {
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  const bb = bboxFromPoints(outer);
+  const scored: Array<{ point: Point2D; span: number }> = [];
+  const inside = (q: Point2D) => pointInPolygon(q, outer) && !holes.some((h) => pointInPolygon(q, h));
+  const add = (q: Point2D) => {
+    if (!inside(q)) return;
+    scored.push({ point: q, span: roomHorizontalSpanAt(loops, q) });
+  };
+  for (let k = 1; k < 12; k++) {
+    const y = bb.minY + ((bb.maxY - bb.minY) * k) / 12;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      add(pt((xs[i] + xs[i + 1]) / 2, y));
+    }
+  }
+  // Also probe near the top/bottom 5%..95% in case a narrow horizontal wing sits right at the edge (e.g. L-corridor)
+  for (const frac of [0.025, 0.05, 0.95, 0.975]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * frac;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      add(pt((xs[i] + xs[i + 1]) / 2, y));
+    }
+  }
+  scored.sort((a, b) => b.span - a.span);
+  const out: Point2D[] = [primary];
+  for (const s of scored) {
+    if (!out.some((p) => dist(p, s.point) < 1e-3)) out.push(s.point);
+  }
+  return out;
+}
+
+/**
+ * Wrap a room name into multiple lines so each line stays within `maxWidth` (without ever shrinking font height).
+ * Splits cleanly on spaces, slashes (`Hall / Kontor` -> `Hall /`, `Kontor`), hyphens, or CJK boundaries.
+ */
+function wrapRoomTagName(name: string, maxWidth: number, height: number): string[] {
+  if (maxWidth <= 0 || labelTextWidth(name, height, true) <= maxWidth) return [name];
+  // Tokenize preserving natural break boundaries (keep `/` and `-` with the preceding word when space-separated or inline)
+  const rawWords = name.split(/\s+/).filter(Boolean);
+  const tokens: string[] = [];
+  for (let i = 0; i < rawWords.length; i++) {
+    const w = rawWords[i];
+    if ((w === '/' || w === '-' || w === '–') && tokens.length > 0) {
+      tokens[tokens.length - 1] = `${tokens[tokens.length - 1]} ${w}`;
+    } else if (w.includes('/') && !w.startsWith('/') && !w.endsWith('/')) {
+      const parts = w.split('/');
+      parts.forEach((p, idx) => {
+        if (p) tokens.push(idx < parts.length - 1 ? `${p}/` : p);
+      });
+    } else if (w.includes('-') && !w.startsWith('-') && !w.endsWith('-')) {
+      const parts = w.split('-');
+      parts.forEach((p, idx) => {
+        if (p) tokens.push(idx < parts.length - 1 ? `${p}-` : p);
+      });
+    } else {
+      tokens.push(w);
+    }
+  }
+  if (tokens.length <= 1) {
+    // Single token: if it contains CJK characters, wrap between characters
+    const chars = Array.from(name);
+    if (chars.length > 1 && chars.some((c) => (c.codePointAt(0) ?? 0) >= 0x2e80)) {
+      const lines: string[] = [];
+      let cur = '';
+      for (const ch of chars) {
+        const next = cur + ch;
+        if (cur && labelTextWidth(next, height, true) > maxWidth) {
+          lines.push(cur);
+          cur = ch;
+        } else {
+          cur = next;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+    return [name];
+  }
+  const lines: string[] = [];
+  let cur = tokens[0];
+  for (let i = 1; i < tokens.length; i++) {
+    const cand = `${cur} ${tokens[i]}`;
+    if (labelTextWidth(cand, height, true) <= maxWidth) {
+      cur = cand;
+    } else {
+      lines.push(cur);
+      cur = tokens[i];
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
 }
 
 /** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
@@ -2672,43 +2861,136 @@ function stampRoomTag(
   const formattedPerimeter = `${formatDecimal(perimeter, 2, Boolean(options?.decimalComma))} ${unit === 'in' || unit === 'ft' ? 'ft' : 'm'}`;
 
   const bb = bboxFromPoints(loops[0] as Point2D[]);
-  // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
+  // Fixed paper text height across all rooms at the drawing's scale (never shrunk to unreadable).
   const label = roomLabelPoint(loops, seedPt);
-  const tagPos = label.point;
+  const anchorPt = label.point;
   const name = roomName.trim() || 'ROOM';
-  // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
-  let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
-  // as drawn by the renderer (capitals of the text height, bold name, alphabetic baselines): name baseline at
-  // +0.15 h (cap top +1.15 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
-  const halfWidth = (hh: number) => Math.max(labelTextWidth(name, hh, true), labelTextWidth(formattedArea, hh * 0.75, false)) / 2;
-  const fits = (hh: number) => rectInRoom(loops, pt(tagPos.x, tagPos.y - 0.075 * hh), halfWidth(hh), hh * 1.33);
-  for (let k = 0; k < 24 && !fits(h); k++) h *= 0.85;
+  const h = computeRoomTagTextHeightForDoc(doc);
+  const areaH = h * ROOM_TAG_AREA_RATIO;
+  const lineStep = h * TEXT_LINE_PITCH;
+
+  const blockMetrics = (lines: readonly string[]) => {
+    const maxNameW = lines.reduce((m, l) => Math.max(m, labelTextWidth(l, h, true)), 0);
+    const hw = Math.max(maxNameW, labelTextWidth(formattedArea, areaH, false)) / 2;
+    if (lines.length === 1) {
+      // Name baseline +0.15 h (cap top +1.15 h), area baseline -1.15 h (descenders ~ -1.35 h)
+      return { hw, hh: h * 1.25, centerYOffset: -0.1 * h, firstLineYOffset: h * 0.15, areaYOffset: -h * 1.15 };
+    }
+    const extraH = (lines.length - 1) * lineStep;
+    const totalH = extraH + h * 2.3 + areaH * 0.25;
+    const bottomNameY = -(totalH / 2) + h * 1.3 + areaH * 0.25;
+    return {
+      hw,
+      hh: totalH / 2,
+      centerYOffset: 0,
+      firstLineYOffset: bottomNameY + extraH,
+      areaYOffset: bottomNameY - h * 1.3,
+    };
+  };
+
+  const fitsAt = (pos: Point2D, lines: readonly string[]) => {
+    const m = blockMetrics(lines);
+    return rectInRoom(loops, pt(pos.x, pos.y + m.centerYOffset), m.hw, m.hh);
+  };
+
+  // 1) Try single-line name inside the room (starting at widest clearance, then other interior candidates).
+  // 2) If it doesn't fit on one line, wrap onto multiple lines and try interior candidates.
+  // 3) If even wrapped text doesn't fit inside a tiny room, move the tag cleanly outside with a leader.
+  const candidates = roomLabelCandidates(loops, anchorPt);
+  let chosenPos: Point2D | null = null;
+  let chosenLines: string[] = [name];
+  let movedOutside = false;
+
+  for (const cand of candidates) {
+    if (fitsAt(cand, [name])) {
+      chosenPos = cand;
+      chosenLines = [name];
+      break;
+    }
+  }
+  if (!chosenPos) {
+    for (const cand of candidates) {
+      const span = roomHorizontalSpanAt(loops, cand);
+      const availW = Math.max(labelTextWidth(formattedArea, areaH, false), span * 0.92);
+      const wrapped = wrapRoomTagName(name, availW, h);
+      if (wrapped.length > 1 && fitsAt(cand, wrapped)) {
+        chosenPos = cand;
+        chosenLines = wrapped;
+        break;
+      }
+    }
+  }
+  if (!chosenPos) {
+    movedOutside = true;
+    // Wrap long names cleanly so the moved callout stays compact
+    const compactW = Math.max(labelTextWidth(formattedArea, areaH, false) * 1.4, h * 7.5);
+    chosenLines = wrapRoomTagName(name, compactW, h);
+    const m = blockMetrics(chosenLines);
+    const gap = h * 0.9;
+    const outsideOptions: Point2D[] = [
+      pt(bb.maxX + gap + m.hw, anchorPt.y),
+      pt(anchorPt.x, bb.maxY + gap + m.hh),
+      pt(bb.minX - gap - m.hw, anchorPt.y),
+      pt(anchorPt.x, bb.minY - gap - m.hh),
+    ];
+    const existingTags = doc.entities.filter(
+      (e): e is TextEntity => e.type === 'text' && e.layer.toLowerCase() === ROOM_TAG_LAYER.toLowerCase(),
+    );
+    const clearOfExisting = (p: Point2D) =>
+      !existingTags.some((t) => Math.abs(t.position.x - p.x) < m.hw * 1.8 && Math.abs(t.position.y - p.y) < m.hh * 1.8);
+    chosenPos = outsideOptions.find(clearOfExisting) ?? outsideOptions[0];
+  }
+
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
+  const metrics = blockMetrics(chosenLines);
 
-  const tagEntity: TextEntity = {
+  const nameEntities: TextEntity[] = chosenLines.map((lineText, idx) => ({
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: pt(tagPos.x, tagPos.y + h * 0.15),
-    text: name,
+    position: pt(chosenPos.x, chosenPos.y + metrics.firstLineYOffset - idx * lineStep),
+    text: lineText,
     height: h,
     rotation: 0,
     align: 'center',
     bold: true,
-  };
+  }));
+  const tagEntity = nameEntities[0];
   const areaEntity: TextEntity = {
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: pt(tagPos.x, tagPos.y - h * 1.15),
+    position: pt(chosenPos.x, chosenPos.y + metrics.areaYOffset),
     text: formattedArea,
-    height: h * 0.75,
+    height: areaH,
     rotation: 0,
     align: 'center',
   };
+
+  const added: CadEntity[] = [...nameEntities, areaEntity];
+  if (movedOutside) {
+    // Connect the moved tag cleanly back to the room's interior anchor point
+    const dx = chosenPos.x - anchorPt.x;
+    const dy = chosenPos.y - anchorPt.y;
+    const edgePt: Point2D =
+      Math.abs(dx) >= Math.abs(dy)
+        ? pt(chosenPos.x - Math.sign(dx || 1) * (metrics.hw + h * 0.25), chosenPos.y)
+        : pt(chosenPos.x, chosenPos.y - Math.sign(dy || 1) * (metrics.hh + h * 0.25));
+    const leaderEntity: LeaderEntity = {
+      ...makeBaseProps(doc),
+      layer,
+      type: 'leader',
+      points: [anchorPt, edgePt],
+      text: '',
+      textHeight: h,
+      arrowSize: h * 0.45,
+    };
+    added.push(leaderEntity);
+  }
+
   return {
-    doc: { ...doc, layers, entities: [...doc.entities, tagEntity, areaEntity] },
+    doc: { ...doc, layers, entities: [...doc.entities, ...added] },
     area: displayVal,
     formattedArea,
     tagEntity,

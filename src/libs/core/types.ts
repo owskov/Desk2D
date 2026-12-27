@@ -15,6 +15,31 @@ export type LinetypeName =
   | 'BORDER'
   | 'DIVIDE';
 
+/** A DXF group as the file wrote it: code and text value. */
+export type DxfRawPair = [number, string];
+
+/** A text or shape style a complex linetype element points to (DXF group 340), as the file wrote its STYLE record. */
+export interface LinetypeStyleRecord {
+  /** The style name (empty for a shape file, STYLE 70 bit 1). */
+  name: string;
+  /** The record's groups after the name (70, 40, 41, 50, 71, 42, 3, 4 …). */
+  pairs: DxfRawPair[];
+}
+
+/** See `DrawingSettings.linetypeDefinitions`. */
+export interface LinetypeDefinition {
+  /** The name as the file spelled it, when not upper case. */
+  name?: string;
+  /** LTYPE group 3. */
+  description?: string;
+  /**
+   * The linetype has text or shapes (LTYPE group 74 not 0). Desk2D draws its dashes only. `pairs` (72, 73, 40 and
+   * the elements 49/74/75/340/46/50/44/45/9) are the file's definition, written back as they are; a 340 value is
+   * `@n`, the index in `styles`. Without `pairs` the reader could not keep it, and a save writes the built-in.
+   */
+  complex?: { pairs?: DxfRawPair[]; styles?: LinetypeStyleRecord[] };
+}
+
 export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
 
 export type CadUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -298,6 +323,11 @@ export interface DrawingSettings {
    * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
    */
   linetypePatterns?: Record<string, number[]>;
+  /**
+   * linjetyper-bevares-01: what else a DXF/DWG drawing's LTYPE table says about a linetype, by the same upper-case
+   * name: its spelling and description, and for a linetype with text or shapes its definition as the file wrote it.
+   */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -326,6 +356,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
@@ -1077,6 +1112,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];
