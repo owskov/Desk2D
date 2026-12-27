@@ -2243,6 +2243,7 @@
   "Conflict — see the command line for a fix": "Çakışma — çözüm için komut satırına bakın",
   "Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)": "Yerel bir yapay zekâ ajanı bağlayın — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)",
   "Connect a local AI app first (below), then click Write script again.": "Önce yerel bir YZ uygulaması bağlayın (aşağıda), sonra yeniden Betik yaz'a tıklayın.",
+  "Connect AI Agent": "YZ ajanı bağla",
   "Connect AI Agent…": "YZ ajanı bağla…",
   "Connect external AI": "Harici YZ bağla",
   "Connect opt-in to a local Desk2D MCP server started with": "İsteğe bağlı olarak, şu komutla başlatılan yerel bir Desk2D MCP sunucusuna bağlanın:",

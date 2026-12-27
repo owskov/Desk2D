@@ -1683,6 +1683,7 @@
   "Conflict — see the command line for a fix": "Modstrid — se kommandolinjen for en løsning",
   "Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)": "Forbind en lokal AI-agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)",
   "Connect a local AI app first (below), then click Write script again.": "Forbind først en lokal AI-app (herunder), og klik så på Skriv script igen.",
+  "Connect AI Agent": "Forbind AI-agent",
   "Connect AI Agent…": "Forbind AI-agent…",
   "Connect external AI": "Forbind ekstern AI",
   "Connect opt-in to a local Desk2D MCP server started with": "Valgfri forbindelse til en lokal Desk2D MCP-server startet med",

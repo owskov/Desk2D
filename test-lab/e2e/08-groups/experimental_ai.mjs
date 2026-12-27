@@ -54,6 +54,18 @@ async function runAiScriptWorkflow(ctx) {
           assert(await id('script-ai-request').isVisible(), 'Description hidden before setup');
           assert(guide.includes('ollama pull ' + await id('script-ai-model').inputValue()), 'Guide and default model disagree');
           await id('script-ai-request').fill('Draw three holes');
+          await page.locator('.cad-tool-btn[data-ribbon-cmd="APPLOAD"]').click();
+          await id('script-ai-open').waitFor();
+          for (const control of ['script-editor', 'script-run']) {
+            assert(await id(control).evaluate(el => {
+              const panel = el.closest('[data-testid="script-console"]').getBoundingClientRect();
+              const r = el.getBoundingClientRect();
+              return r.top >= panel.top && r.bottom <= panel.bottom + 1;
+            }), 'Manual LISP control hidden after AI setup: ' + control);
+          }
+          await page.locator('[data-ribbon-cmd="AISCRIPT"]').click();
+          await id('script-ai-request').waitFor();
+          assert(await id('script-ai-request').inputValue() === 'Draw three holes', 'Switching to LISP erased the draft');
           assert(!await id('script-ai-generate').count(), 'Write script shown before a provider is set up');
           assert(await id('script-ai-save').isEnabled() && await id('script-ai-test').isEnabled(), 'Setup buttons must be usable');
           // A cloud address is refused with an explanation (phase 1: this PC only).

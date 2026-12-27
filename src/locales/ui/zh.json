@@ -2243,6 +2243,7 @@
   "Conflict — see the command line for a fix": "冲突 — 请查看命令行中的修复方法",
   "Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)": "连接本地 AI 代理 — Claude、Codex、Antigravity、Cursor、T3 Code（AICONNECT / MCP）",
   "Connect a local AI app first (below), then click Write script again.": "请先连接本地 AI 应用（见下方），然后再次点击“编写脚本”。",
+  "Connect AI Agent": "连接 AI 代理",
   "Connect AI Agent…": "连接 AI 代理…",
   "Connect external AI": "连接外部 AI",
   "Connect opt-in to a local Desk2D MCP server started with": "可选择连接到使用以下命令启动的本地 Desk2D MCP 服务器",

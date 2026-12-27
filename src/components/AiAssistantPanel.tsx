@@ -2822,7 +2822,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             title={settings.autoSpeak ? (da ? 'Oplæsning er slået til (klik for at slå fra)' : 'Voice Replies ON (Click to mute)') : (da ? 'Læs AI-svar op' : 'Read AI replies aloud (TTS)')}
             aria-label={tr("Toggle read replies aloud")}
           >
-            {settings.autoSpeak ? '🔊' : '🔇'}
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 9h4l5-4v14l-5-4H3z" />
+              <path d={settings.autoSpeak ? 'M16 8q4 4 0 8M19 5q6 7 0 14' : 'M16 9l6 6m0-6-6 6'} />
+            </svg>
           </button>
           <button
             type="button"
@@ -2903,7 +2906,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </div>
           <div className="ai-field">
             <label htmlFor="ai-api-key">
-              {tr('API key for this session', 'aiStart')} {endpointOrigin}
+              {tr('API key for this session', 'aiStart')}{endpointOrigin && ` (${endpointOrigin})`}
             </label>
             <input
               id="ai-api-key"
@@ -3072,7 +3075,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             <div key={m.id} className={`ai-msg ai-msg-${m.role} ${m.error ? 'ai-msg-error' : ''}`}>
               <div className="ai-msg-meta">
                 <span>
-                  {m.role === 'user' ? (m.viaVoice ? (da ? '🎤 Du (stemme)' : '🎤 You (Voice)') : da ? 'Du' : 'You') : 'Desk2D AI'}
+                  {m.role === 'user' ? (m.viaVoice ? (da ? 'Du (stemme)' : 'You (Voice)') : da ? 'Du' : 'You') : 'Desk2D AI'}
                 </span>
                 {m.role === 'assistant' && !m.error && voiceCaps.speechSynthesis && (
                   <button
@@ -3082,7 +3085,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                     title={speakingMsgId === m.id ? (da ? 'Stop oplæsning' : 'Stop speaking') : (da ? 'Læs op' : 'Read aloud')}
                     aria-label={speakingMsgId === m.id ? (da ? 'Stop oplæsning' : 'Stop speaking') : (da ? 'Læs svaret op' : 'Read reply aloud')}
                   >
-                    {speakingMsgId === m.id ? '⏹ Stop' : da ? '🔊 Læs op' : '🔊 Speak'}
+                    {speakingMsgId === m.id ? 'Stop' : da ? 'Læs op' : 'Speak'}
                   </button>
                 )}
               </div>
@@ -3278,7 +3281,14 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               }
               aria-label={tr("Toggle voice input")}
             >
-              {voiceModeState === 'transcribing' ? '…' : voiceModeState === 'idle' ? '🎤' : '⏹'}
+              {voiceModeState === 'transcribing' ? '…' : (
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  {voiceModeState === 'idle' ? <>
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" />
+                  </> : <rect x="5" y="5" width="14" height="14" fill="currentColor" />}
+                </svg>
+              )}
             </button>
             {busy ? (
               <button type="button" className="ai-send-btn stop" onClick={handleStopGeneration} title={tr("Stop generation")}>

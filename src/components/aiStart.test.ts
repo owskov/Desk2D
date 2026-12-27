@@ -13,7 +13,7 @@ const noop = () => {};
 const drawing = { doc: createBlankDocument(), selectedIds: new Set<string>() };
 const chat = React.createElement(AiAssistantPanel, { ...drawing, activeTabId: 'a', activeTabRevision: 0,
   canUndo: false, hidden: false, mutationBlockReason: null, onApplyDocument: () => ({ applied: false }), onUndo: noop, onClose: noop });
-const script = React.createElement(ScriptAiAssist, { ...drawing, lang: 'lisp', buffer: { code: '' }, openSignal: 1,
+const script = React.createElement(ScriptAiAssist, { ...drawing, lang: 'lisp', buffer: { code: '' }, openSignal: { withAi: true },
   busy: false, lastError: null, onProposal: noop, onRun: noop, onEdit: noop, onDiscard: noop, onOpenHelp: noop });
 const render = (panel: React.ReactNode, lang: AppLanguage) =>
   renderToStaticMarkup(React.createElement(UiLanguageProvider, { lang, children: panel }));
@@ -62,4 +62,10 @@ it.each(SUPPORTED_APP_LANGUAGES)('uses the UI language for chat starters and the
     if (lang !== 'en') expect(value).not.toBe(key);
     expect(html).toContain(value.replaceAll('&', '&amp;'));
   }
+});
+it('uses scalable icons for voice controls and translates the agent command chip', () => {
+  const html = render(chat, 'da');
+  expect(html).not.toMatch(/🔊|🔇|🎤/);
+  expect(html.match(/<svg /g)?.length).toBeGreaterThanOrEqual(2);
+  expect(trUi('Connect AI Agent', 'da')).toBe('Forbind AI-agent');
 });

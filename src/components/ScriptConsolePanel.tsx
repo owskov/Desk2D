@@ -118,8 +118,8 @@ export interface ScriptConsolePanelProps {
   onClose: (forResult?: boolean) => void;
   /** Show AI script help (desktop, Preview features and AI enabled). */
   aiAssist?: boolean;
-  /** Increases each time AISCRIPT is started. */
-  aiOpenSignal?: number;
+  /** Most recent explicit request to open the console. */
+  aiOpenSignal?: { withAi: boolean };
 }
 
 export function commitScriptMutationAndReportSuccess(params: {
@@ -400,6 +400,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiLang, localeRev]);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (props.aiAssist && props.aiOpenSignal?.withAi === false) taRef.current?.focus();
+  }, [props.aiAssist, props.aiOpenSignal]);
   const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
   useLayoutEffect(() => {
     const loaded = pendingFile.current;
@@ -1038,7 +1041,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               buffer={buf}
               doc={doc}
               selectedIds={selectedIds}
-              openSignal={props.aiOpenSignal ?? 0}
+              openSignal={props.aiOpenSignal}
               busy={jsBusy || scrRun !== null}
               lastError={aiError}
               onProposal={applyAiProposal}

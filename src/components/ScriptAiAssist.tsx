@@ -35,8 +35,8 @@ export interface ScriptAiAssistProps {
   buffer: ScriptBuffer;
   doc: CadDocument;
   selectedIds: ReadonlySet<string>;
-  /** Increases each time AISCRIPT is started: expands the section and focuses the description. */
-  openSignal: number;
+  /** Changes on each explicit console command, independently of tab changes. */
+  openSignal?: { withAi: boolean };
   /** A macro is running: Run waits for it. */
   busy: boolean;
   /** Error of the last run of AI code in this language, for "Send error to AI". */
@@ -100,7 +100,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     js: t('e.g. Number the selected circles from left to right with text height 5', 'fx Nummerér de valgte cirkler fra venstre mod højre med teksthøjde 5'),
   };
   const { lang, buffer } = props;
-  const [expanded, setExpanded] = useState(props.openSignal > 0);
+  const [expanded, setExpanded] = useState(Boolean(props.openSignal?.withAi));
   const [settings, setSettings] = useState<AiAssistantSettings>(() => {
     const s = loadAiSettings();
     return LOCAL_PRESETS.includes(s.preset) ? s : switchAiPreset(s, 'ollama');
@@ -142,9 +142,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
 
   // AISCRIPT: open the section and put the cursor where the user starts.
   useEffect(() => {
-    if (props.openSignal <= 0) return;
+    if (!props.openSignal) return;
+    if (!props.openSignal.withAi) {
+      // Keep Stop available during generation. Collapsing preserves the request and settings.
+      if (!busyAi) setExpanded(false);
+      return;
+    }
     setExpanded(true);
-    requestAnimationFrame(() => requestRef.current?.focus());
+    const frame = requestAnimationFrame(() => requestRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [props.openSignal]);
 
   const cancel = () => {

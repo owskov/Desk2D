@@ -1969,8 +1969,8 @@ export const App: React.FC = () => {
   );
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
   const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
-  // AISCRIPT: each start opens the console's AI script help and focuses the description.
-  const [scriptAiSignal, setScriptAiSignal] = useState(0);
+  // A fresh intent also handles repeating the same ribbon command in an open console.
+  const [scriptAiSignal, setScriptAiSignal] = useState<{ withAi: boolean }>();
   const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
     scr: { code: SCRIPT_EXAMPLES.scr[0].code },
     lisp: { code: SCRIPT_EXAMPLES.lisp[0].code },
@@ -1978,7 +1978,8 @@ export const App: React.FC = () => {
   }));
   const layersHiddenForScriptsRef = useRef(false);
   const layersHiddenForAiRef = useRef(false);
-  const openScriptConsole = useCallback((lang: ScriptLang) => {
+  const openScriptConsole = useCallback((lang: ScriptLang, withAi = false) => {
+    if (ENABLE_MCP) setScriptAiSignal({ withAi });
     setScriptConsole({ open: true, lang });
     // Keep the canvas wide enough to see the result: park the Layers dock on smaller screens.
     if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
@@ -9670,8 +9671,7 @@ export const App: React.FC = () => {
       if (ENABLE_MCP && resolved === 'AISCRIPT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AISCRIPT');
-        openScriptConsole(scriptConsole.open ? scriptConsole.lang : 'lisp');
-        setScriptAiSignal((n) => n + 1);
+        openScriptConsole(scriptConsole.open ? scriptConsole.lang : 'lisp', true);
         appendLogs(['> AISCRIPT', trBi(
           'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
           'AI-hjælp til scripts er åbnet i Scripts & makroer. Beskriv opgaven; intet kører, før du klikker på Kør.',
