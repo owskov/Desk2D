@@ -9728,7 +9728,6 @@ export const App: React.FC = () => {
                 {
                   cmd: res.outcome.cmd,
                   audit: res.outcome.audit,
-                  persistent: res.outcome.audit && res.outcome.persistent,
                   summary: res.outcome.summary,
                   tone: res.outcome.tone ?? 'success',
                   scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
