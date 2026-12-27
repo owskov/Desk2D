@@ -487,7 +487,8 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
       const download = page.waitForEvent('download', { timeout }).catch(() => null);
       await submitCli(page, 'DXFOUT');
       // These two public samples link image.JPG. Only accept the linked-image copy question.
-      if (file.id === 'pub-dwg-ac1032-r2018-ac1032-sample' || file.id === 'pub-dxf-binary_dxf-r2018-ac1032-binary') {
+      const linkedImage = file.id === 'pub-dwg-ac1032-r2018-ac1032-sample' || file.id === 'pub-dxf-binary_dxf-r2018-ac1032-binary';
+      if (linkedImage) {
         const question = page.getByTestId('confirm-dialog').filter({ hasText: 'The image image.JPG is saved as a link' });
         await question.getByRole('button', { name: 'Create DXF copy', exact: true }).click({ timeout });
       }
@@ -502,6 +503,27 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
           entities: totalEntities,
           error: `Mandatory DXFOUT download did not produce a non-empty file for ${totalEntities}-entity drawing`,
         };
+      }
+      if (linkedImage) {
+        // A fresh tab cannot satisfy this check with the original import still on screen.
+        const reopened = await page.context().newPage();
+        try {
+          await reopened.goto(baseUrl);
+          await waitForDesk2dReady(reopened, { requireTestHooks: true });
+          const name = 'linked-image-roundtrip.dxf';
+          await reopened.getByTestId('file-open-input').setInputFiles({
+            name, mimeType: 'application/dxf', buffer: fs.readFileSync(p),
+          });
+          await reopened.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().lastLogs
+            .some((line) => line.startsWith('Opened') && line.includes(n)), name, { timeout });
+          const linked = await reopened.evaluate(() => {
+            const doc = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+            return doc.entities.some((e) => e.type === 'image' && e.file === 'image.JPG' && !e.dataUrl);
+          });
+          if (!linked) throw new Error('DXFOUT: reopened drawing lost its external image.JPG link');
+        } finally {
+          await reopened.close();
+        }
       }
     }
 
