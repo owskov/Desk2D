@@ -4753,7 +4753,7 @@ function collectNestLoops(
   };
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
-    if (isKerfToolpath(ent)) return;
+    if (ent.isoLinkId || isKerfToolpath(ent)) return;
     // Drawing notes are never parts, whatever the non-cutting setting.
     if (isDrawingNoteLayer(ent.layer)) {
       skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
@@ -5141,7 +5141,7 @@ export function nestDrawingScope(
     }
   }
   const candidates = doc.entities.filter(e => {
-    if (isKerfToolpath(e) || stock?.has(e.id)) return false;
+    if (e.isoLinkId || isKerfToolpath(e) || stock?.has(e.id)) return false;
     if (picked.has(e.id)) return true;
     const tag = e.nestCopy;
     if (tag) return tag.role === 'part' && pickedCopies.has(`${tag.run}:${tag.place}`);

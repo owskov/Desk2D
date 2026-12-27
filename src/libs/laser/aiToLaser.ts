@@ -6427,7 +6427,7 @@ function prepareAiForLaserPass(
   };
 
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     if (e.visible === false) continue;
     const l = getLayer(doc, e.layer);
     const lVis = l ? l.visible && !l.frozen : true;
@@ -9040,7 +9040,7 @@ export function applyAiLaserToDocument(
   if (!result.allEntities.length && result.stats.dustRemoved > 0) {
     if (opts?.append) return doc;
     const scope = opts?.scopeIds;
-    return { ...doc, entities: scope?.size ? doc.entities.filter(e => !scope.has(e.id)) : [] };
+    return { ...doc, entities: doc.entities.filter(e => e.isoLinkId || (scope?.size && !scope.has(e.id))) };
   }
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
@@ -9065,8 +9065,8 @@ export function applyAiLaserToDocument(
   const entities = opts?.append
     ? [...doc.entities, ...placed]
     : opts?.scopeIds && opts.scopeIds.size > 0
-      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
-      : scaledBuilt;
+      ? [...doc.entities.filter((e) => e.isoLinkId || !opts.scopeIds!.has(e.id)), ...scaledBuilt]
+      : doc.isoLinks?.length ? [...doc.entities.filter(e => e.isoLinkId), ...scaledBuilt] : scaledBuilt;
   return {
     ...doc,
     settings: { ...doc.settings, units: keepDestUnits ? doc.settings.units : 'mm' },

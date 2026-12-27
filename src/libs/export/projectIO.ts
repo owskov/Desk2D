@@ -19,6 +19,7 @@ import {
   sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
   withLayerTableSpelling,
+  sanitizeIsoLinks,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
@@ -1511,6 +1512,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           return Object.keys(clean).length > 0 ? clean : undefined;
         })()
       : undefined,
+    // ISOLINK: keep only well-formed linked iso views; their members are plain entities.
+    isoLinks: sanitizeIsoLinks(src.isoLinks),
     camera: validCamera,
   }, { backfillRepeatedTags }));
   const cleanEntities = sanitizeEntityList(doc.entities);

@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { usePanelState } from './panelUndo';
 /**
@@ -1220,6 +1221,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   return (
     <BatchFileStudio<LaserItemResult>
       operation={operation}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(lang) : undefined}
       initialSources={initialSources}
       onClose={onClose}
       onDownload={onDownload}

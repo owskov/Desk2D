@@ -1,3 +1,4 @@
+import { followIsoDuplicates } from './isoSourceCleanup';
 import { prepareSplitTransfer } from './splitTransfer';
 import {
   angleBetweenPoints,
@@ -2816,7 +2817,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
 
 /** Objects that belong to a group, carry a hyperlink, or were made by nesting, CAM, cut list, array, slot or engraving. */
 function hasOwnAssociation(e: CadEntity): boolean {
-  return Boolean(e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
+  return Boolean(e.isoLinkId || e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
     (e.type === 'polyline' && (e.slotMeta || e.nestedOutput || e.engravingStroke)));
 }
 
@@ -2834,6 +2835,9 @@ export function overkillDocument(
   doc: CadDocument;
   removedCount: number;
   mergedCount: number;
+  partialIsoOverlap?: boolean;
+  /** Remaining segments keyed by the line whose overlap was trimmed. */
+  trimmedLines?: ReadonlyMap<string, LineEntity[]>;
   removedEntities: CadEntity[];
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
@@ -2842,6 +2846,7 @@ export function overkillDocument(
   zSkipped: number;
 } {
   let removedCount = 0;
+  let partialIsoOverlap = false;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
@@ -2849,10 +2854,34 @@ export function overkillDocument(
   let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
-  const polylines = new Set<string>();
+  const polylines = new Map<string, string>();
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
   const linked = linkedEntityIds(doc);
+  // Unlike constraints, iso links can follow a surviving duplicate. Never extend
+  // an original just because an unrelated line touches it at an endpoint.
+  const originals = doc.isoLinks?.length ? new Set(doc.isoLinks.flatMap(l => l.sourceIds)) : undefined;
+  const replacements = originals ? new Map<string, string>() : undefined;
+  const trimmedLines = originals ? new Map<string, LineEntity[]>() : undefined;
+  // Prefer an eligible original to an exact free copy, even if the free
+  // copy appears first and could merge with a third line before we see it.
+  const signature = (e: LineEntity) => {
+    const { p1: a, p2: b } = e;
+    const [p, q] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
+    return overkillStyleKey(e) + JSON.stringify([p.x, p.y, q.x, q.y]);
+  };
+  const protectedLines = originals ? new Set<string>() : undefined;
+  if (originals && protectedLines) {
+    for (const e of doc.entities) {
+      if (e.type === 'line' && originals.has(e.id) && inScope(e.id) && !hasOwnAssociation(e) &&
+          !linked.has(e.id) && !isEntityLocked(e, doc) && isEntityVisible(e, doc)) protectedLines.add(signature(e));
+    }
+  }
+  const follow = (removed: string, keptId: string) => {
+    if (!originals?.has(removed)) return;
+    originals.add(keptId);
+    replacements!.set(removed, keptId);
+  };
   // Indices into `kept` of the comparable objects, per type and style: only these can be kept or merged into.
   const buckets = new Map<string, number[]>();
 
@@ -2873,6 +2902,12 @@ export function overkillDocument(
     }
     if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
 
+    if (e.type === 'line' && protectedLines?.size && !originals?.has(e.id) && protectedLines.has(signature(e))) {
+      removedCount++;
+      removedEntities.push(e);
+      continue;
+    }
+
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
       const key = overkillPolylineKey(e, tol);
@@ -2880,11 +2915,13 @@ export function overkillDocument(
         kept.push(e);
         continue;
       }
-      if (polylines.has(key)) {
+      const first = polylines.get(key);
+      if (first !== undefined) {
+        follow(e.id, first);
         removedCount++;
         removedEntities.push(e);
       } else {
-        polylines.add(key);
+        polylines.set(key, e.id);
         kept.push(e);
         comparableKept.push(e);
       }
@@ -2909,13 +2946,14 @@ export function overkillDocument(
         const k = kept[i];
         if (k.type !== 'line') continue;
         if (sameOverkillGeometry(k, e, tol)) {
+          follow(e.id, k.id);
           removedCount++;
           removedEntities.push(e);
           merged = true;
           break;
         }
         // Export cleanup must not straighten an angled segment or silently bridge a gap.
-        if (strictOverlap) {
+        if (strictOverlap || originals?.has(e.id) || originals?.has(k.id)) {
           const dx = k.p2.x - k.p1.x, dy = k.p2.y - k.p1.y;
           const len = Math.hypot(dx, dy);
           const offset = (p: typeof k.p1) => Math.abs(dx * (p.y - k.p1.y) - dy * (p.x - k.p1.x));
@@ -2923,10 +2961,51 @@ export function overkillDocument(
           const along = (p: typeof k.p1) => ((p.x - k.p1.x) * dx + (p.y - k.p1.y) * dy) / len;
           const a = along(e.p1), b = along(e.p2);
           if (Math.min(len, Math.max(a, b)) - Math.max(0, Math.min(a, b)) <= tol) continue;
+          // Never extend a selected original into an unselected stretch. A
+          // contained free copy can still be removed, in either input order.
+          const keepK = originals?.has(k.id), keepE = originals?.has(e.id);
+          const extendsK = Math.min(a, b) < -tol || Math.max(a, b) > len + tol;
+          const extendsE = Math.min(a, b) > tol || Math.max(a, b) < len - tol;
+          if ((keepK && extendsK) || (keepE && extendsE)) {
+            const belongs = (ids: string[], id: string) => ids.some(source => (replacements?.get(source) ?? source) === id);
+            const different = doc.isoLinks!.some(link => belongs(link.sourceIds, e.id) !== belongs(link.sourceIds, k.id));
+            if (different && keepE && keepK) {
+              partialIsoOverlap = true;
+              continue;
+            }
+            if (different) {
+              // Cut only the free line back to the original's endpoints.
+              // A line covering both ends leaves two disjoint stretches.
+              const original = keepK ? k : e, free = keepK ? e : k;
+              const start = along(original.p1) < along(original.p2) ? original.p1 : original.p2;
+              const end = start === original.p1 ? original.p2 : original.p1;
+              const pieces: LineEntity[] = [];
+              for (const point of [free.p1, free.p2]) {
+                const edge = along(point) < along(start) - tol ? start :
+                  along(point) > along(end) + tol ? end : null;
+                if (!edge) continue;
+                pieces.push({ ...free, id: pieces.length ? createId() : free.id,
+                  p1: point === free.p1 ? point : edge, p2: point === free.p1 ? edge : point });
+              }
+              trimmedLines!.set(free.id, pieces);
+              kept[i] = original;
+              for (const piece of pieces) {
+                bucket.push(kept.length);
+                kept.push(piece);
+                comparableKept.push(piece);
+                mergedIdSet.add(piece.id);
+              }
+              mergedCount++;
+              removedEntities.push(free);
+              merged = true;
+              break;
+            }
+          }
         }
         // Collinear overlapping merge
         const m = mergeCollinearSegments({ p1: k.p1, p2: k.p2 }, { p1: e.p1, p2: e.p2 }, tol);
         if (m) {
+          follow(e.id, k.id);
           kept[i] = { ...k, p1: m.p1, p2: m.p2 };
           mergedCount++;
           removedEntities.push(e);
@@ -2939,8 +3018,9 @@ export function overkillDocument(
       continue;
     }
 
-    const dup = bucket.some((i) => sameOverkillGeometry(kept[i], e, tol));
-    if (dup) {
+    const dup = bucket.find((i) => sameOverkillGeometry(kept[i], e, tol));
+    if (dup !== undefined) {
+      follow(e.id, kept[dup].id);
       removedCount++;
       removedEntities.push(e);
     } else keep();
@@ -2967,10 +3047,16 @@ export function overkillDocument(
     }
   }
 
+  const cleaned = removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc;
+  if (replacements?.size) {
+    cleaned.isoLinks = followIsoDuplicates(doc.isoLinks!, replacements);
+  }
   return {
-    doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
+    doc: cleaned,
     removedCount,
     mergedCount,
+    ...(partialIsoOverlap ? { partialIsoOverlap } : {}),
+    ...(trimmedLines?.size ? { trimmedLines } : {}),
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,

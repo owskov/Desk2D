@@ -29,6 +29,7 @@ import {
   layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
+  recordReplacementSources,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -49,6 +50,7 @@ import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/i
 import { resolveLaserLeftovers } from './laserLeftovers';
 
 export { hasCutWord, tokenizeCadName };
+import { followIsoDuplicates } from '@core/isoSourceCleanup';
 import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, layerRoleByName, WORD_SETS, type NameCategory } from './layerRoles';
 export { classifyCadName, isStrongTitleBlockName };
 
@@ -401,6 +403,10 @@ export interface LaserCleanupResult {
   joinedSources: CadEntity[];
   /** New entities created by joining/normalising (added to the drawing on apply). */
   joinedCreated: CadEntity[];
+  /** Original model-space IDs per contour, preserved across preview and Apply. */
+  joinedOrigins?: ReadonlyMap<string, readonly string[]>;
+  /** Top-level duplicate -> survivor, before optional contour joining. */
+  duplicateOrigins?: ReadonlyMap<string, string>;
   joinPaths?: import('../core/entityOps').JoinPaths;
   /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
@@ -858,7 +864,7 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
   };
 
   for (const e of doc.entities) {
-    if (scope && !scope.has(e.id)) continue;
+    if (e.isoLinkId || (scope && !scope.has(e.id))) continue;
     if (e.visible === false) continue;
     if (e.type === 'insert') {
       pushInsert(e, e.id, isOnHiddenLayer(e, doc));
@@ -1419,7 +1425,7 @@ function exactEps(units: CadUnit): number {
 }
 
 /** Geometry heuristics on the remaining (cut-candidate) items — pass 2. */
-function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[]): void {
+function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[], duplicateOrigins?: Map<string, string>): void {
   const { rules } = ctx;
   const tol = Math.max(ctx.tol, 1e-9);
   const eps = exactEps(ctx.units);
@@ -1455,6 +1461,10 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   //    that survives is the most "real" one: keep layer first, then solid, then dashed — never by
   //    file order (a hidden line listed first must not replace the solid outline edge).
   if (rules.duplicates) {
+    const duplicate = (it: FlatItem, kept: FlatItem) => {
+      it.cat = 'duplicates';
+      if (duplicateOrigins && !it.exploded && !kept.exploded) duplicateOrigins.set(it.sourceId, kept.sourceId);
+    };
     const roleKey = (it: FlatItem): string => {
       const eng = engraveByName(it);
       if (eng) return `E:${eng.layer.toLowerCase()}`;
@@ -1476,7 +1486,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (g.length < 2) continue;
       let best = g[0];
       for (const it of g) if (rank(it) < rank(best)) best = it;
-      for (const it of g) if (it !== best) it.cat = 'duplicates';
+      for (const it of g) if (it !== best) duplicate(it, best);
     }
 
     // Near-duplicates within tolerance across rounding boundaries (e.g. 0.00002 mm line pair or 0.0006 mm
@@ -1496,7 +1506,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const my = (l.p1.y + l.p2.y) * 0.5;
         const cx = Math.floor(mx / cell);
         const cy = Math.floor(my / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerLine: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             const bucket = lineGrid.get(`${cx + dx},${cy + dy}`);
@@ -1506,14 +1516,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
               const sameDir = dist(l.p1, prev.p1) <= dupTol && dist(l.p2, prev.p2) <= dupTol;
               const revDir = dist(l.p1, prev.p2) <= dupTol && dist(l.p2, prev.p1) <= dupTol;
               if (sameDir || revDir) {
-                isDup = true;
+                survivor = prev.it;
                 break outerLine;
               }
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy}`;
           const arr = lineGrid.get(k);
@@ -1557,7 +1567,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const cx = Math.floor(c.x / cell);
         const cy = Math.floor(c.y / cell);
         const cr = Math.floor(r / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerCirc: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dr = -1; dr <= 1; dr++) {
@@ -1567,14 +1577,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
                 if (prev.role !== role || prev.full !== full) continue;
                 if (dist(c, prev.c) + Math.abs(r - prev.r) > dupTol) continue;
                 if (full) {
-                  isDup = true;
+                  survivor = prev.it;
                   break outerCirc;
                 }
                 // Partial arcs must match CCW start→end AND midpoint (two complementary 180° semicircles share endpoints!).
                 if (a && b && mid && prev.a && prev.b && prev.mid) {
                   const endsMatch = dist(a, prev.a) <= dupTol && dist(b, prev.b) <= dupTol && dist(mid, prev.mid) <= dupTol;
                   if (endsMatch && Math.abs(sweep - prev.sweep) <= Math.max(1e-3, (2 * dupTol) / Math.max(r, 1e-6))) {
-                    isDup = true;
+                    survivor = prev.it;
                     break outerCirc;
                   }
                 }
@@ -1582,8 +1592,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy},${cr}`;
           const arr = circGrid.get(k);
@@ -2161,7 +2171,10 @@ function openEndpoints(e: CadEntity): Point2D[] {
  * Open ellipses/splines take part in the graph (a loop through them counts as closed) but are never
  * merged. With `doJoin` off nothing is merged or rewritten: exact loops are only COUNTED as closed.
  */
-function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9): JoinOutcome {
+function joinContours(
+  entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9,
+  onJoin?: (result: CadEntity, sources: CadEntity[]) => void,
+): JoinOutcome {
   const out: CadEntity[] = [];
   const pieces: Piece[] = [];
   const consumed: CadEntity[] = [];
@@ -2192,6 +2205,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
           consumed.push(e);
           paths.set(norm.id, [{ id: e.id, first: 0, forward: true }]);
           created.push(norm);
+          onJoin?.(norm, [e]);
         } else out.push(e); // counted as closed, written untouched
         continue;
       }
@@ -2413,6 +2427,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     paths.set(joinedPoly.id, spans);
     out.push(joinedPoly);
     created.push(joinedPoly);
+    onJoin?.(joinedPoly, chain.map(c => c.p.src));
   };
 
   /** Walk from piece `idx` (reversed or not) until a node of degree ≠ 2 or back at `startNode`. */
@@ -2855,7 +2870,8 @@ export function cleanDocumentForLaser(
   protectHoleCircles(flat, ctx, notes);
   // Pass 2: geometry heuristics on what is left.
   const geoWarnings: string[] = [];
-  classifyByGeometry(flat, flat, ctx, notes, geoWarnings);
+  const duplicateOrigins = doc.isoLinks?.length ? new Map<string, string>() : undefined;
+  classifyByGeometry(flat, flat, ctx, notes, geoWarnings, duplicateOrigins);
 
   const counts = emptyLaserCounts();
   const keptRaw: CadEntity[] = [];
@@ -2991,7 +3007,11 @@ export function cleanDocumentForLaser(
   }
   const trimmedCount = leftovers.replaced.size;
   const cutSources = leftovers.entities;
-  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units));
+  const joinedOrigins = doc.isoLinks?.length ? new Map<string, readonly string[]>() : undefined;
+  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units),
+    joinedOrigins ? (piece, sources) => {
+      joinedOrigins.set(piece.id, [...new Set(sources.map(e => keptSourceIds.get(e) ?? e.id))]);
+    } : undefined);
   // Objects cut back are replaced in the drawing by their pieces, as joined objects are by their polylines.
   const joinedInDrawing = [...joined.consumed.filter((e) => !leftovers.pieceSource.has(e)), ...leftovers.replaced.keys()];
   const outputSet = new Set(joined.entities);
@@ -3167,6 +3187,8 @@ export function cleanDocumentForLaser(
     partialInserts,
     joinedSources: joinedInDrawing,
     joinedCreated: createdInDrawing,
+    ...(joinedOrigins ? { joinedOrigins } : {}),
+    ...(duplicateOrigins?.size ? { duplicateOrigins } : {}),
     joinPaths: joined.paths,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
@@ -3682,7 +3704,11 @@ export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, 
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push(onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c)));
+      for (const c of partial) if (!consumed.has(c)) {
+        const child = onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c));
+        if (doc.isoLinks?.length) recordReplacementSources(child, [e.id]);
+        entities.push(child);
+      }
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
@@ -3702,8 +3728,19 @@ export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, 
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.
   const present = new Set(doc.entities.map((e) => e.id));
-  for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
-  const next = { ...doc, layers, entities };
+  for (const k of result.joinedCreated) if (!present.has(k.id)) {
+    const piece = { ...k } as CadEntity;
+    const ids = result.joinedOrigins?.get(k.id);
+    if (ids) recordReplacementSources(piece, ids);
+    entities.push(piece);
+  }
+  const next = layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
+  // Resolve exact and near-duplicate passes in order. The survivor may itself
+  // be consumed by a join, whose source ids are followed at commit time.
+  const duplicates = result.duplicateOrigins;
+  if (duplicates?.size && doc.isoLinks?.length) {
+    next.isoLinks = followIsoDuplicates(doc.isoLinks, duplicates);
+  }
   const lost = new Set([...consumedIds, ...result.removedTopLevelIds, ...Object.keys(result.partialInserts)]);
   if (!lost.size) return next;
   const paths = result.joinPaths ?? new Map();
@@ -3715,7 +3752,7 @@ export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, 
     (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some(r => r && lost.has(r.entityId))) ||
     ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.some(id => id && lost.has(id)) ||
       e.associativeLoopGroups?.some(g => g?.some(id => lost.has(id))))))) return editConflict.binding;
-  return paths.size ? transferJoinedEdges(doc, next, result.joinedCreated, paths) : next;
+  return paths.size ? transferJoinedEdges(doc, next, result.joinedCreated, paths, undefined, result.joinedOrigins) : next;
 }
 
 /**

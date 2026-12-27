@@ -1431,6 +1431,36 @@
         "Une image insérée avec IMAGEATTACH est atténuée à l'écran pour que les lignes que vous dessinez dessus restent visibles. Pour voir une photo ou un logo à pleine intensité, comme à l'impression, sélectionnez-la et décochez Afficher comme calque sous-jacent dans Propriétés."
       ]
     },
+    "linked-iso-views": {
+      "title": "Vues iso liées (ISOLINK, aperçu)",
+      "summary": "Créez une vue iso qui reste liée à ses originaux 2D : déplacez, étirez, mettez à l’échelle, raccordez, ajustez ou supprimez les originaux, ou ajoutez un trou, et la vue se met à jour dans la même étape Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso liée",
+        "associative",
+        "lien actif",
+        "vue iso",
+        "isométrique",
+        "isoproject",
+        "projection",
+        "rompre le lien"
+      ],
+      "steps": [
+        "Activez Paramètres -> Afficher les fonctions en aperçu / expérimentales, ouvrez l’onglet Édition avancée et cliquez sur Vue iso liée dans le groupe Dessin avancé, sous Projection iso (ou tapez ISOLINK).",
+        "Sélectionnez d’abord les originaux, ou cliquez d’abord sur le bouton, cliquez sur les originaux dans le dessin et appuyez sur Entrée.",
+        "Choisissez une projection (Iso dessus, Iso gauche, Iso droite, Dimétrique, Cabinet, Cavalière ou Cylindre). La vue suit la souris : cliquez pour la placer, ou appuyez sur Entrée pour la mettre à côté des originaux.",
+        "Modifiez les originaux comme d’habitude : la vue est mise à jour dans la même étape d’annulation. Les morceaux créés par Ajuster, Couper ou Raccord deviennent automatiquement des originaux. Pour déplacer toute la vue, cliquez sur l’une de ses lignes (cela sélectionne toute la vue) et utilisez Déplacer ; elle reste liée.",
+        "Cliquez sur une ligne quelconque de la vue, puis sur Vue iso liée (ou lancez Vue iso liée et cliquez sur la vue) pour Changer de projection, Ajouter des originaux (par exemple un nouveau trou), Retirer des originaux, Sélectionner les originaux, Sélectionner la vue ou Rompre le lien.",
+        "Si vous ne modifiez qu’une partie d’une vue liée, la modification est annulée avec un message et les mêmes choix apparaissent. Rompre le lien transforme la vue en géométrie ordinaire."
+      ],
+      "tips": [
+        "L’origine de la projection est fixe : un trou ajouté ou déplacé ne fait jamais sauter le reste de la vue. Si vous déplacez tous les originaux ensemble, la vue reste en place.",
+        "Les blocs peuvent être des originaux : enregistrer une modification dans l’éditeur de blocs met à jour les vues liées.",
+        "Les exports DXF, DWG et PDF ne contiennent que de la géométrie 2D ordinaire ; le lien lui-même n’est enregistré que dans les dessins .f2d.",
+        "Les vues iso liées sont des illustrations exclues de la découpe. Pour en utiliser une comme géométrie, sélectionnez-la et rompez le lien. Rompez le lien avant de placer une vue iso dans un bloc. Ses lignes pourront alors être découpées.",
+        "Une cote sur la vue mesure la longueur dessinée (projetée), pas la longueur réelle de l’original. Elle suit la vue quand les originaux changent."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Séparer les pièces",
       "summary": "Séparez automatiquement des feuilles clients contenant plusieurs pièces en fichiers DXF/DWG/F2D/SVG distincts, tout en supprimant ou en transférant les textes de matériau et de quantité dans des champs de propriétés personnalisées libres.",

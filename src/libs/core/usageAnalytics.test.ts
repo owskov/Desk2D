@@ -81,18 +81,20 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
   });
 
   it('maintains 100% exact allowlist parity between client registries and server /api/track', () => {
+    // Every group and article is counted, except the few that wait for the owner's approval to be measured.
     for (const spec of FEATURE_REGISTRY) {
       expect(ALLOWED_USAGE_FEATURE_GROUPS.has(spec.id)).toBe(!UNCOUNTED_FEATURE_GROUPS.has(spec.id));
     }
     for (const art of HELP_ARTICLES) {
       expect(ALLOWED_USAGE_HELP_ARTICLES.has(art.id)).toBe(!UNCOUNTED_HELP_ARTICLES.has(art.id));
     }
-    // The Quick Bar is never counted: no group, command or help article of it reaches the statistics.
-    expect([...UNCOUNTED_FEATURE_GROUPS]).toEqual(['quick_band']);
-    expect(UNCOUNTED_COMMANDS.has('QUICKBAR')).toBe(true);
-    expect(ALLOWED_USAGE_COMMANDS.has('QUICKBAR')).toBe(false);
-    expect(UNCOUNTED_COMMANDS.has('DIMEDIT')).toBe(true);
-    expect(ALLOWED_USAGE_COMMANDS.has('DIMEDIT')).toBe(false);
+    // Both features stay out of statistics until measurement is approved.
+    expect(UNCOUNTED_FEATURE_GROUPS).toEqual(new Set(['quick_band', 'linked_iso_views']));
+    expect(UNCOUNTED_HELP_ARTICLES).toEqual(new Set(['quick-band', 'linked-iso-views']));
+    for (const command of ['QUICKBAR', 'DIMEDIT', 'ISOLINK']) {
+      expect(UNCOUNTED_COMMANDS.has(command)).toBe(true);
+      expect(ALLOWED_USAGE_COMMANDS.has(command)).toBe(false);
+    }
 
     const eqSets = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
       expect([...a].sort()).toEqual([...b].sort());

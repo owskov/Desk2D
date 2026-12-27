@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { PreviewControls, useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1409,7 +1410,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           exportEnts.push(ch.entity);
         } else {
           const e = localById.get(id);
-          if (e) exportEnts.push(e);
+          if (e && !e.isoLinkId) exportEnts.push(e);
         }
       }
       // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
@@ -1629,6 +1630,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {doc.isoLinks?.length ? <div role="status" className="file-action-notice warning">{isoCutNotice(uiLang)}</div> : null}
           <div
             data-testid="cam-scope-status"
             role="status"

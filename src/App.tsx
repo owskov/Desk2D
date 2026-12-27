@@ -379,6 +379,12 @@ import {
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
+  asPlainIsoCopy,
+  isoCutNotice,
+  isoLinkDisplayText,
+  isoLinkShowsOnDrawing,
+  isoLinkText,
+  syncIsoLinks,
   compareDocInUnits,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
@@ -566,6 +572,7 @@ import {
   type KerfRefreshResult,
 } from './libs/cam/kerfCutFile';
 import type { NestAgainRequest } from './libs/cam/nestAgain';
+import { isoLinkAction, isoLinkBlockedManage } from './engine/isoLinkCommands';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -2383,6 +2390,10 @@ export const App: React.FC = () => {
   const forwardDraft = useCallback((text: string) => draftSink.current?.(text), []);
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
+  /** ISOLINK: a direct edit of this linked iso view was undone in the last commit; offer its link actions. */
+  const pendingIsoLinkManageRef = useRef<{ tabId: string; result: CommandActionResult } | null>(null);
+  /** Late-bound `applyActionResult` (the ISOLINK actions are shown from the commit-settle effect declared before it). */
+  const applyActionResultRef = useRef<((res: CommandActionResult, preserveActiveCommand?: boolean, suppressResume?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const templateInputRef = useRef<HTMLInputElement>(null);
   // seneste-filer-web: Recent Drawings, kept only in this browser (see recentDrawings.ts). Empty in the desktop app.
@@ -2821,7 +2832,7 @@ export const App: React.FC = () => {
         };
 
         if (!entitiesUnchanged) {
-          const repaired = repairDimensionVertexRefs(tab.doc, nextDoc);
+          const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
           const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
           nextDoc = {
             ...synced,
@@ -3743,7 +3754,16 @@ export const App: React.FC = () => {
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
     const onScreen = allWarnings.filter((w) => screenWarningsRef.current.has(w));
-    if (onScreen.length) setEditNotice(onScreen[onScreen.length - 1]);
+    if (onScreen.length) {
+      const last = onScreen[onScreen.length - 1];
+      setEditNotice(isoLinkDisplayText(last, editLangRef.current) ?? last);
+    }
+    // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
+    const isoManage = pendingIsoLinkManageRef.current;
+    pendingIsoLinkManageRef.current = null;
+    if (isoManage && !activeCommandRef.current) {
+      applyActionResultRef.current?.(isoManage.result, false, true);
+    }
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3822,6 +3842,12 @@ export const App: React.FC = () => {
           let nextDoc = patch(tab.doc);
           if (nextDoc === tab.doc) {
             recordOutcome(false, []);
+            return prev;
+          }
+          if (nextDoc.isoLinks?.length) {
+            const note = isoLinkText('modelOnly');
+            screenWarningsRef.current.add(note);
+            recordOutcome(false, [note], true);
             return prev;
           }
           if (pushUndo) {
@@ -4057,6 +4083,19 @@ export const App: React.FC = () => {
                   warningSet.add(text);
                 }
               }
+            }
+            // ISOLINK: regenerate linked iso views from their originals in this same undo step.
+            const isoSync = syncIsoLinks(tab.doc, nextDoc);
+            nextDoc = isoSync.doc;
+            for (const w of isoSync.warnings) {
+              warningSet.add(w);
+              if (isoLinkShowsOnDrawing(w)) screenWarningsRef.current.add(w);
+            }
+            const blockedManage = isoSync.blockedLinkId ? isoLinkBlockedManage(nextDoc, isoSync.blockedLinkId) : null;
+            if (blockedManage) pendingIsoLinkManageRef.current = { tabId: targetTabId, result: blockedManage };
+            if (isoSync.blockedLinkId) {
+              recordOutcome(false, isoSync.warnings, true, tab.doc);
+              return prev;
             }
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
@@ -5969,14 +6008,15 @@ export const App: React.FC = () => {
       ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
       : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
   // Ask about scope and extras together. An invalid selection never silently becomes a whole-drawing download.
-  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null) =>
+  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null, omitIso: boolean) =>
     new Promise<{ selected: boolean; keep: boolean } | null>(resolve => {
       const extras = !x ? '' : x.dimensions > 0 && x.sheets > 0
         ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
         : x.sheets > 0
           ? trFmt('Also in the file: sheets with content ({v0}).', { v0: x.sheets }, uiLang)
           : trFmt('Also in the file: dimensions ({v0}).', { v0: x.dimensions }, uiLang);
-      const warning = x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '';
+      const warning = [x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '',
+        omitIso ? isoCutNotice(uiLang) : ''].filter(Boolean).join(' ');
       const common = {
         title: trUi('Laser file (DXF)', uiLang),
         cancelLabel: trUi('Cancel', uiLang),
@@ -6363,7 +6403,8 @@ export const App: React.FC = () => {
           const status = result.via === 'browser'
             ? `Download started for “${fileName}”.`
             : trBi('Exported DWG copy · ', 'DWG-kopi gemt · ', uiLang) + fileName;
-          appendLogs([status, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
+          const isoNote = docToWrite.isoLinks?.length ? [isoLinkText('exportPlain')] : [];
+          appendLogs([status, ...isoNote, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           if (warning) editableCopy.current = { notice: warning, tabId: snapshotTab.tabId, formats: editableCopyFormats(docToWrite, simplifications) };
           setFileNotice(warning || null);
           if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
@@ -6390,6 +6431,8 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      // Keeping dimensions or sheets is never permission to cut an illustration.
+      const omitIso = extras !== 'keep' && !!targetDoc.isoLinks?.length;
       const found = laserFileExtras(targetDoc);
       // A silent laser download uses the same default as Enter, including removal of automatic viewports.
       let leftOut = extras !== 'keep' && hasLaserFileExtras(found);
@@ -6398,7 +6441,7 @@ export const App: React.FC = () => {
         ? laserSelection(targetDoc, snapshotTab.beditSession ? EMPTY_ID_SET : snapshotTab.selectedIds) : null;
       let count = scope?.whole;
       if (scope || question) {
-        const answer = await askLaserFile(question, scope);
+        const answer = await askLaserFile(question, scope, omitIso);
         if (!answer) {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
@@ -6439,6 +6482,7 @@ export const App: React.FC = () => {
       if (laserHint) setFileNotice(laserHint);
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
+        ...(targetDoc.isoLinks?.length ? [isoLinkText('exportPlain')] : []),
         ...(laserHint ? [laserHint] : []),
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: dxfExportNotes(simplifications, uiLang) }, uiLang)]
@@ -6446,6 +6490,7 @@ export const App: React.FC = () => {
         ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
+      if (omitIso) setFileNotice(isoCutNotice(uiLang));
       if (leftOut || count) {
         const saved = count
           ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
@@ -6590,7 +6635,8 @@ export const App: React.FC = () => {
       const underlays = pdfUnderlaysInDrawing(targetDoc);
       const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
         { n: underlays.count, names: underlays.names.join(', ') }) : '';
-      if (underlayLine) setFileNotice(underlayLine);
+      const omitIso = cutFile && targetDoc.isoLinks?.length ? isoCutNotice(uiLang) : '';
+      if (underlayLine || omitIso) setFileNotice([omitIso, underlayLine].filter(Boolean).join(' '));
       const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
       appendLogs([
         `Exported Vector SVG "${targetDoc.name}.svg".`,
@@ -7815,6 +7861,7 @@ export const App: React.FC = () => {
         ...doc,
         activeSpace: 'model',
         entities: sess.editingEntities,
+        isoLinks: undefined,
         // Isolate block geometry from model-space parametric constraints (BSAVE persists block geometry separately)
         constraints: [],
         settings: { ...doc.settings, inferConstraints: false },
@@ -7880,7 +7927,21 @@ export const App: React.FC = () => {
       doc.blocks,
       sess.fields,
     );
-    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
+    if (updatedDoc === sess.savedDoc && edited.some(e => e.isoLinkId)) {
+      const note = isoLinkText('modelOnly');
+      appendLogs([note]);
+      setFileNotice(commandHistoryLine(note, uiLang));
+      return;
+    }
+    const isoSynced = syncIsoLinks(sess.savedDoc, updatedDoc);
+    if (isoSynced.warnings.length > 0) appendLogs(isoSynced.warnings);
+    const isoOnDrawing = isoSynced.warnings.filter(isoLinkShowsOnDrawing);
+    if (isoOnDrawing.length > 0) {
+      const last = isoOnDrawing[isoOnDrawing.length - 1];
+      setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
+    }
+    if (isoSynced.blockedLinkId) return;
+    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -7900,7 +7961,7 @@ export const App: React.FC = () => {
     clearAllCommands();
     const savedBlock = updatedDoc.blocks[sess.blockName];
     appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
-  }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
+  }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs, uiLang]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
   useEffect(() => {
@@ -8383,10 +8444,12 @@ export const App: React.FC = () => {
     );
     const pastedRunMap = new Map<string, string>();
     const pastedIdMap = new Map<string, string>();
+    let pastedIsoCount = 0;
     const pasted = cloneEntitySetWithRemap(
       clipboard.entities,
       (e) => {
-        const next = withLtscale(translateEntity(cloneEntity(e, false), dx, dy));
+        if (e.isoLinkId) pastedIsoCount++;
+        const next = asPlainIsoCopy(withLtscale(translateEntity(cloneEntity(e, false), dx, dy)));
         const tag = next.nestCopy;
         if (!tag) return next;
         const key = typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number' ? `${tag.run}:${tag.sheet}` : '';
@@ -8451,6 +8514,11 @@ export const App: React.FC = () => {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);
     } else {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'} into active Trace.`, ...unitLine]);
+    }
+    if (pastedIsoCount) {
+      const note = isoLinkText('copyPlain', { n: pastedIsoCount });
+      appendLogs([note]);
+      setFileNotice(commandHistoryLine(note, editLangRef.current));
     }
     // Desk2D's own objects land where they were placed; a typed point or PASTEORIG can be outside the view, which
     // looks like nothing happened: then move the view to them. A copy placed partly outside the view stays as the user
@@ -9092,6 +9160,9 @@ export const App: React.FC = () => {
         });
       }
 
+      if (doc.isoLinks?.length && res.logs?.includes(isoLinkText('partialOutline'))) {
+        setFileNotice(commandHistoryLine(isoLinkText('partialOutline'), editLangRef.current));
+      }
       let blockedByTrace = false;
       if (res.docPatch && res.pushUndo && doc.activeTraceId && !currentTab.beditSession) {
         const previewDoc = res.docPatch(doc);
@@ -10179,6 +10250,17 @@ export const App: React.FC = () => {
         setCommandOutcome((prev) => (prev?.cmd === 'HATCHLEAKS' ? null : prev));
       }
 
+      if (resolved === 'ISOLINK' && (currentTab.beditSession || doc.activeTraceId)) {
+        const note = isoLinkText('modelOnly');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs([`> ${resolved}`, note]);
+        setFileNotice(commandHistoryLine(note, uiLang));
+        return;
+      }
+      if (doc.isoLinks?.length && (resolved === 'CUTLIST' || resolved === 'KERFCOMP' || resolved === 'GCODEOUT' || resolved === 'GEOMDOCTOR' || resolved === 'OVERKILL')) {
+        setFileNotice(isoCutNotice(uiLang));
+      }
       if (resolved === 'BSAVE') {
         recordUsageCommand(resolved, effectiveSource);
         handleSaveBedit();
@@ -10535,6 +10617,7 @@ export const App: React.FC = () => {
     ],
   );
   runCommandByNameRef.current = runCommandByName;
+  applyActionResultRef.current = applyActionResult;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
@@ -11245,7 +11328,7 @@ export const App: React.FC = () => {
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
         const cancelRadius = activeCommand.name === 'DCRADIUS' && activeCommand.mode === 'VALUE' &&
           selectedIds.size === 1 && selectedIds.has(activeCommand.entityIds?.[0] ?? '');
-        if (cancelRadius || (selectedIds.size && ['ERASE', 'COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS'].includes(activeCommand.name))) {
+        if (cancelRadius || (selectedIds.size && ['ERASE', 'COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS', 'ISOLINK'].includes(activeCommand.name))) {
           setSelectedIds(new Set());
         }
         const back = sheetCommandCancelResult(activeCommand);
@@ -14980,7 +15063,9 @@ export const App: React.FC = () => {
             onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
           />
         ))}
-        {showPropsPanel && (
+        {showPropsPanel && !(activeCommand?.name === 'ISOLINK' &&
+          (activeCommand.mode === 'ADD' || activeCommand.mode === 'REMOVE') &&
+          window.innerWidth < WORKSPACE_WIDE_MIN_PX) && (
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}
@@ -15000,6 +15085,10 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={closePropsPanelByUser}
+            onIsoLinkAction={(linkId, keyword) => {
+              const res = isoLinkAction(doc, linkId, keyword);
+              if (res) applyActionResult(res, false, true);
+            }}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}
@@ -16362,6 +16451,12 @@ export const App: React.FC = () => {
           }
           const src = doc.entities.filter((e) => selectedIds.has(e.id));
           if (src.length === 0) return;
+          if (src.some(e => e.isoLinkId)) {
+            const note = isoLinkText('blockNeedsBreak');
+            appendLogs([note]);
+            setFileNotice(commandHistoryLine(note, uiLang));
+            return;
+          }
           const fields = currentTab.beditSession?.fields;
           if (fields && src.some((entity) => fields.has(entity.id))) {
             appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);

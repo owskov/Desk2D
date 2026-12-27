@@ -1390,6 +1390,36 @@
         "Et billede fra IMAGEATTACH vises dæmpet på skærmen, så de streger, du tegner ovenpå, stadig kan ses. Vil du se et foto eller logo i fuld styrke, som det bliver udskrevet, så markér det og fjern fluebenet i Vis som underlag i Egenskaber."
       ]
     },
+    "linked-iso-views": {
+      "title": "Linkede iso-visninger (ISOLINK, Preview)",
+      "summary": "Lav en iso-visning, der forbliver linket til 2D-originalerne: flyt, stræk, skalér, afrund, trim eller slet originalerne, eller tilføj et hul, så opdateres visningen i samme Ctrl+Z-trin.",
+      "keywords": [
+        "isolink",
+        "linket iso",
+        "associativ",
+        "live-link",
+        "iso-visning",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryd link"
+      ],
+      "steps": [
+        "Slå Indstillinger -> Vis Preview / Eksperimentelle funktioner til, åbn fanen Udvidet, og klik på Linket iso-visning i gruppen Avanceret tegning under Iso-projektion (eller skriv ISOLINK).",
+        "Markér originalerne først, eller klik først på knappen, klik på originalerne på tegnefladen, og tryk Enter.",
+        "Vælg en projektion (Iso top, Iso venstre, Iso højre, Dimetrisk, Kabinet, Kavaler eller Cylinder). Visningen følger musen: klik for at placere den, eller tryk Enter for at lægge den ved siden af originalerne.",
+        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Vil du flytte hele visningen, så klik på en af dens linjer (det vælger hele visningen) og brug Flyt; den forbliver linket.",
+        "Klik på en vilkårlig linje i visningen og derefter på Linket iso-visning (eller start Linket iso-visning og klik på visningen) for at vælge Skift projektion, Tilføj originaler (fx et nyt hul), Fjern originaler, Vælg originaler, Vælg visning eller Bryd link.",
+        "Retter du kun en del af en linket visning, fortrydes det med en besked, og de samme valg vises. Bryd link gør visningen til almindelig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så et nyt eller flyttet hul får aldrig resten af visningen til at hoppe. Flytter du alle originaler samlet, bliver visningen, hvor den er.",
+        "Blokke kan være originaler: gemmer du en ændring i Blok-editoren, opdateres de linkede visninger.",
+        "DXF-, DWG- og PDF-eksport indeholder kun almindelig 2D-geometri; selve linket gemmes kun i .f2d-tegninger.",
+        "Linkede iso-visninger er illustrationer og udelades ved skæring. Vil du bruge en som geometri, så vælg den og klik på Bryd link. Vælg Bryd link, før du lægger en iso-visning i en blok. Derefter kan stregerne blive skåret.",
+        "Et mål på visningen måler den tegnede (projicerede) længde, ikke originalens sande længde. Det følger visningen, når originalerne ændres."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Opdel emner",
       "summary": "Opdel automatisk kundeark med flere emner til separate DXF/DWG/F2D/SVG-filer, mens materiale- og antalstekst slettes eller flyttes til frie brugerdefinerede egenskabsfelter.",

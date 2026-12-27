@@ -150,6 +150,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SUPERHATCH: 'SuperHatch',
   NCOPY: 'NCopy',
   ISOPROJECT: 'IsoProject',
+  ISOLINK: 'IsoLink',
   SPLINECV: 'SplineCV',
   ELLIPSEARC: 'EllipseArc',
   BREAKATPOINT: 'BreakAtPoint',
@@ -482,6 +483,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   FLATTEN: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   NCOPY: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   ISOPROJECT: [{ location: 'poweredit', feature: 'power_edit_tools' }],
+  ISOLINK: [{ location: 'poweredit', feature: 'linked_iso_views' }],
   ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
 
   // Output

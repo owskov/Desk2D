@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from './ContextFeedback';
@@ -2149,6 +2150,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           </div>
         </div>
 
+        {workingDoc.isoLinks?.length ? <div role="status" className="file-action-notice warning">{isoCutNotice(uiLang)}</div> : null}
         {/* Unsaved Close Confirmation Banner */}
         {confirmClosePending && (
           <div className="split-confirm-bar" role="alert">

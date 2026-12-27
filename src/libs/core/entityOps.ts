@@ -7998,6 +7998,16 @@ function hoistNestedInsert(
   return out;
 }
 
+// Record exact input identities across a single edit. No drawing fields, copies
+// or exports inherit the mapping; it expires with the replacement object.
+const replacementSources = new WeakMap<CadEntity, readonly string[]>();
+export function recordReplacementSources(piece: CadEntity, ids: readonly string[]): void {
+  replacementSources.set(piece, ids);
+}
+export function sourcesOfReplacement(piece: CadEntity): readonly string[] | undefined {
+  return replacementSources.get(piece);
+}
+
 /**
  * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
  * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
@@ -8068,10 +8078,17 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
+  const pieces = explodeGeometry(entity, doc, options);
+  if (pieces && doc.isoLinks?.length) for (const piece of pieces) recordReplacementSources(piece, [entity.id]);
+  return pieces;
+}
+
+function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -10909,6 +10926,9 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
+    (nextDoc.isoLinks !== prevDoc.isoLinks &&
+      JSON.stringify(nextDoc.isoLinks ?? []) !== JSON.stringify(prevDoc.isoLinks ?? [])) ||
+    added.some(e => e.isoLinkId) ||
     (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;

@@ -11,7 +11,7 @@ import { decimalMarkForLang } from '@cam/nestSheetOverview';
 import { prepareContourTransfer, type ContourReplacement } from './contourTransfer';
 import { describeConstraint } from '@parametric/index';
 import { cross, dist, dot, len, midpoint, perp, Point2D, sampleArc, samplePolyline, scale, sub } from '@geom/index';
-import { CadDocument, entityBBox, isEntityLocked, type PolylineEntity, parseCommandNumber, trUi, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, entityBBox, isoLinkText, isEntityLocked, type PolylineEntity, parseCommandNumber, trUi, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   analyzeCamContours,
   applyDogBoneFillets,
@@ -162,6 +162,10 @@ export function doctorSummary(r: GeometryDoctorReport): HistoryText {
   });
 }
 
+function doctorLogs(report: GeometryDoctorReport, summary: string): string[] {
+  return report.outlinesPartlyLinked ? [summary, isoLinkText('partialOutline')] : [summary];
+}
+
 /**
  * `then`: continue with CUTLIST after Apply (CUTLIST → Fix → Apply → cut list again, no dead end).
  * `thenScope`: the cut list's own scope (undefined = whole drawing), carried through the repair.
@@ -176,7 +180,7 @@ function startGeometryDoctor(
   const report = doctorReport(doc, scopeIds);
   const where = scopeIds ? historyCount(scopeIds.length, '1 selected object', '{count} selected objects') : historyPart('the whole drawing');
   if (report.changedIds.length === 0 && report.removedIds.length === 0) {
-    return { nextState: null, executed: true, logs: [historyLine('GEOMDOCTOR ({where}): {summary}', { where, summary: doctorSummary(report) })] };
+    return { nextState: null, executed: true, logs: doctorLogs(report, historyLine('GEOMDOCTOR ({where}): {summary}', { where, summary: doctorSummary(report) })) };
   }
   return {
     nextState: {
@@ -192,7 +196,7 @@ function startGeometryDoctor(
       entityIds: scopeIds ?? [],
       ...(then ? { pendingText: `${then}|${thenScope ? thenScope.join(',') : '*'}` } : {}),
     },
-    logs: [historyLine('GEOMDOCTOR preview (nothing changed yet): {plan}', { plan: doctorPlan(report) })],
+    logs: doctorLogs(report, historyLine('GEOMDOCTOR preview (nothing changed yet): {plan}', { plan: doctorPlan(report) })),
   };
 }
 
@@ -205,7 +209,7 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
     return { nextState: state, logs: ['GEOMDOCTOR: Type Apply (or press Enter) to fix, or Cancel.'] };
   }
   const report = doctorReport(doc, scopeIds);
-  const logs = [historyLine('GEOMDOCTOR: {summary} (Ctrl+Z to undo)', { summary: doctorSummary(report) })];
+  const logs = doctorLogs(report, historyLine('GEOMDOCTOR: {summary} (Ctrl+Z to undo)', { summary: doctorSummary(report) }));
   const removed = new Set(report.removedIds);
   const before = new Set(doc.entities.map((e) => e.id));
   // Outlines the doctor joined replace the loose pieces they were made from — they stay in the user's scope

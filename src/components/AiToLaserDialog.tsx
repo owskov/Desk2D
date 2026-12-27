@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { usePanelState } from './panelUndo';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
@@ -2058,6 +2059,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     <BatchFileStudio<AiLaserItemResult>
       operation={operation}
       onSelectionChange={onSelectionChange}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(uiLang) : undefined}
       initialSources={initialSources}
       uiLang={uiLang}
       onClose={onClose}

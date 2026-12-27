@@ -1,3 +1,4 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
 import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
 import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
@@ -1273,6 +1274,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     underlays: options.underlays ?? false,
     cutFile: options.cutFile ?? options.constructionLines === false,
   };
+  if (opts.cutFile) doc = withoutIsoIllustrations(doc);
   const usePhysicalUnits = options.physicalUnits ?? true;
   if (!opts.cutFile && !opts.underlays) opts.plot = buildSheetPlotColorContext(doc, { monochrome: opts.monochrome });
 

@@ -44,6 +44,7 @@ import {
   resolveSnap,
   snapApertureWorld,
   SnapResult,
+  selectionUnitKey,
   type AppLanguage,
   type TypedCommaMode,
 } from '@core/index';
@@ -1944,9 +1945,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const selectHit = (hitId: string, shift: boolean) => {
     const clicked = getEntityById(doc, hitId);
+    const unit = clicked ? selectionUnitKey(clicked) : undefined;
     const idsToToggle =
-      clicked?.groupId
-        ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
+      unit
+        ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
     const next = new Set(selectedIds);
     if (shift) {
@@ -2059,7 +2061,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
       if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
-        if (ent.groupId) hitGroups.add(ent.groupId);
+        const unit = selectionUnitKey(ent);
+        if (unit) hitGroups.add(unit);
         else directIds.add(ent.id);
       }
     };
@@ -2071,7 +2074,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     for (const gid of hitGroups) {
       const members = doc.entities
-        .filter((ent) => ent.groupId === gid && isEntityVisible(ent, doc))
+        .filter((ent) => selectionUnitKey(ent) === gid && isEntityVisible(ent, doc))
         .map((ent) => ent.id);
       const allSelected = shiftKey && members.length > 0 && members.every((id) => selectedIds.has(id));
       for (const id of members) {

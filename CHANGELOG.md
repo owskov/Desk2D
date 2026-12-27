@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Linked Iso View (ISOLINK, Preview).** An iso view that stays linked to its flat originals. When you move, stretch, scale, fillet, trim, break, delete or change the layer of an original, or add a hole to a block, the view follows in the same undo step. You can move the view freely. If you edit part of the view, the edit is undone with a short reason and one-click actions. A message on the drawing tells you when a deleted original or a new hole is not shown in the view. The link is saved in .f2d files. Drawing DXF, DWG and PDF get plain 2D lines. Laser files, laser cleanup, Split Parts, nesting, toolpaths, G-code, cutting SVG and cut lists leave linked views out. Break the link before including a view in a block. Copies are ordinary geometry.
 - Insert → Site plan symbols in the Symbol Library. Place trees, vehicles and rows of parking spaces at real size. Scale Bar and North Arrow work in the model and on sheets. A sheet bar follows its viewport scale.
 
 - A new mm drawing opens Plot on the smallest A sheet it fits on at a common scale, for example A4 at 1:5 for a 600 × 200 mm shelf. The title block then shows 1:5 instead of FIT. A drawing from the Parts & Workshop template gets the same suggestion when the part does not fit its A3 sheet at 1:1. A sheet or scale you chose is never changed.

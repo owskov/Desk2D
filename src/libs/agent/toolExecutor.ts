@@ -11,6 +11,7 @@ import {
   CadUnit,
   cloneEntity,
   cloneEntitySetWithRemap,
+  isoLinkText,
   createBlankDocument,
   createDefaultDimStyle,
   createFloorPlanSample,
@@ -2367,6 +2368,7 @@ export async function executeAgentTool(
               throw new Error(`Block "${canonicalName}" cannot create a circular block reference.`);
             }
 
+            if (picked.some(e => e.isoLinkId)) throw new Error(isoLinkText('blockNeedsBreak'));
             const blockEntities = cloneEntitySetWithRemap(picked, e => cloneEntity(e));
             const blk: BlockDefinition = {
               name: canonicalName,

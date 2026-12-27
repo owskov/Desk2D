@@ -1378,6 +1378,36 @@
         "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper."
       ]
     },
+    "linked-iso-views": {
+      "title": "Länkade iso-vyer (ISOLINK, förhandsversion)",
+      "summary": "Skapa en iso-vy som förblir länkad till 2D-originalen: flytta, sträck, skala, avrunda, trimma eller radera originalen, eller lägg till ett hål, så uppdateras vyn i samma Ctrl+Z-steg.",
+      "keywords": [
+        "isolink",
+        "länkad iso",
+        "associativ",
+        "levande länk",
+        "iso-vy",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryt länk"
+      ],
+      "steps": [
+        "Slå på Inställningar -> Visa förhandsversion / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy i gruppen Kraftritning under Iso-projektion (eller skriv ISOLINK).",
+        "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
+        "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn klickar du på någon av dess linjer (det markerar hela vyn) och använder Flytta; den förblir länkad.",
+        "Klicka på valfri linje i vyn och sedan på Länkad iso-vy (eller starta Länkad iso-vy och klicka på vyn) för att välja Byt projektion, Lägg till original (till exempel ett nytt hål), Ta bort original, Markera original, Markera vy eller Bryt länk.",
+        "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
+        "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
+        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar.",
+        "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken. Bryt länken innan du lägger en iso-vy i ett block. Då kan linjerna skäras.",
+        "Ett mått på vyn mäter den ritade (projicerade) längden, inte originalets verkliga längd. Det följer vyn när originalen ändras."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Dela upp detaljer",
       "summary": "Dela automatiskt kundark med flera detaljer i separata DXF-/DWG-/F2D-/SVG-filer samtidigt som material- och antalstext raderas eller flyttas till fria egna egenskapsfält.",

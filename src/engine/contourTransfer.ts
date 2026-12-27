@@ -1,4 +1,4 @@
-import { joinedEntityStyle, type JoinPaths, type CadDocument, type CadEntity, type DimensionAssocRef, type ParametricConstraint, type PolylineEntity } from '@core/index';
+import { joinedEntityStyle, recordReplacementSources, type JoinPaths, type CadDocument, type CadEntity, type DimensionAssocRef, type ParametricConstraint, type PolylineEntity } from '@core/index';
 import { arcEndpoints, dist, dot, sub, type Point2D } from '@geom/index';
 import { rebindAssociativeRefsAfterJoin, isPointFix, resolveCoincidentPointIndices, resolveSingleConstraintPointPair } from '@parametric/index';
 
@@ -250,7 +250,8 @@ export function referencedEdges(doc: CadDocument) {
  * oriented wall map as a corner edit, without splitting conflicting owners
  * back into separate objects (which would defeat the requested join). */
 export function transferJoinedEdges(doc: CadDocument, next: CadDocument, joined: readonly CadEntity[],
-  paths: JoinPaths, chains?: readonly ReadonlySet<string>[]): CadDocument | string {
+  paths: JoinPaths, chains?: readonly ReadonlySet<string>[],
+  modelOrigins?: ReadonlyMap<string, readonly string[]>): CadDocument | string {
   const byId = new Map(doc.entities.map(e => [e.id, e]));
   const mapped = new Map<string, Mapping>();
   const targets = new Map<string, CadEntity>();
@@ -276,6 +277,9 @@ export function transferJoinedEdges(doc: CadDocument, next: CadDocument, joined:
     if (links.size > 1 || widths.size > 1 || new Set(parts.map(m => JSON.stringify(m))).size > 1) return editConflict.data;
     const target = { ...edge, groupId: owners.values().next().value, url: links.values().next().value,
       cutListMeta: parts[0], ...(widths.size ? { width: widths.values().next().value } : {}) };
+    // JOIN and PEDIT replace each chain with a fresh styled entity. Keep
+    // the same origins on that final object for dependent iso projections.
+    if (doc.isoLinks?.length) recordReplacementSources(target, modelOrigins?.get(edge.id) ?? [...ids]);
     targets.set(edge.id, target);
     if (target.type !== 'polyline') continue;
     for (const { id, first, forward } of spans) {

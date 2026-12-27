@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "b61f986c2b8cd4ed3533cc635f9f83c3f15b3790cc2dc6d2f4b3997025a6b68d",
-    "featureRegistry.ts": "1f6d1ff0289d6682c9a61eaa016a2599c438c1a5bd9909380eacce9ec8544a96"
+    "commands.ts": "a09792777ad1c7a68bc75b4945226086147bd8625889a4a8e93522a1f4cda254",
+    "featureRegistry.ts": "8b911969ceaa540a4e3393e020f30f60bdab1b69fe2a42c35985d5b97dc46b3a"
   },
   "cleanGroups": [
     {
@@ -160,17 +160,24 @@
       "previewCommands": [
         "LASERHEAL"
       ]
+    },
+    {
+      "id": "linked_iso_views",
+      "graduated": false,
+      "previewCommands": [
+        "ISOLINK"
+      ]
     }
   ],
-  "generatedAt": "2026-12-27T07:56:42.906Z",
+  "generatedAt": "2026-12-27T09:10:08.407Z",
   "totals": {
-    "declared": 312,
-    "v1Active": 309,
-    "v2Active": 312,
+    "declared": 313,
+    "v1Active": 310,
+    "v2Active": 313,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 47,
+      "modify": 48,
       "annotate": 38,
       "blocks": 26,
       "inquiry": 15,
@@ -183,7 +190,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 251,
+      "L1": 252,
       "L2": 33,
       "L3": 25
     }
@@ -8738,6 +8745,34 @@
         "cli_coords"
       ],
       "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "ISOLINK",
+      "aliases": [
+        "LINKEDISO",
+        "ISOVIEWLINK"
+      ],
+      "label": "Linked Iso View",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
       "maturity": {
         "level": "L1",
         "l1Engine": true,

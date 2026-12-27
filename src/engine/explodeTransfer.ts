@@ -1,4 +1,4 @@
-import { createId, joinedEntityStyle, type CadDocument, type CadEntity, type DimensionAssocRef,
+import { createId, joinedEntityStyle, recordReplacementSources, type CadDocument, type CadEntity, type DimensionAssocRef,
   type ParametricConstraint, type PolylineEntity } from '@core/index';
 import { isWholeEntityFix, pruneOrphanedConstraints, resolveSingleConstraintPointPair } from '@parametric/index';
 import { editConflict } from './contourTransfer';
@@ -81,7 +81,9 @@ export function prepareExplosion(doc: CadDocument, replacements: Map<string, Cad
     if (pieces.length !== source.vertices.length - (source.closed ? 0 : 1)) return editConflict.binding;
     if (source.width) width = true;
     const style = joinedEntityStyle(source);
-    splits.set(source.id, { source, pieces: pieces.map(e => ({ ...e, ...style, cutListMeta: source.cutListMeta })) });
+    const styled = pieces.map(e => ({ ...e, ...style, cutListMeta: source.cutListMeta }));
+    if (doc.isoLinks?.length) for (const piece of styled) recordReplacementSources(piece, [source.id]);
+    splits.set(source.id, { source, pieces: styled });
   }
   const constraints: ParametricConstraint[] = [];
   for (const c of doc.constraints ?? []) {

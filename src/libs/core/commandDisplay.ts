@@ -14,6 +14,7 @@ import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
 import { placementPromptText } from './placementPromptText';
+import { isoLinkDisplayText } from './isoLinkText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -354,6 +355,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
     const smart = smartDimPrompt(prompt, lang);
     if (smart !== null) return smart;
   }
+  const isoLink = isoLinkDisplayText(prompt, lang);
+  if (isoLink) return isoLink;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
@@ -846,6 +849,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Clean & prepare$/, 'Clean & prepare', []],
   [/^Point style$/, 'Point style', []],
   [/^Point size$/, 'Point size', []],
+  // Linked Iso View (ISOLINK): placing a view, Break link and Switch projection.
+  [/^(Linked iso view|Break iso link|Switch iso projection|Add iso originals|Remove iso originals)$/, (m) => m[1], ['']],
   // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
   [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
@@ -1054,6 +1059,8 @@ function translateJoinHistoryLine(line: string, lang: AppLanguage): string | nul
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const isoLink = isoLinkDisplayText(line, lang);
+  if (isoLink) return isoLink;
   const previewGate = previewGateHistoryLine(line, lang);
   if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.
