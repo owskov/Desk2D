@@ -5,6 +5,85 @@ import type { CadUnit } from './types';
 const FRACTION_START = /^(\d+)\/(\d+)(?=$|[<,;])/;
 /** "6", "@6", "#6", "-6": a whole number alone, the part a space cut off "6 3/4". */
 const WHOLE_ONLY = /^[@#]?[-+]?\d+$/;
+/** Characters allowed in a numeric/coordinate input that uses feet/inch marks (1'-4", 16", 1', @1'-4"<0). */
+const FEET_INCHES_CHARS = /^[@#0-9.,;<>+\-*/()\s'"′″]+$/;
+const FEET_INCHES_MARK = /\d\s*['"′″]/;
+const IMPROPER_SPACED_FRAC = /(?:^|[@#,;\s])([-+]?\d+) +(\d+)\/(\d+)(?=$|[<,;\s])/;
+const TWO_NUMBERS_SPACED = /^[@#]?[-+]?\d+ +\d+(?:$|[<,;])/;
+
+/**
+ * broek-mellemrum-02: Space ends a whole number immediately in every unit (including inches and feet).
+ * When the next typed input in an inch or foot drawing is a proper fraction ("1/2", "3/4", "1/2,-1"),
+ * catch it before drawing, keep the text on the command line (Enter again uses it as typed), and show
+ * a short hint with U (while the command still runs with in-command undo) or Ctrl+Z (when the command
+ * already ended, such as CIRCLE or OFFSET).
+ */
+export function imperialSpaceSplitHint(
+  prev: string,
+  next: string,
+  units: CadUnit | null | undefined,
+  useInCommandUndo: boolean,
+): { key: string; params: { whole: string; fraction: string; suggestion: string } } | null {
+  if (!isImperialUnits(units)) return null;
+  const split = spaceSplitFraction(prev, next, units ?? null);
+  if (!split) return null;
+  const fm = FRACTION_START.exec(split.rest);
+  if (!fm) return null;
+  const whole = split.whole.replace(/^[@#]/, '');
+  const fraction = `${fm[1]}/${fm[2]}`;
+  const key = useInCommandUndo
+    ? 'Did you mean {whole} {fraction}? Press U, and type {suggestion}.'
+    : 'Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.';
+  return { key, params: { whole, fraction, suggestion: split.suggestion } };
+}
+
+/** Format a correction only after the command has refused the expression. */
+export function feetInchesRefusal(rawInput: string, units: CadUnit | null | undefined): string | null {
+  if (!isImperialUnits(units)) return null;
+  const typed = rawInput.trim();
+  if (!typed || !FEET_INCHES_CHARS.test(typed) || !FEET_INCHES_MARK.test(typed)) return null;
+  return `Invalid input "${typed}". Check the length. 16", 1', 1'4".`;
+}
+
+/**
+ * broek-mellemrum-01 / 02: when an imperial command step rejects an input with a space after a whole number
+ * (such as an improper fraction "14 5/4" or two separated numbers "14 20"), show a short hyphenated hint
+ * instead of a bare "Invalid input" and let the UI keep the typed text on the line.
+ */
+export function spacedFractionRefusal(
+  rawInput: string,
+  units: CadUnit | null | undefined,
+  angleStep: boolean,
+): string | null {
+  if (!isImperialUnits(units) || angleStep) return null;
+  const typed = rawInput.trim();
+  if (!typed.includes(' ')) return null;
+  const imp = IMPROPER_SPACED_FRAC.exec(typed);
+  if (imp) {
+    const [, whole, numText, denText] = imp;
+    const numVal = Number(numText);
+    const denVal = Number(denText);
+    if (denVal > 0 && numVal >= denVal) {
+      return `Invalid input "${typed}": a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type ${whole}+${numText}/${denText} for a sum.`;
+    }
+    if (denVal === 0) {
+      return `Invalid input "${typed}": for a fraction type 14-1/2 with a hyphen, or press Enter after each number.`;
+    }
+  }
+  if (TWO_NUMBERS_SPACED.test(typed)) {
+    return `Invalid input "${typed}": for a fraction type 14-1/2 with a hyphen, or press Enter after each number.`;
+  }
+  return null;
+}
+
+/** True for refusal lines whose typed text should stay on the command line so the user can edit it directly. */
+export function isRestoreOnRefusalLine(line: string): boolean {
+  return (
+    /^Invalid input ".*"\. Check the length\./s.test(line) ||
+    /^Invalid input ".*": a space only joins a whole number and a proper fraction/s.test(line) ||
+    /^Invalid input ".*": for a fraction type 14-1\/2/s.test(line)
+  );
+}
 
 /**
  * broek-indtastning-01: a space ends the input like Enter, so "6 3/4" typed on the command line or in a script

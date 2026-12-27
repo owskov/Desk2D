@@ -98,7 +98,7 @@ const MIXED_NUMBER = /^([-+]?)(\d+)(-| +)(\d+)\/(\d+)$/;
  * A whole number, a hyphen or spaces, and a fraction: "6-3/4", "6 3/4", "-6-3/4". Returns undefined for any other
  * text, so it is read as arithmetic as before. Only a proper fraction follows a whole number, as in CAD input.
  */
-function readMixedNumber(s: string): number | null | undefined {
+function readMixedNumber(s: string, record = true): number | null | undefined {
   const m = MIXED_NUMBER.exec(s);
   if (!m) return undefined;
   const [, sign, wholeText, gap, numText, denText] = m;
@@ -111,18 +111,23 @@ function readMixedNumber(s: string): number | null | undefined {
   if (gap !== '-') {
     // "6 3/4": only a fraction can be meant. "6 5/4" means nothing and is refused rather than guessed.
     if (!proper) return null;
-    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    if (record) noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
     return asFraction;
   }
   // "-6-3/4" is -6.75 read either way.
   if (sign === '-') return undefined;
   if (proper && isImperialUnits(currentInputUnits())) {
-    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    if (record) noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
     return asFraction;
   }
   const difference = whole - num / den;
-  noteLengthReading({ raw: s, as: 'subtraction', value: difference });
+  if (record) noteLengthReading({ raw: s, as: 'subtraction', value: difference });
   return difference;
+}
+
+function isValidNumberExpr(raw: string): boolean {
+  const mixed = readMixedNumber(raw.trim(), false);
+  return mixed !== undefined ? mixed !== null : parseArithmetic(raw) !== null;
 }
 
 /**
@@ -477,8 +482,8 @@ export function parseCadInput(
   // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
   // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
   if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
-    // A decimal mark is followed by a digit. "50,-90", "50, -90" and "50,(-90)" can only be meant as x,y, never as
-    // the sum 50.-90 = -40, so they are treated like "12,5,3" (startup-cleanup-sprog-01).
+    // A decimal mark is followed by a digit. "50,-90", "50, -90", "50,(-90)" and "14 1/2,-1" can only be meant as
+    // x,y, never as the sum 50.-90 = -40, so they are treated like "12,5,3" (startup-cleanup-sprog-01, broek-mellemrum-01).
     const decimalCommas = !/,(?!\d)/.test(body);
     const n = decimalCommas && !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
     if (n !== null) {
@@ -486,7 +491,7 @@ export function parseCadInput(
       return { kind: 'number', value: n };
     }
     const parts = body.split(',');
-    const onlyPoint = !decimalCommas && (parts.length === 2 || parts.length === 3) && parts.every((p) => parseArithmetic(p) !== null);
+    const onlyPoint = (parts.length === 2 || parts.length === 3) && parts.every((p) => isValidNumberExpr(p));
     if (onlyPoint || /^[-+\d.,\s]+$/.test(body)) {
       noteCommaReading({ raw: s, as: 'rejected' });
       return { kind: 'keyword', keyword: s.toUpperCase() };
