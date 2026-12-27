@@ -88,8 +88,7 @@ import {
   formatGapDistance,
   getDesignatorPrefix,
   resolveBlockAttributeTexts,
-  isAuxiliaryContact,
-  relayReferences,
+  contactReference,
   schematicRotation,
   nextFreeDesignator,
   detectFillArea,
@@ -6016,8 +6015,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
-    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = designatorPrefix && contactReference(doc, blockName, state.relayTag);
+    const designator = shared || (designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null);
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
