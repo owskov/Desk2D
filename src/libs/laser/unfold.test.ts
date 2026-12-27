@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@core/index';
 import { startCommand } from '../../engine/commandRunner';
+import { findNonPartSuspects } from '../cam/nestPrep';
+import { cleanDocumentForLaser, getDefaultLaserProfile } from './laserCleanup';
 import { nestParts2D } from '../cam/nestingEngine';
 import { nestSheetsOnlyDoc } from '../cam/nestExport';
 import { laserFileDocument } from '@dxf/laserFile';
@@ -44,6 +46,13 @@ describe('UNFOLD', () => {
       sheetWidth:500,sheetHeight:400,spacing:4,quality:'fast',attachMarkings:true,
       excludeNonCuttingLayers:true,outputLayer:'NESTED',undecidedLayers:'mark',
     });
+    expect.soft(findNonPartSuspects(placed,result.extractedParts)).toEqual([]);
+    expect.soft(result.extractedParts[0].partName).toBeUndefined();
+    const before = cleanDocumentForLaser(placed,getDefaultLaserProfile()).preview.before;
+    const note = before.find(path=>path.cat==='text')!.d.split('Z')[0];
+    const coords = note.match(/-?[\d.]+/g)!.map(Number);
+    const span = (values:number[]) => Math.max(...values)-Math.min(...values);
+    expect(span(coords.filter((_,i)=>i%2===1))).toBeGreaterThan(span(coords.filter((_,i)=>i%2===0)));
     const sheets = nestSheetsOnlyDoc(result.doc);
     expect(sheets.entities.filter(e=>e.nestCopy?.mark && e.layer==='BEND')).toHaveLength(4);
     const laser = parseDxf(writeDxf(laserFileDocument(sheets,true)),'nested.dxf');

@@ -646,6 +646,13 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
     case 'text':
     case 'mtext': {
       const [p, q] = entityPoints(e);
+      if (e.rotation || (e.type === 'text' && e.align !== 'left')) {
+        const w = q.x - p.x, h = q.y - p.y;
+        const x = e.type !== 'text' ? 0 : e.align === 'center' ? -w/2 : e.align === 'right' ? -w : 0;
+        const cos = Math.cos(e.rotation || 0), sin = Math.sin(e.rotation || 0);
+        const point = (u: number, v: number) => `${fmt(p.x + u*cos - v*sin)} ${fmt(p.y + u*sin + v*cos)}`;
+        return `M${point(x,0)}L${point(x+w,0)}L${point(x+w,h)}L${point(x,h)}Z`;
+      }
       return `M${fmt(p.x)} ${fmt(p.y)}H${fmt(q.x)}V${fmt(q.y)}H${fmt(p.x)}Z`;
     }
     case 'hatch':

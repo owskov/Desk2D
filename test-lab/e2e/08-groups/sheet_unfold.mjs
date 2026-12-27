@@ -13,6 +13,13 @@ export default {
         await clickRibbonTool(page, /^Unfold sheet$/i);
         const dialog = page.locator('.modal-unfold');
         await dialog.waitFor();
+        const k = dialog.getByLabel('K 1', {exact:true});
+        await k.fill('abc');
+        assert(await dialog.locator('.btn-primary').isDisabled(), 'Rejected K must block placement');
+        await k.fill('0.44');
+        await dialog.getByLabel('Method 1').selectOption('BA');
+        assert(await dialog.locator('.uf-bend').first().getByText(/^BA =/).count() === 1, 'Duplicate BA');
+        await dialog.getByLabel('Method 1').selectOption('K');
         const radius = dialog.getByLabel('Inside radius');
         await radius.fill('0');
         assert(await dialog.getByRole('alert').isVisible(), 'Missing radius error');

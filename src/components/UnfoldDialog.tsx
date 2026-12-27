@@ -77,7 +77,7 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
       ? '≥ '+issue.min.toLocaleString(lang,{maximumSignificantDigits:8})+' '+units
       : field==='value' ? (p.bends[index!].mode==='K' ? '0 ≤ K ≤ 1' : 'BA > 0') : '> 0';
     return <div><NumberInput aria-label={label} aria-invalid={bad} value={Number.isFinite(value)?value:''}
-      step="any" onChange={e=>change(Number(e.target.value))} onDraftChange={()=>change(NaN)} />
+      step="any" onChange={e=>change(Number(e.target.value))} onDraftChange={()=>change(NaN)} onRejectedInput={()=>change(NaN)} />
       {bad && <small role="alert">{message}</small>}</div>;
   };
   const pick = () => {
@@ -145,8 +145,8 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
             const b = p.bends[i];
             return <div className="uf-bend" key={i}>
               <b>#{i+1} · x = {fmt(x)} {units} · {fmt(b.angle)}° {b.up?up:down}</b>
-              <div>{b.mode} = {b.value.toLocaleString(lang,{useGrouping:false,maximumSignificantDigits:12})}{b.mode==='K'?'':' '+units}</div>
-              <div>BA = {b.mode==='K'?'α × π/180 × (R + K × t) = ':b.mode==='BD'?'2(R + t) × tan(α/2) − BD = ':''}{fmt(ba)} {units}</div>
+              {b.mode!=='BA' && <div>{b.mode} = {b.value.toLocaleString(lang,{useGrouping:false,maximumSignificantDigits:12})}{b.mode==='K'?'':' '+units}</div>}
+              <div>BA = {b.mode==='K'?'α × π/180 × (R + K × t) = ':b.mode==='BD'?'2(R + t) × tan(α/2) − BD = ':''}{b.mode==='BA' ? ba.toLocaleString(lang,{useGrouping:false,maximumSignificantDigits:12}) : fmt(ba)} {units}</div>
             </div>;
           })}
         </>}

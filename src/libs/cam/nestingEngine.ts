@@ -4518,6 +4518,11 @@ function makePartLabel(
 }
 
 const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
+/** A bend annotation is a machining instruction. Carry it, but never infer a name or quantity from it. */
+export function isBendInstruction(e: CadEntity): boolean {
+  return (e.type === 'text' || e.type === 'mtext') && nestLayerName(e.layer).toUpperCase() === 'BEND'
+    && /^\s*\d+\s+[\d.,]+°\s+.+\s+R[\d.,e+-]+\s*$/i.test(e.text);
+}
 const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅d]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?(?:\s*[/×x]\s*[røØ∅d]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?)?$/i;
 const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
 const MAX_PART_NAME_LEN = 48;
@@ -5267,7 +5272,7 @@ function extractPartsOnce(
       const boundary = sourceBoundaryKey(ent.id);
       if (!partBoundaries.has(boundary)) continue;
       const cleanLayer = nestLayerName(ent.layer);
-      if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
+      if (isBendInstruction(ent) || SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
       const text = textStringOfEntity(ent);
       if (!text || BEND_OR_DIM_TEXT_RE.test(text) || DIM_PAIR_TEXT_RE.test(text)) continue;
       const parsed = parsePartTextNameAndQty(text);
@@ -5352,6 +5357,7 @@ function extractPartsOnce(
     if (part.markingEntities && part.markingEntities.length > 0) {
       let bestPriority = 99;
       for (const me of part.markingEntities) {
+        if (isBendInstruction(me)) continue;
         const text = textStringOfEntity(me);
         if (!text) continue;
         const parsed = parsePartTextNameAndQty(text);
