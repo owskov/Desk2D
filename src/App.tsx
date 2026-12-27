@@ -431,6 +431,19 @@ import { dialogTabCheck, discardMatchesQuestion, type DialogOwner } from '@core/
 import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import { duplicatePendingBlockText } from '@core/saveExportText';
 import {
+  applyUnlinkedDimensionLinks,
+  clearLastUnlinkedDimEdit,
+  clearUnlinkedDimBannerSuppression,
+  getLastUnlinkedDimEdit,
+  linkDimensionsActionLabel,
+  markUnlinkedDimBannerSuppressed,
+  shouldShowUnlinkedDimBanner,
+  unlinkedDimsBannerText,
+  unlinkedDimsLinkedHistoryLine,
+  unlinkedDimsLinkedText,
+  type UnlinkedDimEditAnalysis,
+} from '@core/unlinkedDimensionGuard';
+import {
   BatchExportFormat,
   BatchPdfConfig,
   BrowserDirectoryHandle,
@@ -485,6 +498,7 @@ import {
   isWholeEntityFix,
   joinedAngleReference,
   movesPinnedPoint,
+  restoreFixedEntityGeometry,
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
@@ -655,7 +669,8 @@ import { layerDeleteResultLine, layerMoveResultLines, unchangedXrefLines } from 
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { useCompareOpen } from './hooks/useCompareOpen';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
+import { wblockLossCount, wblockRules } from '@core/wblockRules';
+import { parametricLossNote, batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { newPartBounds, partNeedsWholeView, takeWholePartHint, wholePartTarget, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
@@ -1324,24 +1339,6 @@ function isCadDoc(v: unknown): v is CadDocument {
       Array.isArray((v as CadDocument).entities) &&
       Array.isArray((v as CadDocument).layers),
   );
-}
-
-/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
-function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
-  if (prev.type !== next.type) return prev;
-  return {
-    ...prev,
-    layer: next.layer,
-    color: next.color,
-    linetype: next.linetype,
-    lineweight: next.lineweight,
-    ltscale: next.ltscale,
-    visible: next.visible,
-    transparency: next.transparency,
-    annotative: next.annotative,
-    url: next.url,
-    groupId: next.groupId,
-  };
 }
 
 /** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
@@ -3873,6 +3870,9 @@ export const App: React.FC = () => {
             emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTableFormulas(nextDoc);
+            if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
+              nextDoc = clearLastUnlinkedDimEdit(nextDoc);
+            }
           }
           const pushedBedit = pushUndo
             ? pushUndoToStack(
@@ -3937,7 +3937,7 @@ export const App: React.FC = () => {
             const pointFixList = (nextDoc.constraints ?? []).filter((c) => isPointFix(c));
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
-              let blockedFix = false;
+              let blockedFix = 0;
               let blockedPinRemap = false;
               const pinTolerance = opts?.skipConstraintSolve ? CONSTRAINT_SOLVE_TOLERANCE : undefined;
               const pinnedEntities = nextDoc.entities.map((e) => {
@@ -3946,19 +3946,19 @@ export const App: React.FC = () => {
                 if (!prevE || prevE === e) return e;
                 if (!wholeFixIds.has(e.id)) {
                   if (!movesPinnedPoint(pointFixList, e, pinTolerance, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
-                  blockedFix = true;
+                  blockedFix++;
                   blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
                   return prevE;
                 }
                 const restored = restoreFixedEntityGeometry(prevE, e);
                 if (JSON.stringify(restored) !== JSON.stringify(e)) {
-                  blockedFix = true;
+                  blockedFix++;
                   return restored;
                 }
                 return e;
               });
               if (blockedFix) {
-                warningSet.add(paramMsg('fixKept'));
+                warningSet.add(paramMsg('fixedCount', { n: blockedFix }));
                 // A failed topology edit must leave both the old geometry and the old endpoint references in place.
                 if (blockedPinRemap) {
                   recordOutcome(false, Array.from(warningSet), true);
@@ -4124,6 +4124,10 @@ export const App: React.FC = () => {
             hiddenLayerNotice.current = { notice: text, tabId: tab.tabId, layer: nextDoc.currentLayer };
             screenWarningsRef.current.add(text);
             warningSet.add(text);
+          }
+          // Prevent an earlier MOVE/STRETCH/ROTATE/SCALE unlinked-dim analysis from leaking onto unrelated commits.
+          if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
+            nextDoc = clearLastUnlinkedDimEdit(nextDoc);
           }
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
@@ -4349,6 +4353,7 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, doc.id);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();
@@ -7789,6 +7794,7 @@ export const App: React.FC = () => {
         wdoc = {
           ...srcDoc,
           entities: srcDoc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          constraints: wblockRules(srcDoc, new Set(srcDoc.entities.map(e => e.id)), base).constraints,
           layouts: (srcDoc.layouts ?? []).map((l) =>
             l.viewports?.length
               ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
@@ -7805,11 +7811,22 @@ export const App: React.FC = () => {
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBaseOf = (finalWdoc: CadDocument) =>
         (requestedName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
-      const writeWBlock = (finalWdoc: CadDocument): string | false => {
+      const writeWBlock = async (finalWdoc: CadDocument): Promise<string | false> => {
         try {
           const fileBase = fileBaseOf(finalWdoc);
           // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
+          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped, wblockRulesKept } =
+            writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs, wblock: request.source !== 'block' });
+          // Ask for each file, even if a normal Save has already been confirmed for this tab.
+          // A whole-drawing backup here could disclose objects outside the selection.
+          if (request.source !== 'block' && srcDoc.constraints?.length) {
+            const lost = wblockLossCount(srcDoc, finalWdoc, wblockRulesKept);
+            const q = lost > 0 && dwgLossQuestion([parametricLossNote(lost, 0)], uiLang);
+            if (q && !await new Promise<boolean>(resolve => setDownloadQuestion({
+              title: q.title, message: q.message, confirmLabel: q.saveDwg, cancelLabel: q.cancel,
+              defaultFocus: 'cancel', onConfirm: () => resolve(true), onCancel: () => resolve(false),
+            }))) return false;
+          }
           void downloadBlobWithUsage(
             new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             `${fileBase}.dwg`,
@@ -7850,7 +7867,7 @@ export const App: React.FC = () => {
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
       return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice]);
+  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice, uiLang, downloadBlobWithUsage]);
   const wblockRef = useRef(handleExportWBlock);
   wblockRef.current = handleExportWBlock;
 
@@ -9000,6 +9017,72 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  // maal-modtaget-kobling-01: warn once per drawing when MOVE/STRETCH/ROTATE/SCALE leaves unlinked dimensions behind,
+  // with 1-click "Show" and "Link dimensions". Reset suppression when the user clicks "Link dimensions".
+  const unlinkedDimNoticeSuppressedRef = useRef(new Set<string>());
+  const unlinkedDimLinkAction = useCallback(
+    (analysis: UnlinkedDimEditAnalysis, docId: string, tabId: string): CommandOutcomeAction => ({
+      label: linkDimensionsActionLabel(uiLang),
+      labelForLang: linkDimensionsActionLabel,
+      tone: 'primary',
+      testId: 'outcome-link-dims-btn',
+      onClick: () => {
+        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, docId);
+        let res: ReturnType<typeof applyUnlinkedDimensionLinks> | null = null;
+        commitDocChange(
+          (d) => {
+            res = applyUnlinkedDimensionLinks(d, analysis, syncAssociativeDimensions);
+            return res.linkedIds.length > 0 ? res.doc : d;
+          },
+          true,
+          {
+            undoLabel: 'Link dimensions',
+            onOutcome: (applied, rejected, finalDoc) => {
+              if (rejected || !res) return;
+              const linked = res.linkedIds.length;
+              const ambiguous = res.ambiguousIds.length;
+              appendLogs([unlinkedDimsLinkedHistoryLine(analysis.cmd, linked, ambiguous)]);
+              if (applied && linked > 0) {
+                const activeTabNow = tabsRef.current.find((t) => t.tabId === tabId);
+                const depthNow = activeTabNow
+                  ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                  : undefined;
+                publishOutcome(
+                  {
+                    cmd: analysis.cmd,
+                    summary: unlinkedDimsLinkedText(linked, ambiguous, 'en'),
+                    summaryForLang: (l) => unlinkedDimsLinkedText(linked, ambiguous, l),
+                    tone: ambiguous > 0 ? 'warn' : 'success',
+                    changedIds: ambiguous > 0 ? res.ambiguousIds : res.linkedIds,
+                    undoDepth: depthNow,
+                    tabId,
+                  },
+                  finalDoc ?? doc,
+                );
+              } else if (ambiguous > 0) {
+                publishOutcome(
+                  {
+                    cmd: analysis.cmd,
+                    summary: unlinkedDimsLinkedText(0, ambiguous, 'en'),
+                    summaryForLang: (l) => unlinkedDimsLinkedText(0, ambiguous, l),
+                    tone: 'warn',
+                    persistent: true,
+                    changedIds: res.ambiguousIds,
+                    tabId,
+                  },
+                  finalDoc ?? doc,
+                );
+              } else {
+                setCommandOutcome(null);
+              }
+            },
+          },
+        );
+      },
+    }),
+    [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -9631,8 +9714,44 @@ export const App: React.FC = () => {
               if (restoredPrevCmd?.pendingHatchGap && !res.nextState?.pendingHatchGap) {
                 setUxOverlay(withoutGapMarks);
               }
-              setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
-              if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+              const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
+              if (unlinkedEdit) {
+                const suppressKey = finalDoc?.id ?? currentTab.tabId;
+                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
+                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
+                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                  const depthNow = activeTabNow
+                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                    : undefined;
+                  publishOutcome(
+                    {
+                      cmd: unlinkedEdit.cmd,
+                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
+                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
+                      tone: 'warn',
+                      persistent: true,
+                      changedIds: unlinkedEdit.dimIds,
+                      undoDepth: res.pushUndo ? depthNow : undefined,
+                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
+                      tabId: currentTab.tabId,
+                    },
+                    finalDoc ?? doc,
+                  );
+                } else {
+                  setCommandOutcome((prev) =>
+                    prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                      ? null
+                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
+                  );
+                }
+              } else {
+                setCommandOutcome((prev) =>
+                  prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                    ? null
+                    : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
+                );
+                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+              }
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -10004,6 +10123,7 @@ export const App: React.FC = () => {
       unlockLayersAction,
       hatchGapAction,
       offerWholePart,
+      unlinkedDimLinkAction,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
@@ -15446,7 +15566,7 @@ export const App: React.FC = () => {
                   constraints,
                 }));
             if (hasFix) {
-              appendLogs([paramMsg('fixKept', undefined, uiLang)]);
+              appendLogs([paramMsg('fixedCount', { n: 1 }, uiLang)]);
               return;
             }
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));

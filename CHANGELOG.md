@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Notice and one-click linking for unlinked dimensions in opened drawings.** When you move, stretch, rotate or scale geometry and an unlinked dimension's measurement point sat on it, the result bar shows how many dimensions did not follow, with **Show** and **Link dimensions**. Nothing is linked without your click, ambiguous matches are skipped with a message, and the notice does not repeat on consecutive moves. Pre-Export Check before PDF warns if any such dimension still misses geometry, with zero false warnings on untouched files. Ctrl+Z undoes linking and the edit step by step, and linked dimensions save consistently to F2D, DXF, DWG and PDF.
 - **Linked Iso View (ISOLINK, Preview).** An iso view that stays linked to its flat originals. When you move, stretch, scale, fillet, trim, break, delete or change the layer of an original, or add a hole to a block, the view follows in the same undo step. You can move the view freely. If you edit part of the view, the edit is undone with a short reason and one-click actions. A message on the drawing tells you when a deleted original or a new hole is not shown in the view. The link is saved in .f2d files. Drawing DXF, DWG and PDF get plain 2D lines. Laser files, laser cleanup, Split Parts, nesting, toolpaths, G-code, cutting SVG and cut lists leave linked views out. Break the link before including a view in a block. Copies are ordinary geometry.
 - Insert → Site plan symbols in the Symbol Library. Place trees, vehicles and rows of parking spaces at real size. Scale Bar and North Arrow work in the model and on sheets. A sheet bar follows its viewport scale.
 
@@ -141,6 +142,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.
 - When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
+- A fixed edge keeps its connected outline together. Failed edits now restore both the geometry and its constraints.
+- WBLOCK keeps Fix and distance constraints when reopened in Desk2D. It warns before saving if a rule cannot be included.
+- Move, Rotate, Align, Stretch and Scale keep dimensions on fixed objects. Arrays with a fixed source can be edited again.
+- MIRROR with Erase source keeps dimensions on fixed objects and reports how many selected objects stayed in place.
 
 - The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
 
