@@ -407,6 +407,8 @@ export interface ExtractedNestPart {
   suggestedQty?: number;
   /** Raw text snippet that supplied `suggestedQty`, shown in UI tooltips so the user sees where it came from. */
   suggestedQtySource?: string;
+  /** Matching untagged parts count once each unless the user opts into their repeated text quantity. */
+  repeatedQty?: { groupId: string; qty: number };
   /** Competing counts or no unique owner for a nearby quantity. */
   ambiguousQty?: boolean;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
@@ -4588,7 +4590,7 @@ type NestExtractOptions = Pick<
   | 'excludeNonCuttingLayers'
   | 'layerChoices'
   | 'undecidedLayers'
->;
+> & { exchangeSources?: ReadonlySet<string> };
 
 /**
  * Closed outlines (with their holes) that 2D Nesting can pack. With `attachMarkings`, marking travels with the part it
@@ -5612,10 +5614,8 @@ function extractPartsOnce(
     }
   }
 
-  // A file saved without the nest tags (another program, an older DXF / DWG): exactly N identical parts that all carry
-  // the same "xN" and all lie on a Desk2D sheet (its dashed frame on DEFPOINTS, kept by DXF and DWG) are the N copies
-  // a nest laid out, not N × N parts (nest-genaabn-antal-01). Each counts once. Two identical parts the user drew
-  // and marked "x2" lie on no sheet frame and keep 2 each: too few parts is as wrong as too many.
+  // An exchange file can lose both placement tags and sheet frames. A selection can contain fewer than N
+  // copies or include the original. Never pool separate files, materials or parts with a known placement.
   const sheetFrames: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   for (const ent of doc.entities) {
     if (ent.type === 'polyline' && isNestSheetFrameTrace(ent)) sheetFrames.push(bboxFromPoints(ent.vertices));
@@ -5625,22 +5625,49 @@ function extractPartsOnce(
     return sheetFrames.some((f) => b.minX >= f.minX && b.maxX <= f.maxX && b.minY >= f.minY && b.maxY <= f.maxY);
   };
   const sameText = new Map<string, ExtractedNestPart[]>();
-  for (const part of sheetFrames.length > 0 ? parts : []) {
-    if (!part.suggestedQty || part.suggestedQty < 2 || !onSheet(part)) continue;
-    const key = [part.suggestedQtySource, part.partName ?? '', part.holes.length, part.grossArea.toPrecision(6), part.netArea.toPrecision(6)].join('|');
+  for (const part of parts) {
+    if (!part.suggestedQty || part.suggestedQty < 2 || part.outerEntities.some(e => e.nestCopy)) continue;
+    const source = sourceBoundaryKey(part.sourceEntityIds[0] ?? part.id);
+    const imported = source === '__base__' ? doc.importedCadFormat : options?.exchangeSources?.has(source);
+    if (!imported && (!sheetFrames.length || !onSheet(part))) continue;
+    const key = JSON.stringify([source, part.layer, part.suggestedQtySource, part.partName, repeatedPartShape(part)]);
     const list = sameText.get(key);
     if (list) list.push(part);
     else sameText.set(key, [part]);
   }
   for (const list of sameText.values()) {
-    if (list.length !== list[0].suggestedQty) continue;
+    if (list.length < 2) continue;
+    const repeatedQty = { groupId: list[0].id, qty: list[0].suggestedQty! };
     for (const part of list) {
+      part.repeatedQty = repeatedQty;
       delete part.suggestedQty;
       delete part.suggestedQtySource;
     }
   }
 
   return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
+}
+
+/** Compare dimensions and hole positions independently of where and how a part was rotated on the sheet. */
+function repeatedPartShape(part: ExtractedNestPart): string[] {
+  const centre = pt(0, 0);
+  for (const p of part.outerPolygon) {
+    centre.x += p.x;
+    centre.y += p.y;
+  }
+  centre.x /= part.outerPolygon.length;
+  centre.y /= part.outerPolygon.length;
+  const ring = (points: readonly Point2D[], area: number) => {
+    let near = Infinity;
+    let far = 0;
+    for (const p of points) {
+      const r = dist(p, centre);
+      near = Math.min(near, r);
+      far = Math.max(far, r);
+    }
+    return [area, polygonPerimeter(points), near, far].map(n => n.toPrecision(6)).join('/');
+  };
+  return [ring(part.outerPolygon, part.grossArea), ...part.holes.map(h => ring(h.polygon, h.area)).sort()];
 }
 
 // ============================================================================

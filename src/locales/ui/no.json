@@ -10881,6 +10881,8 @@
   "nestSkip::wipeout": "avdekking",
   "nestSkip::xline": "konstruksjonslinje",
   "nestMat::Check qty": "Sjekk antall",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "{name} ({count}) er kanskje allerede plassert. Hvert emne telles én gang.",
+  "nestMat::Use ×{qty} for each": "Bruk ×{qty} på hvert emne",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "Antallet i tegningen er tvetydig. Angi antallet for denne delen.",
   "nestMat::from text": "fra tekst",
   "nestMat::Change": "Endre",

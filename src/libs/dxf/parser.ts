@@ -3598,6 +3598,7 @@ function* parseDxfCore(
   partPairs = DXF_SECTION_PART_PAIRS,
 ): Generator<void, DxfParseStats, void> {
   const doc = createBlankDocument(fileName.replace(/\.dxf$/i, ''), 'mm');
+  doc.importedCadFormat = 'dxf';
 
   const layersMap = new Map<string, Layer>();
   const sourceLayerNames = new Set<string>();

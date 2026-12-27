@@ -34,6 +34,26 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 /** The same layer list as 2D Nesting and CNC (core NON_PART_LAYER_RE, 13 languages). */
 const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
 
+/** One offer per group. Never turn rows back on or overwrite an edited count. */
+export function repeatedQtyOffers(
+  visible: readonly ExtractedNestPart[],
+  enabled: (id: string) => boolean,
+  quantities: Readonly<Record<string, number>>,
+) {
+  const offers = new Map<string, { first: ExtractedNestPart; qty: number; values: Record<string, number> }>();
+  for (const part of visible) {
+    const group = part.repeatedQty;
+    if (!group || !enabled(part.id) || (quantities[part.id] ?? 1) !== 1) continue;
+    let offer = offers.get(group.groupId);
+    if (!offer) {
+      offer = { first: part, qty: group.qty, values: {} };
+      offers.set(group.groupId, offer);
+    }
+    offer.values[part.id] = group.qty;
+  }
+  return [...offers.values()];
+}
+
 export type NestRotationPresetId = '0' | '0-180' | '90' | '45' | '15' | '5';
 export type NestPartRotOverride = 'auto' | NestRotationPresetId;
 
@@ -621,7 +641,10 @@ export function buildCompositeNestDocument(
     entities: mergedEntities,
   };
 
-  const extraction = extractNestableParts(compositeDoc, sourceEntityIds, extractOpts);
+  const extraction = extractNestableParts(compositeDoc, sourceEntityIds, {
+    ...extractOpts,
+    exchangeSources: new Set(externalSources.filter(s => s.doc.importedCadFormat).map(s => EXT_ENTITY_PREFIX + s.sourceId)),
+  });
 
   const extById = new Map<string, NestExternalSource>();
   for (const src of externalSources) extById.set(src.sourceId, src);

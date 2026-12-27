@@ -18,6 +18,7 @@ import { parseDwg } from '@dwg/reader';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { extractNestableParts, nestParts2D, type ExtractedNestPart } from './nestingEngine';
 import { nestAgainRequest } from './nestAgain';
+import { buildCompositeNestDocument, repeatedQtyOffers } from './nestingBatch';
 
 function addRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = '0'): PolylineEntity {
   const ent: PolylineEntity = {
@@ -273,13 +274,75 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
     expect(total(ext.parts)).toBe(4);
   });
 
-  it('without nest tags and without a Desk2D sheet frame the text quantity stays, shown as from text', () => {
+  it('also detects repeated quantities in a DXF without sheet frames', () => {
     const base = jobDoc();
     const { doc } = nestAndApply(base, base.entities.map((e) => e.id), false);
     const back = withoutTags(parseDxf(writeDxf(doc)));
     const ext = extractNestableParts(back, back.entities.slice(base.entities.length).map((e) => e.id), EXTRACT);
     expect(ext.parts).toHaveLength(10);
-    // Cannot be told from parts the user drew: each row keeps its suggestion from the text, visible in the window.
-    expect(ext.parts.every((p) => p.suggestedQty !== undefined && p.suggestedQtySource)).toBe(true);
+    expect(total(ext.parts)).toBe(10);
+    expect(new Set(ext.parts.map(p => p.repeatedQty?.groupId)).size).toBe(2);
+  });
+
+  it.each(['DXF', 'DWG'])('%s: four of six, and original plus copies, with and without placement tags', async format => {
+    const base = jobDoc();
+    base.entities = base.entities.slice(0, 2);
+    const { doc } = nestAndApply(base, base.entities.map(e => e.id));
+    doc.entities = doc.entities.map(e => e.nestCopy ? translateEntity(e, 1000, 0) : e);
+    const reopen = async (input: CadDocument) => format === 'DXF'
+      ? parseDxf(writeDxf(input))
+      : (await parseDwg(serializeDrawingDwg(input).bytes, 'parts.dwg')).doc;
+    for (const tagged of [true, false]) {
+      const back = await reopen(tagged ? doc : withoutTags(doc));
+      const pieces = back.entities.filter(e => e.type === 'text' && e.text === 'BRACKET-A x6' ||
+        e.type === 'polyline' && e.layer === '0');
+      expect(pieces).toHaveLength(14);
+      expect(pieces.some(e => e.nestCopy)).toBe(tagged);
+      const read = (entities: CadEntity[]) => extractNestableParts(back, entities.map(e => e.id), EXTRACT).parts;
+      const four = read(pieces.slice(2, 10));
+      expect(four).toHaveLength(4);
+      expect(total(read(pieces.slice(0, 10)))).toBe(tagged ? 10 : 5);
+      expect(total(four)).toBe(4);
+      expect(total(read(pieces))).toBe(tagged ? 12 : 7);
+      expect(total(read(pieces.slice(0, 2)))).toBe(6);
+      if (tagged) {
+        expect(four.every(p => !p.repeatedQty)).toBe(true);
+      } else {
+        expect(four.map(p => p.repeatedQty?.qty)).toEqual([6, 6, 6, 6]);
+        expect(new Set(four.map(p => p.repeatedQty?.groupId)).size).toBe(1);
+        const offers = repeatedQtyOffers(four, () => true, {});
+        expect(offers).toHaveLength(1);
+        expect(offers[0].values).toEqual(Object.fromEntries(four.map(p => [p.id, 6])));
+        expect(repeatedQtyOffers(four, () => true, offers[0].values)).toHaveLength(0);
+        const saved = await reopen(nestAndApply(back, pieces.slice(2, 10).map(e => e.id)).doc);
+        expect(saved.entities.filter(e => e.nestCopy?.role === 'part' && !e.nestCopy.mark)).toHaveLength(4);
+      }
+    }
+  }, 60_000);
+
+  it('keeps different equal-area parts and different materials separate in a DXF', () => {
+    const doc = jobDoc();
+    doc.entities = doc.entities.slice(0, 2);
+    addRect(doc, 300, 0, 300, 100);
+    addText(doc, 320, 60, 'BRACKET-A x6', 'ENGRAVE');
+    addRect(doc, 700, 0, 200, 150, 'STEEL');
+    addText(doc, 720, 60, 'BRACKET-A x6', 'ENGRAVE');
+    const back = parseDxf(writeDxf(doc));
+    expect(total(extractNestableParts(back, undefined, EXTRACT).parts)).toBe(18);
+  });
+
+  it('keeps each file separate and skips hidden, unticked and edited rows', () => {
+    const base = jobDoc();
+    const { doc } = nestAndApply(base, base.entities.map(e => e.id), false);
+    const file = parseDxf(writeDxf(withoutTags({ ...doc, entities: doc.entities.slice(4) })));
+    const sources = ['one', 'two'].map(sourceId => ({
+      sourceId, fileName: sourceId + '.dxf', kind: 'file' as const, originalUnits: file.settings.units, doc: file,
+    }));
+    const { parts } = buildCompositeNestDocument(base, [], false, sources, EXTRACT);
+    const offers = repeatedQtyOffers(parts, () => true, {});
+    expect(offers.map(o => Object.keys(o.values).length)).toEqual([6, 4, 6, 4]);
+    const ids = parts.map(p => p.id);
+    const keep = repeatedQtyOffers(parts.slice(1), id => id !== ids[1], { [ids[2]]: 3 });
+    expect(Object.keys(keep[0].values)).toEqual(ids.slice(3, 6));
   });
 });

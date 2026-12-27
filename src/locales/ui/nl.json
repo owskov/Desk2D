@@ -10881,6 +10881,8 @@
   "nestSkip::wipeout": "afdekking",
   "nestSkip::xline": "hulplijn",
   "nestMat::Check qty": "Controleer",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "{name} ({count}) is mogelijk al geplaatst. Elk onderdeel telt één keer mee.",
+  "nestMat::Use ×{qty} for each": "Gebruik ×{qty} per onderdeel",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "Het aantal in de tekening is onduidelijk. Voer het aantal voor dit onderdeel in.",
   "nestMat::from text": "uit tekst",
   "nestMat::Change": "Wijzigen",

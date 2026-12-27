@@ -10881,6 +10881,8 @@
   "nestSkip::wipeout": "cobertura",
   "nestSkip::xline": "línea auxiliar",
   "nestMat::Check qty": "Revisar",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "Puede que {name} ({count}) ya esté distribuido. Cada pieza cuenta una vez.",
+  "nestMat::Use ×{qty} for each": "Aplicar ×{qty} a cada pieza",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "La cantidad del dibujo es ambigua. Introduzca la cantidad de esta pieza.",
   "nestMat::from text": "del texto",
   "nestMat::Change": "Cambiar",

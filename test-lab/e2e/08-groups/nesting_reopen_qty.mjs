@@ -7,15 +7,19 @@
 
 import { readFile } from 'node:fs/promises';
 
-function qtyReopenDxf(workshop = false) {
+function qtyReopenDxf(workshop = false, copies = false) {
   const rect = (layer, x, y, w, h) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1', '10', x, '20', y, '10', x + w, '20', y, '10', x + w, '20', y + h, '10', x, '20', y + h];
   const text = (layer, x, y, val) => ['0', 'TEXT', '8', layer, '10', x, '20', y, '30', 0, '40', 10, '1', val];
   const rows = [
     '0', 'SECTION', '2', 'ENTITIES',
     ...rect('0', 0, 0, 200, 150),
     ...text('ENGRAVE', 20, 60, workshop ? 'A-01 beslag, 5 stk., buk 90 grader' : 'BRACKET-A x6'),
-    ...rect('0', 300, 0, 160, 120),
-    ...text('ENGRAVE', 320, 50, workshop ? 'B-02 plade, 3 stk.' : 'PLATE-B x4'),
+    ...(copies ? [300, 600, 900].flatMap(x => [
+      ...rect('0', x, 0, 200, 150), ...text('ENGRAVE', x + 20, 60, 'BRACKET-A x6'),
+    ]) : [
+      ...rect('0', 300, 0, 160, 120),
+      ...text('ENGRAVE', 320, 50, workshop ? 'B-02 plade, 3 stk.' : 'PLATE-B x4'),
+    ]),
     ...(workshop ? [...rect('0', 0, 300, 100, 80), ...rect('0', 0, 420, 100, 80), ...text('0', 20, 395, '7 pcs')] : []),
     '0', 'ENDSEC', '0', 'EOF',
   ];
@@ -216,6 +220,27 @@ export default {
         assert(out.csv === 20 && out.pdf === 20 && out.dxf === 20, `files agree with the window: ${JSON.stringify(out)}`);
         await closeNesting();
         return `window ${JSON.stringify(w)}; files ${JSON.stringify(out)}`;
+      });
+
+      await recordStep('Repeated text without placement tags', 'Open DXF › 2D Nesting › Use ×6 for each', '4 parts, then 24 by choice', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'four.dxf', mimeType: 'application/dxf', buffer: Buffer.from(qtyReopenDxf(false, true)) });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 8);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await openNesting();
+        await setSheet();
+        const before = await windowCount();
+        assert(before.qty === 4 && before.placed === 4 && before.fromText === 0, JSON.stringify(before));
+        const button = page.getByRole('button', { name: 'Use ×6 for each', exact: true });
+        assert(await button.count() === 1, 'one button for the whole group');
+        await button.click();
+        await page.waitForFunction(() => /24\s*\/\s*24/.test(document.querySelectorAll('.nest-kpi')[1]?.textContent ?? ''), null, { timeout: 30000 });
+        const after = await windowCount();
+        assert(after.qty === 24 && after.rows === 4 && await button.count() === 0, JSON.stringify(after));
+        const files = await exportedCounts();
+        assert(files.csv === 24 && files.pdf === 24 && files.dxf === 24, JSON.stringify(files));
+        await closeNesting();
+        return JSON.stringify({ before, after, files });
       });
 
       await recordStep('Workshop notes', 'Open DXF › 2D Nesting', '5 + 3, two ambiguous rows stay at 1', async () => {
