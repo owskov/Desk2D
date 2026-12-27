@@ -372,6 +372,9 @@ const TEMPLATES: readonly Template[] = [
   // find-erstat-rest-01: text the drawing does not show, left out by the user.
   [/^FIND: (\d+) not visible \(layer off or frozen, or hidden\) not changed \((.*)\)\.$/s,
     'FIND: {count} not visible (layer off or frozen, or hidden) not changed ({layers}).', ['count', 'layers']],
+  // hulantal-foraeldet-01: one-click hole diameter callout added from the outcome banner.
+  [/^SMARTDIM: Added 1 diameter dimension \(Ø([^)]+)\)\.$/, 'SMARTDIM: Added 1 diameter dimension (Ø{dia}).', ['dia']],
+  [/^SMARTDIM: Added (\d+) diameter dimensions\.$/, 'SMARTDIM: Added {count} diameter dimensions.', ['count']],
 ];
 
 function re(source: string, flags = ''): RegExp {

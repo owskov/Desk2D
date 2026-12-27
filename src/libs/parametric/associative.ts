@@ -1,6 +1,7 @@
 import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
+import { syncHoleCountScope, type HoleCountNotice } from '../core/holeCountSync';
 import {
   exactFillLoopTags,
   exactTagFromEntity,
@@ -1095,7 +1096,37 @@ function syncSketchAngleDimension(
   return { ...dim, p1: vertex, p2, p3, textPos, ...(nextUserTextPos ? { userTextPos: nextUserTextPos } : {}) };
 }
 
-export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
+export function syncAssociativeDimensions(
+  docIn: CadDocument,
+  prev?: CadDocument,
+  onHoleNotice?: (notice: HoleCountNotice) => void,
+): CadDocument {
+  // Update Desk2D-managed hole counts BEFORE anchor rim/center sync so prevDia is preserved when the anchor hole itself is resized.
+  let doc = docIn;
+  const syncedModel = syncHoleCountScope(doc.entities, prev?.entities, doc, onHoleNotice);
+  let blocks = doc.blocks;
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const syncedBlock = syncHoleCountScope(block.entities, prev?.blocks[name]?.entities, doc);
+    if (syncedBlock !== block.entities) {
+      if (blocks === doc.blocks) blocks = { ...blocks };
+      blocks[name] = { ...block, entities: syncedBlock };
+    }
+  }
+  let layouts = doc.layouts;
+  for (let i = 0; i < doc.layouts.length; i++) {
+    const pe = doc.layouts[i].paperEntities;
+    if (!pe?.length) continue;
+    const prevPe = prev?.layouts.find((l) => l.id === doc.layouts[i].id)?.paperEntities;
+    const syncedPaper = syncHoleCountScope(pe, prevPe, doc);
+    if (syncedPaper !== pe) {
+      if (layouts === doc.layouts) layouts = [...layouts];
+      layouts[i] = { ...layouts[i], paperEntities: syncedPaper };
+    }
+  }
+  if (syncedModel !== doc.entities || blocks !== doc.blocks || layouts !== doc.layouts) {
+    doc = { ...doc, entities: syncedModel, blocks, layouts };
+  }
+
   return syncEntities(doc, e => isAssociativeDimension(e) || (e.type === 'leader' && !!e.arrowRef) ||
     (e.type === 'line' && !!e.centerMarkOf), (entity, get) => {
     if (entity.type === 'leader' && entity.arrowRef && !isEntityLocked(entity, doc)) {

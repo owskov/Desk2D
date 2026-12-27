@@ -118,6 +118,8 @@ import {
   applyAnnotationScale,
   createBlankDocument,
   createFloorPlanSample,
+  createHoleCalloutDimensions,
+  type HoleCountNotice,
   createId,
   createMechanicalFlangeSample,
   createTemplateDocument,
@@ -2838,7 +2840,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
-          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
+          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired, tab.doc), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -3735,8 +3737,9 @@ export const App: React.FC = () => {
   const editLangRef = useRef(uiLang);
   editLangRef.current = uiLang;
   const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [pendingHoleNotice, setPendingHoleNotice] = useState<{ notices: HoleCountNotice[]; doc: CadDocument } | null>(null);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
-  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
+  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument; holeNotices?: HoleCountNotice[] }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
   useLayoutEffect(() => {
@@ -3746,6 +3749,7 @@ export const App: React.FC = () => {
     const ready = settledCommitIds.filter((id) => pendingCallbacksRef.current.has(id));
     if (ready.length === 0) return;
     const allWarnings: string[] = [];
+    let latestHoleNotice: { notices: HoleCountNotice[]; doc: CadDocument } | null = null;
     for (const id of ready) {
       const res = computedCommitResultsRef.current.get(id);
       const cb = pendingCallbacksRef.current.get(id);
@@ -3753,6 +3757,9 @@ export const App: React.FC = () => {
       pendingCallbacksRef.current.delete(id);
       if (res) {
         allWarnings.push(...res.warnings);
+        if (res.holeNotices?.length && res.finalDoc) {
+          latestHoleNotice = { notices: res.holeNotices, doc: res.finalDoc };
+        }
         cb?.(res.applied, res.rejected, res.finalDoc);
       } else {
         cb?.(false, false);
@@ -3770,6 +3777,7 @@ export const App: React.FC = () => {
     if (isoManage && !activeCommandRef.current) {
       applyActionResultRef.current?.(isoManage.result, false, true);
     }
+    if (latestHoleNotice) setPendingHoleNotice(latestHoleNotice);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3797,10 +3805,10 @@ export const App: React.FC = () => {
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
-      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument) => {
+      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument, holeNotices?: HoleCountNotice[]) => {
         // Guard against React concurrent transition rebase replaying an already-drained updater!
         if (!pendingCallbacksRef.current.has(reqId)) return;
-        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc });
+        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc, holeNotices });
       };
 
       setTabs((prev) => {
@@ -3811,6 +3819,10 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
+        const holeNotices: HoleCountNotice[] = [];
+        const recordHoleNotice = (notice: HoleCountNotice) => {
+          holeNotices.push(notice);
+        };
         // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
         let detachedFills = 0;
         let detachedLine = '';
@@ -3866,7 +3878,7 @@ export const App: React.FC = () => {
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
           const pushedBedit = pushUndo
@@ -3878,7 +3890,7 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
-          recordOutcome(true, Array.from(warningSet));
+          recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
           const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
@@ -4103,7 +4115,7 @@ export const App: React.FC = () => {
               recordOutcome(false, isoSync.warnings, true, tab.doc);
               return prev;
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
@@ -4140,7 +4152,7 @@ export const App: React.FC = () => {
           const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
-        recordOutcome(true, Array.from(warningSet), false, nextDoc);
+        recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
@@ -7957,7 +7969,7 @@ export const App: React.FC = () => {
       setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
     }
     if (isoSynced.blockedLinkId) return;
-    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
+    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc, sess.savedDoc));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -8917,6 +8929,86 @@ export const App: React.FC = () => {
     },
     [activeCommand, appendLogs, commitDocChange, currentTab.tabId, doc, publishOutcome],
   );
+
+  // hulantal-foraeldet-01: when a counted hole changes size, moves outside the part, or a new hole size is drawn
+  // inside a SMARTDIM'd part, inform the user immediately with a 1-click button to dimension it.
+  useEffect(() => {
+    if (!pendingHoleNotice) return;
+    const { notices, doc: noticeDoc } = pendingHoleNotice;
+    setPendingHoleNotice(null);
+    if (notices.length === 0) return;
+    const first = notices[0];
+    const allHoleIds = Array.from(new Set(notices.flatMap((n) => n.holeIds)));
+    const fmtDia = (v: number) => String(Number(v.toFixed(Math.min(2, Math.max(0, noticeDoc.dimStyle.precision)))));
+    const dia = fmtDia(first.diameter);
+    const prevDia = first.previousDiameter !== undefined ? fmtDia(first.previousDiameter) : dia;
+    const count = allHoleIds.length;
+    const summary =
+      first.kind === 'resized'
+        ? count === 1
+          ? trFmt('1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.', { dia, prev: prevDia }, uiLang)
+          : trFmt('{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+        : first.kind === 'movedOut'
+          ? count === 1
+            ? trFmt('1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.', { prev: prevDia }, uiLang)
+            : trFmt('{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+          : count === 1
+            ? trFmt('New Ø{dia} hole in the part has no diameter dimension.', { dia }, uiLang)
+            : trFmt('{count} new holes in the part have no diameter dimension.', { count }, uiLang);
+    const actionLabelFor = (lang: AppLanguage) =>
+      notices.length === 1 && first.holeIds.length === 1
+        ? trFmt('Add Ø{dia} dimension', { dia }, lang)
+        : notices.length === 1
+          ? trFmt('Add {count}x Ø{dia} dimension', { count: first.holeIds.length, dia }, lang)
+          : trFmt('Dimension {count} holes', { count }, lang);
+    publishOutcome(
+      {
+        cmd: 'SMARTDIM',
+        tone: 'warn',
+        persistent: true,
+        summary,
+        changedIds: allHoleIds,
+        extraAction: {
+          label: actionLabelFor(uiLang),
+          labelForLang: actionLabelFor,
+          tone: 'primary',
+          testId: 'outcome-add-hole-dim-btn',
+          onClick: () => {
+            let totalAdded: string[] = [];
+            commitDocChange(
+              (d) => {
+                let cur = d;
+                const added: string[] = [];
+                for (const n of notices) {
+                  const r = createHoleCalloutDimensions(cur, n);
+                  cur = r.doc;
+                  added.push(...r.addedIds);
+                }
+                totalAdded = added;
+                return cur;
+              },
+              true,
+              {
+                undoLabel: `Add Ø${dia} hole dimension`,
+                onOutcome: (applied, rejected) => {
+                  if (!applied || rejected) return;
+                  setCommandOutcome(null);
+                  if (totalAdded.length > 0) {
+                    appendLogs([
+                      totalAdded.length === 1
+                        ? `SMARTDIM: Added 1 diameter dimension (Ø${dia}).`
+                        : `SMARTDIM: Added ${totalAdded.length} diameter dimensions.`,
+                    ]);
+                  }
+                },
+              },
+            );
+          },
+        },
+      },
+      noticeDoc,
+    );
+  }, [pendingHoleNotice, uiLang, publishOutcome, commitDocChange, appendLogs]);
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).

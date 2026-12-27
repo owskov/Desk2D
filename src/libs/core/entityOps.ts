@@ -8482,6 +8482,33 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  for (const dup of ambiguous) idMap.delete(dup);
+  if (idMap.size > 0) {
+    entities = entities.map((e) => {
+      if (e.type !== 'dimension') return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      return {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+    });
+  }
   if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
@@ -8538,11 +8565,39 @@ function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveI
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
       return { orig: c, next };
     });
-    return mapped.map(({ orig, next }) => {
+    const out = mapped.map(({ orig, next }) => {
       const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
       const path = paths?.get(orig);
       if (path) paths!.set(finalEnt, path);
       return finalEnt;
+    });
+    for (const dup of ambiguous) idMap.delete(dup);
+    return out.map((e) => {
+      if (e.type !== 'dimension') return e;
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      const nextDim = {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+      const path = paths?.get(e);
+      if (path) paths!.set(nextDim, path);
+      return nextDim;
     });
   }
 

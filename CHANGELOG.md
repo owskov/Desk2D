@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hole counts from Smart Dimension now follow the holes.** When a hole in a grouped callout (such as `2x Ø12`) is resized, deleted or moved outside the part, the count updates immediately on screen and in PDF, DXF and DWG, showing `Ø12` without `1x` when one hole remains, and Undo/Redo restores it. Adding an identical hole inside the same part updates the count automatically; resizing a hole to a new size or moving it outside shows a clear notice with one click to dimension it. The link survives saving and reopening `.f2d` files, Copy, Mirror, Array, blocks and pasting between drawings. Manually edited overrides and opened DXF/DWG files are never changed silently, and Pre-Export Check and Plot warn before export when a count clearly does not match.
+
 ### Changed
 
 - Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.

@@ -900,6 +900,17 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * Hole-count link managed by Desk2D (e.g. SMARTDIM's "2x Ø12" / "4x Ø10"): entity IDs of the holes
+   * counted by this callout. Unset on user-edited overrides and imported/legacy files so Desk2D never
+   * silently changes manual or received hole counts.
+   */
+  holeCountRefs?: string[];
+  /**
+   * Optional IDs of the part outline entities surrounding the counted holes (set when SMARTDIM ran on a
+   * complete part). Used to drop holes moved off the part and safely count new identical holes inside it.
+   */
+  holePartIds?: string[];
 }
 
 export type GdtSymbol =
