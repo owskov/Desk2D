@@ -12296,5 +12296,8 @@
   "Go to cell {cell}": "Ga naar cel {cell}",
   "Go to {cell}": "Ga naar {cell}",
   "Edit {cell}": "{cell} bewerken",
-  "Cell {cell}": "Cel {cell}"
+  "Cell {cell}": "Cel {cell}",
+  "REDO: {label}": "Opnieuw uitgevoerd: {label}",
+  "Copy ({count} copies)": "Kopiëren ({count} kopieën)",
+  "Grip edit": "Greepbewerking"
 }

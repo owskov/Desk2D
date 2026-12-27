@@ -12363,5 +12363,8 @@
   "Go to cell {cell}": "{cell} hücresine git",
   "Go to {cell}": "{cell} hücresine git",
   "Edit {cell}": "{cell} hücresini düzenle",
-  "Cell {cell}": "Hücre {cell}"
+  "Cell {cell}": "Hücre {cell}",
+  "REDO: {label}": "Yinelendi: {label}",
+  "Copy ({count} copies)": "Kopyala ({count} kopya)",
+  "Grip edit": "Tutamaç düzenlemesi"
 }

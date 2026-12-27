@@ -849,6 +849,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
   [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
   [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Copy \((\d+) copies\)$/, 'Copy ({count} copies)', ['count']],
+  [/^Grip edit$/, 'Grip edit', []],
   [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
   [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
   [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
@@ -1187,17 +1189,26 @@ export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLangu
     : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
-// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
-// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+// Undo/Redo history lines (#284, fortryd-navne-01): "UNDO", "REDO", "UNDO: <label>", and "REDO: <label>".
+// The prefix is translated, and so is any label from UNDO_LABEL_TEMPLATES, cmdLabel::<label>, or UI catalog.
+// Names in the label and unknown labels are copied unchanged.
+function translateUndoStepLabel(label: string, lang: AppLanguage): string {
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  if (preExport) return trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang);
+  const templated = fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang);
+  if (templated !== null) return templated;
+  if (hasUiKey(`cmdLabel::${label}`, lang)) return trUi(label, lang, 'cmdLabel');
+  if (hasUiKey(label, lang)) return trUi(label, lang);
+  return label;
+}
+
 function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
   if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
-  if (!line.startsWith('UNDO: ')) return null;
-  const label = line.slice('UNDO: '.length);
-  const preExport = /^Pre-Export: (.*)$/s.exec(label);
-  // The Pre-Export category title is application text, so it is translated when the catalog has it.
-  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
-    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
-  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
+  const kind = line.startsWith('UNDO: ') ? 'UNDO' : line.startsWith('REDO: ') ? 'REDO' : null;
+  if (!kind) return null;
+  const label = line.slice(kind.length + 2);
+  const text = translateUndoStepLabel(label, lang);
+  return trFmt(`${kind}: {label}`, { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {

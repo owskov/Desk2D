@@ -11,6 +11,7 @@ import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { resolveCommandUndoLabel, sanitizeUndoLabel } from '@core/undoStepLabels';
 import { spaceEntities } from '@core/spaceEntities';
 import {
   computeMeasureGeomPreview,
@@ -2607,6 +2608,34 @@ export interface StartCommandOptions {
   keepIsometric?: boolean;
 }
 
+function constrainPickKind(state: ActiveCommandState | undefined): string | undefined {
+  if (state?.name !== 'CONSTRAIN_PICK' || !state.pendingText) return undefined;
+  try {
+    const spec = JSON.parse(state.pendingText) as { kind?: unknown };
+    return typeof spec.kind === 'string' ? spec.kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ensures every undo-pushing command result carries a sanitized human-readable undoLabel (or undefined on unknown). */
+function withDefaultUndoLabel(
+  cmdName: string,
+  res: CommandActionResult,
+  state?: ActiveCommandState,
+): CommandActionResult {
+  if (!res.pushUndo || !res.docPatch) return res;
+  const existing = sanitizeUndoLabel(res.undoLabel);
+  if (existing) {
+    return existing === res.undoLabel ? res : { ...res, undoLabel: existing };
+  }
+  const resolved = resolveCommandUndoLabel(res.outcome?.cmd ?? cmdName, {
+    pendingText: state?.pendingText,
+    constraintKind: constrainPickKind(state),
+  });
+  return resolved ? { ...res, undoLabel: resolved } : res;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
@@ -2622,11 +2651,11 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts, split.locked.length);
+      const res = withDefaultUndoLabel(name, startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts, split.locked.length));
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
-  return startCommandInner(cmdName, doc, selectedIds, opts);
+  return withDefaultUndoLabel(name, startCommandInner(cmdName, doc, selectedIds, opts));
 }
 
 function startCommandInner(
@@ -5841,9 +5870,13 @@ export function handleCommandPoint(
 ): CommandActionResult {
   // A click while HATCH asks for the pattern's scale or angle keeps the values and picks the area.
   if (state.name === 'HATCH' && isHatchPatternSizeMode(state.mode)) state = { ...state, mode: undefined, prompt: hatchPickPrompt(state) };
-  return withCommandUndoTracking(
+  return withDefaultUndoLabel(
+    state.name,
+    withCommandUndoTracking(
+      state,
+      withEraseSession(state, checkEditedEdges(state, doc, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)))),
+    ),
     state,
-    withEraseSession(state, checkEditedEdges(state, doc, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)))),
   );
 }
 
@@ -9401,9 +9434,13 @@ export function handleCommandInput(
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(units, () =>
     handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), angleStep);
-  const out = withCommandUndoTracking(
+  const out = withDefaultUndoLabel(
+    state.name,
+    withCommandUndoTracking(
+      state,
+      withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
+    ),
     state,
-    withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
   // Let the command parse lengths and points first. Only explain a rejected expression.
   const trimmed = rawInput.trim();

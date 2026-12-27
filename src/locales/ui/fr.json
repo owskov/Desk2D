@@ -12296,5 +12296,8 @@
   "Go to cell {cell}": "Aller à la cellule {cell}",
   "Go to {cell}": "Aller à {cell}",
   "Edit {cell}": "Modifier {cell}",
-  "Cell {cell}": "Cellule {cell}"
+  "Cell {cell}": "Cellule {cell}",
+  "REDO: {label}": "Rétabli : {label}",
+  "Copy ({count} copies)": "Copier ({count} copies)",
+  "Grip edit": "Modification par poignée"
 }

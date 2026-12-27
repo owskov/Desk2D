@@ -405,7 +405,15 @@ import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, m
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
-import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep, undoStepName } from './libs/core/undoStepLabels';
+import {
+  collapseUndoSessionSnapshots,
+  formatCopyUndoLabel,
+  moveRedoNameToUndo,
+  moveUndoNameToRedo,
+  nameUndoStep,
+  resolveCommandUndoLabel,
+  undoStepName,
+} from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
 import { productionDataDropped } from './libs/cam/productionExchange';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
@@ -1596,17 +1604,87 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return next;
 }
 
+function undoLabelFromLog(logMsg: string | undefined, fallback: string): string {
+  const m = logMsg ? /^([A-Z][A-Z0-9_-]*):/.exec(logMsg.trim()) : null;
+  return (m && resolveCommandUndoLabel(m[1])) || fallback;
+}
+
+function defaultToolPanelUndoLabel(panelId: ToolPanelId | undefined): string | undefined {
+  switch (panelId) {
+    case 'preflight': return 'Pre-Export Check';
+    case 'count': return 'Count';
+    case 'find': return 'Find & Replace';
+    case 'purge': return 'Purge';
+    case 'array': return 'Array';
+    case 'trace': return 'Review Trace';
+    case 'styles': return 'Text Styles';
+    case 'spell': return 'Spell Check';
+    default: return undefined;
+  }
+}
+
+function defaultDialogUndoLabel(dlg: ActiveDialog, dlgTab?: string): string | undefined {
+  switch (dlg) {
+    case 'plot': return 'Plot / PDF';
+    case 'layouts': return 'Layout Manager';
+    case 'parameters': return 'Parameters Manager';
+    case 'constraints': return 'Constraints';
+    case 'aliases': return 'Custom Aliases';
+    case 'dataLink': return 'CSV / Excel Data Link';
+    case 'wireReport': return 'Electrical Wire Report';
+    case 'workingDrawing': return 'Plot / PDF';
+    case 'superhatch': return 'SuperHatch';
+    case 'attributes': return 'Edit Attribute Values';
+    case 'xref': return 'Xref Manager';
+    case 'bedit': return 'Block Editor';
+    case 'block': return 'Create Block';
+    case 'insert': return 'Insert Block';
+    case 'mtext': return 'Multiline Text';
+    case 'table': return 'Table';
+    case 'hatch': return 'Hatch';
+    case 'units': return 'Units & Styles';
+    case 'count': return 'Count';
+    case 'extract': return 'Parts List (BOM)';
+    case 'trace': return 'Review Trace';
+    case 'spell': return 'Spell Check';
+    case 'field': return 'Dynamic Field';
+    case 'preflight': return 'Pre-Export Check';
+    case 'fingerBox': return 'Finger-Joint Box';
+    case 'styles': {
+      switch (dlgTab) {
+        case 'sectionStyles': return 'Section & Graphic Styles';
+        case 'dimStyles': return 'Dimension Styles';
+        case 'layerStates': return 'Layer States';
+        case 'plotStyles': return 'CTB / STB Plot Styles';
+        default: return 'Text Styles';
+      }
+    }
+    default: return undefined;
+  }
+}
+
 /**
  * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
- * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
+ * `label` is the undone step's name for the history line; it moves with the step to the redo stack.
  */
-function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace'; label?: string } {
+function applyUndoOnTab(tab: DocTabState): {
+  tab: DocTabState;
+  outcome: 'ok' | 'empty' | 'blocked_trace';
+  label?: string;
+  undoneSnapshot?: CadDocument;
+  redoSnapshot?: CadDocument;
+} {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
   if (tab.beditSession) {
     if (tab.beditSession.undoStack.length === 0) return { tab, outcome: 'empty' };
     const previous = tab.beditSession.undoStack[tab.beditSession.undoStack.length - 1];
+    const redoSnapshot = tab.doc;
+    const label = moveUndoNameToRedo(previous, redoSnapshot);
     return {
       outcome: 'ok',
+      label,
+      undoneSnapshot: previous,
+      redoSnapshot,
       tab: {
         ...tab,
         doc: {
@@ -1619,7 +1697,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         beditSession: {
           ...tab.beditSession,
           undoStack: tab.beditSession.undoStack.slice(0, -1),
-          redoStack: [...tab.beditSession.redoStack, tab.doc],
+          redoStack: [...tab.beditSession.redoStack, redoSnapshot],
           undoGroupStarts: shiftAndPruneUndoIndices(tab.beditSession.undoGroupStarts, 0, tab.beditSession.undoStack.length - 1),
           undoMarks: shiftAndPruneUndoIndices(tab.beditSession.undoMarks, 0, tab.beditSession.undoStack.length - 1),
           dirty: true,
@@ -1725,7 +1803,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       editRevision: tab.editRevision + 1,
   };
   // Back at the content of the tab's file: nothing is unsaved any more.
-  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone, label };
+  return {
+    outcome: 'ok',
+    tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone,
+    label,
+    undoneSnapshot: previous,
+    redoSnapshot,
+  };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1812,12 +1896,72 @@ export const App: React.FC = () => {
   activeCommandRef.current = activeCommand;
   const [suspendedStack, setSuspendedStack] = useState<ActiveCommandState[]>([]);
   const pendingWorkflowDoneRef = useRef<{ cmdName: string; workflowId: UsageWorkflowId } | null>(null);
+  // Tracks snapshots pushed during an active multi-copy COPY session so mid-command U/Ctrl+Z undoes one copy,
+  // while ending COPY collapses all placed copies into a single named undo step (fortryd-navne-01).
+  const copyUndoSessionRef = useRef<{
+    tabId: string;
+    bedit: boolean;
+    snapshots: CadDocument[];
+    redoSnapshots: CadDocument[];
+  } | null>(null);
+  const finalizeCopyUndoSession = useCallback(() => {
+    const sess = copyUndoSessionRef.current;
+    if (!sess) return;
+    copyUndoSessionRef.current = null;
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.tabId !== sess.tabId || sess.snapshots.length === 0) return tab;
+        if (sess.bedit && tab.beditSession) {
+          const res = collapseUndoSessionSnapshots(
+            tab.beditSession.undoStack,
+            sess.snapshots,
+            tab.beditSession.undoGroupStarts,
+            tab.beditSession.undoMarks,
+            formatCopyUndoLabel,
+          );
+          if (res.collapsedCount <= 1) return tab;
+          return {
+            ...tab,
+            beditSession: {
+              ...tab.beditSession,
+              undoStack: res.undoStack,
+              undoGroupStarts: res.undoGroupStarts,
+              undoMarks: res.undoMarks,
+            },
+          };
+        }
+        if (!sess.bedit && !tab.beditSession) {
+          const res = collapseUndoSessionSnapshots(
+            tab.undoStack,
+            sess.snapshots,
+            tab.undoGroupStarts,
+            tab.undoMarks,
+            formatCopyUndoLabel,
+          );
+          if (res.collapsedCount <= 1) return tab;
+          return {
+            ...tab,
+            undoStack: res.undoStack,
+            undoGroupStarts: res.undoGroupStarts,
+            undoMarks: res.undoMarks,
+          };
+        }
+        return tab;
+      }),
+    );
+  }, [setTabs]);
+  useLayoutEffect(() => {
+    if (activeCommand?.name !== 'COPY' && copyUndoSessionRef.current) {
+      finalizeCopyUndoSession();
+    }
+  }, [activeCommand?.name, activeTabIdx, finalizeCopyUndoSession]);
   const clearAllCommands = useCallback(() => {
+    finalizeCopyUndoSession();
     pendingWorkflowDoneRef.current = null;
     spaceWholeRef.current = null;
     setActiveCommand(null);
     setSuspendedStack([]);
-  }, []);
+  }, [finalizeCopyUndoSession]);
   const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
   const [lastCommandName, setLastCommandName] = useState<string>('LINE');
   const [logSource] = useState(() => {
@@ -2920,6 +3064,7 @@ export const App: React.FC = () => {
           tab.undoGroupStarts,
           tab.undoMarks,
         );
+        if (!continuing && tab.undoControl !== 'NONE') nameUndoStep(tab.doc, 'AI Chat');
         const nextEntityIds = new Set(nextDoc.entities.map((e) => e.id));
         const prunedSelected = new Set(Array.from(tab.selectedIds).filter((id) => nextEntityIds.has(id)));
         return {
@@ -3855,6 +4000,8 @@ export const App: React.FC = () => {
         undoLabel?: string;
         /** Without a new undo step: the change completes the last one (a placed copy's values) and is unsaved work. */
         amendsLastStep?: boolean;
+        /** Notifies the caller of the exact snapshot pushed onto the undo stack (used for COPY session collapse). */
+        onUndoSnapshot?: (snapshot: CadDocument) => void;
       },
     ) => {
       if (getAppUpdateState().status === 'installing') {
@@ -3948,6 +4095,10 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
+          if (pushedBedit && tab.beditSession.undoControl !== 'NONE') {
+            nameUndoStep(tab.doc, opts?.undoLabel);
+            opts?.onUndoSnapshot?.(tab.doc);
+          }
           recordOutcome(true, Array.from(warningSet));
           const nextTab: DocTabState = {
             ...tab,
@@ -4215,7 +4366,10 @@ export const App: React.FC = () => {
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
-        if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
+        if (undoSnapshot) {
+          nameUndoStep(undoSnapshot, opts?.undoLabel);
+          if (tab.undoControl !== 'NONE') opts?.onUndoSnapshot?.(undoSnapshot);
+        }
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
@@ -4319,6 +4473,15 @@ export const App: React.FC = () => {
       mutateTab((tab) => {
         const applied = applyUndoOnTab(tab);
         stepOutcome = applied.outcome;
+        if (applied.outcome === 'ok' && prevActive?.name === 'COPY' && applied.undoneSnapshot && applied.redoSnapshot) {
+          const sess = copyUndoSessionRef.current;
+          if (sess && sess.tabId === tab.tabId && sess.snapshots[sess.snapshots.length - 1] === applied.undoneSnapshot) {
+            sess.snapshots.pop();
+            if (sess.redoSnapshots[sess.redoSnapshots.length - 1] !== applied.redoSnapshot) {
+              sess.redoSnapshots.push(applied.redoSnapshot);
+            }
+          }
+        }
         return applied.tab;
       });
       queueMicrotask(() => {
@@ -4399,6 +4562,7 @@ export const App: React.FC = () => {
 
     setCommandOutcome(null);
     setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
+    if (!activeCommand || skipActive) finalizeCopyUndoSession();
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     let poppedUndoLabel: string | undefined;
     mutateTab((tab) => {
@@ -4440,6 +4604,7 @@ export const App: React.FC = () => {
       }
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
       let redoneDoc: CadDocument | undefined;
+      let poppedRedoLabel: string | undefined;
     mutateTab((tab) => {
       if (panelUndo && !panelUndo.canRedoDocument((tab.beditSession ?? tab).redoStack)) return tab;
       if (tab.beditSession) {
@@ -4447,6 +4612,15 @@ export const App: React.FC = () => {
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
         redoOutcome = 'ok';
         redoneDoc = next;
+        const undoSnapshot = tab.doc;
+        poppedRedoLabel = moveRedoNameToUndo(next, undoSnapshot);
+        if (activeCommandRef.current?.name === 'COPY') {
+          const sess = copyUndoSessionRef.current;
+          if (sess && sess.tabId === tab.tabId && sess.bedit && sess.redoSnapshots[sess.redoSnapshots.length - 1] === next) {
+            sess.redoSnapshots.pop();
+            if (!sess.snapshots.includes(undoSnapshot)) sess.snapshots.push(undoSnapshot);
+          }
+        }
         return {
           ...tab,
           doc: {
@@ -4460,7 +4634,7 @@ export const App: React.FC = () => {
             ...tab.beditSession,
             ...pushUndoToStack(
               tab.beditSession.undoStack,
-              tab.doc,
+              undoSnapshot,
               tab.beditSession.undoControl,
               tab.beditSession.undoGroupStarts,
               tab.beditSession.undoMarks,
@@ -4533,7 +4707,14 @@ export const App: React.FC = () => {
             }
           : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
-      moveRedoNameToUndo(next, undoSnapshot);
+      poppedRedoLabel = moveRedoNameToUndo(next, undoSnapshot);
+      if (activeCommandRef.current?.name === 'COPY') {
+        const sess = copyUndoSessionRef.current;
+        if (sess && sess.tabId === tab.tabId && !sess.bedit && sess.redoSnapshots[sess.redoSnapshots.length - 1] === next) {
+          sess.redoSnapshots.pop();
+          if (!sess.snapshots.includes(undoSnapshot)) sess.snapshots.push(undoSnapshot);
+        }
+      }
       const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
       const currentLayerStep =
         next.currentLayer !== tab.doc.currentLayer &&
@@ -4571,7 +4752,7 @@ export const App: React.FC = () => {
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.']);
       } else if (redoOutcome === 'ok') {
         setActiveCommand((cur) => redoInActiveCommand(cur, redoneDoc));
-        appendLogs(['REDO']);
+        appendLogs([poppedRedoLabel ? `REDO: ${poppedRedoLabel}` : 'REDO']);
       } else {
         clearCliHint();
         clearRibbonHighlight();
@@ -4920,15 +5101,20 @@ export const App: React.FC = () => {
       nextRedo: CadDocument[],
       undoMeta?: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean },
       onOutcome?: (applied: boolean, rejected?: boolean) => void,
+      undoLabel = 'Run Script',
     ) => {
       mutateTab((tab) => {
         const docChanged = rawNextDoc !== tab.doc;
         if (tab.beditSession) {
+          const prevSnaps = new Set<object>(tab.beditSession.undoStack);
           const nextControl = undoMeta?.undoControl ?? tab.beditSession.undoControl;
           const nextAuto = undoMeta?.undoAuto ?? tab.beditSession.undoAuto;
           const rawGroups = undoMeta?.undoGroupStarts ?? tab.beditSession.undoGroupStarts;
           const rawMarks = undoMeta?.undoMarks ?? tab.beditSession.undoMarks;
           const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
+          for (const snap of capped.undoStack) {
+            if (!prevSnaps.has(snap) && !undoStepName(snap)) nameUndoStep(snap, undoLabel);
+          }
           const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
           return {
             ...tab,
@@ -4953,11 +5139,15 @@ export const App: React.FC = () => {
         if (docChanged && !nextDoc.activeTraceId) {
           nextDoc = syncDocumentTables(nextDoc);
         }
+        const prevSnaps = new Set<object>(tab.undoStack);
         const nextControl = undoMeta?.undoControl ?? tab.undoControl;
         const nextAuto = undoMeta?.undoAuto ?? tab.undoAuto;
         const rawGroups = undoMeta?.undoGroupStarts ?? tab.undoGroupStarts;
         const rawMarks = undoMeta?.undoMarks ?? tab.undoMarks;
         const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
+        for (const snap of capped.undoStack) {
+          if (!prevSnaps.has(snap) && !undoStepName(snap)) nameUndoStep(snap, undoLabel);
+        }
         const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
         return {
           ...tab,
@@ -6622,7 +6812,7 @@ export const App: React.FC = () => {
         }
         return;
       }
-      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true);
+      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true, { undoLabel: 'Image Underlay' });
       const note = formatUi(tUi(res.filled === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: res.filled, file: imageFileName(filePath) });
       setFileNotice(note);
       appendLogs([note]);
@@ -6681,7 +6871,7 @@ export const App: React.FC = () => {
             dataUrl: finalDataUrl,
             name: file.name,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true, { undoLabel: 'Image Underlay' });
           setSelectedIds(new Set([ent.id]));
           recordUsageFileOpen('image');
           appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
@@ -7949,6 +8139,7 @@ export const App: React.FC = () => {
       },
       true,
       {
+        undoLabel: 'Unerase (Oops)',
         onOutcome: (applied) => {
           if (!applied) return;
           mutateTab((tab) => (tab.beditSession ?? tab).lastErased === buffer ? withEraseBuffer(tab, null) : tab);
@@ -8064,6 +8255,7 @@ export const App: React.FC = () => {
     const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc)));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
+      if (tab.undoControl !== 'NONE') nameUndoStep(sess.savedDoc, 'Block Editor');
       return {
         ...tab,
         doc: syncedDoc,
@@ -8273,6 +8465,7 @@ export const App: React.FC = () => {
           attachedId = res.entity.id;
           return res.doc;
         }, true, {
+          undoLabel: 'Attach PDF Underlay',
           // The patch runs when React applies the change, so the new underlay's id is known only here.
           onOutcome: (applied) => {
             if (!applied || !attachedId) return;
@@ -8377,7 +8570,7 @@ export const App: React.FC = () => {
       }
       if (currentTabIdRef.current !== startTabId) return;
       const missing = groups.filter((g) => !ambiguous.includes(g.name) && !fresh.some((f) => f.name === g.name)).map((g) => g.name);
-      if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true);
+      if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true, { undoLabel: 'Xref Manager' });
       appendLogs([
         historyLine('XREF: Reloaded {count} of {total} Xrefs.', { count: fresh.length, total: groups.length }),
         ...(missing.length ? [historyLine('XREF: No file chosen for {names}: they keep what they showed.', { names: missing.join(', ') })] : []),
@@ -8421,7 +8614,7 @@ export const App: React.FC = () => {
         if (reloadId) {
           const group = xrefLayerGroups(liveDocRef.current).find(g => g.ids.includes(reloadId));
           if (!group) return;
-          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
+          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true, { undoLabel: 'Xref Manager' });
           const target = group.name === file.name ? file.name : `${group.name} (${file.name})`;
           appendLogs([`XREF: Reloaded "${target}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
@@ -8518,7 +8711,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
-      { allowBlockFieldRemoval: true },
+      { allowBlockFieldRemoval: true, undoLabel: 'Cut to Clipboard' },
     );
     setSelectedIds(new Set());
     appendLogs([`Cut ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
@@ -8650,7 +8843,7 @@ export const App: React.FC = () => {
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
         ...(links?.addedParameters.length ? { parameters: [...(d.parameters ?? []), ...links.addedParameters] } : {}),
       };
-    }, true);
+    }, true, { undoLabel: 'Paste from Clipboard' });
     const unitLine = [
       ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
       ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
@@ -8786,7 +8979,7 @@ export const App: React.FC = () => {
         entities: [...d.entities, ...res.doc.entities],
       };
       return merged;
-    }, true);
+    }, true, { undoLabel: 'Import SVG' });
     recordUsageFileOpen('svg');
     appendLogs([
       `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
@@ -9024,6 +9217,7 @@ export const App: React.FC = () => {
         },
         true,
         {
+          undoLabel: extendMode ? 'Extend' : 'Trim',
           onOutcome: (applied, rejected, finalDoc) => {
             if (!applied || rejected || count <= 0) return;
             setActiveCommand((cur) => recordRepeatingCommandStep(cur));
@@ -9173,6 +9367,7 @@ export const App: React.FC = () => {
         onClick: () => {
           setCommandOutcome(null);
           commitDocChange((d) => unlockLayers(d, layers), true, {
+            undoLabel: 'Layers',
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
             },
@@ -9685,11 +9880,29 @@ export const App: React.FC = () => {
         const engravePark = restoredPrevCmd?.name === ENGRAVE_PLACE_COMMAND && res.nextState === null
           ? engraveParkRef.current : null;
         if (engravePark) engravePark.pendingCommit = true;
+        const isCopyCommit = restoredPrevCmd?.name === 'COPY' && !!res.pushUndo;
+        let copySession = isCopyCommit ? copyUndoSessionRef.current : null;
+        if (isCopyCommit) {
+          const isBedit = Boolean(currentTab.beditSession);
+          if (!copySession || copySession.tabId !== currentTab.tabId || copySession.bedit !== isBedit) {
+            copySession = { tabId: currentTab.tabId, bedit: isBedit, snapshots: [], redoSnapshots: [] };
+            copyUndoSessionRef.current = copySession;
+          }
+        }
+        const activeCopySession = copySession;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           placementView,
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           undoLabel: res.undoLabel,
+          ...(activeCopySession
+            ? {
+                onUndoSnapshot: (snap) => {
+                  if (!activeCopySession.snapshots.includes(snap)) activeCopySession.snapshots.push(snap);
+                  activeCopySession.redoSnapshots.length = 0;
+                },
+              }
+            : {}),
           ...(res.amendsLastStep ? { amendsLastStep: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
             if (applied && !rejected) saveImportChoice();
@@ -10130,6 +10343,9 @@ export const App: React.FC = () => {
       }
 
       if (!preserveActiveCommand) {
+        if (res.nextState === null && activeCommandRef.current?.name === 'COPY') {
+          finalizeCopyUndoSession();
+        }
         if (res.nextState === null && res.openDialog !== 'block') {
           setBlockCreateDraft(null);
         }
@@ -10333,6 +10549,7 @@ export const App: React.FC = () => {
         layerIsolation: undefined,
       }, { visible: true, frozen: false }),
       !doc.activeTraceId,
+      { undoLabel: 'All Layers On' },
     );
     appendLogs(['All layers turned On and Thawed.']);
   }, [appendLogs, commitDocChange, doc.activeTraceId]);
@@ -10399,9 +10616,9 @@ export const App: React.FC = () => {
             ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
             : undefined;
           if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
-            applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
+            applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta, undefined, 'CAD LISP Console');
           } else {
-            if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true });
+            if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true, undoLabel: 'CAD LISP Console' });
             if (undoMeta) updateUndoMeta(undoMeta);
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
@@ -10996,6 +11213,7 @@ export const App: React.FC = () => {
             return;
           }
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
+            if (activeCommand.name === 'COPY') finalizeCopyUndoSession();
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
             pendingWorkflowDoneRef.current = null;
             setActiveCommand(null);
@@ -11614,6 +11832,7 @@ export const App: React.FC = () => {
         applyActionResult(finished);
         setSelectedIds(new Set());
       } else {
+        if (activeCommand.name === 'COPY') finalizeCopyUndoSession();
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
@@ -11700,7 +11919,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
-      { allowBlockFieldRemoval: true },
+      { allowBlockFieldRemoval: true, undoLabel: 'Erase' },
     );
     setSelectedIds(new Set());
     appendLogs([
@@ -11769,6 +11988,7 @@ export const App: React.FC = () => {
           true,
           {
             skipConstraintSolve: true,
+            undoLabel: 'Constraints',
             onOutcome: (applied) => {
               if (applied) {
                 appendLogs([
@@ -11822,6 +12042,7 @@ export const App: React.FC = () => {
         true,
         {
           skipConstraintSolve: true,
+          undoLabel: 'Constraints',
           onOutcome: (applied) => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
@@ -11928,7 +12149,7 @@ export const App: React.FC = () => {
               return res.status === 'failed' ? d : res.doc;
             },
             true,
-            { skipConstraintSolve: true },
+            { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' },
           );
           appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
           setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
@@ -11958,7 +12179,7 @@ export const App: React.FC = () => {
           return res.status === 'failed' ? d : res.doc;
         },
         true,
-        { skipConstraintSolve: true },
+        { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' },
       );
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
@@ -11973,7 +12194,7 @@ export const App: React.FC = () => {
   // SKETCHDIM: keep a dimension as a driven one (in parentheses) — offered in the value box on a conflict.
   const handleSketchDimMakeDriven = useCallback(
     (dimId: string) => {
-      commitDocChange((d) => makeDimensionDriven(d, dimId), true, { skipConstraintSolve: true });
+      commitDocChange((d) => makeDimensionDriven(d, dimId), true, { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' });
       appendLogs([paramMsg('sdMadeDriven', undefined, uiLang)]);
     },
     [commitDocChange, appendLogs, uiLang],
@@ -11997,7 +12218,7 @@ export const App: React.FC = () => {
         }),
         true,
         // Removing a rule never needs a solve: nothing moves (same as the × in the Parameters panel).
-        { skipConstraintSolve: true },
+        { skipConstraintSolve: true, undoLabel: 'Constraints' },
       );
       appendLogs([`CONSTRAINT: ${paramMsg('removedOne', { what: removed ? describeConstraint(removed, doc, uiLang) : '?' }, uiLang)}`]);
     },
@@ -12106,6 +12327,7 @@ export const App: React.FC = () => {
         return explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
       }
       let warningMsg: string | null = null;
+      const constraintUndoLabel = resolveCommandUndoLabel('CONSTRAIN_PICK', { constraintKind: kind });
       commitDocChange(
         (d) => {
           if (isDupIn(d.constraints)) {
@@ -12123,6 +12345,7 @@ export const App: React.FC = () => {
         true,
         {
           skipConstraintSolve: true,
+          undoLabel: constraintUndoLabel,
           onOutcome: (applied) => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
@@ -13789,7 +14012,7 @@ export const App: React.FC = () => {
         return nextAnnoScale !== undefined && Math.abs(nextAnnoScale - getActiveAnnotationScale(res.doc)) > 1e-9
           ? applyAnnotationScale(res.doc, nextAnnoScale)
           : res.doc;
-      }, changedUnit || scaleChanged);
+      }, changedUnit || scaleChanged, changedUnit || scaleChanged ? { undoLabel: 'Units & Styles' } : undefined);
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
@@ -13819,7 +14042,7 @@ export const App: React.FC = () => {
 
   const updateDimStyle = useCallback(
     (patch: Partial<DimStyle>) => {
-      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true);
+      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true, { undoLabel: 'Dimension Styles' });
     },
     [commitDocChange],
   );
@@ -15474,8 +15697,10 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
-            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
+            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel: 'Properties' })}
+            onUpdateDoc={(patch, opts) =>
+              commitDocChange(patch, true, { undoLabel: 'Properties', ...(opts?.onOutcome ? { onOutcome: opts.onOutcome } : {}) })
+            }
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(
@@ -15484,6 +15709,7 @@ export const App: React.FC = () => {
                   customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
                 }),
                 true,
+                { undoLabel: 'Properties' },
               )
             }
             onSelectIds={setSelectedIds}
@@ -15567,7 +15793,9 @@ export const App: React.FC = () => {
                   onChangeSession={(session) =>
                     mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
                   }
-                  onCommitDoc={commitDocChange}
+                  onCommitDoc={(patch, pushUndo = true, opts) =>
+                    commitDocChange(patch, pushUndo, { undoLabel: 'DWG Compare', ...opts })
+                  }
                   onLog={appendLogs}
                   onZoomWindow={handleZoomWindow}
                   onSelectIds={setSelectedIds}
@@ -15757,6 +15985,7 @@ export const App: React.FC = () => {
               const note = bound.note;
               commitDocChange((d) => (d === doc ? solvedDoc : d), true, {
                 skipConstraintSolve: true,
+                undoLabel: 'Grip edit',
                 onOutcome: (applied, rejected) => {
                   if (applied && !rejected) logApplied(note);
                 },
@@ -15778,6 +16007,7 @@ export const App: React.FC = () => {
               {
                 priorityEntityIds: new Set([entityId]),
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
+                undoLabel: 'Grip edit',
                 onOutcome: (applied, rejected, finalDoc) => {
                   if (!applied || rejected) return;
                   // Never report an applied grip edit when the rules put everything back where it was. The dragged
@@ -15803,6 +16033,7 @@ export const App: React.FC = () => {
                 ),
               }),
               true,
+              { undoLabel: 'Grip edit' },
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}
@@ -15971,6 +16202,7 @@ export const App: React.FC = () => {
                   return { ...d, layers: [...d.layers, stamped] };
                 },
                 true,
+                { undoLabel: 'Layers' },
               );
               appendLogs([`Created layer "${layer.name}".`]);
               const notice = trFmt('Layer "{name}" created. You are still drawing on "{current}".', { name: layer.name, current: doc.currentLayer }, uiLang);
@@ -15996,6 +16228,7 @@ export const App: React.FC = () => {
                   layers: d.layers.map((l) => (l.name === name ? { ...l, ...patch } : l)),
                 }),
                 !doc.activeTraceId,
+                { undoLabel: 'Layers' },
               );
             }}
             onDeleteLayer={(name) => {
@@ -16010,20 +16243,20 @@ export const App: React.FC = () => {
                 return;
               }
               const wasCurrent = sameTableName(doc.currentLayer, name);
-              commitDocChange((d) => layerDeleteToZero(d, name), true);
+              commitDocChange((d) => layerDeleteToZero(d, name), true, { undoLabel: 'Layers' });
               appendLogs([
                 `Deleted layer "${name}" (all entities moved to layer 0).${wasCurrent ? ' Current layer is now 0.' : ''}`,
                 ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
               ]);
             }}
             onIsolateLayer={(name) => {
-              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId);
+              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId, { undoLabel: 'Layer Isolate' });
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={showAllLayers}
             onUpdateXrefLayer={(xrefName, source, patch) => {
               // The host's settings of `x|A` on every insertion of the Xref; its file is not changed (one undo step).
-              commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId);
+              commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId, { undoLabel: 'Layers' });
             }}
             onClose={closeLayersPanel}
             dockSide={sidePanelLayout.layers.side}
@@ -16096,7 +16329,10 @@ export const App: React.FC = () => {
               appendLogs(arrayEditLogs(check));
             }}
             onClose={closeToolPanel}
-            onCommitDoc={(patch, pushUndo = true, opts) => commitDocChange(patch, pushUndo, opts)}
+            onCommitDoc={(patch, pushUndo = true, opts) => {
+              const fallback = defaultToolPanelUndoLabel(toolPanel.id);
+              commitDocChange(patch, pushUndo, fallback && !opts?.undoLabel ? { ...opts, undoLabel: fallback } : opts);
+            }}
             onLog={appendLogs}
             onSelectIds={setSelectedIds}
             onZoomWindow={handleZoomWindow}
@@ -16186,7 +16422,9 @@ export const App: React.FC = () => {
             }
             onApplyScriptHistory={applyScriptHistoryResult}
             onUpdateUndoMeta={updateUndoMeta}
-            onCommitDoc={commitDocChange}
+            onCommitDoc={(patch, pushUndo = true, opts) =>
+              commitDocChange(patch, pushUndo, { undoLabel: 'Run Script', ...opts })
+            }
             onLog={appendLogs}
             onRegisterLispCommands={(cmds, nextEnv) => {
               mutateTab((tab) => ({ ...tab, lispCommands: { ...tab.lispCommands, ...cmds }, lispEnv: nextEnv }));
@@ -16509,7 +16747,7 @@ export const App: React.FC = () => {
                           const target = shown.units;
                           unitStyleNoticeRef.current = null;
                           setFileNotice(null);
-                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true);
+                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true, { undoLabel: 'Units & Styles' });
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
                     )}
@@ -16647,7 +16885,7 @@ export const App: React.FC = () => {
             Math.abs(doc.ucs.origin.y) > 1e-6 ||
             Math.abs(doc.ucs.rotation) > 1e-6;
           if (isCustom) {
-            commitDocChange((d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), true);
+            commitDocChange((d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), true, { undoLabel: '2D UCS' });
             appendLogs(['UCS reset to World Coordinate System (WCS).']);
           } else {
             runCommandByName('UCS');
@@ -16738,7 +16976,10 @@ export const App: React.FC = () => {
         }}
         onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
-        onCommitDoc={commitDocChange}
+        onCommitDoc={(patch, pushUndo = true, opts) => {
+          const fallback = defaultDialogUndoLabel(dialog, dialogTab);
+          commitDocChange(patch, pushUndo, fallback ? { undoLabel: fallback, ...opts } : opts);
+        }}
         onUndo={handleUndo}
         onLog={appendLogs}
         onRunCommand={(cmd) => {
@@ -16849,7 +17090,7 @@ export const App: React.FC = () => {
             appendLogs([`ARRAYEDIT: ${check.error}`]);
             return;
           }
-          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
+          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true, { undoLabel: `Edit Array (${check.itemCount} items)` });
           appendLogs(arrayEditLogs(check));
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
@@ -16985,6 +17226,7 @@ export const App: React.FC = () => {
           };
           const addCopy = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ins] });
           commitDocChange(sheet ? paperPatch(doc.activeSpace, addCopy) : addCopy, true, {
+            undoLabel: 'Insert Block',
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) recordUsageWorkflowDone('insert');
             },
@@ -17061,6 +17303,7 @@ export const App: React.FC = () => {
           }
           if (patches.length > 0) {
             commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true, {
+              undoLabel: 'SuperHatch',
               onOutcome: (applied, rejected) => {
                 if (applied && !rejected) recordUsageWorkflowDone('superhatch');
               },
@@ -17200,7 +17443,7 @@ export const App: React.FC = () => {
               layouts: nextLayouts,
               ...(nextTraces ? { traces: nextTraces } : {}),
             };
-          }, true);
+          }, true, { undoLabel: 'Block Editor' });
           appendLogs([`BEDIT: Updated block definition "${nextBlock.name}" (${nextBlock.entities.length} ${nextBlock.entities.length === 1 ? 'entity' : 'entities'}).`]);
         }}
         onDeleteBlock={(name: string) => {
@@ -17356,7 +17599,7 @@ export const App: React.FC = () => {
             ...(activeStyle?.annotative ? { annotative: true } : {}),
           };
           const addNote = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ent] });
-          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true);
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true, { undoLabel: 'Multiline Text' });
           appendLogs(['MTEXT placed.']);
         }}
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
@@ -17400,6 +17643,7 @@ export const App: React.FC = () => {
           initialTab={(dialogTab as V4StudioTab | undefined) ?? 'styles'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'Text Styles'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('v4Studio');
@@ -17423,6 +17667,7 @@ export const App: React.FC = () => {
             const prevSel = nextSel ? new Set(selectedIds) : null;
             if (nextSel) setSelectedIds(nextSel);
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'Geometry Doctor'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('camStudio');
@@ -17483,6 +17728,7 @@ export const App: React.FC = () => {
             const nestTabId = currentTab.tabId;
             const runsBefore = nestRunsInDrawing(doc);
             commitDocChange(updater, true, {
+              undoLabel: '2D Sheet Nesting',
               onOutcome: (applied, _rejected, nestedDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('nesting');
@@ -17537,7 +17783,10 @@ export const App: React.FC = () => {
             appendLogs([historyLine('Exported "{file}".', { file: fileName })]);
           }}
           onRepairDoc={(updater, logMsg) => {
-            commitDocChange(updater, true, { onOutcome: (applied) => { if (applied) appendLogs([logMsg]); } });
+            commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, '2D Sheet Nesting'),
+              onOutcome: (applied) => { if (applied) appendLogs([logMsg]); },
+            });
           }}
           onShowOnDrawing={(ids, p1, p2, logLine) => {
             // An outline that does not close: close the Studio, select it and zoom to it (settings are kept).
@@ -17561,6 +17810,7 @@ export const App: React.FC = () => {
           selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
+              undoLabel: 'Engrave File Name',
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('engrave');
@@ -17636,6 +17886,7 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(updater, true, {
+              undoLabel: 'Split Parts',
               onOutcome: (applied) => {
                 if (applied) {
                   if (options?.recordUsage !== false) recordUsageWorkflowDone('splitParts');
@@ -17655,6 +17906,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, leftovers) => {
             commitDocChange(updater, true, {
+              undoLabel: 'DXF Laser Cleanup',
               onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('laserClean');
@@ -17700,6 +17952,7 @@ export const App: React.FC = () => {
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {
+              undoLabel: 'Laser Studio',
               onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   setSelectedIds(new Set());
@@ -17793,6 +18046,7 @@ export const App: React.FC = () => {
           onApplyDoc={(updater, logMsg, nextSel, revealTrace) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'ISO / DIN Parts & Gears'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('v5Studio');

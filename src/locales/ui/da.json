@@ -12355,5 +12355,8 @@
   "Go to cell {cell}": "Gå til celle {cell}",
   "Go to {cell}": "Gå til {cell}",
   "Edit {cell}": "Rediger {cell}",
-  "Cell {cell}": "Celle {cell}"
+  "Cell {cell}": "Celle {cell}",
+  "REDO: {label}": "Gentaget: {label}",
+  "Copy ({count} copies)": "Kopiér ({count} kopier)",
+  "Grip edit": "Grebsændring"
 }
