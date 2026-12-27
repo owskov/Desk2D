@@ -11,7 +11,7 @@
  */
 
 import { tableNameKey } from './tableNames';
-import type { CadDocument, CadEntity, Layer, LayerSymbologyOverride, XrefEntity } from './types';
+import type { CadDocument, CadEntity, Layer, LayerSymbologyOverride, LinetypeDefinition, XrefEntity } from './types';
 
 /** Between a nested Xref's name and its layer in the outer Xref's table (`x|A`), as other programs name them. */
 export const NESTED_XREF_LAYER_SEPARATOR = '|';
@@ -118,15 +118,24 @@ export function boundXrefLinetypeName(xrefName: string, linetype: string): strin
 export function withOwnXrefLinetypes(
   xref: XrefEntity,
   conflicts: Readonly<Record<string, number[]>> | undefined,
-): { xref: XrefEntity; patterns: Record<string, number[]> } {
+  /** The attached drawing's `linetypeDefinitions` in this drawing's unit: a renamed one keeps its own (linjetyper-bevares-01). */
+  definitions?: Readonly<Record<string, LinetypeDefinition>>,
+): { xref: XrefEntity; patterns: Record<string, number[]>; definitions: Record<string, LinetypeDefinition> } {
   const patterns: Record<string, number[]> = {};
-  if (!conflicts || Object.keys(conflicts).length === 0) return { xref, patterns };
+  const defs: Record<string, LinetypeDefinition> = {};
+  if (!conflicts || Object.keys(conflicts).length === 0) return { xref, patterns, definitions: defs };
   const rename = new Map<string, string>();
   for (const [name, pattern] of Object.entries(conflicts)) {
     const to = boundXrefLinetypeName(xref.name, name);
     if (to === name.toUpperCase()) continue;
     rename.set(name, to);
     patterns[to] = [...pattern];
+    const def = definitions && Object.prototype.hasOwnProperty.call(definitions, name) ? definitions[name] : undefined;
+    // The new name is the drawing's own spelling now; the description and text or shapes come along.
+    if (def) {
+      const { name: _spelling, ...rest } = def;
+      if (Object.keys(rest).length > 0) defs[to] = rest;
+    }
   }
   const fix = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
     if (o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK') return o;
@@ -136,6 +145,7 @@ export function withOwnXrefLinetypes(
   return {
     xref: { ...xref, ...(xref.layers ? { layers: xref.layers.map(fix) } : {}), entities: xref.entities.map(fix) },
     patterns,
+    definitions: defs,
   };
 }
 

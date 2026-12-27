@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { isLinetypeWord } from './linetypeWords';
 import {
   getLocalizedPowerEditGroupTitle,
   getLocalizedPowerEditLabel,
@@ -292,7 +293,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction).',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces. In HATCH settings, search Building materials by name. At the default scale and zero angle, mineral wool fits a rectangular layer up to 600 mm thick and at least twice as long as it is thick.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces. In HATCH settings, search Building materials by name. At the default scale and zero angle, mineral wool fits a rectangular layer up to 600 mm thick and at least twice as long as it is thick. If a chosen scale is too dense for a large area, the pattern is shown uniformly thinned across the full area while keeping your chosen scale, and HATCH suggests a fitting scale.',
       'HATCHLEAKS (Insert › Fills & Regions › Hatch Leaks) marks open boundary gaps directly on the canvas with each gap size in the drawing unit and lets you step through them with zoom; free ends such as centre lines are ignored, and if objects are selected only the selection is checked. Press Esc, edit the drawing or start another command to clear the marks.',
       'Import .PAT files in SECTIONSTYLE.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
@@ -363,11 +364,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Layers, Colors, Linetypes, Lineweights & Properties',
     summary: 'Organize drawings cleanly with the Layer Properties Manager, ByLayer inheritance, and Layer States.',
-    keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
+    keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'dotted', 'hidden', 'centerline', 'centre line', 'line type', 'linetype scale', 'ltscale', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
     steps: [
       'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility. + Add keeps the current layer, shown at the top of the panel. To draw on another layer, click ○ next to it, double-click its name or click Make current in the notice.',
       'Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO (or the Restore layers button on the status bar) — previously off layers stay off and your previous active layer is restored unless you switched layers in the meantime. If the previous layer was deleted, the command line names the replacement. Outside isolation, Show All next to the layer counts turns on and thaws all layers in one undo step. Individually hidden objects stay hidden.',
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
+      "A DXF or DWG you open keeps its own linetypes: each is drawn with the file's own pattern, also when Desk2D does not know its name, and saving writes it back under its own name. Choose another linetype in Properties or Layers, and your choice is saved instead.",
+      'A linetype with text or shapes in it (for example GAS_LINE or ZIGZAG) is shown here without them, and opening the file says so. Saving as DXF keeps it as in the file; saving as DWG writes it as before, without the text or shapes.',
+      'Home › Layers & Blocks › Linetype makes lines dashed, dotted, hidden edges or centre lines; the list draws each linetype. Select lines first to change them, or choose with nothing selected for the next lines you draw. ByLayer, the usual choice, follows the layer. If a dashed line still looks solid, it is shorter than one dash or the pattern is too small at this zoom: zoom in, or change LT Scale in Properties.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
       'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
@@ -375,7 +379,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Layer commands (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) work both ways: select an object first, or start the command and click objects on the drawing (including inside blocks and Xrefs). LAYFRZ and LAYOFF accept multiple clicks until Enter or Esc in one Undo step. The current layer is never turned off silently (LAYOFF asks Yes/No) or frozen. LAYON turns on off layers only without thawing frozen layers; LAYTHW thaws frozen layers only.',
       '× in the layer list deletes a layer. If it has objects, you are asked first: the question says how many there are and whether they are hidden or locked, and you choose Move and delete layer, Delete layer and objects, or Cancel. Objects inside blocks and on sheets count too, and one Ctrl+Z undoes it. LAYDEL asks the same on the command line (Enter = Cancel). In the list, a layer that is off has a struck-through ☀, a frozen or locked layer has a framed button, and a layer that is off or frozen has a dashed outline and an italic name.',
     ],
-    relatedCommands: ['LAYER', 'LAYMCUR', 'LAYOFF', 'LAYON', 'LAYFRZ', 'LAYTHW', 'LAYLCK', 'LAYULK', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
+    relatedCommands: ['LAYER', 'LINETYPE', 'LAYMCUR', 'LAYOFF', 'LAYON', 'LAYFRZ', 'LAYTHW', 'LAYLCK', 'LAYULK', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },
   {
     id: 'blocks-xrefs',
@@ -434,7 +438,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away. Choose Width (W) to change the wall thickness. Start or end a partition on a wall to join them. Click a wall to centre a door or window and cut its opening. Ctrl+Z undoes both. Edit either width in the palette. A 900 mm door needs a 980 mm opening with the frame. F flips in place. Switching symbols resets the scale and angle.',
       'Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
       'DXF and DWG exports keep MLINE openings as fixed wall geometry. Keep a Desk2D .f2d project to keep the link between the wall and its door or window.',
-      'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area use the same readable paper height across all rooms at the drawing’s scale (wrapping or moving outside with a leader when a room is narrow, instead of shrinking) and are placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
+      'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. Narrow door openings up to 1200 mm (converted to the drawing unit) are closed in the area calculation without adding lines, so neighboring rooms are not included silently; the answer names the opening width and offers one click (Include next room) to measure across it. Wide or ambiguous openings (such as an open-plan kitchen-living passage or multiple openings to the same room) measure the whole area and note the opening; use Opening width (W) to adjust the limit. The name and area use the same readable paper height across all rooms at the drawing’s scale (wrapping or moving outside with a leader when a room is narrow, instead of shrinking) and are placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Renumber (AUTOWIRENUM) renumbers W001… in drawing order.',
     ],
@@ -2134,7 +2138,10 @@ export function searchHelpContent(
       { text: orig.description.toLowerCase(), weight: 2 },
       { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
     ], fold);
+    // Everyday words such as "make a line dashed" do not all appear in LINETYPE's own text: list it anyway,
+    // as the Command Line does (linetypeWords.ts).
     if (score > 0) scoredCommands.push({ item: cmd, score });
+    else if (orig.name === 'LINETYPE' && isLinetypeWord(trimmed, lang)) scoredCommands.push({ item: cmd, score: 1 });
   }
   scoredCommands.sort((a, b) => b.score - a.score);
 

@@ -300,6 +300,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ],
   FIND: [{ location: 'home' }, { location: 'annotate' }],
   LAYER: [{ location: 'home' }, { location: 'view' }],
+  LINETYPE: [{ location: 'home' }],
   BLOCK: [{ location: 'home' }, { location: 'insert' }],
   INSERT: [{ location: 'home' }, { location: 'insert' }],
   RENAME: [{ location: 'insert' }],

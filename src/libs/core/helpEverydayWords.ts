@@ -1,4 +1,5 @@
 import type { AppLanguage } from './i18n';
+import { LINETYPE_EVERYDAY_WORDS } from './linetypeWords';
 
 /**
  * Everyday words for F1 Help search: what people type when they do not know the CAD name.
@@ -330,3 +331,9 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['修订', ['REVCLOUD', 'DWGCOMPARE']],
   ],
 };
+
+// stregtype-indgang-01: dashed, dotted, hidden edge, centerline and linetype lead to the Linetype choice in every language.
+// Added after each list (the general words keep their order) and kept in linetypeWords.ts, which the Command Line also uses.
+for (const lang of Object.keys(HELP_EVERYDAY_WORDS) as AppLanguage[]) {
+  (HELP_EVERYDAY_WORDS as Record<AppLanguage, EverydayWordList>)[lang] = [...HELP_EVERYDAY_WORDS[lang], ...(LINETYPE_EVERYDAY_WORDS[lang] ?? [])];
+}

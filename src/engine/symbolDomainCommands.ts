@@ -39,7 +39,9 @@ import {
   findNearestBlockPin,
   createOutlineRoomTag,
   DEFAULT_ROOM_OPENING_MM,
+  replaceRoomTagWithFullArea,
   ROOM_TAG_LAYER,
+  roomOpeningLimitInUnits,
   type RoomOpeningBridge,
   WIRE_LAYER,
   findPinNearPoint,
@@ -406,7 +408,9 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
   const count = state.numbers?.[0] ?? 0;
   const units = doc.settings.units;
   const widthMm = roomTagOpeningMm();
-  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, maxOpening: widthMm / mmPerUnit(units) };
+  const maxOpening = roomOpeningLimitInUnits(units, widthMm);
+  const decimalComma = useDecimalComma();
+  const opts = { decimalComma, skipIfTagged: true, maxOpening };
   const res = createRoomAreaTag(doc, worldPt, name, opts);
   const pick = roomTagState(name, count, 'PICK', units);
   if (res.alreadyTagged) {
@@ -414,10 +418,10 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
   }
   const pair = (b: RoomOpeningBridge): [Point2D, Point2D] => [{ ...b.a }, { ...b.b }];
   const widths = (list: readonly RoomOpeningBridge[]) => list.map((b) => roomLength(b.width, units)).join(', ');
+  const limit = roomLength(maxOpening, units);
   if (!res.tagEntity) {
     const gaps = res.gaps ?? [];
     const ends = res.openEnds ?? [];
-    const limit = roomLength(widthMm / mmPerUnit(units), units);
     let why: string;
     if (res.inOpening) why = roomTagSentence('inOpening');
     else if (res.inWall) why = roomTagSentence('inWall');
@@ -437,16 +441,112 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
     };
   }
   const openings = res.openings ?? [];
-  const openingNote = openings.length === 0 ? '' : roomTagSentence(openings.length === 1 ? 'opening' : 'openings', { widths: widths(openings) });
+  const ambiguous = res.ambiguousOpenings ?? [];
+  const neighborBridges = res.neighborBridges ?? [];
+  const hasNeighbor = Boolean(res.hasNeighbor && neighborBridges.length > 0);
+  const openingNote =
+    openings.length === 0
+      ? ''
+      : hasNeighbor
+        ? roomTagSentence(neighborBridges.length === 1 ? 'closedToNeighbor' : 'closedToNeighbors', { widths: widths(neighborBridges) })
+        : roomTagSentence(openings.length === 1 ? 'opening' : 'openings', { widths: widths(openings) });
+  const ambiguousNote =
+    ambiguous.length === 0
+      ? ''
+      : res.ambiguousReason === 'multiple'
+        ? roomTagSentence('multiOpenings', { widths: widths(ambiguous) })
+        : roomTagSentence(ambiguous.length === 1 ? 'widePassage' : 'widePassages', { widths: widths(ambiguous), limit });
   const tagged = roomTagSentence('tagged', { name, area: res.formattedArea, perimeter: res.formattedPerimeter ?? '' });
+  const summaryParts = [tagged, openingNote, ambiguousNote].filter(Boolean).join(' ');
+  const replacedIds = res.partIds!;
+  const hasMarks = openings.length > 0 || ambiguous.length > 0;
+  const gapPoints = [...openings, ...ambiguous].flatMap((b) => [{ ...b.a }, { ...b.b }]);
   return {
-    nextState: { ...roomTagState(name, count + 1, 'PICK', units), ...(openings.length > 0 ? { roomTagMarks: { closed: openings.map(pair), gaps: [], ends: [] } } : {}) },
-    docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
+    nextState: {
+      ...roomTagState(name, count + 1, 'PICK', units),
+      ...(hasMarks ? { roomTagMarks: { closed: openings.map(pair), gaps: ambiguous.map(pair), ends: [] } } : {}),
+    },
+    // Reuse the computed doc when unchanged (avoids double boundary tracing on large 5,000-object plans).
+    docPatch: (d) => (d === doc ? res.doc : createRoomAreaTag(d, worldPt, name, opts).doc),
     pushUndo: true,
-    logs: [roomTagLine(tagged + (openingNote ? ' ' + openingNote : '') + hiddenLayerNote(doc, ROOM_TAG_LAYER), roomTagSentence('next'))],
-    ...(openings.length > 0
-      ? { outcome: { cmd: 'ROOMTAG', summary: `${tagged} ${openingNote}`, tone: 'success' as const, gapPoints: openings.flatMap((b) => [{ ...b.a }, { ...b.b }]) } }
+    logs: [roomTagLine(summaryParts + hiddenLayerNote(doc, ROOM_TAG_LAYER), roomTagSentence('next'))],
+    ...(hasMarks
+      ? {
+          outcome: {
+            cmd: 'ROOMTAG',
+            summary: summaryParts,
+            tone: openings.length > 0 ? ('success' as const) : ('info' as const),
+            persistent: hasNeighbor,
+            gapPoints,
+            ...(hasNeighbor
+              ? {
+                  roomTagIncludeNeighbor: {
+                    seedPt: { ...worldPt },
+                    roomName: name,
+                    decimalComma,
+                    maxOpening,
+                    replacedIds,
+                    openingWidths: widths(neighborBridges),
+                    openingCount: neighborBridges.length,
+                    excludedBridges: neighborBridges.map((b) => ({
+                      a: { ...b.a },
+                      b: { ...b.b },
+                      width: b.width,
+                      ...(b.single !== undefined ? { single: b.single } : {}),
+                      ...(b.collinear !== undefined ? { collinear: b.collinear } : {}),
+                    })),
+                  },
+                }
+              : {}),
+          },
+        }
       : {}),
+  };
+}
+
+/** Execute the one-click "Include next room" action from the ROOMTAG outcome banner. */
+export function applyRoomTagIncludeNeighbor(
+  doc: CadDocument,
+  offer: NonNullable<NonNullable<CommandActionResult['outcome']>['roomTagIncludeNeighbor']>,
+): { doc: CadDocument; logLine: string; summary: string; changedIds: string[]; absorbedTags: number } | null {
+  const res = replaceRoomTagWithFullArea(doc, offer.seedPt, offer.roomName, offer.replacedIds, {
+    decimalComma: offer.decimalComma,
+    maxOpening: offer.maxOpening,
+    excludedBridges: offer.excludedBridges,
+  });
+  if (!res.tagEntity) return null;
+  const tagged = roomTagSentence('tagged', {
+    name: offer.roomName,
+    area: res.formattedArea,
+    perimeter: res.formattedPerimeter ?? '',
+  });
+  const note = roomTagSentence(offer.openingCount === 1 ? 'includedNeighbor' : 'includedNeighbors', {
+    widths: offer.openingWidths,
+  });
+  const summary = `${tagged} ${note}`;
+  const changedIds = res.partIds!;
+  return {
+    doc: res.doc,
+    logLine: roomTagLine(summary, roomTagSentence('next')),
+    summary,
+    changedIds,
+    absorbedTags: res.absorbedTags ?? 0,
+  };
+}
+
+/** Updated ROOMTAG active state after one-click "Include next room" (clears door marks and keeps the tagged count accurate). */
+export function roomTagStateAfterIncludeNeighbor(
+  state: ActiveCommandState,
+  absorbedTags: number,
+  units: CadDocument['settings']['units'],
+): ActiveCommandState {
+  const prevCount = state.numbers?.[0] ?? 1;
+  const nextCount = Math.max(1, prevCount - Math.max(0, absorbedTags));
+  const nextBase = roomTagState(state.pendingText || defaultRoomName(), nextCount, 'PICK', units);
+  return {
+    ...state,
+    ...nextBase,
+    roomTagMarks: undefined,
   };
 }
 
