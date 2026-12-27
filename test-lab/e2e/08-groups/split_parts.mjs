@@ -765,7 +765,8 @@ export default {
         await submitCli(page, 'SPLITPARTS');
         assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The layer-0 sheet must show exactly two exportable parts');
         const dialog = page.getByTestId('split-parts-dialog');
-        await dialog.getByRole('button', { name: 'None', exact: true }).click();
+        const partChecks = dialog.locator('.split-quick-checks');
+        await partChecks.getByRole('button', { name: 'None', exact: true }).click();
         assert(await dialog.getByTestId('split-clean-active-btn').isDisabled(), 'Nothing checked must disable removal');
         assert(!await dialog.locator('.split-source-chips').isVisible(), 'A lone source is not a switch');
         await page.keyboard.press('Escape');
@@ -774,7 +775,8 @@ export default {
         await page.keyboard.press('Escape');
         await discard.waitFor({ state: 'hidden' });
         assert(await dialog.isVisible(), 'Dismissing the warning must preserve the open dialog');
-        await dialog.getByRole('button', { name: 'All', exact: true }).click();
+        await partChecks.getByRole('button', { name: 'All', exact: true }).click();
+        assert(await dialog.getByTestId('split-clean-active-btn').isEnabled(), 'Selecting all parts must restore cleanup');
         assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'The layer-0 title block has to be identified and ignored');
         await page.getByTestId('split-tab-rules').click();
         await page.locator('.split-layer-chip', { hasText: 'LABELS' }).click();
