@@ -15973,7 +15973,7 @@ export const App: React.FC = () => {
                 : null
             }
             onRelayTagChange={(relayTag) => setActiveCommand(prev =>
-              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag: relayTag || undefined } : prev
+              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag } : prev
             )}
             onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
