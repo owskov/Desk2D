@@ -1001,8 +1001,8 @@
         "Activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres, ouvrez l’onglet Paramétrique et cliquez sur Cote d’esquisse (ou tapez SKETCHDIM).",
         "Dessinez d’abord la forme grossièrement avec LINE, PLINE, RECTANG, CIRCLE ou ARC. Les dimensions n’ont pas besoin d’être justes.",
         "Longueur : cliquez sur une ligne ou un segment droit de polyligne. Une cote suit le curseur : cliquez à l’emplacement de la ligne de cote (l’OSNAP fonctionne). Alignée, Horizontale et Verticale dans la ligne de commande changent ce qui est mesuré.",
-        "Rayon ou diamètre : cliquez sur un cercle, un arc ou un segment courbe de polyligne. Cliquez à l’endroit où placer la cote. Rayon et Diamètre dans la ligne de commande basculent entre R et Ø.",
-        "Angle : cliquez sur une ligne, puis sur une seconde ligne ou un segment droit non parallèle. Déplacez la souris dans l’angle voulu (la cote indique lequel) et cliquez pour la placer.",
+        "Rayon ou diamètre : Cliquez sur le centre ou le bord d’un cercle, sur un arc ou sur un segment courbe de polyligne. Cliquez à l’endroit où placer la cote. Rayon et Diamètre dans la ligne de commande basculent entre R et Ø.",
+        "Cliquez sur une ligne, choisissez Angle, puis cliquez sur une deuxième arête droite non parallèle. Cliquez à l’intérieur de l’angle souhaité pour placer la cote.",
         "Saisissez la valeur dans la case de la cote et appuyez sur Entrée : la géométrie change aussitôt. 12,5 comme 12.5 fonctionnent. Entrée sans nouvelle valeur conserve la valeur actuelle. Échap dans la case revient en arrière pour cliquer sur un autre objet ; Échap une seconde fois termine l’outil.",
         "Si d’autres cotes ou règles gênent, la case les nomme en termes simples et les entoure en rouge sur le dessin. Modifiez ou supprimez d’abord celle-ci, ou cliquez sur Ajouter comme pilotée pour garder la nouvelle cote entre parenthèses.",
         "Double-cliquez plus tard sur une cote pour saisir une nouvelle valeur. Ctrl+Z annule une cote ou une modification à la fois. Sélectionnez une cote et appuyez sur Suppr pour la supprimer avec sa règle."

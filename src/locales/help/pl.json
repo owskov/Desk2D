@@ -921,8 +921,8 @@
         "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
         "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE, RECTANG, CIRCLE lub ARC. Wymiary nie muszą się jeszcze zgadzać.",
         "Długość: kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
-        "Promień lub średnica: kliknij okrąg, łuk lub zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
-        "Kąt: kliknij linię, a potem drugą linię lub prostą krawędź, która nie jest równoległa. Przesuń mysz do kąta, który chcesz (wymiar pokazuje, który), i kliknij, aby go umieścić.",
+        "Promień lub średnica: Kliknij środek lub obwód okręgu, łuk albo zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
+        "Kliknij linię, wybierz Kąt i kliknij drugą prostą krawędź, która nie jest równoległa do pierwszej. Kliknij wewnątrz żądanego kąta, aby umieścić wymiar.",
         "Wpisz wartość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Działa zarówno 12,5, jak i 12.5. Enter bez nowej wartości zachowuje obecną wartość. Esc w polu wraca, aby można było kliknąć inny obiekt; kolejne Esc kończy narzędzie.",
         "Jeśli na przeszkodzie stoją inne wymiary lub reguły, pole nazywa je prostymi słowami i zaznacza je na czerwono na rysunku. Najpierw zmień lub usuń to, albo kliknij Dodaj jako sterowany, aby zachować nowy wymiar w nawiasach.",
         "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."

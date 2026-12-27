@@ -6265,6 +6265,7 @@ export function pickBestEntity(
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
   pickInterior = false,
+  pickCircleCenter = false,
 ): CadEntity | null {
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
@@ -6321,6 +6322,8 @@ export function pickBestEntity(
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
+      // Radial dimensions can target a centre. Keep the same tolerance, spatial index and tie-breaking as the rim.
+      if (pickCircleCenter && e.type === 'circle') rawD = Math.min(rawD, dist(e.center, worldPt));
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.

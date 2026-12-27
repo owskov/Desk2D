@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
+
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
 - **Laser file (DXF)** lets you save just the selected part with its holes, engraving and text or the whole drawing. The result shows the number of parts and holes.
 - **Laser file (DXF)** skips the question for automatic sheets. It asks about dimensions and sheets with your own notes or objects. The default still leaves all sheets out of the copy.
