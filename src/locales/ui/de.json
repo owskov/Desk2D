@@ -3031,7 +3031,7 @@
   "dwgPalette.objectsOnly": "DWG kennt nur 256 feste Farben, daher erhalten Objekte mit eigener Farbe die nächstliegende Farbe: {list}.",
   "dwgPalette.more": "{n} weitere (siehe Befehlsverlauf)",
   "dwgPalette.log": "DWG-Farbpalette · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Senden Sie die Datei an Ihren Kunden. Er öffnet sie in einem beliebigen Browser, zeichnet oder fügt Notizen hinzu, klickt auf „Kommentare speichern“ und sendet die .json-Datei zurück — verwenden Sie dann Markierungen importieren (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Senden Sie die Datei zur Prüfung. Sie lässt sich in jedem Browser öffnen. Bitten Sie darum, Anmerkungen mit „Kommentare speichern“ zu sichern und Ihnen die .json-Datei zurückzusenden. Wählen Sie dann „Markierungen importieren“ (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Öffnen Sie die Zeichnung außerhalb des Blockeditors und versuchen Sie es erneut.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: Die Zeichnung wurde vor dem Import geändert. Öffnen Sie die gewünschte Zeichnung und versuchen Sie es erneut.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Eine Prüf-Überlagerung ist aktiv. Beenden Sie sie zuerst, um die Zeichnung zu ändern.",
@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "Registerkarte bleibt „{current}“",
   "exportMsg.saveAsDxf.detailBound": "Diese Registerkarte ist jetzt mit „{file}“ verknüpft (Ctrl+S speichert als DXF). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
   "exportMsg.saveAsDxf.detailStays": "Diese Registerkarte bleibt mit „{current}“ verknüpft (Ctrl+S speichert weiterhin .f2d). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF speichert keine Abhängigkeiten, Variablen oder Prüfspuren"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF speichert keine Abhängigkeiten, Variablen oder Prüfspuren",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Wählen Sie nur die Kommentare aus, die Sie teilen möchten. Ohne Auswahl teilen Sie nur die Zeichnung.",
+  "Comments to share: {count} of {total}": "Ausgewählte Kommentare: {count} von {total}",
+  "Review {n}": "Prüfung {n}",
+  "Comments: {count}": "Kommentare: {count}",
+  "Drawing now": "Aktiv",
+  "Draw On": "Hier zeichnen",
+  "Shown": "Sichtbar",
+  "Hidden": "Ausgeblendet",
+  "Delete review trace {name}": "Prüfebene {name} löschen",
+  "Delete 1 comment?": "1 Kommentar löschen?",
+  "Delete {count} comments?": "{count} Kommentare löschen?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Sie zeichnen auf „{name}“.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: „{name}“ gelöscht. Mit Ctrl+Z wiederherstellen."
 }

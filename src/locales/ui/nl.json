@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "tabblad blijft \"{current}\"",
   "exportMsg.saveAsDxf.detailBound": "Dit tabblad is nu gekoppeld aan \"{file}\" (Ctrl+S slaat op als DXF). DXF kan geen Desk2D-beperkingen, variabelen, revisiesporen of projectmetadata opslaan.",
   "exportMsg.saveAsDxf.detailStays": "Dit tabblad blijft gekoppeld aan \"{current}\" (Ctrl+S slaat nog steeds op als .f2d). DXF kan geen Desk2D-beperkingen, variabelen, revisiesporen of projectmetadata opslaan.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF slaat geen beperkingen, variabelen of revisiesporen op"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF slaat geen beperkingen, variabelen of revisiesporen op",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Vink alleen de opmerkingen aan die je wilt delen. Zonder selectie deel je alleen de tekening.",
+  "Comments to share: {count} of {total}": "Te delen opmerkingen: {count} van {total}",
+  "Review {n}": "Controle {n}",
+  "Comments: {count}": "Opmerkingen: {count}",
+  "Drawing now": "Actief",
+  "Draw On": "Hier tekenen",
+  "Shown": "Zichtbaar",
+  "Hidden": "Verborgen",
+  "Delete review trace {name}": "Beoordelingslaag {name} verwijderen",
+  "Delete 1 comment?": "1 opmerking verwijderen?",
+  "Delete {count} comments?": "{count} opmerkingen verwijderen?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Je tekent op ‘{name}’.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: ‘{name}’ verwijderd. Herstel met Ctrl+Z."
 }

@@ -3031,7 +3031,7 @@
   "dwgPalette.objectsOnly": "DWG har bara 256 fasta färger, så objekt med egen färg får närmaste färg: {list}.",
   "dwgPalette.more": "{n} till (se kommandohistoriken)",
   "dwgPalette.log": "DWG-färgpalett · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Skicka filen till din kund. Kunden öppnar den i valfri webbläsare, ritar eller lägger till anteckningar, klickar på \"Save my comments\" och skickar tillbaka .json-filen — använd sedan Importera markeringar (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Skicka filen till din kund. Kunden öppnar den i valfri webbläsare, ritar eller lägger till anteckningar, klickar på \"Spara mina kommentarer\" och skickar tillbaka .json-filen — använd sedan Importera markeringar (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Öppna ritningen utanför Blockredigeraren och försök igen.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: Ritningen ändrades före importen. Öppna rätt ritning och försök igen.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Ett granskningsspår är aktivt. Avsluta det först för att ändra ritningen.",
@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "fliken förblir \"{current}\"",
   "exportMsg.saveAsDxf.detailBound": "Denna flik är nu kopplad till \"{file}\" (Ctrl+S sparar som DXF). DXF kan inte spara Desk2D-villkor, variabler, granskningsspår eller projektmetadata.",
   "exportMsg.saveAsDxf.detailStays": "Denna flik förblir kopplad till \"{current}\" (Ctrl+S sparar fortfarande .f2d). DXF kan inte spara Desk2D-villkor, variabler, granskningsspår eller projektmetadata.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF sparar inte villkor, variabler eller granskningsspår"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF sparar inte villkor, variabler eller granskningsspår",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Markera bara de kommentarer du vill dela. Lämna alla rutor tomma för att bara dela ritningen.",
+  "Comments to share: {count} of {total}": "Kommentarer att dela: {count} av {total}",
+  "Review {n}": "Granskning {n}",
+  "Comments: {count}": "Kommentarer: {count}",
+  "Drawing now": "Ritar nu",
+  "Draw On": "Rita här",
+  "Shown": "Visas",
+  "Hidden": "Dolt",
+  "Delete review trace {name}": "Ta bort granskningslager {name}",
+  "Delete 1 comment?": "Ta bort 1 kommentar?",
+  "Delete {count} comments?": "Ta bort {count} kommentarer?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Du ritar på ”{name}”.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: ”{name}” har tagits bort. Återställ med Ctrl+Z."
 }

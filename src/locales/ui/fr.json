@@ -3031,7 +3031,7 @@
   "dwgPalette.objectsOnly": "Le DWG n’a que 256 couleurs fixes ; les objets ayant leur propre couleur reçoivent donc la couleur la plus proche : {list}.",
   "dwgPalette.more": "{n} autres (voir l’historique des commandes)",
   "dwgPalette.log": "Palette DWG · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER : envoyez le fichier à votre client. Il l'ouvre dans n'importe quel navigateur, dessine ou ajoute des notes, clique sur « Save my comments » et vous renvoie le fichier .json — utilisez ensuite Importer les annotations (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER : envoyez le fichier pour révision. La personne qui le reçoit peut l’ouvrir dans un navigateur, dessiner ou ajouter des notes, cliquer sur « Enregistrer mes commentaires » et vous renvoyer le fichier .json. Utilisez ensuite Importer les annotations (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES : ouvrez le dessin hors de l'Éditeur de blocs, puis réessayez.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES : le dessin a été modifié avant l'import. Ouvrez le dessin voulu et réessayez.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT : un tracé de révision est actif. Quittez-le d'abord pour modifier le dessin.",
@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "l’onglet reste « {current} »",
   "exportMsg.saveAsDxf.detailBound": "Cet onglet est désormais lié à « {file} » (Ctrl+S enregistre en DXF). Le format DXF ne peut pas enregistrer les contraintes Desk2D, variables, calques de révision ni métadonnées de projet.",
   "exportMsg.saveAsDxf.detailStays": "Cet onglet reste lié à « {current} » (Ctrl+S enregistre toujours en .f2d). Le format DXF ne peut pas enregistrer les contraintes Desk2D, variables, calques de révision ni métadonnées de projet.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF n’enregistre pas les contraintes, variables ni révisions"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF n’enregistre pas les contraintes, variables ni révisions",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Cochez uniquement les commentaires à partager. Sans sélection, seul le dessin est partagé.",
+  "Comments to share: {count} of {total}": "Commentaires à partager : {count} sur {total}",
+  "Review {n}": "Révision {n}",
+  "Comments: {count}": "Commentaires : {count}",
+  "Drawing now": "En cours",
+  "Draw On": "Dessiner ici",
+  "Shown": "Visible",
+  "Hidden": "Masqué",
+  "Delete review trace {name}": "Supprimer le calque de révision {name}",
+  "Delete 1 comment?": "Supprimer 1 commentaire ?",
+  "Delete {count} comments?": "Supprimer {count} commentaires ?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE : vous dessinez sur « {name} ».",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE : « {name} » supprimé. Ctrl+Z pour restaurer."
 }

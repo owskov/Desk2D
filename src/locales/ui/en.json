@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "tab stays \"{current}\"",
   "exportMsg.saveAsDxf.detailBound": "This tab is now bound to \"{file}\" (Ctrl+S saves as DXF). DXF cannot save Desk2D constraints, variables, review traces, or project metadata.",
   "exportMsg.saveAsDxf.detailStays": "This tab stays bound to \"{current}\" (Ctrl+S still saves .f2d). DXF cannot save Desk2D constraints, variables, review traces, or project metadata.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF does not save constraints, variables, or review traces"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF does not save constraints, variables, or review traces",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Only tick the comments you want to share. Leave all unchecked to share just the drawing.",
+  "Comments to share: {count} of {total}": "Comments to share: {count} of {total}",
+  "Review {n}": "Review {n}",
+  "Comments: {count}": "Comments: {count}",
+  "Drawing now": "Drawing now",
+  "Draw On": "Draw On",
+  "Shown": "Shown",
+  "Hidden": "Hidden",
+  "Delete review trace {name}": "Delete review trace {name}",
+  "Delete 1 comment?": "Delete 1 comment?",
+  "Delete {count} comments?": "Delete {count} comments?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Drawing on \"{name}\".",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: Deleted \"{name}\". Ctrl+Z restores it."
 }

@@ -3031,7 +3031,7 @@
   "dwgPalette.objectsOnly": "DWG ma tylko 256 stałych kolorów, więc obiekty z własnym kolorem otrzymują najbliższy kolor: {list}.",
   "dwgPalette.more": "jeszcze {n} (zobacz historię poleceń)",
   "dwgPalette.log": "Paleta DWG · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Wyślij plik klientowi. Otworzy go w dowolnej przeglądarce, narysuje lub doda notatki, kliknie „Save my comments” i odeśle plik .json — następnie użyj Importuj uwagi (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Wyślij plik do przeglądu. Osoba, która go otrzyma, może otworzyć go w dowolnej przeglądarce, rysować lub dodawać notatki, kliknąć „Zapisz moje komentarze” i odesłać plik .json. Następnie wybierz Importuj uwagi (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Otwórz rysunek poza Edytorem bloków i spróbuj ponownie.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: Rysunek zmienił się przed importem. Otwórz właściwy rysunek i spróbuj ponownie.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Warstwa korekty jest aktywna. Najpierw ją zamknij, aby zmienić rysunek.",
@@ -12260,5 +12260,18 @@
   "exportMsg.saveAsDxf.tabStays": "karta pozostaje „{current}”",
   "exportMsg.saveAsDxf.detailBound": "Ta karta jest teraz powiązana z „{file}” (Ctrl+S zapisuje jako DXF). DXF nie zapisuje wiązań Desk2D, zmiennych, śladów przeglądu ani metadanych projektu.",
   "exportMsg.saveAsDxf.detailStays": "Ta karta pozostaje powiązana z „{current}” (Ctrl+S nadal zapisuje .f2d). DXF nie zapisuje wiązań Desk2D, zmiennych, śladów przeglądu ani metadanych projektu.",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF nie zapisuje wiązań, zmiennych ani śladów przeglądu"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF nie zapisuje wiązań, zmiennych ani śladów przeglądu",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Zaznacz tylko komentarze, które chcesz udostępnić. Bez zaznaczenia udostępnisz tylko rysunek.",
+  "Comments to share: {count} of {total}": "Wybrane komentarze: {count} z {total}",
+  "Review {n}": "Przegląd {n}",
+  "Comments: {count}": "Komentarze: {count}",
+  "Drawing now": "Aktywna",
+  "Draw On": "Rysuj tutaj",
+  "Shown": "Widoczna",
+  "Hidden": "Ukryta",
+  "Delete review trace {name}": "Usuń warstwę przeglądu {name}",
+  "Delete 1 comment?": "Usunąć 1 komentarz?",
+  "Delete {count} comments?": "Usunąć komentarze ({count})?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Rysujesz na warstwie „{name}”.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: Usunięto „{name}”. Przywróć za pomocą Ctrl+Z."
 }

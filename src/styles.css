@@ -12727,6 +12727,18 @@ body {
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
 .warning-box ul { margin: 2px 0 6px; padding-left: 18px; }
 .warn-chip { color: #f59e0b; }
+.share-comments fieldset {
+  min-width: 0;
+  margin-top: 8px;
+  padding: 4px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.share-comments legend { max-width: 100%; padding-inline: 5px; }
+.share-comments .check-row { min-height: 30px; padding-inline: 4px; }
+.share-comments .check-row:hover { background: var(--bg-hover); }
+.share-comments .check-row input { flex-shrink: 0; }
 .trace-layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
 .trace-layer-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .trace-layer-actions { display: flex; gap: 4px; max-width: 100%; }

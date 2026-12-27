@@ -2994,7 +2994,7 @@
   "dwgPalette.objectsOnly": "DWG 只有 256 种固定颜色，因此使用自身颜色的对象使用最接近的颜色：{list}。",
   "dwgPalette.more": "另外 {n} 个（见命令历史）",
   "dwgPalette.log": "DWG 调色板 · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: 请将文件发送给您的客户。客户可在任意浏览器中打开它，绘制或添加注释，单击“Save my comments”并发回 .json 文件——然后使用“导入标记” (IMPORTREDLINES)。",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: 请将文件发送给您的客户。客户可在任意浏览器中打开它，绘制或添加注释，单击“保存我的批注”并发回 .json 文件——然后使用“导入标记” (IMPORTREDLINES)。",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: 请在块编辑器之外打开图纸，然后重试。",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: 导入前图纸已更改。请打开目标图纸，然后重试。",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: 审阅跟踪处于活动状态。请先退出跟踪，再更改图纸。",
@@ -12328,5 +12328,18 @@
   "exportMsg.saveAsDxf.tabStays": "标签页保持为“{current}”",
   "exportMsg.saveAsDxf.detailBound": "此标签页现已关联到“{file}”（Ctrl+S 将保存为 DXF）。DXF 无法保存 Desk2D 约束、变量、审阅痕迹或项目元数据。",
   "exportMsg.saveAsDxf.detailStays": "此标签页保持关联到“{current}”（Ctrl+S 仍保存为 .f2d）。DXF 无法保存 Desk2D 约束、变量、审阅痕迹或项目元数据。",
-  "exportMsg.saveAsDxf.cannotSaveShort": "DXF 不保存约束、变量或审阅痕迹"
+  "exportMsg.saveAsDxf.cannotSaveShort": "DXF 不保存约束、变量或审阅痕迹",
+  "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "请仅勾选想要分享的批注。不勾选任何批注时，仅分享图纸。",
+  "Comments to share: {count} of {total}": "要分享的批注：{count} / {total}",
+  "Review {n}": "审阅 {n}",
+  "Comments: {count}": "批注数：{count}",
+  "Drawing now": "正在绘制",
+  "Draw On": "在此绘制",
+  "Shown": "已显示",
+  "Hidden": "已隐藏",
+  "Delete review trace {name}": "删除审阅图层 {name}",
+  "Delete 1 comment?": "删除 1 条批注？",
+  "Delete {count} comments?": "删除 {count} 条批注？",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE：正在“{name}”上绘制。",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE：已删除“{name}”。按 Ctrl+Z 恢复。"
 }
