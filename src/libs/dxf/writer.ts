@@ -1,3 +1,4 @@
+import { exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
@@ -29,10 +30,9 @@ import {
   clipSegmentToPolygons,
   clipTextToPolygons,
   computeMLineOutlines,
-  DEG2RAD,
   dist,
   generateHatchSegments,
-  HATCH_DEFINITIONS, isMaterial, materialDefinition,
+  isMaterial,
   isArcFullyInsidePolygons,
   isBBoxValid,
   isDiskFullyInsidePolygons,
@@ -152,6 +152,8 @@ interface HandleSeq {
   clipFilters?: Array<{ insert: string; xdict: string; filter: InsertClipFilter }>;
   /** The pictures being written as IMAGE (billede-i-dxf-01). */
   images?: ImageWriteState;
+  wallStyle?: string;
+  hatchLinks?: Map<CadEntity, { handle: string; refs?: string[][]; reactors: Set<string> }>;
 }
 
 /** billede-i-dxf-01: one IMAGEDEF per picture file, one IMAGEDEF_REACTOR per IMAGE, all in ACAD_IMAGE_DICT. */
@@ -220,6 +222,10 @@ class DxfBuilder {
   remainingXdataBytes(safeLimit = DXF_XDATA_SAFE_MAX_BYTES): number {
     return Math.max(0, safeLimit - this.recordXdataBytes);
   }
+
+  hatchLink(e: CadEntity) { return this.handleSeq.hatchLinks?.get(e); }
+
+  get wallStyle() { return this.handleSeq.wallStyle; }
 
   get version(): DxfExportVersion {
     return this.handleSeq.version;
@@ -1017,7 +1023,8 @@ function writeClipFilterObjects(b: DxfBuilder, clips: NonNullable<HandleSeq['cli
 }
 
 function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPaperSpace = false, xdict?: string): string {
-  const handle = b.claimHandle(e.dxfHandle);
+  const hatch = b.hatchLink(e);
+  const handle = hatch?.handle ?? b.claimHandle(e.dxfHandle);
   b.pair(5, handle);
   const group = b.groupReactor(e, ownerHandle, handle);
   const assoc = b.dimAssocLinks(e, ownerHandle, handle);
@@ -1027,10 +1034,11 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
     b.pair(360, ownDict);
     b.pair(102, '}');
   }
-  if (group || assoc?.reactors.length) {
+  if (group || assoc?.reactors.length || hatch?.reactors.size) {
     b.pair(102, '{ACAD_REACTORS');
     if (group) b.pair(330, group);
     for (const r of assoc?.reactors ?? []) b.pair(330, r);
+    if (hatch) for (const r of hatch.reactors) b.pair(330, r);
     b.pair(102, '}');
   }
   b.pair(330, ownerHandle);
@@ -2156,11 +2164,13 @@ function* writeEntity(
       b.pair(210, 0);
       b.pair(220, 0);
       b.pair(230, 1);
-      b.pair(2, e.pattern);
+      const custom = customPattern(doc, e);
+      b.pair(2, custom?.name.toUpperCase() ?? e.pattern);
       b.pair(70, e.pattern === 'SOLID' ? 1 : 0);
-      b.pair(71, 0);
+      const refs = b.hatchLink(e)?.refs;
+      b.pair(71, refs ? 1 : 0);
       b.pair(91, loopsToWrite.length);
-      for (const loop of loopsToWrite) {
+      for (const [index, loop] of loopsToWrite.entries()) {
         b.pair(92, 2); // polyline loop
         b.pair(72, 0); // has bulge = false
         b.pair(73, 1); // closed = true
@@ -2169,14 +2179,15 @@ function* writeEntity(
           b.pair(10, p.x);
           b.pair(20, p.y);
         }
-        b.pair(97, 0);
+        b.pair(97, refs?.[index].length ?? 0);
+        if (refs) for (const h of refs[index]) b.pair(330, h);
       }
-      b.pair(75, 0);
-      b.pair(76, isMaterial(e.pattern) ? 2 : 1);
-      if (isMaterial(e.pattern)) {
-        const lines = materialDefinition(e.pattern, loopsToWrite, e.angle, e.scale);
-        b.pair(52, e.angle);
-        b.pair(41, e.scale);
+      b.pair(75, e.islandMode === 'outer' ? 1 : e.islandMode === 'ignore' ? 2 : 0);
+      b.pair(76, custom || isMaterial(e.pattern) ? 2 : 1);
+      if (e.pattern !== 'SOLID') {
+        const { angle, scale, lines } = patternRecord(e, custom);
+        b.pair(52, angle);
+        b.pair(41, scale);
         b.pair(77, 0);
         b.pair(78, lines.length);
         for (const line of lines) {
@@ -2187,36 +2198,6 @@ function* writeEntity(
           b.pair(46, line.dy);
           b.pair(79, line.dash.length);
           for (const dash of line.dash) b.pair(49, dash);
-        }
-      } else if (e.pattern !== 'SOLID') {
-        const patScale = Math.max(0.05, Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1);
-        const userAng = Number.isFinite(e.angle) ? e.angle : 0;
-        const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, e.pattern)
-          ? HATCH_DEFINITIONS[e.pattern]
-          : HATCH_DEFINITIONS.ANSI31;
-        b.pair(52, userAng);
-        b.pair(41, patScale);
-        b.pair(77, 0);
-        b.pair(78, defs.length);
-        for (const fam of defs) {
-          const lineAngDeg = ((fam.angleDeg + userAng) % 360 + 360) % 360;
-          const rad = lineAngDeg * DEG2RAD;
-          const ox = (fam.offsetX ?? 0) * patScale;
-          const oy = (fam.offsetY ?? 0) * patScale;
-          const baseX = ox * Math.cos(rad) - oy * Math.sin(rad);
-          const baseY = ox * Math.sin(rad) + oy * Math.cos(rad);
-          const deltaX = -fam.spacing * patScale * Math.sin(rad);
-          const deltaY = fam.spacing * patScale * Math.cos(rad);
-          b.pair(53, lineAngDeg);
-          b.pair(43, baseX);
-          b.pair(44, baseY);
-          b.pair(45, deltaX);
-          b.pair(46, deltaY);
-          const dashes = fam.dash ?? [];
-          b.pair(79, dashes.length);
-          for (let di = 0; di < dashes.length; di++) {
-            b.pair(49, (di % 2 === 0 ? dashes[di] : -dashes[di]) * patScale);
-          }
         }
       }
       b.pair(98, 0);
@@ -2457,6 +2438,30 @@ function* writeEntity(
     }
 
     case 'mline': {
+      const wall = !isClipped && b.wallStyle && mlineRecord(e);
+      if (wall && b.wallStyle) {
+        b.pair(0, 'MLINE');
+        writeCommonProps(b, e, ownerHandle, inPaperSpace);
+        b.pair(100, 'AcDbMline');
+        b.pair(2, 'Desk2D');
+        b.pair(340, b.wallStyle);
+        b.pair(40, wall.width);
+        b.pair(70, wall.just);
+        b.pair(71, wall.flags);
+        b.pair(72, wall.vertices.length);
+        b.pair(73, 2);
+        b.pair(10, e.points[0].x); b.pair(20, e.points[0].y); b.pair(30, 0);
+        b.pair(210, 0); b.pair(220, 0); b.pair(230, 1);
+        for (const { point, dir, miter, offsets } of wall.vertices) {
+          b.pair(11, point.x); b.pair(21, point.y); b.pair(31, 0);
+          b.pair(12, dir.x); b.pair(22, dir.y); b.pair(32, 0);
+          b.pair(13, miter.x); b.pair(23, miter.y); b.pair(33, 0);
+          for (const offset of offsets) {
+            b.pair(74, 2); b.pair(41, offset); b.pair(41, 0); b.pair(75, 0);
+          }
+        }
+        break;
+      }
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
       if (e.joints?.length || e.openings?.length) {
         for (const [p1, p2] of wallSegments(e, doc)) {
@@ -2497,13 +2502,20 @@ function* writeEntity(
           }
         }
         for (const loop of loops) {
-          if (loop.length < 3) continue;
-          b.pair(0, 'LWPOLYLINE');
+          const mask = wipeoutRecord(loop);
+          if (!mask) continue;
+          b.pair(0, 'WIPEOUT');
           writeCommonProps(b, e, ownerHandle, inPaperSpace);
-          b.pair(100, 'AcDbPolyline');
-          b.pair(90, loop.length);
-          b.pair(70, 1);
-          for (const p of loop) { b.pair(10, p.x); b.pair(20, p.y); }
+          b.pair(100, 'AcDbWipeout');
+          b.pair(90, 0);
+          b.pair(10, mask.x); b.pair(20, mask.y); b.pair(30, 0);
+          b.pair(11, mask.size); b.pair(21, 0); b.pair(31, 0);
+          b.pair(12, 0); b.pair(22, mask.size); b.pair(32, 0);
+          b.pair(13, 1); b.pair(23, 1);
+          b.pair(340, '0'); b.pair(70, 7); b.pair(280, 1);
+          b.pair(281, 50); b.pair(282, 50); b.pair(283, 0); b.pair(360, '0');
+          b.pair(71, 2); b.pair(91, mask.clip.length);
+          for (const p of mask.clip) { b.pair(14, p.x); b.pair(24, p.y); }
         }
       }
       break;
@@ -2783,6 +2795,7 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 function writtenAsOneRecord(doc: CadDocument, e: CadEntity): boolean {
   const b = new DxfBuilder({
     version: 'AC1015',
+    wallStyle: '1E',
     seqStart: 0x10,
     nextNum: 0x10,
     nextBig: 0n,
@@ -3022,6 +3035,11 @@ function* buildDxfSteps(
   if (imagesInDrawing(doc).linkedCount) {
     handleSeq.images = { dict: b.nextHandle(), fileOf: options?.imageFile ?? imageLinkFile, defs: new Map(), reactors: [] };
   }
+  const spaces = [doc.entities, ...blockList.map(block => block.entities), ...(doc.layouts ?? []).map(l => l.paperEntities ?? [])];
+  const wallDict = spaces.some(space => space.some(e => e.type === 'mline')) ? b.nextHandle() : undefined;
+  if (wallDict) handleSeq.wallStyle = b.nextHandle();
+  const maskVars = spaces.some(space => space.some(e => e.type === 'wipeout')) ? b.nextHandle() : undefined;
+  const frame = doc.settings.wipeoutFrame || spaces.some(space => space.some(e => e.type === 'wipeout' && e.showFrame));
   const layerHandleMap = new Map<string, string>();
   const layerHandles = doc.layers.map((l) => {
     const h = b.nextHandle();
@@ -3045,6 +3063,33 @@ function* buildDxfSteps(
     }
   }
   if (dimAssoc.dims.size) handleSeq.dimAssoc = dimAssoc;
+
+  // The hatch often precedes its sources in draw order. Reserve both ends before emitting either.
+  const clippedSpaces = new Set(blockList.filter(block => XREF_BLOCK_CLIPS.has(block)).map(block => block.entities));
+  for (const space of spaces) {
+    if (!space.some(e => e.type === 'hatch' && (e.associativeIds || e.associativeLoopGroups))) continue;
+    if (clippedSpaces.has(space)) continue;
+    const boundaries = new Map<string, CadEntity>();
+    for (const e of space) {
+      if (isHatchSource(e)) boundaries.set(e.id, e);
+    }
+    const link = (e: CadEntity) => {
+      const links = handleSeq.hatchLinks ??= new Map();
+      if (!links.has(e)) links.set(e, { handle: b.claimHandle(e.dxfHandle), reactors: new Set() });
+      return links.get(e)!;
+    };
+    for (const e of space) {
+      if (e.type !== 'hatch' || e.pattern === 'SOLID') continue;
+      const groups = hatchSources(e);
+      if (!groups || groups.some(g => g.some(id => !boundaries.has(id)))) continue;
+      const hatch = link(e);
+      hatch.refs = groups.map(group => group.map(id => {
+        const boundary = link(boundaries.get(id)!);
+        boundary.reactors.add(hatch.handle);
+        return boundary.handle;
+      }));
+    }
+  }
 
   // Pre-build user BLOCK bodies and ENTITIES body sharing `handleSeq` so every emitted native DIMENSION
   // (top-level, inside blocks, or inside unclipped XREFs/dynamic inserts) registers its `*Dk` geometry block!
@@ -3106,7 +3151,10 @@ function* buildDxfSteps(
   const production = dxfProductionPlan(doc).tags;
   for (const e of doc.entities) {
     const records = entitiesBuilder.records;
-    yield* writeEntity(entitiesBuilder, production.has(e.id) ? withoutStrokeTag(e) : e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
+    const written = production.has(e.id) ? withoutStrokeTag(e) : e;
+    const link = handleSeq.hatchLinks?.get(e);
+    if (written !== e && link) handleSeq.hatchLinks!.set(written, link);
+    yield* writeEntity(entitiesBuilder, written, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
     const tag = arrayTags.get(e.id) ?? production.get(e.id);
     // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
     if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
@@ -3441,16 +3489,20 @@ function* buildDxfSteps(
   }
   b.pair(0, 'ENDSEC');
 
-  // CLASSES: only for pictures (billede-i-dxf-01). Without them a CAD program ignores IMAGE and IMAGEDEF as unknown.
-  if (handleSeq.images) {
+  // Non-built-in entities require their class definitions before the tables.
+  if (handleSeq.images || maskVars) {
     b.pair(0, 'SECTION');
     b.pair(2, 'CLASSES');
-    for (const [name, cpp, flags, isEntity] of [['IMAGE', 'AcDbRasterImage', 127, 1], ['IMAGEDEF', 'AcDbRasterImageDef', 0, 0],
-      ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 1, 0]] as const) {
+    const classes: [string, string, string, number, number][] = [];
+    if (handleSeq.images) classes.push(['IMAGE', 'AcDbRasterImage', 'ISM', 127, 1],
+      ['IMAGEDEF', 'AcDbRasterImageDef', 'ISM', 0, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 'ISM', 1, 0]);
+    if (maskVars) classes.push(['WIPEOUT', 'AcDbWipeout', 'WipeOut', 2175, 1],
+      ['WIPEOUTVARIABLES', 'AcDbWipeoutVariables', 'WipeOut', 0, 0]);
+    for (const [name, cpp, app, flags, isEntity] of classes) {
       b.pair(0, 'CLASS');
       b.pair(1, name);
       b.pair(2, cpp);
-      b.pair(3, 'ISM');
+      b.pair(3, app);
       b.pair(90, flags);
       // R2004 and later classes also give their instance count (0: counted by the reader).
       if (b.version !== 'AC1015') b.pair(91, 0);
@@ -3883,6 +3935,27 @@ function* buildDxfSteps(
     b.pair(350, images.dict);
   }
 
+  if (wallDict) { b.pair(3, 'ACAD_MLINESTYLE'); b.pair(350, wallDict); }
+  if (maskVars) { b.pair(3, 'ACAD_WIPEOUT_VARS'); b.pair(350, maskVars); }
+  if (wallDict && handleSeq.wallStyle) {
+    b.pair(0, 'DICTIONARY'); b.pair(5, wallDict); b.pair(330, rootDictHandle);
+    b.pair(100, 'AcDbDictionary'); b.pair(281, 1);
+    b.pair(3, 'Desk2D'); b.pair(350, handleSeq.wallStyle);
+    b.pair(0, 'MLINESTYLE'); b.pair(5, handleSeq.wallStyle);
+    b.pair(102, '{ACAD_REACTORS'); b.pair(330, wallDict); b.pair(102, '}');
+    b.pair(330, wallDict); b.pair(100, 'AcDbMlineStyle');
+    b.pair(2, 'Desk2D'); b.pair(70, 16 | 256); b.pair(3, ''); b.pair(62, 256);
+    b.pair(51, 90); b.pair(52, 90); b.pair(71, 2);
+    for (const offset of [0.5, -0.5]) {
+      b.pair(49, offset); b.pair(62, 256); b.pair(6, 'BYLAYER');
+    }
+  }
+  if (maskVars) {
+    b.pair(0, 'WIPEOUTVARIABLES'); b.pair(5, maskVars);
+    b.pair(102, '{ACAD_REACTORS'); b.pair(330, rootDictHandle); b.pair(102, '}');
+    b.pair(330, rootDictHandle); b.pair(100, 'AcDbWipeoutVariables'); b.pair(70, frame ? 1 : 0);
+  }
+
   if (varDict && dimLayerVar) {
     b.pair(0, 'DICTIONARY');
     b.pair(5, varDict.dict);
@@ -4139,6 +4212,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
   const kinds = new Set<CadEntity['type']>();
   let loaded = 0, unloaded = 0;
   let wallOpenings = false;
+  let fixedWalls = false;
   let primitiveDimensions = false;
   let multilineAttributes = false;
   const scan = (entities: readonly CadEntity[]) => {
@@ -4149,7 +4223,10 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
         multilineAttributes = hasMultilineAttributeValue(e, blk);
       }
       if (e.type === 'xref') { if (e.loaded) loaded++; else unloaded++; }
-      if (e.type === 'mline' && e.openings?.length) wallOpenings = true;
+      if (e.type === 'mline') {
+        if (e.openings?.length) wallOpenings = true;
+        else if (!fixedWalls && !mlineRecord(e)) fixedWalls = true;
+      }
       if (e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged')) primitiveDimensions = true;
     }
   };
@@ -4158,9 +4235,8 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
   for (const layout of doc.layouts ?? []) if (layout.paperEntities) scan(layout.paperEntities);
   if (kinds.has('leader')) notes.push('leaders exported as polyline + solid arrowhead + text');
   if (kinds.has('table')) notes.push('tables exported as grid lines + text');
-  if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
+  if (fixedWalls) notes.push('MLINEs exported as parallel lines');
   if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
-  if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
   // GRADIENT and REGION round-trip intact in Desk2D via DESK2D XDATA; only other programs see a simpler fill.
   const effectiveVersion: DxfExportVersion = version ?? (
     Object.keys(sanitizeCustomProperties(doc.customProperties)).length > 0 ||
@@ -4222,7 +4298,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
       { n: images.lostCount, names: images.lost.join(', ') }) : '',
   ].filter(Boolean).join(' ') || undefined;
   const productionText = dxfProductionPlan(sheetDrawingForExchange(withFileTitleBlocks(doc))).lost ? tUi('productionExchange.save', lang) : undefined;
-  const losses = [productionText, underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
+  const losses = [...exchangeLosses(doc).map(key => tUi(key, lang)), productionText, underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));

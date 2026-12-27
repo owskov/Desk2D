@@ -1,3 +1,4 @@
+import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
 import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
@@ -1615,6 +1616,8 @@ interface ParseEntityCtx {
   /** What reading replaced (linetypes, hatch patterns, solid fills), for the note on opening. */
   replaced?: OpenReplacements;
   /** ACAD_TABLE entities without an explicit group 140 text height, resolved from TABLESTYLE (342) or `*T` block (2) after OBJECTS. */
+  patterns?: CadDocument['customHatchPatterns'];
+  hatchLinks?: Map<string, string[][]>;
   tableStyleRefs?: Map<TableEntity, { styleHandle?: string; blockName?: string }>;
 }
 
@@ -2234,6 +2237,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         }
       }
       if (cur) clipPts.push(cur);
+      const last = clipPts[clipPts.length - 1];
+      if (clipPts.length > 3 && last.x === clipPts[0].x && last.y === clipPts[0].y) clipPts.pop();
       let rawBoundary = clipPts;
       // AutoCAD rectangular WIPEOUT (boundary type 1): 2 diagonal vertices -> expand to 4-corner rectangle!
       if (rawBoundary.length === 2) {
@@ -2291,7 +2296,6 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const patRaw = str(2, 'ANSI31').toUpperCase();
       const known: readonly string[] = HATCH_PATTERNS;
       const pattern = (known.includes(patRaw) ? patRaw : num(70, 0) === 1 ? 'SOLID' : 'ANSI31') as any;
-      noteHatchPattern(ctx?.replaced, patRaw, pattern);
       const scale = Math.max(1e-4, num(41, 1));
       const angle = num(52, 0);
 
@@ -2364,10 +2368,38 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         };
       }
 
+      let custom: string | undefined;
+      if (ctx?.patterns && !known.includes(patRaw) && pattern !== 'SOLID' && num(76, 0) === 2) {
+        const lines: Parameters<typeof readCustomPattern>[4] = [];
+        for (const { code, value } of pairs) {
+          if (code === 53) lines.push({ radians: Number(value) * Math.PI / 180, x: 0, y: 0, dx: 0, dy: 0, dash: [] });
+          const line = lines[lines.length - 1];
+          if (!line) continue;
+          if (code === 43) line.x = Number(value);
+          if (code === 44) line.y = Number(value);
+          if (code === 45) line.dx = Number(value);
+          if (code === 46) line.dy = Number(value);
+          if (code === 49) line.dash.push(Number(value));
+        }
+        custom = readCustomPattern(ctx.patterns, patRaw, angle, scale, lines);
+      }
+      if (!custom) noteHatchPattern(ctx?.replaced, patRaw, pattern);
+      if (dxfHandle && ctx?.hatchLinks && num(71, 0) === 1) {
+        const groups: string[][] = [];
+        for (let i = 0; i < pairs.length; i++) {
+          if (pairs[i].code !== 97) continue;
+          const refs: string[] = [];
+          while (pairs[i + 1]?.code === 330) refs.push(normalizeObjectHandle(pairs[++i].value));
+          if (refs.length) groups.push(refs);
+        }
+        if (groups.length === loops.length) ctx.hatchLinks.set(dxfHandle, groups);
+      }
       return {
         ...base,
         type: 'hatch',
         loops,
+        ...(custom ? { customPatternName: custom } : {}),
+        ...(num(75, 0) === 1 ? { islandMode: 'outer' as const } : num(75, 0) === 2 ? { islandMode: 'ignore' as const } : {}),
         pattern,
         ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
         scale,
@@ -3664,11 +3696,14 @@ function* parseDxfCore(
   // maal-paa-valgt-lag-01: drawing variables kept as DICTIONARYVAR objects (DIMLAYER), by handle.
   const objectDictVars = new Map<string, string>();
   // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
+  let showMaskFrame = true;
   const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
   // billede-i-dxf-01: IMAGEDEF objects by handle: the picture file each IMAGE links to.
   const objectImageDefs = new Map<string, { file: string }>();
   // TABLESTYLE data cell text height (group 140) by object handle, plus pending ACAD_TABLE entities lacking explicit group 140.
   const objectTableStyleHeights = new Map<string, number>();
+  const patterns: NonNullable<CadDocument['customHatchPatterns']> = [];
+  const hatchLinks = new Map<string, string[][]>();
   const tableStyleRefs = new Map<TableEntity, { styleHandle?: string; blockName?: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const blockUnitsByName = new Map<string, NonNullable<BlockDefinition['units']>>();
@@ -3714,7 +3749,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, freeAttDefs: true, entityCtx: { tableStyleRefs } });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, freeAttDefs: true, entityCtx: { tableStyleRefs, hatchLinks, patterns } });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3729,7 +3764,7 @@ function* parseDxfCore(
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const m = /^\*P(\d+)$/.exec(b.upper);
       const lIdx = m ? parseInt(m[1], 10) : 0;
-      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced, entityCtx: { tableStyleRefs } });
+      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced, entityCtx: { tableStyleRefs, hatchLinks, patterns } });
       if (pEnts.length > 0) {
         const prev = ac1004PaperByIdx.get(lIdx) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3739,7 +3774,7 @@ function* parseDxfCore(
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { blockMeasurements, budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
+      const blkEntities = parseEntitySequence(blkSlice, { blockMeasurements, budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs, hatchLinks, patterns } });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -4300,7 +4335,7 @@ function* parseDxfCore(
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           styleHandles: styleHandleToName,
           budget: docBudget,
-          tableStyleRefs,
+          tableStyleRefs, hatchLinks, patterns,
         };
         if (firstPart) entities = [];
         const partEntities = parseEntitySequence(secPairs, {
@@ -4317,6 +4352,14 @@ function* parseDxfCore(
       } else if (secName === 'OBJECTS') {
         let k = 0;
         while (k < secPairs.length) {
+          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'WIPEOUTVARIABLES') {
+            k++;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const pair = secPairs[k++];
+              if (pair.code === 70) showMaskFrame = Number(pair.value) !== 0;
+            }
+            continue;
+          }
           if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LAYOUT') {
             k++;
             let subclass = '';
@@ -4845,6 +4888,9 @@ function* parseDxfCore(
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
   const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
+  if (patterns.length) doc.customHatchPatterns = patterns;
+  if (!showMaskFrame) hideMaskFrames(doc);
+  restoreHatchLinks(doc, hatchLinks, e => e.dxfHandle);
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
   // blok-beskaering-01: XCLIP of a block or XREF, before the XREFs Desk2D wrote are made XREFs again.
   if (clipObjects.filters.length || clipObjects.dicts.size) {

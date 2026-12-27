@@ -1,3 +1,4 @@
+import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
 import { PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
@@ -667,6 +668,7 @@ function convertDwgEntity(
   budget?: DwgExpansionBudget,
   /** The file gives each INSERT its ATTRIBs (R13 and later; LibreDWG gives none before), see InsertEntity.exactAttributes. */
   exactAttributes = false,
+  patterns?: CadDocument['customHatchPatterns'],
 ): CadEntity[] {
   const base = {
     id: createId(),
@@ -1360,16 +1362,23 @@ function convertDwgEntity(
           : KNOWN_HATCH_PATTERNS.has(patUpper)
             ? patUpper
             : 'ANSI31';
-      noteHatchPattern(dwgReplaced, e.patternName, pattern);
+      const scale = Math.max(1e-4, e.patternScale && e.patternScale > 0 ? e.patternScale : 1);
+      const angle = (e.patternAngle || 0) * 180 / Math.PI;
+      const custom = patterns && pattern !== 'SOLID' && !KNOWN_HATCH_PATTERNS.has(patUpper) && e.patternType === 2
+        ? readCustomPattern(patterns, patUpper, angle, scale, (e.definitionLines ?? []).map(line => ({
+            radians: line.angle, x: line.base.x, y: line.base.y, dx: line.offset.x, dy: line.offset.y, dash: line.dashLengths ?? [],
+          }))) : undefined;
+      if (!custom) noteHatchPattern(dwgReplaced, e.patternName, pattern);
       return [
         {
           ...base,
           type: 'hatch',
           loops,
+          ...(e.hatchStyle === 1 ? { islandMode: 'outer' as const } : e.hatchStyle === 2 ? { islandMode: 'ignore' as const } : {}),
           pattern,
           ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
-          scale: Math.max(1e-4, e.patternScale && e.patternScale > 0 ? e.patternScale : 1),
-          angle: (e.patternAngle || 0) * (Math.abs(e.patternAngle || 0) <= Math.PI * 2 ? 180 / Math.PI : 1),
+          ...(custom ? { customPatternName: custom } : {}),
+          scale, angle,
           ...(exactLoops ? { exactLoops } : {}),
         },
       ];
@@ -1906,6 +1915,48 @@ export function ordinateIsX(e: { measurement?: unknown; definitionPoint?: { x?: 
     if (dy <= tol && dx > tol) return false;
   }
   return ((e.dimensionType ?? 0) & 64) !== 0;
+}
+
+// convertEx omits WIPEOUTVARIABLES and the boundary handles of each associative HATCH path.
+function extractFillLinks(lib: LibreDwg, ptr: number) {
+  const links = new Map<string, string[][]>();
+  let frame = true;
+  try {
+    const ld = lib as any;
+    const w = ld.wasmInstance;
+    const size = Number(w?.dwg_dynapi_subclass_size?.('HATCH_Path'));
+    const count = ld.dwg_get_num_objects(ptr);
+    for (let i = 0; i < count; i++) {
+      const obj = ld.dwg_get_object(ptr, i);
+      if (!obj) continue;
+      if (ld.dwg_object_get_fixedtype(obj) !== 78) {
+        if (ld.dwg_object_get_dxfname(obj) === 'WIPEOUTVARIABLES') {
+          const vars = ld.dwg_object_to_object_tio(obj);
+          if (vars) frame = ld.dwg_dynapi_entity_value(vars, 'display_frame')?.data !== 0;
+        }
+        continue;
+      }
+      const hatch = ld.dwg_object_to_entity_tio(obj);
+      if (!hatch || !size) continue;
+      const n = ld.dwg_dynapi_entity_value(hatch, 'num_paths')?.data;
+      const paths = ld.dwg_dynapi_entity_value(hatch, 'paths')?.data;
+      if (!paths || !Number.isInteger(n) || n < 1 || n > count) continue;
+      const groups: string[][] = [];
+      for (let j = 0; j < n; j++) {
+        const path = paths + j * size;
+        const field = (key: string) => w.dwg_dynapi_subclass_value(path, 'HATCH_Path', key)?.data;
+        const num = field('num_boundary_handles');
+        const refs = field('boundary_handles');
+        if (!refs || !Number.isInteger(num) || num < 1 || num > count) break;
+        groups.push(ld.dwg_ptr_to_object_ref_ptr_array(refs, num)
+          .map((ref: number) => dwgHandleText(ld.dwg_ref_get_absref(ref))));
+      }
+      if (groups.length === n) links.set(dwgHandleText(ld.dwg_object_get_handle_object(obj)?.value), groups);
+    }
+  } catch {
+    // Older readers still give the independent loops and mask geometry.
+  }
+  return { frame, links };
 }
 
 /**
@@ -2575,6 +2626,7 @@ function convertDwgDatabase(
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
   dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
   viewportTwistMap?: ReadonlyMap<string, number>,
+  fills?: ReturnType<typeof extractFillLinks>,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2936,6 +2988,7 @@ function convertDwgDatabase(
   const droppedTypes: Record<string, number> = {};
   let tablesLowered = 0;
   // grupper-lagtilstande-gem-01: the file handle each drawing object came from, for the groups of the file.
+  const patterns: NonNullable<CadDocument['customHatchPatterns']> = [];
   const sourceHandle = new WeakMap<CadEntity, string>();
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
     const tracked = convertTracked(ce);
@@ -2963,6 +3016,7 @@ function convertDwgDatabase(
       dimCtx,
       dwgBudget,
       exactAttributes,
+      patterns,
     );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
@@ -3287,6 +3341,11 @@ function convertDwgDatabase(
   const currentHit = clayer ? doc.layers.find((l) => l.name.toLowerCase() === clayer.toLowerCase()) : undefined;
   if (currentHit) doc.currentLayer = currentHit.name;
   restoreDesk2dDynamicInserts(doc);
+  if (patterns.length) doc.customHatchPatterns = patterns;
+  if (fills) {
+    if (!fills.frame) hideMaskFrames(doc);
+    restoreHatchLinks(doc, fills.links, e => sourceHandle.get(e));
+  }
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
   // blok-beskaering-01: XCLIP of a block or XREF, before the XREFs Desk2D wrote are made XREFs again.
   applyDwgBlockClips(doc, db, allBlockRecs, sourceHandle);
@@ -3641,6 +3700,9 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateHorizDirMap,
     extractDimAssocs(libredwg, dwgPtr),
     viewportTwistMap,
+    database.entities.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH') ||
+      database.tables.BLOCK_RECORD.entries.some(b => b.entities?.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH'))
+      ? extractFillLinks(libredwg, dwgPtr) : undefined,
   );
   applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
