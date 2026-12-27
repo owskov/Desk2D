@@ -17215,12 +17215,13 @@ export const App: React.FC = () => {
             ]);
             return true;
           }}
-          onApplyDoc={(updater, logMsg, nextSel) => {
+          onApplyDoc={(updater, logMsg, nextSel, revealTrace) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('v5Studio');
+                  if (revealTrace) handleZoomExtents();
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                 }
