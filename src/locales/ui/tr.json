@@ -10017,6 +10017,7 @@
   "nestLayers::Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.": "CAM_KERF katmanında eski bir dosyadan gelmiş olabilecek takım yolları: {count}. Bunları dahil ederseniz parçalar iki kez yerleştirilebilir.",
   "nestLayers::Leave them out": "Hariç tut",
   "nestLayers::Nest them as parts": "Parça olarak yerleştir",
+  "nestLayers::Added files: {count}. Press Esc again or choose “{action}” to close.": "Eklenen dosyalar: {count}. Kapatmak için tekrar Esc tuşuna basın veya “{action}” seçeneğini seçin.",
   "nestLayers::Layers to check": "Kontrol edilecek katmanlar",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Metinler: {texts}, çizgiler: {lines}.",
   "nestLayers::Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.": "{layer} katmanında parçaların içinde kapalı şekiller var: {count}. Kesilecekler mi? Siz seçene kadar bu katmandaki hiçbir şey kesilmez.",

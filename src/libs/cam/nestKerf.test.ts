@@ -261,3 +261,24 @@ it('keeps the original outline and its hole in scope when toggling old paths in 
     expect(nestParts2D(d, scope.ids, options).placedCount).toBe(legacyKerf === 'omit' ? 1 : 2);
   }
 });
+
+it('does not offer unselected CAM_KERF circles as marks on the selected ring', () => {
+  const d = legacyRing();
+  const scope = nestDrawingScope(d, ids(d).slice(0, 2), null, studio);
+  const batch = buildCompositeNestDocument(d, scope.ids, true, [], studio);
+  expect(batch.legacyKerfCount).toBe(0);
+  expect(batch.doubtfulLayers).toEqual([]);
+  expect(nestParts2D(d, scope.ids, studio).leftOut.byLayer).toEqual([]);
+});
+
+it.each(['omit', 'pack'] as const)('limits an offset-only selection in a mixed drawing to the chosen contours (%s)', legacyKerf => {
+  const d = legacyRing();
+  const selected = ids(d).slice(2);
+  const options = { ...studio, legacyKerf };
+  const scope = nestDrawingScope(d, selected, null, options);
+  expect(scope.ids).toEqual(legacyKerf === 'pack' ? selected : []);
+  expect(scope.selectedKerfCount).toBe(2);
+  const batch = buildCompositeNestDocument(d, scope.ids, true, [], options);
+  expect(batch.parts.map(p => [p.width, p.holes.length])).toEqual(legacyKerf === 'pack' ? [[90, 1]] : []);
+  expect(batch.legacyKerfCount).toBe(0);
+});

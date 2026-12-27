@@ -9969,6 +9969,7 @@
   "nestLayers::Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.": "Möjliga fräsbanor från en äldre fil på CAM_KERF: {count}. Om du tar med dem kan du få dubbla delar.",
   "nestLayers::Leave them out": "Utelämna dem",
   "nestLayers::Nest them as parts": "Packa dem som delar",
+  "nestLayers::Added files: {count}. Press Esc again or choose “{action}” to close.": "Tillagda filer: {count}. Tryck på Esc igen eller välj ”{action}” för att stänga.",
   "nestLayers::Layers to check": "Lager att kontrollera",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Texter: {texts}, linjer: {lines}.",
   "nestLayers::Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.": "Lagret {layer} har slutna former inuti delar: {count}. Ska de skäras? Inget på lagret skärs förrän du har valt.",

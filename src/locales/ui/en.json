@@ -9969,6 +9969,7 @@
   "nestLayers::Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.": "Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.",
   "nestLayers::Leave them out": "Leave them out",
   "nestLayers::Nest them as parts": "Nest them as parts",
+  "nestLayers::Added files: {count}. Press Esc again or choose “{action}” to close.": "Added files: {count}. Press Esc again or choose “{action}” to close.",
   "nestLayers::Layers to check": "Layers to check",
   "nestLayers::Texts: {texts}, lines: {lines}.": "Texts: {texts}, lines: {lines}.",
   "nestLayers::Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.": "Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.",

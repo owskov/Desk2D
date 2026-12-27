@@ -4972,8 +4972,15 @@ function collectNestLoops(
   const docOrderById = new Map<string, number>();
   for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
 
+  let omittedKerfIds: Set<string> | undefined;
   for (const ent of doc.entities) {
-    if (idSet && !idSet.has(ent.id)) continue;
+    if (idSet && !idSet.has(ent.id)) {
+      // marksOnParts scans the whole drawing. Don't ask about offsets outside the current selection.
+      if (options?.legacyKerf && nestLayerName(ent.layer).toUpperCase() === 'CAM_KERF') {
+        (omittedKerfIds ??= new Set()).add(ent.id);
+      }
+      continue;
+    }
     collectEntity(ent, ent.id, false);
   }
 
@@ -5026,7 +5033,6 @@ function collectNestLoops(
   // Decide before containment. An old offset outside the outline would otherwise turn the part into a hole.
   // Count loops (including chains and block contents), independently for each drawing in a batch.
   let legacyKerfCount = 0;
-  let omittedKerfIds: Set<string> | undefined;
   if (options?.legacyKerf && rawLoops.some(isLegacyKerfLoop)) {
     const mixed = new Set<string>();
     for (const loop of rawLoops) {
@@ -5194,10 +5200,8 @@ export function nestDrawingScope(
   if (!selected || all.every(id => picked.has(id))) return { ids: all, picked, skippedHoles: false };
   if (!picked.size) return { ids: [], picked, skippedHoles: false };
 
-  // A selection confined to CAM_KERF is intentional. Otherwise expand the original outline without
-  // treating a surrounding offset as its parent. Keep picked offsets in scope for the Studio question.
-  const onlyKerf = options.legacyKerf && candidates.every(e => !picked.has(e.id) || nestLayerName(e.layer).toUpperCase() === 'CAM_KERF');
-  const scopeOptions: NestExtractOptions = options.legacyKerf ? { ...options, legacyKerf: onlyKerf ? undefined : 'omit' } : options;
+  // Always expand the original outline without treating a surrounding offset as its parent.
+  const scopeOptions: NestExtractOptions = options.legacyKerf ? { ...options, legacyKerf: 'omit' } : options;
   const { rawLoops, parentIdx, depth, looseMarks, omittedKerfIds } = collectNestLoops(doc, all, scopeOptions, null);
   const included = new Set<number>();
   const closed = new Set<string>();
@@ -5230,7 +5234,20 @@ export function nestDrawingScope(
     if (picked.has(e.id) || ((NEST_TEXT_TYPES.has(e.type) || e.type === 'line' || e.type === 'arc' ||
       e.type === 'polyline' || e.type === 'ellipse' || e.type === 'spline') && isEntityVisible(e, doc) && inside(e))) ids.add(e.id);
   }
-  return { ids: all.filter(id => ids.has(id)), picked, skippedHoles };
+  const scoped = all.filter(id => ids.has(id));
+  // The other cutting layer establishes the ambiguity even when only offsets were picked.
+  // Keep the question available with zero parts, without importing unselected outlines as holes.
+  if (!outlines.length && omittedKerfIds && scoped.some(id => omittedKerfIds.has(id))) {
+    const chosen = collectNestLoops(doc, scoped, options, null);
+    const selectedKerfCount = chosen.rawLoops.filter(isLegacyKerfLoop).length;
+    if (selectedKerfCount && !chosen.legacyKerfCount) {
+      return {
+        ids: options.legacyKerf === 'pack' ? scoped : scoped.filter(id => !omittedKerfIds.has(id)),
+        picked, skippedHoles, selectedKerfCount,
+      };
+    }
+  }
+  return { ids: scoped, picked, skippedHoles };
 }
 
 function extractPartsOnce(
