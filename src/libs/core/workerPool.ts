@@ -134,7 +134,7 @@ export type CadWorkerRequestPayload = CadWorkerRequest extends infer U
 
 export async function dispatchWorkerOrFallback<T>(
   req: CadWorkerRequestPayload,
-  fallback: () => T,
+  fallback: () => T | Promise<T>,
   timeoutOrOpts: number | DispatchWorkerOptions = 15000,
 ): Promise<{ result: T; durationMs: number; usedWorker: boolean }> {
   const opts: DispatchWorkerOptions =
@@ -306,7 +306,7 @@ export async function dispatchWorkerOrFallback<T>(
       'CAD Worker is unavailable; synchronous main-thread fallback is disabled.',
     );
   }
-  const result = fallback();
+  const result = await fallback();
   const durationMs = Math.max(0, Number(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - start).toFixed(2)));
   completedTasks++;
   lastTaskDurationMs = durationMs;

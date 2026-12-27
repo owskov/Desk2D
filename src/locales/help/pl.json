@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF, Adobe Illustrator (.ai) lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
-      "coreTitle": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
       "keywords": [
         "nowy",
         "otwórz",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import z illustratora",
+        ".ai",
         "svg",
         "laser",
         "przeciągnij",
@@ -84,7 +86,9 @@
         "Nowe rysunki są zapisywane jako bezstratne pliki Desk2D (.f2d), które zachowują wymiary i kreskowania. Otwarte pliki DWG i DXF zachowują swój format. Aby zaczynać nowe rysunki jako .dwg lub .dxf, wybierz Ustawienia (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania. Gdy otwierasz lub importujesz plik PDF, małe okno pyta o stronę (lub wszystkie strony obok siebie) i skalę rysunku (1:1, 1:50 … lub inną 1:N). Desk2D proponuje wyraźnie oznaczoną skalę rysunku. Jeśli skala jest niejasna lub podano kilka skal, wybierz jedną przed importem. Następnie sprawdź znaną długość i kliknij Kalibracja skali w komunikacie, aby poprawić skalę na podstawie dwóch punktów o znanej odległości.",
         "Import SVG odczytuje procenty i jednostki poszczególnych wartości. Komunikat importu podaje liczbę obiektów pominiętych z powodu nieczytelnych wymiarów.",
-        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",
+        "Import PDF i SVG zachowuje pełne wypełnienia z otworami jako kreskowania. Linie pozostają oddzielne. Podsumowanie podaje liczbę pominiętych teł, kształtów liter, wzorów i gradientów.",
+        "Dla figur bez obrysu wybierz wypełnienia, kontury do cięcia lub obie opcje. Rysowanie i cięcie zapamiętują wybór osobno. Skrypty i MCP zachowują wypełnienia i istniejące linie bez pytania.",
+        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import z Illustratora (AIIMPORT) lub przeciągnij i upuść.",
         "W systemie Windows Ctrl+S może zapisać zweryfikowany plik DXF, DWG R2000 lub F2D bezpośrednio w miejscu. Jeśli konwersja mogłaby odrzucić dane, użyj nowej nazwy. Ctrl+Shift+S otwiera Zapisz jako. Plik → Przywróć poprzednią wersję otwiera lokalną kopię zapasową na nowej karcie. Starsze kopie są usuwane przy zapisie po 30 dniach lub po przekroczeniu limitu miejsca (domyślnie 4 GiB). Zachowuj niezależne kopie zapasowe.",
         "W przypadku plików DXF z tabelami lub liniami odniesienia Zapisz może zachować oryginalne rekordy w stanie nienaruszonym podczas edycji prostej geometrii modelu. Jeśli edycji nie można zweryfikować, oryginał pozostaje nietknięty. Wybierz Zapisz jako, aby utworzyć osobną kopię.",
         "Naciśnij Ctrl+S (lub Zapisz), aby zapisać w aktywnym formacie rysunku, lub użyj DWGOUT, DXFOUT, SVGOUT, PNG i PLOT do jawnego eksportu.",
@@ -93,7 +97,7 @@
       "tips": [
         "Zapis DWG korzysta z formatu R2000. W aplikacji desktopowej Windows polecenie Zapisz jako może utworzyć zweryfikowaną kopię 2018 przy użyciu zainstalowanej konsoli CAD Core Console (accoreconsole.exe). Zachowuj plik .f2d dla pełnych edytowalnych danych Desk2D.",
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
-        "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
+        "Użyj Studio Laser (Narzędzia → Studio Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
         "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą.",
         "Aby zrobić plik do lasera z części, użyj Wyjście › Części, laser i nesting › Plik do lasera (DXF). Wybierz obrys, aby zapisać tylko część z otworami, grawerem i tekstem, lub wybierz cały rysunek. W tym samym oknie można zachować wymiary i arkusze z własną treścią. Domyślnie pomijane są wszystkie arkusze i wymiary, także w blokach. Same arkusze automatyczne nie powodują pytania.",
@@ -963,7 +967,7 @@
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela. Część ze stałym kierunkiem włókien (Właściwości › Element wykazu cięcia lub Stały kierunek włókien w generatorze pudełek) leży włóknami równolegle do włókien arkusza: część 0° obraca się o 0° lub 180°, część 90° o 90° lub 270°. Wybierz włókna arkusza wzdłuż X (domyślnie) lub wzdłuż Y; okno pokazuje, ile części ma stały kierunek włókien. Część, która nie może tak leżeć, jest pomijana z podaniem powodu, a Twój własny obrót w wierszu nadal ma pierwszeństwo, z widocznym ostrzeżeniem. Płyty z własną grubością, np. pudełko 6 mm i pudełko 3 mm, są rozmieszczane na osobnych arkuszach, a każdy wiersz części pokazuje grubość.",
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
         "NEST używa pierwotnych konturów, nawet gdy zaznaczysz tylko ścieżki frezowania. Przed GCODEOUT uruchom KERFCOMP dla rozmieszczonych części.",
-        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek. Gdy ponownie rozmieszczasz te same części, Zastosuj zastępuje wcześniejsze rozmieszczenie, jeśli jego arkusze są nietknięte, z komunikatem i Cofnij; jeśli arkusze zmieniono ręcznie lub tylko część elementów jest w nowym, okno najpierw pyta i proponuje Zastąp wcześniejszy nesting. Obiekty narysowane przez Ciebie i rozmieszczenia innych części zawsze zostają. Zastąp usuwa tylko wcześniejsze kopie części, które rozmieszczasz ponownie; arkusze z innymi częściami zostają.",
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku, a pytanie mówi, co jeszcze zawiera, czego nie należy ciąć (wymiary, DEFPOINTS, warstwy bez drukowania i warstwy pomocnicze). Po Tylko arkusze komunikat podaje dla każdej warstwy, czego nie ma w pliku; aby zachować linie należące do części, wybierz Zachowaj jako znakowanie dla ich warstwy w 2D Nesting. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek. Gdy ponownie rozmieszczasz te same części, Zastosuj zastępuje wcześniejsze rozmieszczenie, jeśli jego arkusze są nietknięte, z komunikatem i Cofnij; jeśli arkusze zmieniono ręcznie lub tylko część elementów jest w nowym, okno najpierw pyta i proponuje Zastąp wcześniejszy nesting. Obiekty narysowane przez Ciebie i rozmieszczenia innych części zawsze zostają. Zastąp usuwa tylko wcześniejsze kopie części, które rozmieszczasz ponownie; arkusze z innymi częściami zostają.",
         "Po ponownym otwarciu pliku DXF lub DWG z Desk2D zachowane są punkty zerowe płyt, materiały i powiązane ścieżki. Jeśli po zmianach w innym programie Desk2D zgłosi usunięcie danych, przed cięciem sprawdź płyty i materiały i ponownie oblicz ścieżki. Dla starszych plików bez tych danych użyj oryginalnego rysunku .f2d.",
         "W pliku DXF lub DWG bez znaczników rozmieszczenia identyczne elementy z tą samą liczbą sztuk w opisie mogą już być rozmieszczone. Każdy liczy się raz. Po wybraniu czterech elementów z ×6 pozostaw 4 lub wybierz „Zastosuj ×6 do każdego”, aby uzyskać 24.",
         "Sprawdź przed cięciem w oknie nestingu liczy linie i łuki narysowane dwukrotnie (zostałyby wycięte dwa razy) i usuwa je jednym kliknięciem (Usuń duplikaty). Pokazuje każdy niezamknięty kontur z przyczyną i pomija w nestingu tabliczkę rysunkową lub ramkę (Zagnieźdź jako część przywraca ją). Eksportuj arkusz DXF zapisuje jeden DXF na arkusz, wyzerowany w 0,0, w jednym ZIP. Resztka (jej warstwa, blok lub tekst wewnątrz mówi RESZTKA BLACHY, REMNANT, OFFCUT …) wchodzi bez zaznaczenia i z oznaczeniem „resztka”: Nesting na tej resztce → układa na niej pozostałe części, a Zagnieźdź jako część przywraca ją. Liczą się tylko całe słowa i nic nie jest zgadywane z kształtu. Blacha, której wcześniejszy nesting w rysunku użył jako resztki, jest oznaczana tak samo.",
@@ -1058,7 +1062,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
+      "title": "Studio Laser — pliki DXF, Illustrator (.ai), SVG i PDF gotowe na laser (AILASER)",
       "summary": "Przygotuj rysunki .ai, SVG, PDF lub CAD do cięcia laserem. Czyszczenie może usunąć powielone ścieżki, zamknąć szczeliny i uprościć krzywe w granicach wybranej tolerancji. Przed zastosowaniem lub eksportem porównaj widoki Przed i Po.",
       "keywords": [
         "ai",
@@ -1082,11 +1086,16 @@
         "wsadowo",
         "zmiany",
         "różnice",
-        "porównaj"
+        "porównaj",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Otwórz Narzędzia → Illustrator → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
-        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) wyszarza niezmienione elementy w Po i podświetla tylko to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby widzieć normalne kolory CUT/SCORE/ENGRAVE. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
+        "Otwórz Narzędzia → Studio Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .dxf/.ai/.svg/.pdf.",
+        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) zachowuje kolory CUT/SCORE/ENGRAVE (czerwony, niebieski, zielony) niezmienionych elementów w Po i rysuje na nich to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby ukryć podświetlenia. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
         "Kliknij dowolny wiersz w podsumowaniu zmian (np. „Usunięto 1 duplikat…”), aby zbliżyć Przed i Po dokładnie w miejsce zmiany; kliknij ponownie, aby przeskoczyć do kolejnego miejsca (1/3, 2/3 …). Naciśnij Esc lub Dopasuj całość, aby wyczyścić podświetlenie i oddalić widok.",
         "Sprawdź tablicę wyników (Otwarte cięcia, Przecięcia, Wyspy, Dopasowane łuki, Węzły, Rozmiar w mm) i w razie potrzeby nadpisz rolę dowolnej warstwy Illustratora (Auto / CUT / SCORE / ENGRAVE / Ignoruj).",
         "Wybierz preset (Auto Cut + Score, Tylko cięcie lub Zachowaj dokładne krzywe), dostosuj szerokość mostka, tolerancję szczelin, tolerancję krzywych (domyślnie 0,03 mm) lub opcjonalną szerokość docelową w mm.",
@@ -1099,7 +1108,8 @@
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików.",
-        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie."
+        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie.",
+        "Nazwy warstw są odczytywane we wszystkich 13 językach aplikacji. Warstwa nazwana od otworów (HOLES, OTWORY, AGUJEROS, HULLER …) jest zawsze cięta, nawet gdy jest narysowana na zielono lub niebiesko. Warstwa, której nazwa nic nie mówi (KONTROLA_QC), dostaje żółte ostrzeżenie z przyciskami Tnij, Graweruj i Pomiń: plakietka pokazuje ⚠, a plik nie zostanie zapisany ani zastosowany, dopóki nie wybierzesz, a wybór obowiązuje dla wszystkich plików na liście, Zapisz i Zastosuj do rysunku. Domyślne nazwy w plikach .ai, SVG i PDF (Warstwa 1) jak dotąd podążają za kolorem."
       ]
     },
     "academy-mode": {
@@ -1159,8 +1169,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
+      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Laser (LASERHEAL)",
+      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1173,7 +1183,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Illustrator → Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Illustrator → Laser pod listą plików.",
+        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Studio Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Laser pod listą plików.",
         "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
         "Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
         "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."

@@ -42,9 +42,12 @@ import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, layerWithArgumentHint, unavailableCommandLines } from '@core/commandWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
-import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
 import { inspectPdfForImport } from './libs/export/pdfImporter';
+import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
+import { cutOutlines, missingOutlines } from '@export/cutOutlines';
+import { OutlineOffer, useFillPrompt } from './components/FillChoice';
+import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -445,7 +448,6 @@ import {
   exportDocumentToSvg,
   svgConstructionLinesNotice,
   importAiToCadDocument,
-  importPdfToCadDocument,
   importSvgToCadDocument,
   parsePdfPagesForUnderlay,
   sanitizeDrawingBaseName,
@@ -557,6 +559,7 @@ import {
   nestExportWarning,
   nestSavedWholeNotice,
   nestSheetsExportedLog,
+  nestSheetsLeftOutNotice,
   nestSheetsOnlyDoc,
   resolveNestBatchSources,
   type NestBatchAnswer,
@@ -1782,7 +1785,7 @@ export const App: React.FC = () => {
     const group = (lines: string[]) => lines.map(raw => ({ id: ++serial, raw }));
     const initial = group(ENABLE_AI && readShowPreviewFeatures()
       ? [
-          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/Illustrator Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
           'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
@@ -2277,7 +2280,7 @@ export const App: React.FC = () => {
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
     // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
-    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the Illustrator → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
@@ -5888,6 +5891,8 @@ export const App: React.FC = () => {
   const nestSheetsNotice = useRef<{ notice: string; tabId: string; replaced?: boolean } | null>(null);
   // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
   const nothingToPrintNotice = useRef<string | null>(null);
+  /** »Not in the file: …« after a sheets-only cutting file: stays until closed, so the user can read which layers are missing. */
+  const nestLeftOutNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
@@ -5896,7 +5901,8 @@ export const App: React.FC = () => {
       title: text.title,
       // Batch export asks per drawing: name it, so the user knows which one the question is about.
       message: drawingName ? `“${drawingName}”: ${text.message}` : text.message,
-      detail: text.detail,
+      // What Whole drawing also holds that is not for cutting (dimensions, helper lines), counted by the shared layer rule.
+      detail: text.wholeNote ? `${text.detail} ${text.wholeNote}` : text.detail,
       confirmTone: 'primary',
       defaultFocus: 'confirm',
       confirmLabel: text.sheets,
@@ -6488,7 +6494,7 @@ export const App: React.FC = () => {
       // graveringsramme-konflikt-01: the Ribbon's DXF is an ordinary drawing file; a drawing prepared for laser gets
       // one short line pointing to the laser file (no new dialog, nothing blocked).
       const laserHint = interactive && isLaserPreparedDoc(targetDoc)
-        ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: LASER_STUDIO_LABEL }, uiLang)
+        ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: trUi(LASER_STUDIO_LABEL, uiLang) }, uiLang)
         : null;
       if (laserHint) setFileNotice(laserHint);
       appendLogs([
@@ -6699,7 +6705,14 @@ export const App: React.FC = () => {
       const file = ext === 'pdf' ? sheets : checkedSheetFile(sheets, ext === 'dxf' || ext === 'dwg');
       if (!file) return;
       const written = await run(file);
-      if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
+      if (written === false) return;
+      appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
+      // What the cutting file leaves out, by layer, stays on screen until the user closes it (svg-skaerefil-lag-01).
+      const leftOut = ext === 'pdf' ? '' : nestSheetsLeftOutNotice(info, uiLang);
+      if (leftOut) {
+        nestLeftOutNotice.current = leftOut;
+        setFileNotice(leftOut);
+      }
     },
     [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
   );
@@ -6713,7 +6726,13 @@ export const App: React.FC = () => {
     if (blockStaleSheetKerf(tab.tabId, tab.doc)) return;
     const sheets = checkedSheetFile(nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true }), true);
     if (!sheets) return;
-    if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
+    if (!(await handleExportDxf(sheets))) return;
+    appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
+    const leftOut = nestSheetsLeftOutNotice(info, uiLang);
+    if (leftOut) {
+      nestLeftOutNotice.current = leftOut;
+      setFileNotice(leftOut);
+    }
   }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile]);
 
   const saveLayout = (cfg: LayoutConfig) => {
@@ -7589,6 +7608,7 @@ export const App: React.FC = () => {
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const { askFill, fillDialog } = useFillPrompt(false);
   const { askSvgSize, svgDialog } = useSvgImportDialog();
   const { askPdfImport, pdfDialog } = usePdfImportDialog();
   /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
@@ -7708,7 +7728,7 @@ export const App: React.FC = () => {
     // or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
       fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current &&
-      fileNotice !== staleKerfNotice.current?.notice && fileNotice !== calibrateNoticeRef.current?.notice) {
+      fileNotice !== nestLeftOutNotice.current && fileNotice !== staleKerfNotice.current?.notice && fileNotice !== calibrateNoticeRef.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -8038,8 +8058,16 @@ export const App: React.FC = () => {
           return true;
         }
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
-        const res = await importPdfToCadDocument(bytes, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
+        const res = await readVectorPdf(bytes.buffer, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
         if (getAppUpdateState().status === 'installing') return true;
+        const mode = await askFill(res.doc, file.name);
+        if (!mode) {
+          appendLogs([`Opening "${file.name}" was cancelled.`]);
+          return true;
+        }
+        res.doc = cutOutlines(res.doc, mode);
+        res.vectorCount = res.doc.entities.length - res.textCount;
+        if (mode === 'outlines') res.fills.imported = 0;
         const scaleText = formatScale(res.scaleFactor);
         const pageText = res.pagesImported.length === 1 ? `page ${res.pagesImported[0]} of ${res.pageCount}` : `${res.pagesImported.length} pages side by side`;
         if (res.vectorCount + res.textCount === 0) {
@@ -8057,19 +8085,22 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
+        const summary = pdfFillSummary(res.fills, t => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang));
         appendLogs([
           `PDFIMPORT: Imported "${file.name}" (${res.pagesImported.length} ${res.pagesImported.length === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
           `PDFIMPORT: Used ${pageText} at ${scaleText} (${targetUnits}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.`,
+          ...pdfFillSummary(res.fills, t => t, (t, v) => trFmt(t, v, 'en')),
           ...(res.joinedTexts.pieces > 0
             ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
             : []),
         ]);
         const localScale = formatScale(res.scaleFactor, trUi('en-US', uiLang));
-        const notice = res.pagesImported.length === 1
+        const scaleNotice = res.pagesImported.length === 1
           ? trFmt('Imported page {page} of {file} at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
             { page: res.pagesImported[0], file: file.name, scale: localScale }, uiLang)
           : trFmt('Imported {count} pages of {file} side by side at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
             { count: res.pagesImported.length, file: file.name, scale: localScale }, uiLang);
+        const notice = summary.length > 1 ? [scaleNotice, ...summary].join('\n') : scaleNotice;
         calibrateNoticeRef.current = { notice, tabId: tab.tabId, ids: null };
         setFileNotice(notice);
         return true;
@@ -8079,7 +8110,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, clearAllCommands, placeImportedTab, askPdfImport, pdfTargetUnits, uiLang],
+    [appendLogs, clearAllCommands, placeImportedTab, askFill, askPdfImport, pdfTargetUnits, uiLang],
   );
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
@@ -8646,9 +8677,9 @@ export const App: React.FC = () => {
       appendLogs([`SVGIMPORT: "${f.name}" was not imported (cancelled).`]);
       return;
     }
-    const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), {
+    const res = applySvgPaint(choice.base ?? await readVectorSvg(svgText, f.name.replace(/\.svg$/i, ''), {
       targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
-    });
+    }), choice.paint);
     commitDocChange((d) => {
       const merged: CadDocument = {
         ...d,
@@ -11977,11 +12008,11 @@ export const App: React.FC = () => {
             appendLogs([`Opening "${file.name}" was cancelled.`]);
             return;
           }
-          const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
+          const res = applySvgPaint(choice.base ?? await readVectorSvg(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
             dpi: choice.dpi,
             scaleFactor: choice.scaleFactor,
-          });
+          }), choice.paint);
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
@@ -14380,6 +14411,19 @@ export const App: React.FC = () => {
     [doc, selectedIds, commitDocChange, appendLogs, setSelectedIds],
   );
 
+  const [skipOutlines, setSkipOutlines] = useState(false);
+  useEffect(() => { setSkipOutlines(false); }, [dialog]);
+  const offerOutlines = useMemo(() => {
+    if (skipOutlines || !['camStudio', 'nesting', 'laserClean', 'aiToLaser'].includes(dialog ?? '')) return false;
+    let filled = false;
+    for (const e of doc.entities) {
+      if (e.visible === false || (selectedIds.size && !selectedIds.has(e.id))) continue;
+      if (e.type === 'hatch' && e.pattern === 'SOLID') filled = true;
+      if (['line', 'circle', 'arc', 'polyline', 'ellipse', 'spline', 'insert'].includes(e.type)) return false;
+    }
+    return filled;
+  }, [dialog, doc, selectedIds, skipOutlines]);
+
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
     <SheetViewContext.Provider value={sheetView}>
@@ -14443,6 +14487,23 @@ export const App: React.FC = () => {
       {dxfDialog}
       {svgDialog}
       {pdfDialog}
+      {fillDialog}
+      {offerOutlines && <OutlineOffer
+        close={() => setDialog(null)}
+        skip={() => setSkipOutlines(true)}
+        add={() => {
+          const edges = missingOutlines(doc, selectedIds);
+          if (!edges.length) { setSkipOutlines(true); return; }
+          commitDocChange(d => ({ ...d, entities: d.entities.concat(edges) }), true, {
+            onOutcome: applied => {
+              if (applied) {
+                setSelectedIds(new Set(edges.map(e => e.id)));
+                setSkipOutlines(true);
+              }
+            },
+          });
+        }}
+      />}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
@@ -17051,7 +17112,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'camStudio' && (
+      {!offerOutlines && dialog === 'camStudio' && (
         <CamStudioDialog
           key={currentTab.tabId}
           doc={doc}
@@ -17097,7 +17158,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'nesting' && (
+      {!offerOutlines && dialog === 'nesting' && (
         <NestingDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -17287,7 +17348,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'laserClean' && (
+      {!offerOutlines && dialog === 'laserClean' && (
         <LaserCleanupDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -17329,7 +17390,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {(dialog === 'aiToLaser' || aiLaserParked) && (
+      {(aiLaserParked || (!offerOutlines && dialog === 'aiToLaser')) && (
         <AiToLaserDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -17363,7 +17424,7 @@ export const App: React.FC = () => {
                   // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
                   if (applyOpts?.notice) {
                     setFileNotice(trUi(
-                      'Illustrator → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
+                      'Laser Studio: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
                       uiLang,
                     ));
                   }

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "0b96d78105ceecc4604e5dd87919bef9cba36a4e4c34c45d9ffcc2b6cdcc2ba8",
-    "featureRegistry.ts": "c87a155790da516d730176ef3007fa36338eae20a0287b158480a018b6837154"
+    "commands.ts": "9c1e76fb66c504bec604ec6a1abb9927d35ac50cc3a34053432fbed4ce4d6f01",
+    "featureRegistry.ts": "4581812fb1da1e580fc31abf47968ebb64cb1e3bd8a5b9e1c9f78dd350a0e515"
   },
   "cleanGroups": [
     {
@@ -176,7 +176,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T10:22:28.929Z",
+  "generatedAt": "2026-12-27T11:26:37.696Z",
   "totals": {
     "declared": 314,
     "v1Active": 311,
@@ -7967,7 +7967,7 @@
         "AIIN",
         "ILLUSTRATOR"
       ],
-      "label": "Import Illustrator (.ai)",
+      "label": "Illustrator Import (.ai)",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -7997,7 +7997,7 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "Illustrator → Laser Studio",
+      "label": "Laser Studio",
       "category": "express",
       "v1Active": true,
       "v2Active": true,

@@ -430,7 +430,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -439,7 +439,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
-    ribbonTabs: ['insert', 'tools'],
+    ribbonTabs: ['insert', 'tools', 'output'],
   },  {
     id: 'academy_mode',
     label: 'Academy Mode (Command Videos)',
@@ -506,8 +506,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     // F-002: the kerf-based action plan inside Illustrator → Laser Studio. Ole 22/12: released as Preview only.
     id: 'laser_heal',
-    label: 'Laser-Heal action plan (Illustrator → Laser Studio)',
-    summary: 'Kerf-based Laser-Heal plan in Illustrator → Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
+    label: 'Laser-Heal action plan (Laser Studio)',
+    summary: 'Kerf-based Laser-Heal plan in Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,
@@ -679,8 +679,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, Illustrator → Laser, Scripts',
-    summaryDa: 'Mål, Nesting, Illustrator → Laser, Scripts',
+    summaryEn: 'Measure, Nesting, Laser Studio, Scripts',
+    summaryDa: 'Mål, Nesting, Laser Studio, Scripts',
   },
   poweredit: {
     id: 'poweredit',

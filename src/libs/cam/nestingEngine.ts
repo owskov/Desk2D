@@ -48,7 +48,7 @@ export {
   type NestSheetTitleOptions,
   type NestSheetTitleSheet,
 };
-import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
+import { classifyCadName, isMarkLayerName, nestLayerQuestion } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -4652,14 +4652,11 @@ interface PartsOnce {
 /** See `NestDoubtfulLayer`: layer 0, layers with part outlines and layers whose name decides are never asked about. */
 function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLayer[] {
   const asked = (layer: string, closedHole: boolean): boolean => {
-    if (layer === '0' || once.outlineLayers.has(layer)) return false;
-    if (isMarkLayerName(layer)) return false;
-    const { role, byName } = layerRoleByName(layer);
-    if (role === 'cut' && byName) return false;
+    if (once.outlineLayers.has(layer)) return false;
     // Notes, dimensions, centre lines, hatch, hidden lines …: the name says what they are, so their text and lines are
     // left out by name; only a closed shape inside a part is asked about.
-    if (role !== 'cut' || classifyCadName(layer) !== null) return closedHole;
-    return true;
+    const q = nestLayerQuestion(layer);
+    return q === 'always' || (q === 'closed' && closedHole);
   };
   const rows = new Map<string, NestDoubtfulLayer>();
   const byPartMaps = new Map<string, Map<string, NestDoubtfulLayerPartCount>>();

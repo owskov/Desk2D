@@ -449,6 +449,8 @@ interface RibbonProps {
 /** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
  *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
 const HOME_MIN_FIT = 0.78;
+// With the full Illustrator name, Insert needs up to 24% narrowing at 1280 px (French, Italian, Dutch).
+const ILLUSTRATOR_MIN_FIT = 0.76;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -582,13 +584,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       failedAt = -1;
       if (spare() >= 0) return;
       const groups = Array.from(strip.children).filter(el => el.classList.contains('ribbon-group'));
+      const minFit = activeTab === 'insert' && strip.querySelector('[data-ribbon-cmd="AIIMPORT"]')
+        ? ILLUSTRATOR_MIN_FIT : HOME_MIN_FIT;
       let scale = parseFloat(getComputedStyle(row).getPropertyValue('--home-width')) || 1;
       for (let pass = 0; pass < 3; pass++) {
         const missing = -spare();
         if (missing <= 0) break;
         const total = groups.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
         scale = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
-        if (scale < HOME_MIN_FIT) break;
+        if (scale < minFit) break;
         row.setAttribute('data-home-fit', '');
         row.style.setProperty('--home-width', String(scale));
       }
@@ -1295,7 +1299,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
                   {feat('ai_laser_studio') && (
-                    <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
+                    <ToolBtn cmd="AIIMPORT" label="Illustrator Import" icon="OPEN" onClick={props.onImportAi} />
                   )}
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
@@ -1312,8 +1316,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">
                 {tr(feat('advanced_blocks_xref')
-                  ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
+                  ? (feat('ai_laser_studio') ? 'Xref, PDF/Illustrator, Trace & Parts' : 'Xref, PDF, Trace & Parts')
+                  : (feat('ai_laser_studio') ? 'PDF/Illustrator, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>
@@ -1846,11 +1850,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
-                      label="Illustrator → Laser"
+                      label={tr("Laser Studio")}
                       large
                       onClick={() => props.onOpenDialog('aiToLaser')}
                       title={
-                        tr("Illustrator → Laser Studio: convert one or many Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                        tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
                       }
                     />
                   )}
@@ -1984,7 +1988,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       label="Laser-Heal"
                       icon="TRIM"
                       onClick={() => props.onOpenDialog('aiToLaser')}
-                      title={tr("Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
+                      title={tr("Laser-Heal: kerf-based action plan in Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
                     />
                   )}
                 </div>
@@ -2027,9 +2031,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
                     )}
                 </div>
-                {feat('sheet_unfold') && (
+                {(feat('sheet_unfold') || feat('ai_laser_studio')) && (
                   <div className="ribbon-col">
-                    <ToolBtn cmd="UNFOLD" label={tr("Unfold sheet")} icon="NEST" title={tr("Unfold sheet") + ' (UNFOLD)'} />
+                    {feat('sheet_unfold') && (
+                      <ToolBtn cmd="UNFOLD" label={tr("Unfold sheet")} icon="NEST" title={tr("Unfold sheet") + ' (UNFOLD)'} />
+                    )}
+                    {feat('ai_laser_studio') && (
+                      <ToolBtn
+                        cmd="AILASER"
+                        label={tr("Laser Studio")}
+                        onClick={() => props.onOpenDialog('aiToLaser')}
+                        title={tr("Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")}
+                      />
+                    )}
                   </div>
                 )}
                 {feat('cam_nesting') && (

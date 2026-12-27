@@ -66,7 +66,7 @@ describe('tekstfejl-samlekort-2', () => {
   it('(3) the Insert and Annotate ribbon group titles are in every UI language, for every feature set', () => {
     for (const title of [
       'Blocks & Symbols', 'Fills & Regions', 'Fills & Boundaries',
-      'Xref, PDF/AI, Trace & Parts', 'Xref, PDF, Trace & Parts', 'PDF/AI, Image, Trace & Parts', 'PDF, Image, Trace & Parts',
+      'Xref, PDF/Illustrator, Trace & Parts', 'Xref, PDF, Trace & Parts', 'PDF/Illustrator, Image, Trace & Parts', 'PDF, Image, Trace & Parts',
       'Text, Tables & GD&T', 'Text & Leaders', 'Styles & QA', 'Text Search',
     ]) {
       expect(ribbonSource).toContain(`'${title}'`);

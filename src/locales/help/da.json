@@ -49,10 +49,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Opret, åbn & gem tegninger (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Opret, åbn & gem tegninger (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Åbn binære .DWG-, .DXF-, .F2D-, .DWT-skabeloner, vektor-PDF'er, Adobe Illustrator (.ai)- eller SVG-filer, indstil dit standardformat og gem rent.",
-      "coreTitle": "Opret, åbn & gem tegninger (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Åbn binære .DWG-, .DXF-, .F2D-, .DWT-skabeloner, vektor-PDF'er eller SVG-filer, indstil dit standardformat og gem rent.",
       "keywords": [
         "ny",
         "åbn",
@@ -68,6 +66,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai-import",
+        "illustrator-import",
+        ".ai",
         "svg",
         "laser",
         "træk",
@@ -83,7 +85,9 @@
         "Nye tegninger gemmes som tabsfri Desk2D-filer (.f2d), der bevarer mål og skraveringer. Åbnede DWG- og DXF-filer beholder deres eget format. Vil du starte nye tegninger som .dwg eller .dxf, så vælg Indstillinger (⚙ Indstillinger eller OPTIONS) -> Standardfiltype for ny tegning.",
         "Åbn eksisterende filer med Ctrl+O, Åbn filer…, Indsæt → PDF-import / SVG-import, eller ved at trække og slippe .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilleder direkte ind på tegningen. Når du åbner eller importerer en PDF, spørger et lille vindue om siden (eller alle sider ved siden af hinanden) og tegningens målestok (1:1, 1:50 … eller en anden 1:N). Desk2D foreslår en tydeligt angivet tegningsmålestok. Er målestokken usikker, eller vises der flere, skal du vælge en før importen. Kontrollér bagefter et kendt mål, og klik på Kalibrér skala i beskeden for at rette det ud fra to punkter, hvis afstand du kender.",
         "SVG-import læser procent og enheder på de enkelte værdier. Importbeskeden viser, hvor mange objekter der blev sprunget over på grund af ulæselige mål.",
-        "Importér Adobe Illustrator (.ai)-grafik via Indsæt → AI-import (AIIMPORT) eller træk-og-slip.",
+        "PDF- og SVG-import bevarer udfyldte flader med huller som skraveringer. Streger forbliver adskilt. Oversigten tæller udeladte baggrunde, bogstavformer, mønstre og farveovergange.",
+        "Vælg fyldte flader, omrids til skæring eller begge dele for figurer uden streg. Tegning og skæring husker hvert sit valg. Scripts og MCP bevarer fyld og eksisterende streger uden at spørge.",
+        "Importér Adobe Illustrator (.ai)-grafik via Indsæt → Illustrator-import (AIIMPORT) eller træk-og-slip.",
         "På Windows kan Ctrl+S gemme en verificeret DXF, R2000 DWG eller F2D direkte på stedet. Hvis konvertering kan miste data, så brug et nyt navn. Ctrl+Shift+S åbner Gem som. Filer → Gendan tidligere version åbner en lokal sikkerhedskopi i en ny fane. Ældre kopier ryddes ved gemning efter 30 dage eller når lagergrænsen overskrides (4 GiB som standard). Behold altid uafhængige sikkerhedskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Gem bevare de oprindelige poster intakte, mens du redigerer enkel modelgeometri. Hvis en redigering ikke kan verificeres, forbliver originalen urørt. Vælg Gem som for at oprette en separat kopi.",
         "Tryk Ctrl+S (eller Gem) for at gemme i tegningens aktive format, eller brug DWGOUT, DXFOUT, SVGOUT, PNG og PLOT til eksplicit eksport.",
@@ -92,7 +96,7 @@
       "tips": [
         "DWG gemmes som R2000. I Windows-desktopappen kan Gem som lave en verificeret 2018-kopi ved hjælp af en installeret CAD Core Console (accoreconsole.exe). Gem også .f2d-filen til redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), genkender glatte cirkelbuer/cirkler til laserskæring og understøtter både PDF-kompatible CS+- og ældre PostScript .ai-filer. Behold \"Create PDF Compatible File\" slået til ved gemning i Illustrator.",
-        "Brug Illustrator → Laser-studie (Værktøjer → Illustrator → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
+        "Brug Laser Studio (Værktøjer → Laser Studio eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
         "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon.",
         "Vælger du en anden starttegning i Start → Velkomst og klikker på Gem indstillinger, tilbyder resultatlinjen Ny tegning nu. Den åbner en ny fane; den tegning, du har åben, bliver, som den er, også med ikke-gemt arbejde.",
         "Eksport › Emner, laser og nesting › Laserfil (DXF). Vælg en yderkant for kun at gemme emnet med huller, gravering og tekst, eller vælg Hele tegningen. I samme vindue kan du beholde mål og ark med eget indhold. Som udgangspunkt udelades alle ark og mål, også i blokke. Er der kun automatiske ark, bliver du ikke spurgt om dem.",
@@ -1012,7 +1016,7 @@
         "Redigér antal, tilladte rotationer, låsning af åreretning, prioritet samt plademål og margener i den Excel-lignende emnetabel. Et emne med fast åreretning (Egenskaber › Skæreliste-emne, eller Fast åreretning i Æskegeneratoren) lægges med åreretningen parallelt med pladens: et 0°-emne drejes 0° eller 180°, et 90°-emne 90° eller 270°. Vælg Pladens åreretning langs X (standard) eller langs Y; vinduet viser, hvor mange emner der har fast åreretning. Et emne, der ikke kan ligge sådan, udelades med grunden, og din egen drejning på en række gælder stadig, med en synlig advarsel. Plader med deres egen tykkelse, fx en kasse i 6 mm og en i 3 mm, nestes på hver sine plader, og hver emnerække viser tykkelsen.",
         "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Overfør til tegning.",
         "NEST bruger de oprindelige konturer, også når du kun vælger fræserbaner. Kør KERFCOMP på de pakkede emner før GCODEOUT.",
-        "Efter Overfør til tegning bliver originalerne liggende, så en fil med hele tegningen ville skære hver del to gange. Vælg Kun plader til laseren: Knappen efter Overfør, Eksportér DXF/DWG/SVG (også som kommandoerne DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Batch-eksport, WBLOCK, Plot og Publicér PDF tilbyder det. Kun plader huskes for denne nesting; Hele tegningen gælder kun den ene fil. Opdel emner deler delene på pladerne. Gem og Gem som gemmer stadig hele tegningen. Nester du de samme emner igen, erstatter Anvend den tidligere nesting, når dens plader er urørte, med en besked og Fortryd; er pladerne ændret i hånden, eller er kun nogle af emnerne med i den nye, spørger vinduet først og tilbyder Erstat den tidligere nesting. Det, du selv har tegnet, og nestinger af andre emner bliver altid liggende. Erstat tager kun de tidligere kopier af de emner, du nester igen; plader, der stadig har andre emner, bliver liggende.",
+        "Efter Overfør til tegning bliver originalerne liggende, så en fil med hele tegningen ville skære hver del to gange. Vælg Kun plader til laseren: Knappen efter Overfør, Eksportér DXF/DWG/SVG (også som kommandoerne DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Batch-eksport, WBLOCK, Plot og Publicér PDF tilbyder det. Kun plader huskes for denne nesting; Hele tegningen gælder kun den ene fil, og spørgsmålet siger, hvad den ellers har, som ikke skal skæres (mål, DEFPOINTS, lag med Plot slået fra og hjælpelag). Efter Kun plader nævner en besked pr. lag, hvad der ikke er med i filen; vil du have streger, der hører til en del, med, så vælg Behold som markering for deres lag i 2D Nesting. Opdel emner deler delene på pladerne. Gem og Gem som gemmer stadig hele tegningen. Nester du de samme emner igen, erstatter Anvend den tidligere nesting, når dens plader er urørte, med en besked og Fortryd; er pladerne ændret i hånden, eller er kun nogle af emnerne med i den nye, spørger vinduet først og tilbyder Erstat den tidligere nesting. Det, du selv har tegnet, og nestinger af andre emner bliver altid liggende. Erstat tager kun de tidligere kopier af de emner, du nester igen; plader, der stadig har andre emner, bliver liggende.",
         "Når du åbner en DXF eller DWG gemt i Desk2D igen, bevares pladernes nulpunkter, materialerne og de tilknyttede fræsebaner. Hvis Desk2D melder, at oplysninger er fjernet efter ændringer i et andet program, skal du kontrollere plader og materialer og beregne banerne igen, før du skærer. Brug den oprindelige .f2d-tegning til ældre filer uden disse oplysninger.",
         "I en DXF eller DWG uden placeringsmærker kan ens emner med samme antal i teksten allerede være lagt ud. Hvert emne tæller én gang. Vælger du fire emner med ×6, kan du beholde 4 eller vælge »Brug ×6 på hver« for at få 24.",
         "Tjek før skæring i nesting-vinduet tæller linjer og buer, der er tegnet to gange (de ville blive skåret to gange), og fjerner dem med ét klik (Fjern dubletter). Det viser hver kontur, der ikke lukker, med årsagen, og holder et tegningshoved eller en tegningsramme uden for nestingen (Nest den som emne tager den med igen). Eksportér plade-DXF skriver én DXF pr. plade, nulstillet i 0,0, i én ZIP. En pladerest (laget, blokken eller en tekst inde i den siger RESTPLADE, PLADEREST, REMNANT …) kommer ind uden flueben og mærket »pladerest«: Nest på denne pladerest → lægger de andre emner på den, og Nest den som emne tager den med igen. Kun hele ord tæller, og der gættes ikke ud fra formen. En plade, som en tidligere nesting i tegningen brugte som pladerest, mærkes på samme måde.",
@@ -1114,7 +1118,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser-studie — Illustrator-filer (.ai) til laserklare filer (AILASER)",
+      "title": "Laser Studio — DXF-, Illustrator- (.ai), SVG- og PDF-filer til laserklare filer (AILASER)",
       "summary": "Klargør .ai-, SVG-, PDF- eller CAD-tegninger til laserskæring. Rensningen kan fjerne dobbeltstreger, lukke gab og forenkle kurver inden for den valgte tolerance. Sammenlign Før og Efter, inden du anvender eller eksporterer resultatet.",
       "keywords": [
         "ai",
@@ -1139,11 +1143,16 @@
         "batch",
         "ændringer",
         "forskel",
-        "sammenlign"
+        "sammenlign",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Åbn Værktøjer → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .ai/.svg/.pdf-filer.",
-        "Sammenlign Før og Efter side om side eller med skyderen. Vis ændringer (slået til som standard) nedtoner alt uændret i Efter og fremhæver kun det ændrede — fjernede dobbeltsnit (stiplet, ✕), lukkede gab og samlede segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerede eller flettede konturer (□), tilføjede brotappe (■) samt steder der stadig kræver opmærksomhed (▲) — hver med egen farve, stregstil og symbol. Udglattede baner (kurver omregnet til buer, prikket) er også en kategori. Klik på en forklaringschip for at skjule eller vise en kategori; slå Vis ændringer fra for almindelige CUT/SCORE/ENGRAVE-farver. I Før forklarer oversigten også de problemmærker, der blev fundet i originalen: løse øer (stiplet lilla), åbne ender (røde prikker) og krydsninger (orange ringe).",
+        "Åbn Værktøjer → Laser Studio (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .dxf/.ai/.svg/.pdf-filer.",
+        "Sammenlign Før og Efter side om side eller med skyderen. Vis ændringer (slået til som standard) beholder CUT/SCORE/ENGRAVE-farverne (rød, blå, grøn) på alt uændret i Efter og tegner det ændrede ovenpå — fjernede dobbeltsnit (stiplet, ✕), lukkede gab og samlede segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerede eller flettede konturer (□), tilføjede brotappe (■) samt steder der stadig kræver opmærksomhed (▲) — hver med egen farve, stregstil og symbol. Udglattede baner (kurver omregnet til buer, prikket) er også en kategori. Klik på en forklaringschip for at skjule eller vise en kategori; slå Vis ændringer fra for at skjule fremhævningerne. I Før forklarer oversigten også de problemmærker, der blev fundet i originalen: løse øer (stiplet lilla), åbne ender (røde prikker) og krydsninger (orange ringe).",
         "Klik på enhver linje i ændringsoversigten (for eksempel \"Fjernede 1 dublet…\") for at zoome Før og Efter præcis hen til stedet; klik igen for at hoppe til næste sted (1/3, 2/3 …). Tryk Esc eller Tilpas fuld for at fjerne markeringen og zoome ud.",
         "Tjek nøgletallene (Åbne snit, Krydsninger, Øer, Tilpassede buer, Knudepunkter, Størrelse i mm) og tilsidesæt enhver Illustrator-lagrolle direkte (Auto / CUT / SCORE / ENGRAVE / Ignorér).",
         "Vælg en forudindstilling (Auto Cut + Score, Kun snit eller Bevar nøjagtige kurver), og tilpas brobredde, gabtolerance, kurvetolerance (standard 0,03 mm) eller valgfri målbredde i mm.",
@@ -1156,7 +1165,8 @@
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
         "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten.",
-        "Kerf-baner lavet i CNC/CAM skæres i stedet for deres omrids, aldrig begge, og snitbredden her lægges ikke oven i igen; detaljerne siger, hvilken snitbredde der bruges. Er et omrids ændret, efter banen blev lavet, laves filen først, når du klikker Beregn banerne igen."
+        "Kerf-baner lavet i CNC/CAM skæres i stedet for deres omrids, aldrig begge, og snitbredden her lægges ikke oven i igen; detaljerne siger, hvilken snitbredde der bruges. Er et omrids ændret, efter banen blev lavet, laves filen først, når du klikker Beregn banerne igen.",
+        "Lagnavne læses på alle 13 sprog i appen. Et lag, der hedder noget med huller (HOLES, HULLER, OTWORY, AGUJEROS …), skæres altid, også når det er tegnet grønt eller blåt. Et lag, hvis navn ikke siger noget (KONTROLA_QC), får en gul advarsel med Skær, Gravér og Udelad: mærket viser ⚠, og filen bliver hverken gemt eller anvendt, før du har valgt, og valget gælder alle filer i listen, Gem og Anvend på tegning. Standardnavne i .ai-, SVG- og PDF-filer (Lag 1) følger farven som før."
       ]
     },
     "academy-mode": {
@@ -1218,8 +1228,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — handlingsplan ud fra snitbredden i Illustrator → Laser-studiet (LASERHEAL)",
-      "summary": "Preview-funktion: en handlingsplan ud fra snitbredden i Illustrator → Laser-studiet, der finder støv, små gab, mikro-huller, dobbelt-snit, ultra-spidse hjørner, overdetaljerede kurver, tynde spalter og løse øer, viser fund, anbefalet værdi og din værdi for hver regel og udfører planen på tegningen i ét Fortryd-trin.",
+      "title": "Laser-Heal — handlingsplan ud fra snitbredden i Laser Studio (LASERHEAL)",
+      "summary": "Preview-funktion: en handlingsplan ud fra snitbredden i Laser Studio, der finder støv, små gab, mikro-huller, dobbelt-snit, ultra-spidse hjørner, overdetaljerede kurver, tynde spalter og løse øer, viser fund, anbefalet værdi og din værdi for hver regel og udfører planen på tegningen i ét Fortryd-trin.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1233,7 +1243,7 @@
         "handlingsplan"
       ],
       "steps": [
-        "Laser-Heal er en Preview-funktion: slå Indstillinger → Vis Preview / Eksperimentelle funktioner til. Åbn derefter fanen Eksport → Laser-Heal (under Eksportér DXF) eller Værktøjer → Illustrator → Laser, eller skriv LASERHEAL. Handlingsplanen vises i Illustrator → Laser-studiet under fillisten.",
+        "Laser-Heal er en Preview-funktion: slå Indstillinger → Vis Preview / Eksperimentelle funktioner til. Åbn derefter fanen Eksport → Laser-Heal (under Eksportér DXF) eller Værktøjer → Laser Studio, eller skriv LASERHEAL. Handlingsplanen vises i Laser Studio under fillisten.",
         "Læs Laser-Heal-handlingsplanen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke.",
         "Forudindstillingen sætter også de tilsvarende flueben i Laser-Heal-planen; gab-, kurve- og brobredder redigeres i planen.",
         "Klik Udfør på tegningen for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning; med flere filer træder studiet til side, så du kan tjekke resultatet, og Tilbage henter batchen igen. Eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."

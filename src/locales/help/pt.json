@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Criar, abrir e salvar desenhos (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Criar, abrir e salvar desenhos (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Abra arquivos binários .DWG, .DXF, .F2D, modelos .DWT, PDFs vetoriais, Adobe Illustrator (.ai) ou SVG, configure seu formato padrão de arquivo e salve sem problemas.",
-      "coreTitle": "Criar, abrir e salvar desenhos (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Abra arquivos binários .DWG, .DXF, .F2D, modelos .DWT, PDFs vetoriais ou arquivos SVG, configure seu formato padrão de arquivo e salve sem problemas.",
       "keywords": [
         "novo",
         "abrir",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "importar ai",
+        "importar illustrator",
+        ".ai",
         "svg",
         "laser",
         "arrastar",
@@ -84,7 +86,9 @@
         "Novos desenhos são salvos como arquivos Desk2D sem perdas (.f2d), que mantêm cotas e hachuras. Arquivos DWG e DXF abertos mantêm seu próprio formato. Para começar novos desenhos como .dwg ou .dxf, escolha Configurações (⚙ Configurações ou OPTIONS) -> Tipo de arquivo padrão para novo desenho.",
         "Abra arquivos existentes com Ctrl+O, Abrir arquivos…, Inserir → Importar PDF / Importar SVG, ou arrastando e soltando arquivos .dwg, .dxf, .f2d, .dwt, .pdf, .svg ou imagens raster diretamente na tela de desenho. Ao abrir ou importar um PDF, uma pequena janela pergunta a página (ou todas as páginas lado a lado) e a escala do desenho (1:1, 1:50 … ou outra 1:N). O Desk2D sugere a escala do desenho se estiver claramente indicada. Em caso de dúvida ou se houver várias escalas, escolha uma antes de importar. Verifique depois um comprimento conhecido e clique em Calibrar escala na mensagem para a corrigir a partir de dois pontos cuja distância conhece.",
         "A importação de SVG lê porcentagens e unidades de cada valor. A mensagem de importação mostra quantos objetos foram ignorados por terem medidas ilegíveis.",
-        "Importe artes do Adobe Illustrator (.ai) via Inserir → Importar AI (AIIMPORT) ou arrastar e soltar.",
+        "A importação de PDF e SVG mantém os preenchimentos sólidos com furos como hachuras. Os traços ficam separados. O resumo mostra quantos fundos, formas de letras, padrões e gradientes foram omitidos.",
+        "Para formas sem traço, escolha preenchimentos, contornos de corte ou ambos. O desenho e o corte guardam as escolhas em separado. Os scripts e o MCP mantêm os preenchimentos e os traços existentes sem perguntar.",
+        "Importe artes do Adobe Illustrator (.ai) via Inserir → Importar Illustrator (AIIMPORT) ou arrastar e soltar.",
         "No Windows, Ctrl+S pode salvar um DXF, DWG R2000 ou F2D verificado no mesmo arquivo. Se a conversão puder descartar dados, use um novo nome. Ctrl+Shift+S abre Salvar como. Arquivo → Restaurar versão anterior abre uma cópia de segurança local em uma nova aba. Cópias mais antigas são removidas ao salvar após 30 dias ou quando ultrapassam o limite de armazenamento (4 GiB por padrão). Mantenha cópias de segurança independentes.",
         "Em arquivos DXF com tabelas ou linhas de chamada, Salvar pode manter os registros originais intactos enquanto você edita geometria simples do modelo. Se uma edição não puder ser verificada, o original permanece intocado. Escolha Salvar como para criar uma cópia separada.",
         "Pressione Ctrl+S (ou Salvar) para salvar no formato ativo do desenho, ou use DWGOUT, DXFOUT, SVGOUT, PNG e PLOT para exportações explícitas.",
@@ -93,7 +97,7 @@
       "tips": [
         "O salvamento em DWG usa R2000. No aplicativo desktop do Windows, Salvar como pode criar uma cópia 2018 verificada usando um CAD Core Console instalado (accoreconsole.exe). Mantenha o .f2d para dados editáveis do Desk2D.",
         "AIIMPORT preserva camadas do Adobe Illustrator (Cut, Engrave, Score…), reconhece arcos circulares e círculos suaves para corte a laser e oferece suporte a arquivos .ai CS+ compatíveis com PDF e arquivos PostScript legados. No Illustrator, mantenha \"Create PDF Compatible File\" ativado ao salvar.",
-        "Use Illustrator → Laser Studio (Ferramentas → Illustrator → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
+        "Use Estúdio Laser (Ferramentas → Estúdio Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
         "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável.",
         "Ao escolher outro desenho inicial em Início → Boas-vindas e clicar em Salvar configurações, a barra de resultados oferece Novo desenho agora. Ele abre numa nova aba; o desenho aberto fica como está, também com trabalho não salvo.",
         "Para um arquivo para laser de uma peça, use Saída › Peças, laser e aninhamento › Arquivo para laser (DXF). Selecione o contorno para salvar apenas a peça com furos, gravação e texto ou escolha o desenho inteiro. Na mesma janela é possível manter as cotas e folhas com conteúdo próprio. Por padrão, todas as folhas e cotas são omitidas, inclusive nos blocos. Apenas folhas automáticas não geram perguntas.",
@@ -986,7 +990,7 @@
         "Edite quantidades, rotações permitidas, trava de sentido da fibra, prioridade e dimensões/margens da chapa na tabela de peças estilo Excel. Uma peça com veio fixo (Propriedades › Peça da lista de corte, ou Direção do veio fixa no gerador de caixas) fica com o veio paralelo ao da chapa: uma peça a 0° roda 0° ou 180°, uma a 90° roda 90° ou 270°. Escolha o veio da chapa ao longo de X (predefinição) ou de Y; a janela mostra quantas peças têm veio fixo. Uma peça que não cabe assim fica de fora com o motivo, e a sua própria rotação numa linha continua a prevalecer, com um aviso visível. As placas com espessura própria, como uma caixa de 6 mm e outra de 3 mm, são encaixadas em chapas separadas, e cada linha de peça mostra a espessura.",
         "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho).",
         "NEST usa os contornos originais mesmo quando você seleciona apenas as trajetórias de fresamento. Execute KERFCOMP nas peças distribuídas na chapa antes de usar GCODEOUT.",
-        "Depois de Apply to Drawing (Aplicar ao desenho) os originais ficam onde estão, por isso um arquivo do desenho inteiro cortaria cada peça duas vezes. Para o laser escolha Só chapas: o botão depois de aplicar, Exportar DXF/DWG/SVG (também com os comandos DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Enviar como ZIP, Exportação em lote, WBLOCK, Plotar e Publicar PDF oferecem essa opção. Só chapas fica memorizado para este encaixe; Desenho inteiro vale só para esse arquivo. Dividir peças divide as peças das chapas. Salvar e Salvar como continuam salvando o desenho inteiro. Se encaixar de novo as mesmas peças, Aplicar substitui o aninhamento anterior quando as suas chapas estão intactas, com uma mensagem e Desfazer; se as chapas foram alteradas à mão ou só algumas peças estão no novo, a janela pergunta primeiro e oferece Substituir o aninhamento anterior. Os objetos que desenhou e os aninhamentos de outras peças ficam sempre. Substituir remove só as cópias anteriores das peças que volta a encaixar; as chapas que ainda têm outras peças ficam.",
+        "Depois de Apply to Drawing (Aplicar ao desenho) os originais ficam onde estão, por isso um arquivo do desenho inteiro cortaria cada peça duas vezes. Para o laser escolha Só chapas: o botão depois de aplicar, Exportar DXF/DWG/SVG (também com os comandos DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Enviar como ZIP, Exportação em lote, WBLOCK, Plotar e Publicar PDF oferecem essa opção. Só chapas fica memorizado para este encaixe; Desenho inteiro vale só para esse arquivo, e a pergunta diz o que mais ele contém que não deve ser cortado (cotas, DEFPOINTS, camadas sem plotagem e camadas auxiliares). Depois de Só chapas, um aviso indica por camada o que não está no arquivo; para manter linhas que pertencem a uma peça, escolha Manter como marcação para a camada delas no 2D Nesting. Dividir peças divide as peças das chapas. Salvar e Salvar como continuam salvando o desenho inteiro. Se encaixar de novo as mesmas peças, Aplicar substitui o aninhamento anterior quando as suas chapas estão intactas, com uma mensagem e Desfazer; se as chapas foram alteradas à mão ou só algumas peças estão no novo, a janela pergunta primeiro e oferece Substituir o aninhamento anterior. Os objetos que desenhou e os aninhamentos de outras peças ficam sempre. Substituir remove só as cópias anteriores das peças que volta a encaixar; as chapas que ainda têm outras peças ficam.",
         "Ao reabrir um DXF ou DWG do Desk2D, mantêm-se as origens das chapas, os materiais e os percursos associados. Se o Desk2D indicar a remoção de dados após alterações em outro programa, verifique as chapas e os materiais e recalcule os percursos antes de cortar. Para arquivos antigos sem esses dados, use o desenho .f2d original.",
         "Num ficheiro DXF ou DWG sem marcas de posicionamento, as peças idênticas com a mesma quantidade escrita podem já estar posicionadas. Cada peça conta uma vez. Ao selecionar quatro peças com ×6, mantenha 4 ou escolha «Aplicar ×6 a cada peça» para obter 24.",
         "Verificar antes de cortar, na janela de aninhamento, conta linhas e arcos desenhados duas vezes (seriam cortados duas vezes) e os remove com um clique (Remover duplicados). Mostra cada contorno que não fecha, com o motivo, e deixa um carimbo ou moldura de desenho fora do aninhamento (Aninhar como peça o traz de volta). Exportar DXF da chapa grava um DXF por chapa, zerado em 0,0, em um único ZIP. Uma sobra (a sua camada, bloco ou um texto dentro diz RETALHO, SOBRA DE CHAPA, REMNANT …) entra desmarcada e indicada como «sobra»: Aninhar nesta sobra → aninha as outras peças nela, e Aninhar como peça volta a incluí-la. Só contam palavras inteiras e nada é adivinhado pela forma. Uma chapa que um aninhamento anterior no desenho usou como sobra é indicada da mesma forma.",
@@ -1083,7 +1087,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — De arquivos Illustrator (.ai) para arquivos prontos para laser (AILASER)",
+      "title": "Estúdio Laser — De arquivos DXF, Illustrator (.ai), SVG e PDF para arquivos prontos para laser (AILASER)",
       "summary": "Prepare desenhos .ai, SVG, PDF ou CAD para corte a laser. A limpeza pode remover caminhos duplicados, fechar lacunas e simplificar curvas dentro da tolerância escolhida. Compare Antes e Depois antes de aplicar ou exportar o resultado.",
       "keywords": [
         "ai",
@@ -1111,11 +1115,16 @@
         "alterações",
         "diferença",
         "diff",
-        "comparar"
+        "comparar",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Abra Ferramentas → Illustrator → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
-        "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) deixa em cinza tudo o que permaneceu igual em Depois e destaca apenas o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ver as cores normais CUT/SCORE/ENGRAVE. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
+        "Abra Ferramentas → Estúdio Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .dxf/.ai/.svg/.pdf.",
+        "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) mantém as cores CUT/SCORE/ENGRAVE (vermelho, azul, verde) de tudo o que permaneceu igual em Depois e desenha por cima o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ocultar os destaques. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
         "Clique em qualquer linha do resumo de alterações (por exemplo, \"1 duplicado removido…\") para aproximar Antes e Depois exatamente no local onde aconteceu; clique novamente para saltar para o próximo ponto (1/3, 2/3 …). Pressione Esc ou Enquadrar tudo para limpar o destaque e afastar o zoom.",
         "Inspecione o painel de indicadores (Cortes abertos, Cruzamentos, Ilhas, Arcos ajustados, Nós, Tamanho em mm) e substitua diretamente a função de qualquer camada do Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",
         "Escolha uma predefinição (Corte + Vinco automático, Somente corte ou Preservar curvas exatas) e ajuste largura da ponte, tolerância de lacuna, tolerância de curva (padrão 0,03 mm) ou largura alvo opcional em mm.",
@@ -1128,7 +1137,8 @@
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
         "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos.",
-        "Os percursos de kerf criados no CNC / CAM são cortados em vez do seu contorno, nunca ambos, e a largura de corte definida aqui não é somada novamente; os detalhes indicam qual largura é usada. Se um contorno mudou depois que o percurso foi criado, o arquivo só é criado depois que você clicar em Recalcular os percursos."
+        "Os percursos de kerf criados no CNC / CAM são cortados em vez do seu contorno, nunca ambos, e a largura de corte definida aqui não é somada novamente; os detalhes indicam qual largura é usada. Se um contorno mudou depois que o percurso foi criado, o arquivo só é criado depois que você clicar em Recalcular os percursos.",
+        "Os nomes de camada são lidos nos 13 idiomas do aplicativo. Uma camada com nome de furos (HOLES, FUROS, OTWORY, AGUJEROS …) é sempre cortada, mesmo desenhada em verde ou azul. Uma camada cujo nome não diz nada (KONTROLA_QC) recebe um aviso amarelo com Cortar, Gravar e Omitir: o selo mostra ⚠ e o arquivo não é salvo nem aplicado até você escolher, e a escolha vale para todos os arquivos da lista, Salvar e Aplicar ao desenho. Os nomes padrão de arquivos .ai, SVG e PDF (Camada 1) seguem a cor como antes."
       ]
     },
     "academy-mode": {
@@ -1188,8 +1198,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Plano de ação pela largura de corte no Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Função Preview: um plano de ação pela largura de corte no Illustrator → Laser Studio que encontra poeira, pequenas aberturas, microfuros, cortes duplos, cantos ultra-agudos, curvas com detalhe excessivo, fendas finas e ilhas soltas, mostra para cada regra as deteções, o valor recomendado e o seu valor, e aplica o plano ao desenho num único passo de Anular.",
+      "title": "Laser-Heal — Plano de ação pela largura de corte no Estúdio Laser (LASERHEAL)",
+      "summary": "Função Preview: um plano de ação pela largura de corte no Estúdio Laser que encontra poeira, pequenas aberturas, microfuros, cortes duplos, cantos ultra-agudos, curvas com detalhe excessivo, fendas finas e ilhas soltas, mostra para cada regra as deteções, o valor recomendado e o seu valor, e aplica o plano ao desenho num único passo de Anular.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1203,7 +1213,7 @@
         "plano"
       ],
       "steps": [
-        "O Laser-Heal é uma função Preview: ative Configurações → Mostrar recursos de prévia / experimentais. Depois abra Saída → Laser-Heal (abaixo de Exportar DXF) ou Ferramentas → Illustrator → Laser, ou digite LASERHEAL. O plano de ação aparece no Illustrator → Laser Studio, abaixo da lista de arquivos.",
+        "O Laser-Heal é uma função Preview: ative Configurações → Mostrar recursos de prévia / experimentais. Depois abra Saída → Laser-Heal (abaixo de Exportar DXF) ou Ferramentas → Estúdio Laser, ou digite LASERHEAL. O plano de ação aparece no Estúdio Laser, abaixo da lista de arquivos.",
         "Leia o plano de ação Laser-Heal abaixo da lista de arquivos. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e Seu valor — desmarque uma regra para a ignorar ou escreva o seu próprio valor. O desenho ainda não muda.",
         "A predefinição também marca as regras Laser-Heal correspondentes; os valores de aberturas, curvas e pontes editam-se no plano.",
         "Clique em Aplicar plano ao desenho para substituir a área de desenho ativa por camadas CUT/SCORE/ENGRAVE limpas em um único passo de desfazer (Ctrl+Z) — a vista aplica zoom no resultado. Um arquivo adicionado é colocado ao lado do desenho existente; com vários arquivos o estúdio afasta-se para que possa verificar o resultado, e Voltar traz o lote de volta. Ou clique em Salvar para exportar DXF R12, DXF R2000 ou SVG 1:1 mm prontos para laser (arquivo único ou ZIP em lote + relatório CSV/JSON)."

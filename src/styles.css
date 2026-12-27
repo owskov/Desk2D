@@ -8898,6 +8898,10 @@ body {
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 /* svg-import-kurver-02: the SVG size question stands in the middle of the window like the DXF open question. */
 .svg-import-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
+.import-fill-options { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); min-width: 0; padding: 6px 10px; }
+.import-fill-options label { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+.import-fill-options input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.svg-import-dialog .confirm-dialog-footer { flex-wrap: wrap; }
 .svg-import-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .svg-import-dialog .svg-import-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .svg-import-dialog .svg-import-fields label { display: flex; flex-direction: column; gap: 4px; }
@@ -11250,9 +11254,15 @@ body {
   --ail-before-open: #b91c1c;
   --ail-before-crossing: #c2410c;
 }
-/* Unchanged geometry stays readable for orientation (≥ 3:1 against the canvas in both themes, WCAG 1.4.11). */
-.ailaser-dim path { stroke: var(--ail-chg-base); stroke-opacity: 0.75; stroke-width: 1px; stroke-dasharray: none; }
-.ailaser-chg-unchanged { stroke: var(--ail-chg-base); stroke-opacity: 0.85; stroke-width: 1.4px; }
+/* Unchanged geometry keeps its role colour (red cut, blue score, green engrave; ailaser-ukendt-lag-01), drawn thinner
+   than the change highlights on top of it. */
+.ailaser-dim path { stroke-width: 1px; }
+.ailaser-chg-unchanged { stroke-width: 1.6px; }
+/* Light theme: darker role colours in Laser Studio's Before/After views and the legend, so unchanged lines stay at least
+   3:1 against the white canvas (the bright dark-theme green was 1.7:1). Before and After keep the same colours. */
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="cut"] { stroke: #dc2626; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="score"] { stroke: #0284c7; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="engrave"] { stroke: #15803d; }
 .ailaser-chg-path { fill: none; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; }
 .ailaser-chg-path.k-removed { stroke: var(--ail-chg-removed); stroke-dasharray: 6 4; }
 .ailaser-chg-path.k-closed { stroke: var(--ail-chg-closed); stroke-dasharray: 12 3; }
@@ -14240,7 +14250,7 @@ div.ribbon-smart-wide {
   }
 }
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
-   (measured, never below HOME_MIN_FIT = 0.8) when the groups are slightly wider than the strip. */
+   (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
