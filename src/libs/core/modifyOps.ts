@@ -2767,6 +2767,9 @@ export function overkillDocument(
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
   const linked = linkedEntityIds(doc);
+  // A collinear merge must not extend or discard an original before the
+  // Geometry Doctor can check membership of the entire closed chain.
+  if (doc.isoLinks?.length) for (const link of doc.isoLinks) for (const id of link.sourceIds) linked.add(id);
   // Indices into `kept` of the comparable objects, per type and style: only these can be kept or merged into.
   const buckets = new Map<string, number[]>();
 

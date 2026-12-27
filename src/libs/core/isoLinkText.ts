@@ -59,6 +59,8 @@ export const ISOLINK_TEXT = {
   chooseChip: 'ISOLINK: Choose one of the options (chips), or press Esc.',
   chooseManage: 'ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.',
   blockNeedsBreak: 'ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.',
+  partialOutline: 'ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.',
+  modelOnly: 'ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.',
   staysLinked: 'ISOLINK: The view stays linked.',
   removeHighlighted: 'ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.',
   noOriginalThere: 'ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.',

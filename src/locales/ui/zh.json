@@ -11406,6 +11406,8 @@
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK：请选择一个按钮，或按 Esc。",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK：请选择“切换投影”“添加原始对象”“移除原始对象”“选择原始对象”“选择视图”“断开关联”或“完成”。",
   "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: 将轴测视图放入块之前，请先断开关联。此后视图中的线条可能会被切割。",
+  "isolink::ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.": "ISOLINK: 轮廓中只有部分边已关联，因此这些边将保持分离。请将其余边添加为原始对象后再合并轮廓。",
+  "isolink::ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.": "ISOLINK: 请在模型空间中创建关联视图。请先退出 BEDIT 或 TRACE。",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK：视图保持关联。",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK：视图的 {n|} 个原始对象已高亮。单击要移除的对象。",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK：此处没有该视图的原始对象——请单击一个原始对象（“选择原始对象”后会高亮），或按 Enter。",

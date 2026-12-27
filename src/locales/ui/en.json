@@ -11338,6 +11338,8 @@
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Choose one of the options (chips), or press Esc.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.",
   "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.",
+  "isolink::ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.": "ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.",
+  "isolink::ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.": "ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: The view stays linked.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.",

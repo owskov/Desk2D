@@ -10500,6 +10500,9 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
+    (nextDoc.isoLinks !== prevDoc.isoLinks &&
+      JSON.stringify(nextDoc.isoLinks ?? []) !== JSON.stringify(prevDoc.isoLinks ?? [])) ||
+    added.some(e => e.isoLinkId) ||
     (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;

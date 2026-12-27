@@ -889,6 +889,9 @@ export function saveBlockEditorSession(
   editedBlocks?: Readonly<Record<string, BlockDefinition>>,
   editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
+  // The block format cannot store a view definition. Do not persist orphan members,
+  // even when an autosave or script bypasses the interactive command gate.
+  if (editedEntities.some(e => e.isoLinkId)) return doc;
   const existing = doc.blocks[blockName];
   const oldEntries = attributeDefKeys(existing?.attDefs);
   const oldKeyByDef = new Map<BlockAttributeDef, string>();

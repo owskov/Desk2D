@@ -3763,6 +3763,12 @@ export const App: React.FC = () => {
             recordOutcome(false, []);
             return prev;
           }
+          if (nextDoc.isoLinks?.length) {
+            const note = isoLinkText('modelOnly');
+            screenWarningsRef.current.add(note);
+            recordOutcome(false, [note], true);
+            return prev;
+          }
           if (pushUndo) {
             const fieldWarning = getBlockEditorFieldWarning(
               tab.doc.entities, nextDoc.entities, tab.beditSession.fields, opts?.allowBlockFieldRemoval ?? false,
@@ -7618,6 +7624,7 @@ export const App: React.FC = () => {
         ...doc,
         activeSpace: 'model',
         entities: sess.editingEntities,
+        isoLinks: undefined,
         // Isolate block geometry from model-space parametric constraints (BSAVE persists block geometry separately)
         constraints: [],
         settings: { ...doc.settings, inferConstraints: false },
@@ -7683,6 +7690,12 @@ export const App: React.FC = () => {
       doc.blocks,
       sess.fields,
     );
+    if (updatedDoc === sess.savedDoc && edited.some(e => e.isoLinkId)) {
+      const note = isoLinkText('modelOnly');
+      appendLogs([note]);
+      setFileNotice(commandHistoryLine(note, uiLang));
+      return;
+    }
     const isoSynced = syncIsoLinks(sess.savedDoc, updatedDoc);
     if (isoSynced.warnings.length > 0) appendLogs(isoSynced.warnings);
     const isoOnDrawing = isoSynced.warnings.filter(isoLinkShowsOnDrawing);
@@ -7690,6 +7703,7 @@ export const App: React.FC = () => {
       const last = isoOnDrawing[isoOnDrawing.length - 1];
       setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
     }
+    if (isoSynced.blockedLinkId) return;
     const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
@@ -8806,6 +8820,9 @@ export const App: React.FC = () => {
         });
       }
 
+      if (doc.isoLinks?.length && res.logs?.includes(isoLinkText('partialOutline'))) {
+        setFileNotice(commandHistoryLine(isoLinkText('partialOutline'), editLangRef.current));
+      }
       let blockedByTrace = false;
       if (res.docPatch && res.pushUndo && doc.activeTraceId && !currentTab.beditSession) {
         const previewDoc = res.docPatch(doc);
@@ -9474,6 +9491,14 @@ export const App: React.FC = () => {
         }
       }
 
+      if (resolved === 'ISOLINK' && (currentTab.beditSession || doc.activeTraceId)) {
+        const note = isoLinkText('modelOnly');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs([`> ${resolved}`, note]);
+        setFileNotice(commandHistoryLine(note, uiLang));
+        return;
+      }
       if (doc.isoLinks?.length && (resolved === 'CUTLIST' || resolved === 'KERFCOMP' || resolved === 'GCODEOUT' || resolved === 'GEOMDOCTOR' || resolved === 'OVERKILL')) {
         setFileNotice(isoCutNotice(uiLang));
       }

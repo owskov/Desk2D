@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pasteCopiedLinks } from '../../engine/copySelection';
-import { cloneEntity, cloneEntitySetWithRemap, overkillDocument, runGeometryDoctor, syncIsoLinks, commitIsoLink, createBlankDocument, makeBaseProps, previewIsoLink } from '@core/index';
+import { tryStartCamCommand } from '../../engine/camCommands';
+import { enterBlockEditorSession, saveBlockEditorSession, routeAndProtectActiveTrace, isoLinkText, cloneEntity, cloneEntitySetWithRemap, overkillDocument, runGeometryDoctor, syncIsoLinks, commitIsoLink, createBlankDocument, makeBaseProps, previewIsoLink } from '@core/index';
 import { laserFileDocument, withoutLaserFileExtras } from '@dxf/laserFile';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/svgExporter';
@@ -66,6 +67,32 @@ describe('Linked iso illustrations are not parts', () => {
     expect(analyzeSplitParts(doc, profile, { entityIds: memberIds }).parts).toHaveLength(0);
   });
 
+  it('blocks a view created in a block editor before its members can become orphaned', () => {
+    const { part } = bracket();
+    part.blocks.B1 = { name: 'B1', description: '', basePoint: { x: 0, y: 0 }, entities: part.entities };
+    part.entities = [];
+    const session = enterBlockEditorSession(part, 'B1')!;
+    const editor = { ...part, entities: session.editingEntities };
+    const prep = previewIsoLink(editor, [editor.entities[0].id], 'iso-top');
+    const edited = commitIsoLink(editor, prep.link, { x: 250, y: 0 });
+    expect(edited.memberIds).toHaveLength(1);
+    expect(saveBlockEditorSession(part, 'B1', edited.doc.entities, session.basePoint)).toBe(part);
+    expect(part.blocks.B1.entities.some(e => e.isoLinkId)).toBe(false);
+  });
+
+  it('keeps link data and view geometry out of a read-only trace, but accepts normal markup', () => {
+    const { part } = bracket();
+    part.activeTraceId = 'review';
+    part.traces = [{ id: 'review', name: 'Notes', createdAt: '', author: '', visible: true, entities: [] }];
+    const prep = previewIsoLink(part, ['plate'], 'iso-top');
+    const edited = commitIsoLink(part, prep.link, { x: 250, y: 0 });
+    const traced = routeAndProtectActiveTrace(part, edited.doc);
+    expect(traced.blockedBaseEdit).toBe(true);
+    expect(traced.doc).toBe(part);
+    const markup = { ...part, entities: [...part.entities, cloneEntity(part.entities[0], true)] };
+    expect(routeAndProtectActiveTrace(part, markup).doc.traces![0].entities).toHaveLength(1);
+  });
+
   it('pastes ordinary objects into another drawing, without orphan member tags', () => {
     const { doc } = bracket();
     const target = createBlankDocument('Copy', 'mm');
@@ -91,6 +118,60 @@ describe('Linked iso illustrations are not parts', () => {
     expect(extractNestableParts(next.doc).parts).toHaveLength(1);
   });
 
+  it('keeps the surviving plate linked when the second identical outline was the original', () => {
+    const { doc } = bracket();
+    const copy = cloneEntity(doc.entities[0], true);
+    doc.entities.unshift(copy);
+    const report = runGeometryDoctor(doc);
+    expect(report.duplicatesRemoved).toBe(1);
+    const after = syncIsoLinks(doc, report.doc);
+    expect(after.doc.isoLinks?.[0]?.sourceIds).toEqual([copy.id]);
+    expect(after.warnings).toEqual([]);
+  });
+
+  it('does not merge a linked edge into an adjacent unlinked line before checking the outline', () => {
+    const part = createBlankDocument('Plate', 'mm');
+    const corners = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }];
+    corners.forEach((p1, i) => part.entities.push({ ...makeBaseProps(part), type: 'line', p1, p2: corners[(i+1)%5] }));
+    const ids = [part.entities[1].id];
+    const prep = previewIsoLink(part, ids, 'iso-top');
+    const { doc } = commitIsoLink(part, prep.link, { x: 250, y: 0 });
+    for (const patch of [runGeometryDoctor(doc).doc, overkillDocument(doc).doc]) {
+      const after = syncIsoLinks(doc, patch);
+      expect(after.doc.isoLinks?.[0]?.sourceIds).toEqual(ids);
+      expect(after.doc.entities.find(e => e.id === ids[0])).toEqual(part.entities[1]);
+    }
+  });
+
+  it.each([false, true])('leaves a partly linked outline intact and joins an independent one (shared=%s)', shared => {
+    const part = createBlankDocument('Plates', 'mm');
+    for (const x of [0, 130]) {
+      const corners = [{ x, y: 0 }, { x: x + 100, y: 0 }, { x: x + 100, y: 50 }, { x, y: 50 }];
+      corners.forEach((p1, i) => part.entities.push({ ...makeBaseProps(part), type: 'line', p1, p2: corners[(i+1)%4] }));
+    }
+    const ids = part.entities.map(e => e.id);
+    const prep = previewIsoLink(part, ids.slice(0, 2), 'iso-top');
+    let { doc } = commitIsoLink(part, prep.link, { x: 350, y: 0 });
+    if (shared) {
+      const other = previewIsoLink(doc, ids, 'iso-left');
+      doc = commitIsoLink(doc, other.link, { x: 550, y: 0 }).doc;
+    }
+    const report = runGeometryDoctor(doc);
+    const after = syncIsoLinks(doc, report.doc);
+    expect(after.doc.isoLinks?.[0]?.sourceIds).toEqual(ids.slice(0, 2));
+    expect(report.outlinesJoined).toBe(1);
+    expect(report.outlinesPartlyLinked).toBe(1);
+    const partialOnly = tryStartCamCommand('GEOMDOCTOR', doc, new Set(ids.slice(0, 4)))!;
+    expect(partialOnly.nextState).toBeNull();
+    expect(partialOnly.logs).toContain(isoLinkText('partialOutline'));
+    const originals = after.doc.entities.filter(e => !e.isoLinkId);
+    expect(originals.filter(e => e.type === 'line').map(e => e.id)).toEqual(ids.slice(0, 4));
+    const joined = originals.find(e => e.type === 'polyline')!;
+    expect(joined).toBeDefined();
+    if (shared) expect(after.doc.isoLinks![1].sourceIds).toEqual([...ids.slice(0, 4), joined.id]);
+    expect(after.warnings).toEqual([]);
+  });
+
   it.each([false, true])('repairs original lines without converting a view to a cut path (hole=%s)', hole => {
     const part = createBlankDocument('Plate', 'mm');
     const corners = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }];
@@ -101,6 +182,9 @@ describe('Linked iso illustrations are not parts', () => {
     const after = syncIsoLinks(doc, runGeometryDoctor(doc).doc);
     expect(after.blockedLinkId).toBeUndefined();
     expect(after.doc.isoLinks).toHaveLength(1);
+    expect(after.warnings).not.toContain(isoLinkText('notInView'));
+    const outline = after.doc.entities.find(e => e.type === 'polyline' && e.closed && !e.isoLinkId)!;
+    expect(after.doc.isoLinks![0].sourceIds).toContain(outline.id);
     expect(after.doc.entities.filter(e => e.type === 'polyline' && e.closed && !e.isoLinkId)).toHaveLength(1);
     expect(extractNestableParts(after.doc).parts).toHaveLength(1);
     expect(laserFileDocument(after.doc, true).entities).toHaveLength(hole ? 2 : 1);

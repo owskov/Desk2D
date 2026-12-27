@@ -11338,6 +11338,8 @@
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Kies een van de knoppen of druk op Esc.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Kies Projectie wisselen, Originelen toevoegen, Originelen verwijderen, Originelen selecteren, Weergave selecteren, Koppeling verbreken of Klaar.",
   "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: Verbreek de koppeling voordat je een iso-aanzicht in een blok opneemt. De lijnen kunnen daarna worden gesneden.",
+  "isolink::ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.": "ISOLINK: Slechts enkele randen van de omtrek zijn gekoppeld. Ze blijven apart. Voeg de overige randen als originelen toe om de omtrek samen te voegen.",
+  "isolink::ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.": "ISOLINK: Maak gekoppelde aanzichten in de modelruimte. Sluit eerst BEDIT of TRACE.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: De weergave blijft gekoppeld.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: {n|origineel van de weergave is|originelen van de weergave zijn} gemarkeerd. Klik op de originelen die weg moeten.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: Daar ligt geen origineel van deze weergave — klik op een origineel (gemarkeerd na Originelen selecteren) of druk op Enter.",

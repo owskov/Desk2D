@@ -11405,6 +11405,8 @@
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Düğmelerden birini seçin ya da Esc’ye basın.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Projeksiyonu değiştir, Orijinal ekle, Orijinal çıkar, Orijinalleri seç, Görünümü seç, Bağı kopar veya Bitti’yi seçin.",
   "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: İzometrik görünümü bir bloğa eklemeden önce bağlantıyı kesin. Ardından görünümün çizgileri kesilebilir.",
+  "isolink::ISOLINK: Only some edges of an outline are linked, so they stay separate. Add the other edges as originals to join them.": "ISOLINK: Konturun yalnızca bazı kenarları bağlantılı olduğundan ayrı kaldılar. Konturu birleştirmek için diğer kenarları da orijinal olarak ekleyin.",
+  "isolink::ISOLINK: Create linked views in model space. Exit BEDIT or TRACE first.": "ISOLINK: Bağlantılı görünümleri model alanında oluşturun. Önce BEDIT veya TRACE modundan çıkın.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: Görünüm bağlı kalıyor.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: Görünümün {n|} orijinali vurgulandı. Çıkarılacakları tıklayın.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: Orada bu görünümün orijinali yok — bir orijinal tıklayın (Orijinalleri seç sonrası vurgulanır) ya da Enter’a basın.",

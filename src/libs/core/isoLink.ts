@@ -235,7 +235,6 @@ function adoptDerived(
   prevById: ReadonlyMap<string, CadEntity>,
   byId: ReadonlyMap<string, CadEntity>,
   prevDoc: CadDocument,
-  taken: Set<string>,
 ): string[] {
   const olds = changed.map((id) => prevById.get(id)).filter((e): e is CadEntity => !!e && (ADOPTABLE.has(e.type) || e.type === 'insert'));
   if (olds.length === 0) return [];
@@ -246,15 +245,11 @@ function adoptDerived(
   });
   const out: string[] = [];
   for (const cand of added) {
-    // A replacement may belong to several projections of the same original.
     const onOld = olds.some((old) => liesOn(cand, old, prevDoc, tol));
     const ends = endPoints(cand);
     const joinsChanged =
       ends.length === 2 && ends.every((p) => newEnds.some((q) => Math.hypot(p.x - q.x, p.y - q.y) <= tol));
-    if (onOld || joinsChanged) {
-      taken.add(cand.id);
-      out.push(cand.id);
-    }
+    if (onOld || joinsChanged) out.push(cand.id);
   }
   return out;
 }
@@ -356,7 +351,6 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     }
   }
   const added = prevById ? next.entities.filter((e) => !prevById.has(e.id) && !e.isoLinkId && ADOPTABLE.has(e.type)) : [];
-  const taken = new Set<string>(); // Only suppress the new-object notice, never another view.
   const warnings: string[] = [];
   const { ordered, cyclic } = sortLinks(links, byId);
   const replace = new Map<string, CadEntity[]>();
@@ -373,7 +367,7 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     // 1. Originals: adopt TRIM/BREAK/FILLET pieces, drop deleted ones.
     const changed = prevById ? link.sourceIds.filter((id) => prevById.get(id) !== byId.get(id)) : [];
     if (changed.length > 0 && added.length > 0 && prev) {
-      const extra = adoptDerived(changed, added, prevById!, byId, prev, taken);
+      const extra = adoptDerived(changed, added, prevById!, byId, prev);
       if (extra.length) link = { ...link, sourceIds: [...link.sourceIds, ...extra] };
     }
     const alive = link.sourceIds.filter((id) => {
@@ -450,7 +444,11 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     }
   }
   // A new object drawn inside a linked part is not in its view by itself: say how to include it.
-  const free = added.filter((e) => !taken.has(e.id));
+  // Some commands (e.g. Geometry Doctor) already supplied the replacement IDs.
+  // Check final memberships, including geometry shared by several projections.
+  const sources = new Set<string>();
+  if (added.length) for (const l of resultLinks.values()) for (const id of l.sourceIds) sources.add(id);
+  const free = added.filter(e => !sources.has(e.id));
   if (free.length > 0) {
     const boxes = [...resultLinks.values()].map((l) => {
       let bb = emptyBBox();
