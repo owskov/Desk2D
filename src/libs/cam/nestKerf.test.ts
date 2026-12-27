@@ -203,6 +203,8 @@ it.each(['DXF', 'DWG', 'F2D'])('legacy %s ring uses the same choice for preview,
     const res = nestParts2D(batch.compositeDoc, batch.sourceEntityIds, options);
     const count = legacyKerf === 'omit' ? 1 : 2;
     expect(batch.legacyKerfCount).toBe(2);
+    expect(batch.doubtfulLayers).toEqual([]);
+    expect(res.leftOut.byLayer).toEqual([]);
     expect(batch.parts).toHaveLength(count);
     expect(res.placedCount).toBe(count);
     expect(res.placements.map(p => p.previewHoles.length)).toEqual(Array(count).fill(1));
