@@ -2921,6 +2921,7 @@ export const HatchModal: React.FC<{
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [gapTolerance, setGapTolerance] = usePanelState(settings.hatchGapTolerance ?? 0);
   const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
     ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
   const choosePattern = (next: HatchPatternName) => {
@@ -3060,6 +3061,14 @@ export const HatchModal: React.FC<{
             </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
+          <label>
+            {tr('Gap tolerance')}{unitsKnown ? ' (' + settings.units + ')' : ''} · HPGAPTOL
+            <NumberInput data-testid="hatch-gap-tolerance" min={0} step={0.1} value={gapTolerance} aria-invalid={gapTolerance < 0}
+              onChange={(e) => setGapTolerance(Number(e.target.value))} />
+            {gapTolerance < 0 && (
+              <span className="hatch-size-problem" role="alert">{tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history')}</span>
+            )}
+          </label>
           {suggestion !== null && area && (
             <div className="hatch-scale-suggestion" data-testid="hatch-scale-suggestion">
               <span>
@@ -3117,6 +3126,8 @@ export const HatchModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
+          disabled={gapTolerance < 0}
+          title={gapTolerance < 0 ? tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history') : undefined}
           onClick={() => {
             // Save both tabs: edits on the tab not shown are never lost.
             if (patternSize) hatchSizeMemory.mode = sizeMode;
@@ -3125,6 +3136,7 @@ export const HatchModal: React.FC<{
               hatchPattern: pattern,
               hatchScale: Math.max(0.001, scale),
               hatchAngle: angle,
+              hatchGapTolerance: gapTolerance,
               ...(showGradient
                 ? {
                     gradientStyle: gStyle,

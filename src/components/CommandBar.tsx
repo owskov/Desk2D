@@ -76,6 +76,7 @@ interface CommandBarProps {
   onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
+  hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -225,6 +226,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onClearLogs,
   onSubmit,
   commaMode = null,
+  hatchRepair,
   onOptionClick,
   onCancel,
 }) => {
@@ -648,7 +650,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   // 0 = translated name · alias, 1 = command name · alias, 2 = alias only. The prompt keeps every word. 3 = the
   // row wraps even with the alias only (a long prompt with many choices), so the chip shows its full name again.
   const hintFitKey = hintShown
-    ? [uiLang, promptText, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
+    ? [uiLang, promptText, hatchRepair?.label, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
     : '';
   React.useLayoutEffect(() => { setHintFit(0); }, [hintFitKey]);
   React.useLayoutEffect(() => {
@@ -741,6 +743,17 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
+            {hatchRepair && (
+              <button type="button" className="cli-opt-chip" data-testid="outcome-hatch-bridge-btn"
+                onClick={() => {
+                  inputRef.current?.focus({ preventScroll: true });
+                  clearText();
+                  setHistIdx(-1);
+                  hatchRepair.onClick();
+                }}>
+                {hatchRepair.label}
+              </button>
+            )}
             {activeCommand.options.map((opt) => {
               const word = commandChoiceLabel(opt, activeCommand.name, uiLang);
               const circleDiameter = activeCommand.name === 'CIRCLE' && opt.keyword === 'D' && opt.label === 'Diameter';

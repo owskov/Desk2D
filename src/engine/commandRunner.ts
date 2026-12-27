@@ -82,6 +82,7 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  pointInLoops,
   insertFillInDrawOrder,
   resolveBuiltInHatchPattern,
   groupSelectedFillAreas,
@@ -385,6 +386,8 @@ export interface CommandOptionChip {
 }
 
 export interface CommandUndoProgress {
+  lastHatchId?: string;
+  pendingHatchGap?: HatchGapRepairOffer;
   step?: number;
   points?: Point2D[];
   basePoint?: Point2D | null;
@@ -436,6 +439,8 @@ export interface ActiveCommandState {
   entityIds?: string[];
   /** HATCH: the last hatch this run made, so its settings can suggest a scale for that area (skravering-maal-i-mm-01). */
   lastHatchId?: string;
+  /** A repair belongs to this HATCH run, independently of the most recent outcome banner. */
+  pendingHatchGap?: HatchGapRepairOffer;
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -4721,6 +4726,8 @@ function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: stri
 
 function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress {
   switch (state.name) {
+    case 'HATCH':
+      return { lastHatchId: state.lastHatchId, pendingHatchGap: state.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         points: state.points.slice(),
@@ -4779,6 +4786,8 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
 
 function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress): ActiveCommandState {
   switch (state.name) {
+    case 'HATCH':
+      return { ...state, lastHatchId: p.lastHatchId, pendingHatchGap: p.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         ...state,
@@ -5151,15 +5160,17 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
-  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
-  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
-  const entry: CommandUndoEntry = { before, after };
+  const next = state.name === 'TRIM' || state.name === 'EXTEND'
+    ? { ...state, step: state.step + 1 }
+    : state.name === 'HATCH' && repairedHatchId
+      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
+      : state;
+  const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
-    ...state,
-    step: nextStep,
+    ...next,
     commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
     commandRedoHistory: undefined,
   };
@@ -6742,8 +6753,17 @@ function handleCommandPointInner(
               })
           : 'No closed boundary found around click point.';
         const markerPts = roomGaps.length > 0 ? roomGaps.map((g) => g.point) : detected.leakPoints.slice(0, 12);
+        const hatchGapRepair: HatchGapRepairOffer = {
+          command: 'HATCH',
+          point: worldPt,
+          measuredGap: detected.measuredGap ?? null,
+          suggestedTol: detected.suggestedTol ?? null,
+          canAutoBridge: Boolean(detected.canAutoBridge),
+          gaps: roomGaps,
+          ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
+        };
         return {
-          nextState: state,
+          nextState: hatchGapRepair.canAutoBridge ? { ...state, pendingHatchGap: hatchGapRepair } : state,
           logs: [`HATCH: ${summary}`],
           outcome: {
             cmd: 'HATCH',
@@ -6753,15 +6773,7 @@ function handleCommandPointInner(
             persistent: markerPts.length > 0,
             gapPoints: markerPts,
             boundaryGaps: roomGaps,
-            hatchGapRepair: {
-              command: 'HATCH',
-              point: worldPt,
-              measuredGap: detected.measuredGap ?? null,
-              suggestedTol: detected.suggestedTol ?? null,
-              canAutoBridge: Boolean(detected.canAutoBridge),
-              gaps: roomGaps,
-              ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
-            },
+            hatchGapRepair,
           },
         };
       }
@@ -6788,7 +6800,13 @@ function handleCommandPointInner(
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
-        nextState: { ...state, lastHatchId: ent.id },
+        nextState: {
+          ...state,
+          lastHatchId: ent.id,
+          // A larger tolerance may have allowed an ordinary pick in the previously open room.
+          pendingHatchGap: state.pendingHatchGap && pointInLoops(state.pendingHatchGap.point, loops)
+            ? undefined : state.pendingHatchGap,
+        },
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
