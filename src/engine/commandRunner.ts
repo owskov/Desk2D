@@ -426,6 +426,7 @@ export interface CommandStepUndoEntry<T = ActiveCommandState> {
 }
 
 export interface ActiveCommandState {
+  wireStart?: import('@core/types').WireEndpoint;
   name: string;
   step: number;
   prompt: string;
@@ -1336,6 +1337,7 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
   // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
+  if (state.name === 'MAKERAIL' && state.mode === 'NAME') return true;
   if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || (state.mode === 'WIDTH' && typed.trim().length > 0))) return true;
   // CUTLIST material & thickness ("Birch 9", "Oak 0.5") holds a space between name and thickness.
   if (state.name === 'CUTLIST' && state.mode === 'MATERIAL') return true;
@@ -1397,6 +1399,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;
+    case 'MAKERAIL':
+      return state.mode !== 'DRAW';
     // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
     case 'ROOMTAG':
       return state.mode !== 'NAME' && state.mode !== 'WIDTH';

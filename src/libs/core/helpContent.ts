@@ -434,12 +434,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Renumber (AUTOWIRENUM) renumbers W001… in drawing order.',
+      'Annotate → Wires → Make Rail (MAKERAIL) · Connect Wire (WIRECONNECT). Name a line or draw a rail with two clicks. Run MAKERAIL again to rename it. Click a rail and a pin in either order. A filled dot marks a connection. A crossing alone does not connect. The wire list shows the rail first.',
     ],
     tips: [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
       'Select two electrical symbols first and run Connect Wire: click the pins you want, or press Enter to join the closest free pins.',
     ],
-    relatedCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
+    relatedCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },
   {
     id: 'dimensions-annotation',

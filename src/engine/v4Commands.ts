@@ -696,6 +696,7 @@ export function tryStartV4Command(
     // --- FR-042 / FR-044: Smart wall openings, room tags & electrical wires (symbolDomainCommands.ts) ---
     case 'WALLOPENING':
     case 'ROOMTAG':
+    case 'MAKERAIL':
     case 'WIRECONNECT':
     case 'AUTOWIRENUM':
     case 'WIREREPORT':
@@ -1003,6 +1004,7 @@ export function tryHandleV4CommandPoint(
 
     case 'WALLOPENING':
     case 'ROOMTAG':
+    case 'MAKERAIL':
     case 'WIRECONNECT':
     case 'WIREREPORT':
       return handleSymbolDomainPoint(state, worldPt, doc, pickTol);

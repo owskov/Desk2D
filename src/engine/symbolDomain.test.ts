@@ -496,7 +496,7 @@ describe('Symbol library & smart domain tools', () => {
     }
     const without = (id: string) => ({ ...doc, entities: doc.entities.filter(e => e.id !== id) });
     expect(selectedWireNumbers(without(first.entityId), multiple)).toEqual([]);
-    for (const id of [second.entityId, second.labelEntityId!, second.from.insertId, second.to.insertId]) {
+    for (const id of [second.entityId, second.labelEntityId!, second.from.insertId!, second.to.insertId]) {
       expect(selectedWireConnection(without(id), selection)).toBeNull();
     }
     expect(selectedWireConnection({ ...doc, wireNets: [] }, selection)).toBeNull();

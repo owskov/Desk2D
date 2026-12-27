@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
@@ -2769,6 +2770,8 @@ function renderModelWindow(
   viewTwistAngle = 0,
 ): void {
   let { doc } = ctx;
+  const marks = railMarks(doc);
+  if (marks.length) doc = { ...doc, entities: [...doc.entities, ...marks] };
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 

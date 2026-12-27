@@ -1931,20 +1931,21 @@ function withoutNestSheetBox<T extends CadEntity>(e: T): T {
 export function remapWireNetsForCopy(
   wireNets: readonly WireNet[] | undefined,
   idMap: ReadonlyMap<string, string>,
+  railKeys?: ReadonlyMap<string, string>,
 ): WireNet[] {
   if (!wireNets?.length || idMap.size === 0) return [];
   const out: WireNet[] = [];
   for (const net of wireNets) {
     const entityId = idMap.get(net.entityId);
-    const fromInsertId = idMap.get(net.from.insertId);
+    const fromId = net.from.kind === 'rail' ? railKeys?.get(net.from.railKey) : idMap.get(net.from.insertId);
     const toInsertId = idMap.get(net.to.insertId);
-    if (!entityId || !fromInsertId || !toInsertId) continue;
+    if (!entityId || !fromId || !toInsertId) continue;
     const labelEntityId = net.labelEntityId ? idMap.get(net.labelEntityId) : undefined;
     out.push({
       ...net,
       id: createId(),
       entityId,
-      from: { ...net.from, insertId: fromInsertId },
+      from: net.from.kind === 'rail' ? { ...net.from, railKey: fromId } : { ...net.from, insertId: fromId },
       to: { ...net.to, insertId: toInsertId },
       labelEntityId,
     });

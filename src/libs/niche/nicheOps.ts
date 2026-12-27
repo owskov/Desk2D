@@ -52,6 +52,8 @@ import {
   transformLocalBlockPoint,
   WireNet,
   WirePinRef,
+  WireEndpoint,
+  readAppLanguage,
   type AppLanguage,
   TEXT_DISPLAY_FONT_SCALE,
   trFmt,
@@ -60,6 +62,8 @@ import {
 import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
+import { railAxis, railIndex, railPoint } from '@core/wireRails';
+import { routeAround, wireObstacles } from './wireRoute';
 import { jointOutlines } from '@core/wallJoints';
 import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
 
@@ -2672,9 +2676,13 @@ function stampRoomTag(
 
 export function resolveBlockPinWorldPosition(
   doc: CadDocument,
-  ref: WirePinRef,
+  ref: WireEndpoint,
   strictPinLookup = true,
 ): { point: Point2D; direction?: 'left' | 'right' | 'up' | 'down' } | null {
+  if (ref.kind === 'rail') {
+    const rail = railIndex(doc).rails.get(ref.railKey);
+    return rail ? { point: railPoint(rail, ref.t) } : null;
+  }
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   if (!ins) return null;
   return resolvePinOnInsert(doc, ins, ref.pinId, strictPinLookup);
@@ -2765,6 +2773,7 @@ export function buildOrthogonalRoute(
   dirA?: 'left' | 'right' | 'up' | 'down',
   dirB?: 'left' | 'right' | 'up' | 'down',
   units: CadDocument['settings']['units'] = 'mm',
+  obstacles?: readonly BBox[],
 ): Point2D[] {
   const perMm = mmPerUnit(units);
   const stub = Math.min(12 / perMm, Math.max(2 / perMm, dist(a, b) * 0.15));
@@ -2779,6 +2788,16 @@ export function buildOrthogonalRoute(
   const sB = stepOut(b, dirB);
   const p0 = sA ?? a;
   const p1 = sB ?? b;
+  if (obstacles) {
+    if (!dirA || !dirB || dist(a, b) < 1e-9) return [];
+    // Shorten the initial leads in tight gaps, never jump across a blocking body.
+    for (const factor of [1, 0.25, 0.02]) {
+      const lead = (p: Point2D, q: Point2D) => pt(p.x + (q.x - p.x) * factor, p.y + (q.y - p.y) * factor);
+      const route = routeAround(a, lead(a, p0), lead(b, p1), b, obstacles, 2 / perMm);
+      if (route.length) return route;
+    }
+    return [];
+  }
   const pts: Point2D[] = [a];
   if (sA) pts.push(sA);
   if (Math.abs(p0.x - p1.x) > 1e-4 && Math.abs(p0.y - p1.y) > 1e-4) {
@@ -2861,6 +2880,7 @@ export function chooseBestPinPair(
   for (const n of doc.wireNets ?? []) {
     used.add(`${n.from.insertId}|${n.from.pinId}`);
     used.add(`${n.to.insertId}|${n.to.pinId}`);
+    if (n.from.kind === 'rail') continue;
     const forward = n.from.insertId === insertIdA;
     const a = forward ? n.from : n.to;
     const b = forward ? n.to : n.from;
@@ -2994,26 +3014,54 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
   return updates.size === 0 ? doc : { ...doc, entities: doc.entities.map((e) => updates.get(e.id) ?? e) };
 }
 
+type PinPosition = NonNullable<ReturnType<typeof resolvePinOnInsert>>;
+
+function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: LineEntity) {
+  if (!rail) return buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, doc.settings.units);
+  const vertical = railAxis(rail) === 'vertical';
+  const side = vertical ? b.point.x >= a.point.x : b.point.y >= a.point.y;
+  for (const positive of [side, !side]) {
+    const dir = vertical ? (positive ? 'right' : 'left') : (positive ? 'up' : 'down');
+    const route = buildOrthogonalRoute(a.point, b.point, dir, b.direction, doc.settings.units, wireObstacles(doc));
+    if (route.length) return route;
+  }
+  return [];
+}
+
+export function wireRoute(doc: CadDocument, from: WireEndpoint, to: WireEndpoint): Point2D[] {
+  if (to.kind === 'rail') return from.kind === 'rail' ? [] : wireRoute(doc, to, from).reverse();
+  const b = resolveBlockPinWorldPosition(doc, to);
+  if (!b) return [];
+  if (from.kind === 'rail') {
+    const rail = railIndex(doc).rails.get(from.railKey);
+    if (!rail || !(from.t >= 0 && from.t <= 1) || !b.direction) return [];
+    return routeToPin(doc, { point: railPoint(rail, from.t) }, b, rail);
+  }
+  const a = resolveBlockPinWorldPosition(doc, from);
+  return a ? routeToPin(doc, a, b) : [];
+}
+
 export function connectBlockPinsWithWire(
   doc: CadDocument,
-  from: WirePinRef,
-  to: WirePinRef,
+  first: WireEndpoint,
+  second: WireEndpoint,
   options?: { wireNumber?: string; signalName?: string; gauge?: string },
 ): { doc: CadDocument; wireNet: WireNet | null; existingWire?: WireNet } {
-  const samePin = (a: WirePinRef, b: WirePinRef) => a.insertId === b.insertId && a.pinId === b.pinId;
+  const [from, to] = second.kind === 'rail' ? [second, first] : [first, second];
+  if (to.kind === 'rail') return { doc, wireNet: null };
+  const samePin = (a: WireEndpoint, b: WireEndpoint) => a.kind === 'rail'
+    ? b.kind === 'rail' && a.railKey === b.railKey
+    : a.insertId === b.insertId && a.pinId === b.pinId;
   if (samePin(from, to)) return { doc, wireNet: null };
   const existingWire = (doc.wireNets ?? []).find((net) =>
     (samePin(net.from, from) && samePin(net.to, to)) || (samePin(net.from, to) && samePin(net.to, from)),
   );
   if (existingWire) return { doc, wireNet: null, existingWire };
-
-  const rA = resolveBlockPinWorldPosition(doc, from, true);
-  const rB = resolveBlockPinWorldPosition(doc, to, true);
-  if (!rA || !rB) return { doc, wireNet: null };
+  const route = wireRoute(doc, from, to);
+  if (route.length < 2) return { doc, wireNet: null };
 
   const layers = ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8');
   const layer = resolveLayerName(layers, WIRE_LAYER);
-  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3022,7 +3070,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
-  const h = schematicTextHeight(doc, from);
+  const h = schematicTextHeight(doc, from.kind === 'rail' ? to : from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3062,7 +3110,7 @@ export function connectBlockPinsWithWire(
 export function rerouteConnectedWires(
   doc: CadDocument,
   movedInsertIds?: ReadonlySet<string>,
-): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number } {
+): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number; blocked?: boolean } {
   const nets = doc.wireNets ?? [];
   if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
 
@@ -3076,12 +3124,15 @@ export function rerouteConnectedWires(
   let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
   let renamedCount = 0;
 
+  const { rails } = railIndex(doc);
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
-    const insA = wireExists ? entitiesById.get(net.from.insertId) : undefined;
-    const insB = insA?.type === 'insert' ? entitiesById.get(net.to.insertId) : undefined;
-    const rA = insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
-    const rB = rA && insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
+    const rail = net.from.kind === 'rail' ? rails.get(net.from.railKey) : undefined;
+    const insA = net.from.kind !== 'rail' ? entitiesById.get(net.from.insertId) : undefined;
+    const insB = entitiesById.get(net.to.insertId);
+    const rA = net.from.kind === 'rail' ? rail && { point: railPoint(rail, net.from.t) }
+      : insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
+    const rB = insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
@@ -3098,8 +3149,9 @@ export function rerouteConnectedWires(
     const shown = label?.type === 'text' ? label.text.trim() : '';
     if (shown && shown !== net.wireNumber) renamedCount++;
     keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown } : net);
-    if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
-    const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
+    if (movedInsertIds && net.from.kind !== 'rail' && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
+    const route = routeToPin(doc, rA, rB, rail);
+    if (!route.length) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0, blocked: true };
     routeMap.set(net.entityId, route);
     reroutedCount++;
   }
@@ -3163,7 +3215,7 @@ export function autoNumberWireNets(
     // Wire from an older drawing without a visible number: add the label now
     if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = schematicTextHeight(doc, n.from);
+    const h = schematicTextHeight(doc, n.from.kind === 'rail' ? n.to : n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -3324,20 +3376,20 @@ export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string
   const { entityId, labelEntityId, wireNumber, from, to } = wire;
   if (!doc.entities.some(e => e.id === entityId && e.type === 'polyline')) return null;
   if (ids.size === 2 && !doc.entities.some(e => e.id === labelEntityId && e.type === 'text')) return null;
-  const source = doc.entities.find(e => e.id === from.insertId);
   const target = doc.entities.find(e => e.id === to.insertId);
-  if (source?.type !== 'insert' || target?.type !== 'insert') return null;
-  const start = resolvePinOnInsert(doc, source, from.pinId);
-  const end = resolvePinOnInsert(doc, target, to.pinId);
-  if (!start || !end) return null;
+  if (target?.type !== 'insert') return null;
   const tags = resolveComponentDesignators(doc);
+  const start = from.kind === 'rail' ? railIndex(doc).rails.get(from.railKey) : null;
+  const point = from.kind === 'rail' ? start && railPoint(start, from.t) : resolveBlockPinWorldPosition(doc, from)?.point;
+  const end = resolvePinOnInsert(doc, target, to.pinId);
+  if (!point || !end) return null;
   return {
     number: wireNumber,
     terminals: [
-      { point: start.point, label: from.pinId },
+      { point, label: start?.rail.name ?? from.pinId ?? '' },
       { point: end.point, label: to.pinId },
     ],
-    from: `${tags.get(source.id) ?? source.blockName}:${from.pinId}`,
+    from: start?.rail.name ?? `${tags.get(from.insertId!) ?? from.insertId}:${from.pinId}`,
     to: `${tags.get(target.id) ?? target.blockName}:${to.pinId}`,
   };
 }
@@ -3349,19 +3401,21 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
   const inserts = new Map<string, InsertEntity>();
   for (const e of doc.entities) if (e.type === 'insert') inserts.set(e.id, e);
   const designators = resolveComponentDesignators(doc);
+  const { rails } = railIndex(doc);
   const wires: ElectricalWireRow[] = (doc.wireNets ?? [])
     .map((n) => {
-      const fromIns = inserts.get(n.from.insertId);
+      const rail = n.from.kind === 'rail' ? rails.get(n.from.railKey) : null;
+      const fromIns = n.from.kind === 'rail' ? undefined : inserts.get(n.from.insertId);
       const toIns = inserts.get(n.to.insertId);
-      const fromComponent = designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
+      const fromComponent = n.from.kind === 'rail' ? rail?.rail.name ?? '' : designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
       const toComponent = designators.get(n.to.insertId) ?? toIns?.blockName ?? n.to.insertId;
       return {
         wireNumber: n.wireNumber,
         fromComponent,
-        fromPin: n.from.pinId,
+        fromPin: n.from.pinId ?? '',
         toComponent,
         toPin: n.to.pinId,
-        fromSymbol: symbolLabel(doc, fromIns),
+        fromSymbol: rail ? trUi('Rail', readAppLanguage()) : symbolLabel(doc, fromIns),
         toSymbol: symbolLabel(doc, toIns),
         signal: n.signalName ?? '',
         fromBlock: fromComponent,
@@ -3386,7 +3440,8 @@ export function wireReportToTableEntity(
   doc: CadDocument,
   position: Point2D,
 ): TableEntity {
-  const firstIns = (doc.wireNets ?? [])[0]?.from;
+  const first = doc.wireNets?.[0];
+  const firstIns = first?.from.kind === 'rail' ? first.to : first?.from;
   const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
     ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],

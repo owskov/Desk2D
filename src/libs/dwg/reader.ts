@@ -92,7 +92,7 @@ import { noteProductionData, restoreProductionData } from '@cam/productionExchan
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
-import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { noteRailData, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
@@ -435,7 +435,10 @@ const dwgArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
 function noteDwgModelXdata(ent: CadEntity, xdata: unknown): void {
   const strings = desk2dXdataStrings(xdata);
-  if (strings) noteProductionData(ent, strings);
+  if (strings) {
+    noteRailData(ent, strings);
+    noteProductionData(ent, strings);
+  }
   const tag = strings?.length ? parseArrayXdata(strings) : undefined;
   if (tag) dwgArrayTags.set(ent, tag);
 }
