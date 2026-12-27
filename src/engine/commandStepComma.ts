@@ -84,8 +84,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       if (mode === 'REF_BASE' || mode === 'REF_SECOND') return 'number-only';
       return 'number-or-point';
 
+    case 'DIMEDIT':
+      return step === 1 ? 'number-or-point' : 'point';
     case 'ELLIPSE':
-      return step === 2 ? 'number-or-point' : 'point';
+      return step === 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
 
     case 'POLYGON':
       if (step === 0 && mode !== 'EDGE' && mode !== 'CENTER') return 'number-only';

@@ -2341,6 +2341,7 @@ function* writeEntity(
         b.pair(14, e.p2.x);
         b.pair(24, e.p2.y);
         b.pair(34, 0);
+        if (e.extensionAngle !== undefined) b.pair(52, e.extensionAngle * RAD2DEG);
         if (e.dimType === 'linear') {
           const rotDeg = (((effectiveLinearRotation(e) * RAD2DEG) % 360) + 360) % 360;
           b.pair(50, rotDeg);

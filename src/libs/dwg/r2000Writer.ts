@@ -2022,11 +2022,11 @@ class R2000Builder {
     switch (e.dimType) {
       case 'linear':
         type = T.DIMENSION_LINEAR;
-        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }, { bd: effectiveLinearRotation(e) }];
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: e.extensionAngle ?? 0 }, { bd: effectiveLinearRotation(e) }];
         break;
       case 'aligned':
         type = T.DIMENSION_ALIGNED;
-        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }];
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: e.extensionAngle ?? 0 }];
         break;
       case 'angular': {
         if (!e.p3 || !g.arc) return false;

@@ -1530,6 +1530,7 @@ function convertDwgEntity(
           ...dimExtra,
           type: 'dimension',
           dimType: dimKind === 1 ? 'aligned' : 'linear',
+          ...(Number.isFinite(e.obliqueAngle) && e.obliqueAngle ? { extensionAngle: e.obliqueAngle } : {}),
           p1: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
           p2: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
           textPos: e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,

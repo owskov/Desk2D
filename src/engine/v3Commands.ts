@@ -2191,6 +2191,7 @@ export function tryStartV3Command(
   cmd: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  keepIsometric = false,
 ): CommandActionResult | null {
   // Never mutate base-model constraints while active TRACE markup overlay is enabled
   if (
@@ -2491,7 +2492,7 @@ export function tryStartV3Command(
       const order: Array<'left' | 'top' | 'right'> = ['top', 'right', 'left'];
       const cur = doc.settings.isoplane ?? 'top';
       const nextIso = doc.settings.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
-      const enable = !(doc.settings.isometricSnap && cur === 'left');
+      const enable = keepIsometric || !(doc.settings.isometricSnap && cur === 'left');
       return {
         nextState: null,
         docPatch: (d) => ({

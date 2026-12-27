@@ -799,6 +799,8 @@ export interface DimensionAssocRef {
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** Extension line angle relative to the dimension line, in radians (DXF 52). Omitted for perpendicular. */
+  extensionAngle?: number;
   /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
   blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center

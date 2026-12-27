@@ -266,13 +266,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Object Snaps (OSNAP), Ortho, Polar, Grid & Isometric Mode',
     summary: 'Snap accurately to endpoints, midpoints, centers, intersections, perpendiculars, tangents, and alignment guides.',
-    keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
+    keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'isocircle', 'isodraft', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
     steps: [
       'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
       'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
       'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
       'Press F7 to toggle the visual grid and F9 for Grid Snap.',
       'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
+      'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement.',
     ],
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
@@ -453,6 +454,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
       'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. On a bolt pattern, Both draws the pitch circle through the hole centers, a radial centerline through each hole and a horizontal and a vertical main centerline through the center, as on a technical drawing. Center marks puts a plain cross on each hole. Several patterns in one selection, for example two flanges, each get their own pitch circle and centerlines. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
+      'Select dimensions before or after DIMEDIT (O). Enter a direction, pick two points or choose an axis (30°, 90°, 150°). P restores perpendicular lines.',
       'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles). Decimal Mark writes dimension text as 12.5 or 12,5; only the way the number is written changes, not its value. A DXF or DWG drawing you open keeps its own choice, also when you save it again. Hand-written dimension text stays as typed.',
       'Check English drawing notes for typos with the live SPELL panel — the English dictionary loads only when you open SPELL (and works offline in the installed app). CAD commands, materials, measurements, part numbers, abbreviations, tables and generated fields are skipped, and texts in other languages are noted instead of flagged. Click any flagged word to zoom to it on canvas, pick a suggestion, type your own fix, ignore it, or add it to your persistent custom dictionary; objects on locked layers stay read-only and Ctrl+Z undoes any fix.',
       'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER. TEXT asks for the start point, the height and the rotation: Enter keeps each proposal, and words typed at once become the text.',
@@ -465,7 +467,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Double-click a text, multiline text, dimension, leader or table to type its new text in Properties. Enter or leaving the field saves it as one undo step; Esc keeps the old text. A text inside a block, such as a title block from another program, opens its field, or the Block Editor on that text; BSAVE saves the block as one undo step. Find & Replace says how many matches are inside blocks and replaces them too when you tick Include text in blocks.',
       'New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically; if dimensions already exist, nothing changes until you click Match sizes. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix.',
     ],
-    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMEDIT', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'dimension-value-place',

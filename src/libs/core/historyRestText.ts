@@ -70,6 +70,9 @@ const LINES: ReadonlySet<string> = new Set([
   'UNITS: Desk2D shows lengths as decimals.',
   'UNITS: Desk2D measures angles in decimal degrees from east, counterclockwise.',
   // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
+  'DIMEDIT: Choose a direction different from the dimension line.',
+  'DIMEDIT: Extension lines updated.',
+  'ELLIPSE: Isocircle created.',
   ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
 ]);
 

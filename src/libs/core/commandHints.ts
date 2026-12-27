@@ -352,6 +352,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DATALINK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   ARCTEXT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMALIGNED: [{ location: 'annotate' }],
+  DIMEDIT: [{ location: 'annotate' }],
   DIMANGULAR: [{ location: 'annotate' }],
   DIMRADIUS: [{ location: 'annotate' }],
   DIMDIAMETER: [{ location: 'annotate' }],

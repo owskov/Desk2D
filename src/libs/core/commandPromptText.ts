@@ -49,6 +49,8 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.scale.refLength', '(Reference) Enter reference length:'],
   ['prompt.scale.newLength', '(Ref={v0}) Enter new length:'],
   // CIRCLE
+  ['prompt.dimedit.pick', 'Pick an unlocked linear or aligned dimension:'],
+  ['prompt.dimedit.angle', 'Enter the extension line angle or pick two points:'],
   ['prompt.circle.center', 'Specify center point or {o0}:'],
   ['prompt.circle.radius', 'Specify radius or {o0}:'],
   ['prompt.circle.diameter', 'Specify diameter of circle:'],
