@@ -10254,6 +10254,8 @@
   "Show as underlay": "显示为参考底图",
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "开：图像在屏幕上变淡，以便看清您在上面绘制的线条（适合扫描件）。关：图像以完整强度显示，与打印效果一致（适合照片和徽标）。",
   "Layer for new dimensions": "新标注所在图层",
+  "New objects on this hidden layer will not be visible.": "在此隐藏图层上新建的对象将不可见。",
+  "Show layer": "显示图层",
   "Current layer": "当前图层",
   "(missing)": "（缺失）",
   "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "自动：使用当前图层；若当前图层是 0 图层或含有图形几何，则使用此图纸存放标注的图层。",

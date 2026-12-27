@@ -1934,6 +1934,18 @@ body {
 .layer-current-line strong {
   color: var(--text-main);
 }
+.layer-hidden-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--amber) 14%, var(--bg-panel));
+  color: var(--text-main);
+}
+.layer-hidden-notice .mini-btn {
+  flex: none;
+}
 .layer-card-top {
   display: flex;
   align-items: center;
@@ -2019,7 +2031,7 @@ body {
 }
 /* slet-lag-spoerg-01 (K2): off, frozen and locked show by shape, not only by colour, in both themes.
    Off: the sun is struck through. Frozen and locked: the button is framed (pressed). A layer that is off or frozen
-   gets a dashed card and an italic, dimmed name. The list keeps its size. */
+   gets a dashed grey card and an italic name. The list keeps its size. */
 .ltog.off {
   opacity: 1;
   position: relative;
@@ -2048,11 +2060,22 @@ body {
 .layer-card:has(.ltog.off),
 .layer-card:has(.ltog.frozen) {
   border-style: dashed;
+  background: color-mix(in srgb, var(--text-main) 15%, var(--bg-panel));
+  color: var(--text-dim);
+}
+/* Keep the actual colour swatch and the current-layer tick readable. */
+.layer-card:has(.ltog.off, .ltog.frozen) :is(.layer-card-meta, .layer-toggles, .layer-count) {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+.layer-card:has(.ltog.off, .ltog.frozen) :is(.layer-card-meta, .layer-toggles):is(:hover, :focus-within) {
+  filter: none;
+  opacity: 1;
 }
 .layer-card:has(.ltog.off) .layer-name,
 .layer-card:has(.ltog.frozen) .layer-name {
   font-style: italic;
-  opacity: 0.6;
+  color: var(--text-main);
 }
 
 .layer-card-meta {

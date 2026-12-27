@@ -10205,6 +10205,8 @@
   "Show as underlay": "Als Unterlage anzeigen",
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Ein: Das Bild wird auf dem Bildschirm abgeschwächt, damit die Linien, die Sie darüber zeichnen, sichtbar bleiben (gut für einen Scan). Aus: Das Bild wird in voller Stärke angezeigt, wie es gedruckt wird (gut für Fotos und Logos).",
   "Layer for new dimensions": "Layer für neue Bemaßungen",
+  "New objects on this hidden layer will not be visible.": "Neue Objekte auf diesem ausgeblendeten Layer sind nicht sichtbar.",
+  "Show layer": "Layer einblenden",
   "Current layer": "Aktueller Layer",
   "(missing)": "(fehlt)",
   "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatisch: der aktuelle Layer, außer er ist Layer 0 oder enthält Zeichnungsgeometrie. Dann der Layer, auf dem diese Zeichnung ihre Bemaßungen hat.",

@@ -10205,6 +10205,8 @@
   "Show as underlay": "Vis som underlag",
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "På: bildet dempes på skjermen, slik at linjene du tegner oppå, synes (bra for en skanning). Av: bildet vises i full styrke, slik det skrives ut (bra for bilder og logoer).",
   "Layer for new dimensions": "Lag for nye mål",
+  "New objects on this hidden layer will not be visible.": "Nye objekter på dette skjulte laget blir ikke synlige.",
+  "Show layer": "Vis laget",
   "Current layer": "Gjeldende lag",
   "(missing)": "(mangler)",
   "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatisk: det gjeldende laget, med mindre det er lag 0 eller har tegningsgeometri. Da laget der tegningen har målene sine.",

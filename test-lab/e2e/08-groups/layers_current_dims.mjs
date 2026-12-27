@@ -38,7 +38,7 @@ function dxfLayerNames(text) {
 export default {
   id: 'layers_current_dims',
   title: 'Received 9-layer DXF keeps 9 layers; current layer cannot be frozen; drawing on an off layer is said; new dimension follows the customer layer',
-  commands: ['OPEN', 'LAYER', 'LINE', 'DIMLINEAR', 'SAVEAS'],
+  commands: ['OPEN', 'LAYER', 'LINE', 'DIST', 'DIMLINEAR', 'SAVEAS'],
   async run(ctx) {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, getActiveDoc, waitRaf, submitCli } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-lagdim-'));
@@ -110,14 +110,28 @@ export default {
         await panel.locator('.layer-card.current .ltog.on').click();
         await waitRaf(page);
         assert((await layerOf('VAEG')).visible === false, 'VAEG must be off');
+        const reveal = panel.getByRole('button', { name: 'Show layer', exact: true });
+        await reveal.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await panel.getByRole('status').innerText()).includes('New objects'), 'Warn before drawing');
         const before = (await getActiveDoc(page)).entities.length;
         for (const input of ['LINE', '500,500', '600,600', '']) await submitCli(page, input);
         await notice().filter({ hasText: /The current layer "VAEG" is turned off or frozen/ }).waitFor({ timeout: 4000 });
         const after = (await getActiveDoc(page)).entities;
         assert(after.length === before + 1 && after.at(-1).layer === 'VAEG', `Line count ${before} → ${after.length}`);
-        await panel.locator('.layer-card.current .ltog.off').click();
+        await reveal.click();
         await waitRaf(page);
+        assert((await layerOf('VAEG')).visible && !(await reveal.isVisible()), 'Restore the current layer in one click');
+        assert((await layerOf('MOEBEL')).frozen, 'Restoring VAEG must not thaw MOEBEL');
         return 'Line drawn on the off layer and the screen says so';
+      });
+
+      await recordStep('Distance stays readable outside the log', 'DIST > two points > Esc', 'CLI', async () => {
+        for (const input of ['DIST', '0,0', '30,40']) await submitCli(page, input);
+        const reading = page.getByTestId('command-outcome-bar').filter({ hasText: /50(?:\.0+)? mm/ });
+        await reading.waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Escape');
+        await reading.waitFor({ state: 'hidden', timeout: 4000 });
+        return '50 mm shown and cleared';
       });
 
       await recordStep('New dimension follows the customer dimension layer', 'DIMLINEAR 0,0 100,0 50,-20', 'CLI', async () => {

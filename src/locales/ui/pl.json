@@ -10205,6 +10205,8 @@
   "Show as underlay": "Pokaż jako podkład",
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Włączone: obraz jest przyciemniony na ekranie, aby linie rysowane na nim były widoczne (dobre dla skanu). Wyłączone: obraz jest pokazany w pełnej intensywności, tak jak na wydruku (dobre dla zdjęć i logo).",
   "Layer for new dimensions": "Warstwa nowych wymiarów",
+  "New objects on this hidden layer will not be visible.": "Nowe obiekty na tej ukrytej warstwie nie będą widoczne.",
+  "Show layer": "Pokaż warstwę",
   "Current layer": "Bieżąca warstwa",
   "(missing)": "(brak)",
   "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatycznie: bieżąca warstwa, chyba że jest to warstwa 0 lub zawiera geometrię rysunku. Wtedy warstwa, na której ten rysunek ma swoje wymiary.",

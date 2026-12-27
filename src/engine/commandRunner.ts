@@ -8348,9 +8348,11 @@ function handleCommandPointInner(
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIST Specify second point:' } };
       }
+      const reading = formatDistanceLog('DIST', state.points[0], worldPt, doc);
       return {
         nextState: null,
-        logs: [formatDistanceLog('DIST', state.points[0], worldPt, doc)],
+        logs: [reading],
+        outcome: { cmd: 'DIST', summary: reading, tone: 'info', persistent: true },
       };
     }
 

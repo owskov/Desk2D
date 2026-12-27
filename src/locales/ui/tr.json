@@ -10253,6 +10253,8 @@
   "Show as underlay": "Altlık olarak göster",
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Açık: görüntü ekranda soluklaştırılır, böylece üzerine çizdiğiniz çizgiler görünür kalır (tarama için uygun). Kapalı: görüntü yazdırıldığı gibi tam yoğunlukta gösterilir (fotoğraflar ve logolar için uygun).",
   "Layer for new dimensions": "Yeni ölçülerin katmanı",
+  "New objects on this hidden layer will not be visible.": "Bu gizli katmandaki yeni nesneler görünmez.",
+  "Show layer": "Katmanı göster",
   "Current layer": "Geçerli katman",
   "(missing)": "(eksik)",
   "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Otomatik: geçerli katman. Katman 0 ise veya çizim geometrisi içeriyorsa, bu çizimin ölçülerini tuttuğu katman.",
