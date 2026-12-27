@@ -2191,6 +2191,10 @@ body {
   font-size: 10.5px;
   cursor: pointer;
 }
+.mini-btn.sheet-action {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .cad-context-menu.sheet-tab-menu {
   position: fixed;
   z-index: 100;

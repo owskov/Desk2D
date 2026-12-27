@@ -17,8 +17,9 @@ export function copySheet(doc: CadDocument, id: string, copyId = createId('layou
     copy.autoName = true;
     copy.name = nextSheetName(doc.layouts, word, copy.paperSize);
   } else {
+    const root = stem.replace(/ \(\d+\)$/, '') || stem;
     let n = 2;
-    do { copy.name = `${stem} (${n++})`; } while (sheetNameTaken(doc.layouts, copy.name));
+    do { copy.name = `${root} (${n++})`; } while (sheetNameTaken(doc.layouts, copy.name));
   }
   for (const viewport of copy.viewports ?? []) viewport.id = createId('vp');
   if (paperEntities) {

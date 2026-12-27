@@ -12,7 +12,7 @@ export interface SheetActionsProps {
 
 /** One set of actions and boundaries for the tab menu and Sheets dialog. */
 export function SheetActions({ index, count, lang, onCopy, onMove, menu }: SheetActionsProps) {
-  const button = { className: menu ? undefined : 'mini-btn', role: menu ? 'menuitem' : undefined };
+  const button = { className: menu ? undefined : 'mini-btn sheet-action', role: menu ? 'menuitem' : undefined };
   return (
     <>
       <button type="button" {...button} data-testid="sheet-copy" onClick={onCopy}>{trUi('Copy sheet', lang)}</button>

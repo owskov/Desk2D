@@ -52,6 +52,7 @@ it('copies only paper, with new identities, local references and shared model ta
   expect(dim.id).not.toBe('dim');
   expect(dim).toMatchObject({ assocRef1: { entityId: p.id }, assocRef2: { entityId: 'm' } });
   expect(copySheet(copied, l.id).layouts[1].name).toBe('Plan (3)');
+  expect(copySheet(copied, c.id).layouts[2].name).toBe('Plan (3)');
   expect(d.layouts).toHaveLength(2);
 });
 
