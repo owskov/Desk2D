@@ -1092,7 +1092,12 @@ export function resolvePlotInlineTextColor(
   }
   const raw = normalizeHexColor(run.color ?? '');
   const asObject = { ...entity, color: raw, colorAci: run.colorAci, colorTrueColor: run.colorTrueColor } as CadEntity;
-  return resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
+  const ink = resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
+  // Inline ACI 7 uses black on white paper. Never replace ink selected by a pen or named style.
+  if (run.colorAci === 7 && ink === '#111827' &&
+      !(ctx.useStb && (entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName)) &&
+      !ctx.ctb?.some((pen) => normalizeHexColor(pen.sourceColor) === raw)) return '#000000';
+  return ink;
 }
 
 /**
