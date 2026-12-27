@@ -1,3 +1,4 @@
+import { editConflict, transferJoinedEdges } from './engine/contourTransfer';
 import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
@@ -481,7 +482,6 @@ import {
   paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
-  rebindAssociativeRefsAfterJoin,
   rebindAssociativeRefsAfterClosePolyline,
   dimensionValueMustBePositive,
   makeDimensionDriven,
@@ -8926,8 +8926,9 @@ export const App: React.FC = () => {
       if (!prev) return null;
       if (nextName === 'SMARTDIM' && prev.cmd === 'SMARTDIM') return null;
       if (prevName === undefined && nextName === 'JOIN' && prev.cmd === 'JOIN' && prev.zero) return null;
-      // ALL or a window selection can end EXPLODE and publish its refusal in the same render.
-      if (prevName === 'EXPLODE' && !nextName && prev.cmd === 'EXPLODE' && prev.persistent) return prev;
+      // An edit can finish and publish its refusal in the same render.
+      if (!nextName && prevName === prev.cmd && prev.persistent &&
+          (prev.cmd === 'EXPLODE' || ((prev.cmd === 'JOIN' || prev.cmd === 'PEDIT') && prev.tone === 'warn'))) return prev;
       return outcomeAfterActiveCommandChange(prev, prevName, nextName);
     });
   }, [activeCommand?.name]);
@@ -9150,6 +9151,11 @@ export const App: React.FC = () => {
               tone: 'primary' as const,
               testId: 'outcome-join-gap-btn',
               onClick: () => {
+                if (activeDoc.constraints?.some(c => c.kind === 'fix' && c.entityIds.includes(targetId))) {
+                  appendLogs([editConflict.lock]);
+                  publishOutcome({ cmd: 'JOIN', summary: editConflict.lock, tone: 'warn', persistent: true }, activeDoc);
+                  return;
+                }
                 let closedPolyId: string | null = null;
                 commitDocChange(
                   (d) => {
@@ -9238,10 +9244,12 @@ export const App: React.FC = () => {
                 let remainingGap: ReturnType<typeof measureNearestOpenGap> = null;
                 let remainingSelfGap: ReturnType<typeof measureSelfCloseGap> = null;
                 let remainingIds: string[] = [];
+                let conflict = '';
                 commitDocChange(
                   (d) => {
                     const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
-                    const { joined, consumedIds, consumedIdsByChain } = joinEntities(live, tol * (1 + 1e-6));
+                    const paths = new Map();
+                    const { joined, consumedIds, consumedIdsByChain } = joinEntities(live, tol * (1 + 1e-6), false, paths);
                     if (joined.length === 0) return d;
                     joinedCount = joined.length;
                     closedCount = joined.filter((e) => e.closed).length;
@@ -9256,16 +9264,22 @@ export const App: React.FC = () => {
                       remainingIds = pool.map((e) => e.id);
                     }
                     remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
-                    const pruned = pruneOrphanedConstraints({
-                      ...d,
-                      entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-                    });
-                    return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain, tol);
+                    const next = transferJoinedEdges(d, {
+                      ...d, entities: [...d.entities.filter(e => !consumedIds.has(e.id)), ...joined],
+                    }, joined, paths, consumedIdsByChain);
+                    if (typeof next !== 'string') return next;
+                    conflict = next;
+                    return d;
                   },
                   true,
                   {
                     undoLabel: `Join (tol. ${tolStr} ${unit})`,
                     onOutcome: (applied, rejected, finalDoc) => {
+                      if (conflict) {
+                        appendLogs([conflict]);
+                        publishOutcome({ cmd: 'JOIN', summary: conflict, tone: 'warn', persistent: true }, activeDoc);
+                        return;
+                      }
                       if (!applied || rejected) return;
                       if (joinedCount === 0) {
                         setUxOverlay(withoutGapMarks);
