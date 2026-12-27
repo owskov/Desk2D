@@ -43,6 +43,9 @@ const LINES: ReadonlySet<string> = new Set([
   'MLINE created.',
   'WIPEOUT created.',
   'REVCLOUD created.',
+  'DIMANGULAR: Select a second straight line.',
+  'DIMANGULAR: Select a different second line.',
+  'DIMANGULAR: The selected lines are parallel and do not form an angle.',
   // App: clipboard, erase, layers, tabs and views.
   'Command step undone.',
   'OOPS: Nothing recently erased in this drawing to restore.',

@@ -70,6 +70,8 @@ import {
   measureSketchTarget,
   sketchConflictBands,
   sketchDimensionConstraint,
+  isAngularVertexSnap,
+  pickAngularTarget,
   sketchDimensionGripTarget,
   sketchDimensionTextPoint,
   sketchTargetAwayPoint,
@@ -2341,10 +2343,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command or active grip -> run full OSNAP/Extended/Isoplane/Polar/Ortho/OTrack + Live Constraint Inference!
     if (activeCommand || activeGrip) {
-      const res = activeGrip
+      let res = activeGrip
         ? gripSnap(activeGrip, wp, paneCam.zoom)
         : resolveSnap(wp, buildSnapDoc(doc, placingLeaderTip, activeCommand), paneCam.zoom, activeCommand?.basePoint ?? null,
             trackedPoints.current, undefined, hoveredLineRef.current);
+      // DIMANGULAR step 0: keep corner/vertex snaps (Endpoint, Intersection, direct Center) visible for 3-point mode,
+      // but hide non-vertex snaps (Midpoint, Nearest, indirect arc-rim Center) when hovering a line or arc body.
+      if (
+        !activeGrip &&
+        activeCommand?.name === 'DIMANGULAR' &&
+        activeCommand.step === 0 &&
+        activeCommand.mode !== 'VERTEX'
+      ) {
+        const angTol = 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
+        if (!isAngularVertexSnap(res, wp, doc, angTol) && pickAngularTarget(doc, wp, angTol).kind !== 'none') {
+          res = { point: wp, kind: null, label: '', guides: [] };
+        }
+      }
       setSnap(res);
 
       let effPoint = res.point;
@@ -2816,6 +2831,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         onCommandPoint(commitPt, pickTol, {
           endSnap: freshSnap,
+          rawWorldPt: wp,
           inferredPreviews,
           suppressConstraints: modHeld,
         });

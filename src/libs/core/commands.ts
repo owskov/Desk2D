@@ -81,7 +81,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
-  { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from vertex and two ray points' },
+  { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from two lines, an arc, or a vertex and two points' },
   { name: 'DIMRADIUS', aliases: ['DRA', 'DIMRAD'], label: 'Radius Dim', category: 'annotate', description: 'Create radius dimension on circle or arc' },
   { name: 'DIMDIAMETER', aliases: ['DDI', 'DIMDIA'], label: 'Diameter Dim', category: 'annotate', description: 'Create diameter dimension on circle or arc' },
   { name: 'DIMARC', aliases: ['DAR'], label: 'Arc Length Dim', category: 'annotate', description: 'Create arc length dimension on an arc' },

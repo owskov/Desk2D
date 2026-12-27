@@ -130,6 +130,7 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.dim.textLocation', 'Specify dimension text location:'],
   ['prompt.dim.circleOrArc', 'Select circle or arc:'],
   ['prompt.dim.pickCircleOrArc', 'Pick a Circle or Arc:'],
+  ['prompt.dim.angularPick', 'Select arc, line, or specify vertex {o0}:'],
   ['prompt.dim.vertex', 'Specify angle vertex point:'],
   ['prompt.dim.firstRay', 'Specify point on first ray:'],
   ['prompt.dim.secondRay', 'Specify point on second ray:'],

@@ -1091,7 +1091,6 @@
   "cmdDesc::Copy selected objects to clipboard": "Kopiér valgte objekter til udklipsholder",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Optæl blokke og objekter (hele tegningen eller markering), find ovenpåliggende kopier og placér en optællingstabel",
   "cmdDesc::Create aligned distance dimension between any two points": "Opret justeret afstandsmålsætning mellem to vilkårlige punkter",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Opret vinkelmålsætning ud fra toppunkt og to benpunkter",
   "cmdDesc::Create arc length dimension on an arc": "Opret buelængde-målsætning på en bue",
   "cmdDesc::Create arrowed callout leader with text note": "Opret henvisningslinje med pil og tekstnote",
   "cmdDesc::Create diameter dimension on circle or arc": "Opret diametermålsætning på cirkel eller bue",
@@ -11570,5 +11569,11 @@
   "MEASUREGEOM (Angle): Angle = {angle}°": "MEASUREGEOM (Vinkel): Vinkel = {angle}°",
   "MEASUREGEOM (Angle): Lines are parallel (Angle = {angle}°).": "MEASUREGEOM (Vinkel): Linjerne er parallelle (Vinkel = {angle}°).",
   "MEASUREGEOM (Area): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Areal): Areal = {area} {unit}² | Omkreds = {perimeter} {unit}",
-  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Hurtig): Areal = {area} {unit}² | Omkreds = {perimeter} {unit}"
+  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Hurtig): Areal = {area} {unit}² | Omkreds = {perimeter} {unit}",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Opret vinkelmål ud fra to linjer, en bue eller et toppunkt og to punkter",
+  "prompt.dim.angularPick": "Vælg bue, linje eller angiv toppunkt {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Angiv toppunkt",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Vælg en anden lige linje.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Vælg en anden linje.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valgte linjer er parallelle og danner ingen vinkel."
 }

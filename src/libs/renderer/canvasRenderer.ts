@@ -2135,6 +2135,39 @@ function renderModelPaneOverlay(
         controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
     });
+    if (overlay.activeCommand === 'DIMANGULAR' && ghost.type === 'dimension' && ghost.dimType === 'angular' && overlay.cursorWorld) {
+      const g = dimensionDisplayGeometry(ghost, ghostDoc);
+      const ds = resolveDimStyle(ghost, ghostDoc);
+      const th = ds.textHeight * (ghost.dimScale ?? ds.scale ?? 1);
+      const tp = toScreen(computeDimensionTextPos(g, th));
+      const cp = toScreen(overlay.cursorWorld);
+      const offScreen = tp.x < 36 || tp.x > width - 36 || tp.y < 24 || tp.y > height - 24;
+      if (offScreen || Math.hypot(tp.x - cp.x, tp.y - cp.y) > 110) {
+        const isReflex = g.value > 180 + 1e-3;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.font = `600 12px ${CAD_SANS}`;
+        const tw = ctx.measureText(g.label).width;
+        const padX = 7;
+        const boxW = tw + padX * 2;
+        const boxH = 22;
+        const bx = Math.min(Math.max(8, cp.x + 16), Math.max(8, width - boxW - 8));
+        const by = Math.min(Math.max(8, cp.y - boxH - 12), Math.max(8, height - boxH - 8));
+        ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+        ctx.strokeStyle = isReflex ? (isDark ? '#fbbf24' : '#d97706') : (isDark ? '#38bdf8' : '#0284c7');
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isReflex ? (isDark ? '#fde68a' : '#92400e') : (isDark ? '#e0f2fe' : '#0369a1');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(g.label, bx + boxW * 0.5, by + boxH * 0.5 + 0.5);
+        ctx.restore();
+      }
+    }
     if (overlay.activeCommand === 'PLACEBLOCK' && ghost.type === 'insert') {
       // The snapped insertion point can be outside the block's visible geometry.
       const anchor = toScreen(ghost.position);
@@ -3379,11 +3412,47 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      if (dc.isPaperSpace || dc.selected || dc.hovered || dimFontPx >= 1.4) {
-        ctx.translate(tp.x, tp.y);
-        ctx.rotate(-g.textAngle);
-        for (let li = 0; li < wrappedLines.length; li++) {
-          drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+      if (dc.ghost || dc.isPaperSpace || dc.selected || dc.hovered || dimFontPx >= 1.4) {
+        if (dc.ghost && entity.dimType === 'angular') {
+          const previewPx = Math.max(12, fontSize);
+          const isReflex = g.value > 180 + 1e-3;
+          ctx.save();
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([]);
+          ctx.font = `600 ${previewPx}px ${CAD_SANS}`;
+          const maxW = wrappedLines.reduce((m, r) => Math.max(m, ctx.measureText(r).width), 0);
+          const padX = 6;
+          const padY = 4;
+          const stepPx = previewPx * TEXT_LINE_PITCH;
+          const totalH = previewPx + (wrappedLines.length - 1) * stepPx;
+          const bx = -maxW * 0.5 - padX;
+          const by = -totalH - padY + previewPx * 0.12;
+          const bw = maxW + padX * 2;
+          const bh = totalH + padY * 2;
+          ctx.translate(tp.x, tp.y);
+          ctx.rotate(-g.textAngle);
+          ctx.fillStyle = dc.theme === 'dark' ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)';
+          ctx.strokeStyle = isReflex
+            ? (dc.theme === 'dark' ? '#fbbf24' : '#d97706')
+            : (dc.theme === 'dark' ? '#38bdf8' : '#0284c7');
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isReflex
+            ? (dc.theme === 'dark' ? '#fde68a' : '#92400e')
+            : (dc.theme === 'dark' ? '#e0f2fe' : '#0369a1');
+          for (let li = 0; li < wrappedLines.length; li++) {
+            drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * stepPx, previewPx);
+          }
+          ctx.restore();
+        } else {
+          ctx.translate(tp.x, tp.y);
+          ctx.rotate(-g.textAngle);
+          for (let li = 0; li < wrappedLines.length; li++) {
+            drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+          }
         }
       }
       ctx.restore();

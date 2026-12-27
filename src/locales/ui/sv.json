@@ -1687,7 +1687,6 @@
   "cmdDesc::Copy selected objects to clipboard": "Kopiera valda objekt till urklipp",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Räkna block och objekt (hela ritningen eller markering), hitta överlappande kopior, placera en räknetabell",
   "cmdDesc::Create aligned distance dimension between any two points": "Skapa justerat avståndsmått mellan två valfria punkter",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Skapa vinkelmått från hörnpunkt och två strålpunkter",
   "cmdDesc::Create arc length dimension on an arc": "Skapa båglängdsmått på en båge",
   "cmdDesc::Create arrowed callout leader with text note": "Skapa hänvisningslinje med pil och textanteckning",
   "cmdDesc::Create diameter dimension on circle or arc": "Skapa diametermått på cirkel eller båge",
@@ -11511,5 +11510,11 @@
   "MEASUREGEOM (Angle): Angle = {angle}°": "MEASUREGEOM (Vinkel): Vinkel = {angle}°",
   "MEASUREGEOM (Angle): Lines are parallel (Angle = {angle}°).": "MEASUREGEOM (Vinkel): Linjerna är parallella (Vinkel = {angle}°).",
   "MEASUREGEOM (Area): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Area): Area = {area} {unit}² | Omkrets = {perimeter} {unit}",
-  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Snabb): Area = {area} {unit}² | Omkrets = {perimeter} {unit}"
+  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Snabb): Area = {area} {unit}² | Omkrets = {perimeter} {unit}",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Skapa vinkelmått från två linjer, en båge eller en hörnpunkt och två punkter",
+  "prompt.dim.angularPick": "Välj båge, linje eller ange hörnpunkt {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Ange hörnpunkt",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Välj en andra rak linje.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Välj en annan linje.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valda linjerna är parallella och bildar ingen vinkel."
 }

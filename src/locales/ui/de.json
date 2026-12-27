@@ -1687,7 +1687,6 @@
   "cmdDesc::Copy selected objects to clipboard": "Ausgewählte Objekte in die Zwischenablage kopieren",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Blöcke und Objekte zählen (gesamte Zeichnung oder Auswahl), deckungsgleiche Kopien finden und Zähltabelle platzieren",
   "cmdDesc::Create aligned distance dimension between any two points": "Ausgerichtete Abstandsbemaßung zwischen zwei beliebigen Punkten erstellen",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Winkelbemaßung aus Scheitelpunkt und zwei Schenkelpunkten erstellen",
   "cmdDesc::Create arc length dimension on an arc": "Bogenlängenbemaßung an einem Bogen erstellen",
   "cmdDesc::Create arrowed callout leader with text note": "Führungslinie mit Pfeil und Textnotiz erstellen",
   "cmdDesc::Create diameter dimension on circle or arc": "Durchmesserbemaßung an Kreis oder Bogen erstellen",
@@ -11511,5 +11510,11 @@
   "MEASUREGEOM (Angle): Angle = {angle}°": "MEASUREGEOM (Winkel): Winkel = {angle}°",
   "MEASUREGEOM (Angle): Lines are parallel (Angle = {angle}°).": "MEASUREGEOM (Winkel): Linien sind parallel (Winkel = {angle}°).",
   "MEASUREGEOM (Area): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Fläche): Fläche = {area} {unit}² | Umfang = {perimeter} {unit}",
-  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Schnell): Fläche = {area} {unit}² | Umfang = {perimeter} {unit}"
+  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Schnell): Fläche = {area} {unit}² | Umfang = {perimeter} {unit}",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Winkelbemaßung aus zwei Linien, einem Bogen oder einem Scheitelpunkt und zwei Punkten erstellen",
+  "prompt.dim.angularPick": "Wählen Sie einen Bogen oder eine Linie oder geben Sie den Scheitelpunkt an {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Scheitelpunkt angeben",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Wählen Sie eine zweite gerade Linie.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Wählen Sie eine andere zweite Linie.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Die gewählten Linien sind parallel und bilden keinen Winkel."
 }

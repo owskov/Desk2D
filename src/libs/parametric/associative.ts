@@ -17,6 +17,7 @@ import {
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import {
   add,
+  normalizeAngle,
   isFullEllipseSweep,
   pointOnEllipse,
   angleBetweenPoints,
@@ -178,6 +179,40 @@ function matchExplicitSnapAnchor(
 function attach(dim: DimensionEntity, p1: Point2D, p2: Point2D, p3?: Point2D): DimensionEntity {
   const p3Same = p3 === undefined ? dim.p3 === undefined : dim.p3 !== undefined && eqPt(p3, dim.p3, 0);
   if (eqPt(p1, dim.p1, 0) && eqPt(p2, dim.p2, 0) && p3Same) return dim;
+  if (dim.dimType === 'angular' && dim.p3 && p3) {
+    const oldA1 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p2));
+    const oldA2 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p3));
+    const oldSweepCCW = arcSweepCCW(oldA1, oldA2);
+    const oldR = dist(dim.p1, dim.textPos);
+    let inFirst = oldSweepCCW <= Math.PI;
+    let frac = 0.5;
+    if (oldR > 1e-6) {
+      const aT = normalizeAngle(angleBetweenPoints(dim.p1, dim.textPos));
+      const rel = normalizeAngle(aT - oldA1);
+      const onBoundary = rel < 1e-4 || Math.abs(rel - Math.PI * 2) < 1e-4 || Math.abs(rel - oldSweepCCW) < 1e-4;
+      if (!onBoundary) {
+        inFirst = rel <= oldSweepCCW;
+        const chosenSweep = inFirst ? oldSweepCCW : arcSweepCCW(oldA2, oldA1);
+        const chosenRel = inFirst ? rel : normalizeAngle(aT - oldA2);
+        if (chosenSweep > 1e-6) frac = Math.min(0.95, Math.max(0.05, chosenRel / chosenSweep));
+      }
+    }
+    const newA1 = normalizeAngle(angleBetweenPoints(p1, p2));
+    const newA2 = normalizeAngle(angleBetweenPoints(p1, p3));
+    const newStart = inFirst ? newA1 : newA2;
+    const newSweep = inFirst ? arcSweepCCW(newA1, newA2) : arcSweepCCW(newA2, newA1);
+    const radius = Math.max(oldR, 1e-3);
+    const nextTextPos = polarPoint(p1, radius, newStart + newSweep * frac);
+    const vShift = sub(p1, dim.p1);
+    return {
+      ...dim,
+      p1: { ...p1 },
+      p2: { ...p2 },
+      p3: { ...p3 },
+      textPos: nextTextPos,
+      ...(dim.userTextPos ? { userTextPos: add(dim.userTextPos, vShift) } : {}),
+    };
+  }
   const shift = scale(add(sub(p1, dim.p1), sub(p2, dim.p2)), 0.5);
   return {
     ...dim,
@@ -677,6 +712,10 @@ export function repairDimensionVertexRefs(
             anyUpdated = true;
             return { ...ref, pointRole: 'p1' };
           }
+          if (ref.pointRole === 'edge' && ref.edgeSign !== undefined) {
+            anyUpdated = true;
+            return { ...ref, edgeSign: ref.edgeSign === 1 ? -1 : 1 };
+          }
         }
         const reshaped = ref.pointRole !== 'rim' || ref.angle === undefined ? undefined
           : ref.vertexIndex === undefined ? reshapedArcs.get(ref.entityId)
@@ -707,14 +746,37 @@ export function repairDimensionVertexRefs(
               ref !== prevDim.assocRef1 && ref !== prevDim.assocRef2 && ref !== prevDim.assocRef3) return ref;
         }
         if (ref.vertexIndex !== undefined && ref.pointRole !== 'vertex' && topoChanged.has(ref.entityId)) {
-          // A ref to a polyline segment (radius / diameter / arc length / SKETCHDIM angle): follow the segment with
+          // A ref to a polyline segment (radius / diameter / arc length / SKETCHDIM / DIMANGULAR angle): follow the segment with
           // the same end points.
           nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
-          const remapped = remapSegmentStart(prevById.get(ref.entityId), nextById.get(ref.entityId), ref.vertexIndex);
-          if (remapped === ref.vertexIndex) return ref;
+          const prevPoly = prevById.get(ref.entityId);
+          const nextPoly = nextById.get(ref.entityId);
+          const remapped = remapSegmentStart(prevPoly, nextPoly, ref.vertexIndex);
+          let nextEdgeSign = ref.edgeSign;
+          if (
+            remapped !== undefined &&
+            ref.pointRole === 'edge' &&
+            ref.edgeSign !== undefined &&
+            prevPoly?.type === 'polyline' &&
+            nextPoly?.type === 'polyline'
+          ) {
+            const oldS = polylineSegmentStart(prevPoly, ref.vertexIndex);
+            if (oldS >= 0) {
+              const oldA = prevPoly.vertices[oldS];
+              const oldB = prevPoly.vertices[polylineSegmentEnd(prevPoly, oldS)];
+              const newA = nextPoly.vertices[remapped];
+              const newB = nextPoly.vertices[polylineSegmentEnd(nextPoly, remapped)];
+              if (eqPt(newA, oldB, 1e-3) && eqPt(newB, oldA, 1e-3) && !eqPt(oldA, oldB, 1e-3)) {
+                nextEdgeSign = ref.edgeSign === 1 ? -1 : 1;
+              }
+            }
+          }
+          if (remapped === ref.vertexIndex && nextEdgeSign === ref.edgeSign) return ref;
           anyUpdated = true;
           if (remapped === undefined && isSegmentArcRef(ref)) lostArc = true;
-          return remapped === undefined ? undefined : { ...ref, vertexIndex: remapped };
+          return remapped === undefined
+            ? undefined
+            : { ...ref, vertexIndex: remapped, ...(nextEdgeSign !== undefined ? { edgeSign: nextEdgeSign } : {}) };
         }
         if (modifiedRegions.has(ref.entityId)) {
           const check = validateRegionRef(ref);
@@ -1004,17 +1066,18 @@ function syncSketchAngleDimension(
   const vertex = { x: a.p.x + ua.x * t, y: a.p.y + ua.y * t };
   const prev1 = sub(dim.p2, dim.p1);
   const prev2 = sub(dim.p3, dim.p1);
-  const s1 = ua.x * prev1.x + ua.y * prev1.y >= 0 ? 1 : -1;
+  const s1 = dim.assocRef2?.edgeSign ?? (ua.x * prev1.x + ua.y * prev1.y >= 0 ? 1 : -1);
   const rule = constraints?.find((c) => c.dimensionId === dim.id && c.kind === 'angle' && c.angleReference);
   const s2 = rule?.angleReference
     ? (rule.angleReference.offset === 180 ? -s1 : s1)
-    : (ub.x * prev2.x + ub.y * prev2.y >= 0 ? 1 : -1);
+    : (dim.assocRef3?.edgeSign ?? (ub.x * prev2.x + ub.y * prev2.y >= 0 ? 1 : -1));
   const r1 = { x: ua.x * s1, y: ua.y * s1 };
   const r2 = { x: ub.x * s2, y: ub.y * s2 };
   const l1 = Math.max(Math.hypot(prev1.x, prev1.y), 1e-6);
   const l2 = Math.max(Math.hypot(prev2.x, prev2.y), 1e-6);
   const p2 = { x: vertex.x + r1.x * l1, y: vertex.y + r1.y * l1 };
   const p3 = { x: vertex.x + r2.x * l2, y: vertex.y + r2.y * l2 };
+  const vShift = sub(vertex, dim.p1);
   let textPos = add(vertex, sub(dim.textPos, dim.p1));
   const d = sub(textPos, vertex);
   const rc = r1.x * r2.y - r1.y * r2.x;
@@ -1024,8 +1087,10 @@ function syncSketchAngleDimension(
     const r = Math.max(Math.hypot(d.x, d.y), 1e-6);
     textPos = { x: vertex.x + mid.x * r, y: vertex.y + mid.y * r };
   }
-  if (eqPt(vertex, dim.p1, 0) && eqPt(p2, dim.p2, 0) && eqPt(p3, dim.p3, 0) && eqPt(textPos, dim.textPos, 0)) return dim;
-  return { ...dim, p1: vertex, p2, p3, textPos };
+  const nextUserTextPos = dim.userTextPos ? add(dim.userTextPos, vShift) : undefined;
+  const userTextSame = dim.userTextPos === undefined ? nextUserTextPos === undefined : nextUserTextPos !== undefined && eqPt(dim.userTextPos, nextUserTextPos, 0);
+  if (eqPt(vertex, dim.p1, 0) && eqPt(p2, dim.p2, 0) && eqPt(p3, dim.p3, 0) && eqPt(textPos, dim.textPos, 0) && userTextSame) return dim;
+  return { ...dim, p1: vertex, p2, p3, textPos, ...(nextUserTextPos ? { userTextPos: nextUserTextPos } : {}) };
 }
 
 export function syncAssociativeDimensions(doc: CadDocument): CadDocument {

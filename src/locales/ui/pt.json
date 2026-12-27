@@ -1687,7 +1687,6 @@
   "cmdDesc::Copy selected objects to clipboard": "Copia objetos selecionados para a área de transferência",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Conta blocos e objetos (desenho inteiro ou seleção), encontra cópias sobrepostas e posiciona uma tabela de contagem",
   "cmdDesc::Create aligned distance dimension between any two points": "Cria cota de distância alinhada entre quaisquer dois pontos",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Cria cota angular a partir do vértice e de dois pontos dos raios",
   "cmdDesc::Create arc length dimension on an arc": "Cria cota de comprimento de arco em um arco",
   "cmdDesc::Create arrowed callout leader with text note": "Cria linha de chamada com seta e nota de texto",
   "cmdDesc::Create diameter dimension on circle or arc": "Cria cota de diâmetro em círculo ou arco",
@@ -11511,5 +11510,11 @@
   "MEASUREGEOM (Angle): Angle = {angle}°": "MEASUREGEOM (Ângulo): Ângulo = {angle}°",
   "MEASUREGEOM (Angle): Lines are parallel (Angle = {angle}°).": "MEASUREGEOM (Ângulo): As linhas são paralelas (Ângulo = {angle}°).",
   "MEASUREGEOM (Area): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Área): Área = {area} {unit}² | Perímetro = {perimeter} {unit}",
-  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Rápida): Área = {area} {unit}² | Perímetro = {perimeter} {unit}"
+  "MEASUREGEOM (Quick): Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "MEASUREGEOM (Rápida): Área = {area} {unit}² | Perímetro = {perimeter} {unit}",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Cria cota angular a partir de duas linhas, um arco ou um vértice e dois pontos",
+  "prompt.dim.angularPick": "Selecione um arco ou uma linha, ou indique o vértice {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Indicar vértice",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Selecione uma segunda linha reta.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Selecione uma segunda linha diferente.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: As linhas selecionadas são paralelas e não formam um ângulo."
 }
