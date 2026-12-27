@@ -1586,7 +1586,6 @@ export interface CommandActionResult {
     | 'toggleQuickMeasure'
     | 'toggleAcademy'
     | 'toggleQuickBar'
-    | 'layUniso'
     | 'copyClip'
     | 'cutClip'
     | 'pasteClip'
@@ -2713,16 +2712,18 @@ function startCommandInner(
     case 'PASTEORIG':
       return { nextState: null, exportAction: 'pasteOrig' };
     case 'LAYUNISO': {
-      const { doc: nextDoc, restoredFromSnapshot } = unisolateLayersDoc(doc);
+      const { doc: nextDoc, restoredFromSnapshot, missingLayer } = unisolateLayersDoc(doc);
       return {
         nextState: null,
         docPatch: () => nextDoc,
         pushUndo: !doc.activeTraceId,
-        logs: [
-          restoredFromSnapshot
+        logs: [missingLayer
+          ? historyLine('LAYUNISO: Previous layer "{previous}" was deleted. Current layer: "{current}".', {
+              previous: missingLayer, current: nextDoc.currentLayer,
+            })
+          : restoredFromSnapshot
             ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
-            : 'LAYUNISO: All layers turned On.',
-        ],
+            : 'LAYUNISO: All layers turned On.'],
       };
     }
     case 'UCS':

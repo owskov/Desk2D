@@ -164,6 +164,24 @@ export default {
         assert(doc.currentLayer === '0', 'Second Undo must restore pre-LAYISO active layer 0');
         assert((await restoreBtn.count()) === 0, 'Undo of LAYISO must remove Restore layers button');
 
+        // Redo both layer operations and then turn on and thaw in a single undoable click.
+        for (const expected of ['EL', '0']) {
+          await page.keyboard.press('Control+y');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).currentLayer === expected, 'Redo must restore the correct active layer');
+        }
+        const showLayers = page.locator('[role="status"] button', { hasText: /^Show All$/i });
+        await showLayers.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.every(l => l.visible && !l.frozen), 'Show All must turn on and thaw all layers');
+        assert(doc.layers.find(l => l.name === 'LAAST')?.locked, 'Show All must preserve locks');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(!doc.layers.find(l => l.name === 'SKJULT').visible && doc.layers.find(l => l.name === 'FROSSET').frozen,
+          'Undo must restore both flags together');
+
         // Two consecutive isolations (EL then VVS) -> LAYUNISO restores original active layer 0 & keeps SKJULT off
         await page.keyboard.press('Escape');
         await waitRaf(page);

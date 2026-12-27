@@ -1,4 +1,4 @@
-import { tableNameKey } from './tableNames';
+import { sameTableName, tableNameKey } from './tableNames';
 import { type CadDocument, type Layer, type LayerIsolationSnapshot } from './types';
 import { restoreXrefLayerSnapshot, setAllXrefLayers, setXrefLayerProps, xrefLayerSnapshot } from './xrefLayerTable';
 
@@ -28,19 +28,32 @@ export function isolateXrefLayerDoc(doc: CadDocument, xrefId: string, xrefLayerN
 function resolveRestoredCurrentLayer(
   doc: Pick<CadDocument, 'layers' | 'currentLayer'>,
   snap: LayerIsolationSnapshot,
-): string {
-  // If the user explicitly switched the active layer during isolation, keep their choice.
-  const userSwitchedLayer = doc.currentLayer.toLowerCase() !== snap.isolatedCurrentLayer.toLowerCase();
-  if (userSwitchedLayer) return doc.currentLayer;
-  const prevMatch = doc.layers.find((l) => l.name.toLowerCase() === snap.previousCurrentLayer.toLowerCase());
-  return prevMatch ? prevMatch.name : doc.currentLayer;
+  saved: Map<string, Layer>,
+) {
+  const previous = !snap.previousLayerDeleted && doc.layers.find(l => sameTableName(l.name, snap.previousCurrentLayer));
+  const current = doc.layers.find(l => sameTableName(l.name, doc.currentLayer));
+  const switched = current && !sameTableName(current.name, snap.isolatedCurrentLayer);
+  if (previous) return { name: switched ? current.name : previous.name };
+
+  // Prefer an editable layer in the restored drawing. Never unlock a layer to make it current.
+  const usable = (l: Layer) => {
+    const state = saved.get(tableNameKey(l.name)) ?? l;
+    return state.visible && !state.frozen && !state.locked && !l.locked;
+  };
+  const zero = doc.layers.find(l => l.name === '0');
+  const fallback = (switched && usable(current) && current)
+    || (zero && usable(zero) && zero)
+    || doc.layers.find(usable)
+    || doc.layers.find(l => !l.locked && !saved.get(tableNameKey(l.name))?.locked)
+    || zero || current || doc.layers[0];
+  return { name: fallback?.name ?? '0', missing: snap.previousCurrentLayer };
 }
 
 /**
  * Restore layers (and the previously active layer unless the user changed it manually) from `doc.layerIsolation`.
  * Preserves layers created during isolation and keeps locked states untouched while TRACE mode is active.
  */
-export function unisolateLayersDoc(doc: CadDocument): { doc: CadDocument; restoredFromSnapshot: boolean } {
+export function unisolateLayersDoc(doc: CadDocument): { doc: CadDocument; restoredFromSnapshot: boolean; missingLayer?: string } {
   const isTrace = Boolean(doc.activeTraceId);
   const snap = doc.layerIsolation;
   if (!snap) {
@@ -52,16 +65,17 @@ export function unisolateLayersDoc(doc: CadDocument): { doc: CadDocument; restor
       restoredFromSnapshot: false,
     };
   }
-  const prevByName = new Map<string, Layer>(snap.layers.map((l) => [l.name.toLowerCase(), l]));
-  const nextCurrentLayer = resolveRestoredCurrentLayer(doc, snap);
-  const nextCurrentLower = nextCurrentLayer.toLowerCase();
+  const prevByName = new Map<string, Layer>(snap.layers.map((l) => [tableNameKey(l.name), l]));
+  const { name: nextCurrentLayer, missing } = resolveRestoredCurrentLayer(doc, snap, prevByName);
+  const nextCurrentKey = tableNameKey(nextCurrentLayer);
   const nextLayers = doc.layers.map((l) => {
-    const saved = prevByName.get(l.name.toLowerCase());
-    if (!saved) return l;
-    const nextFrozen = l.name.toLowerCase() === nextCurrentLower ? false : saved.frozen;
+    const saved = prevByName.get(tableNameKey(l.name));
+    const active = tableNameKey(l.name) === nextCurrentKey;
+    if (!saved) return active && missing ? { ...l, visible: true, frozen: false } : l;
+    const nextFrozen = active ? false : saved.frozen;
     return {
       ...l,
-      visible: saved.visible,
+      visible: active && missing ? true : saved.visible,
       frozen: nextFrozen,
       ...(isTrace ? {} : { locked: saved.locked }),
     };
@@ -74,6 +88,7 @@ export function unisolateLayersDoc(doc: CadDocument): { doc: CadDocument; restor
       layerIsolation: undefined,
     }, snap.layers),
     restoredFromSnapshot: true,
+    missingLayer: missing,
   };
 }
 
@@ -87,21 +102,21 @@ export function canRestoreIsolatedLayers(
   const snap = doc.layerIsolation;
   if (!snap || snap.layers.length === 0) return false;
   const isTrace = Boolean(doc.activeTraceId);
-  const nextCurrentLayer = resolveRestoredCurrentLayer(doc, snap);
-  if (nextCurrentLayer.toLowerCase() !== doc.currentLayer.toLowerCase()) return true;
-  const prevByName = new Map<string, Layer>(snap.layers.map((l) => [l.name.toLowerCase(), l]));
-  const nextCurrentLower = nextCurrentLayer.toLowerCase();
+  const prevByName = new Map<string, Layer>(snap.layers.map((l) => [tableNameKey(l.name), l]));
+  const { name, missing } = resolveRestoredCurrentLayer(doc, snap, prevByName);
+  if (missing || !sameTableName(name, doc.currentLayer)) return true;
+  const nextCurrentKey = tableNameKey(name);
   for (const l of doc.layers) {
-    const saved = prevByName.get(l.name.toLowerCase());
+    const saved = prevByName.get(tableNameKey(l.name));
     if (!saved) continue;
-    const nextFrozen = l.name.toLowerCase() === nextCurrentLower ? false : saved.frozen;
+    const nextFrozen = tableNameKey(l.name) === nextCurrentKey ? false : saved.frozen;
     if (l.visible !== saved.visible || l.frozen !== nextFrozen || (!isTrace && l.locked !== saved.locked)) {
       return true;
     }
   }
   if (doc.entities) {
     for (const layer of xrefLayerSnapshot(doc as CadDocument)) {
-      const saved = prevByName.get(layer.name.toLowerCase());
+      const saved = prevByName.get(tableNameKey(layer.name));
       if (saved && (layer.visible !== saved.visible || layer.frozen !== saved.frozen)) return true;
     }
   }

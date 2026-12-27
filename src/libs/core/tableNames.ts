@@ -434,12 +434,13 @@ export function remapLayerReferences(
   let layerIsolation = doc.layerIsolation;
   if (layerIsolation) {
     const snapshot = remapLayerSnapshots(layerIsolation.layers, displayResolve, keepSource);
-    const previous = resolve(layerIsolation.previousCurrentLayer);
+    const previous = layerIsolation.previousLayerDeleted ? undefined : resolve(layerIsolation.previousCurrentLayer);
     const isolated = resolve(layerIsolation.isolatedCurrentLayer);
     if (snapshot !== layerIsolation.layers || previous !== undefined || isolated !== undefined) {
       layerIsolation = {
         layers: snapshot,
-        previousCurrentLayer: previous === null ? '0' : previous ?? layerIsolation.previousCurrentLayer,
+        previousCurrentLayer: previous ?? layerIsolation.previousCurrentLayer,
+        ...(previous === null || layerIsolation.previousLayerDeleted ? { previousLayerDeleted: true } : {}),
         isolatedCurrentLayer: isolated === null ? '0' : isolated ?? layerIsolation.isolatedCurrentLayer,
       };
       changed = true;

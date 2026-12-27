@@ -11535,6 +11535,7 @@
   "cmd.history::{count} frozen remaining": "{count} donmuş kaldı",
   "cmd.history::1 off remaining": "1 kapalı kaldı",
   "cmd.history::{count} off remaining": "{count} kapalı kaldı",
+  "cmd.history::LAYUNISO: Previous layer \"{previous}\" was deleted. Current layer: \"{current}\".": "LAYUNISO: Önceki “{previous}” katmanı silindi. Geçerli katman: “{current}”.",
   "cmd.history::LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).": "LAYON: 1 katman açıldı ({remaining} — çözmek için LAYTHW kullanın).",
   "cmd.history::LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).": "LAYON: {count} katman açıldı ({remaining} — çözmek için LAYTHW kullanın).",
   "cmd.history::LAYON: Turned on 1 layer ({remaining}).": "LAYON: 1 katman açıldı ({remaining}).",

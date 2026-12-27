@@ -1,10 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { type CadDocument, createBlankDocument, isolateLayerDoc } from '@core/index';
+import { type CadDocument, createBlankDocument, isolateLayerDoc, layerDeleteToZero, layerMerge, renameNamedObject } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { VisibilityStatus } from '../components/VisibilityStatus';
+import { writtenHistoryLine } from '@core/historyMessage';
 import { startCommand } from './commandRunner';
 
 function multiLayerDoc(): CadDocument {
@@ -38,7 +39,8 @@ function renderStatus(doc: CadDocument, lang: 'da' | 'en' = 'da'): string {
     layers: doc.layers,
     activeSpace: doc.activeSpace,
     currentLayer: doc.currentLayer,
-    layerIsolation: (doc as CadDocument & { layerIsolation?: unknown }).layerIsolation as never,
+    layerIsolation: doc.layerIsolation,
+    onShowAllLayers: () => {},
     activeTraceId: doc.activeTraceId,
     lang,
     onRunCommand: () => {},
@@ -104,12 +106,60 @@ describe('LAYISO / LAYUNISO active layer restoration and status bar restore butt
     expect(uniso.layers.find((l) => l.name === 'SKJULT')?.visible).toBe(false);
   });
 
-  it('shows the Layers off restore button only when LAYUNISO can restore, and follows undo snapshots and Paper Space guard', () => {
+  it('restores a non-zero current layer across save, rename and merge', () => {
+    const start = { ...multiLayerDoc(), currentLayer: 'VVS' };
+    const iso = deserializeProject(serializeProject(runCmd(start, 'LAYISO', ['eEl'])));
+    const restored = runCmd(iso, 'LAYUNISO');
+    expect(parseDxf(writeDxf(restored), 'plan.dxf').currentLayer).toBe('VVS');
+    const renamed = renameNamedObject(iso, 'layer', 'VVS', 'Water');
+    if (!renamed.ok) throw new Error(renamed.reason);
+    expect(runCmd(renamed.doc, 'LAYUNISO').currentLayer).toBe('Water');
+    expect(runCmd(layerMerge(iso, 'VVS', 'EL'), 'LAYUNISO').currentLayer).toBe('EL');
+  });
+
+  it('reports the deleted layer and chooses a visible, thawed, unlocked fallback after reopening', () => {
+    const start = { ...multiLayerDoc(), currentLayer: 'VVS' };
+    const deleted = layerDeleteToZero(isolateLayerDoc(start, 'FROSSET'), 'VVS');
+    const reopened = deserializeProject(serializeProject(deleted));
+    const action = startCommand('LAYUNISO', reopened, new Set());
+    expect(action.pushUndo).toBe(true);
+    const restored = action.docPatch!(reopened);
+    expect(restored.currentLayer).toBe('0');
+    expect(restored.layers.find(l => l.name === '0')).toMatchObject({ visible: true, frozen: false, locked: false });
+    expect(restored.layers.find(l => l.name === 'FROSSET')?.frozen).toBe(true);
+    expect(action.logs?.join(' ')).toContain('VVS');
+    expect(writtenHistoryLine(action.logs!.at(-1)!, 'da')).toMatch(/VVS.*slettet.*0/);
+  });
+
+  it('does not silently select a replacement with the same name or an unavailable layer 0', () => {
     const start = multiLayerDoc();
-    // SKJULT is manually off: status shows "Slukkede lag 1", but NO restore button
+    start.currentLayer = 'VVS';
+    start.layers[0].locked = true;
+    const deleted = layerDeleteToZero(isolateLayerDoc(start, 'EL'), 'VVS');
+    const replacement = { ...start.layers[2], visible: false };
+    const restored = runCmd({ ...deleted, layers: [...deleted.layers, replacement] }, 'LAYUNISO');
+    expect(restored.currentLayer).toBe('EL');
+    expect(restored.layers.at(-1)).toEqual(replacement);
+  });
+
+  it('offers Show All for frozen layers alone and Restore even if isolation turned no layers off', () => {
+    const doc = multiLayerDoc();
+    doc.layers = doc.layers.map(l => ({ ...l, visible: true }));
+    expect(renderStatus(doc)).toContain('>Vis alle</button>');
+    const iso = isolateLayerDoc(doc, 'EL');
+    const allOn = { ...iso, layers: doc.layers };
+    expect(renderStatus(allOn)).toContain('Gendan lag');
+    expect(renderStatus({ ...allOn, activeSpace: 'layout' })).not.toContain('<button');
+  });
+
+  it('offers Show All outside isolation and Restore during isolation, following undo and Paper Space', () => {
+    const start = multiLayerDoc();
+    const mixed = renderStatus(runCmd(start, 'HIDEOBJECTS', ['eEl']));
+    expect(mixed.match(/>Vis alle<\/button>/g)).toHaveLength(1);
+    expect(mixed).toContain('>Tænd &amp; optø alle lag</button>');
     const htmlBefore = renderStatus(start, 'da');
     expect(htmlBefore).toContain('Slukkede lag 1');
-    expect(htmlBefore).not.toContain('<button');
+    expect(htmlBefore).toContain('>Vis alle</button>');
 
     // After LAYISO: shows "Slukkede lag 5" WITH restore button
     const iso = runCmd(start, 'LAYISO', ['eEl']);
@@ -128,7 +178,8 @@ describe('LAYISO / LAYUNISO active layer restoration and status bar restore butt
     const uniso = runCmd(iso, 'LAYUNISO');
     const htmlAfter = renderStatus(uniso, 'da');
     expect(htmlAfter).toContain('Slukkede lag 1');
-    expect(htmlAfter).not.toContain('<button');
+    expect(htmlAfter).toContain('>Vis alle</button>');
+    expect(htmlAfter).not.toContain('Gendan lag');
 
     // Simulating Undo of LAYUNISO (back to iso snapshot): button returns and LAYUNISO still works!
     expect(renderStatus(iso, 'da')).toContain('Gendan lag');
