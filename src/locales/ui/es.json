@@ -12146,5 +12146,10 @@
   "2nd ref pt": "2.º pto ref.",
   "New length": "Nueva longitud",
   "1st point of new length": "1.er punto de nueva longitud",
-  "2nd point": "2.º punto"
+  "2nd point": "2.º punto",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Entrada no válida {input}. Compruebe la longitud. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Entrada no válida {input}: un espacio solo une un número entero y una fracción propia (p. ej. 14-1/2). Escriba {sum} para una suma.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Entrada no válida {input}: para una fracción escriba 14-1/2 con guion, o pulse Enter después de cada número.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "¿Quiso decir {whole} {fraction}? Pulse U y escriba {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "¿Quiso decir {whole} {fraction}? Pulse Ctrl+Z y escriba {suggestion}."
 }

@@ -12146,5 +12146,10 @@
   "2nd ref pt": "2e ref-punt",
   "New length": "Nieuwe lengte",
   "1st point of new length": "1e punt nieuwe lengte",
-  "2nd point": "2e punt"
+  "2nd point": "2e punt",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Ongeldige invoer {input}. Controleer de lengte. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ongeldige invoer {input}: een spatie verbindt alleen een geheel getal en een echte breuk (bijv. 14-1/2). Typ {sum} voor een som.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ongeldige invoer {input}: typ voor een breuk 14-1/2 met een koppelteken, of druk op Enter na elk getal.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Bedoelde je {whole} {fraction}? Druk op U en typ {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Bedoelde je {whole} {fraction}? Druk op Ctrl+Z en typ {suggestion}."
 }

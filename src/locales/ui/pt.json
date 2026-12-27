@@ -12146,5 +12146,10 @@
   "2nd ref pt": "2.º pto ref.",
   "New length": "Novo comprimento",
   "1st point of new length": "1.º ponto do novo comprimento",
-  "2nd point": "2.º ponto"
+  "2nd point": "2.º ponto",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Entrada inválida {input}. Verifique o comprimento. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Entrada inválida {input}: um espaço une apenas um número inteiro e uma fração própria (por ex. 14-1/2). Digite {sum} para uma soma.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Entrada inválida {input}: para uma fração digite 14-1/2 com hífen, ou pressione Enter após cada número.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Você quis dizer {whole} {fraction}? Pressione U e digite {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Você quis dizer {whole} {fraction}? Pressione Ctrl+Z e digite {suggestion}."
 }

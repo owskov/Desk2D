@@ -12205,5 +12205,10 @@
   "2nd ref pt": "2. ref-punkt",
   "New length": "Ny længde",
   "1st point of new length": "1. punkt for ny længde",
-  "2nd point": "2. punkt"
+  "2nd point": "2. punkt",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Ugyldig indtastning {input}. Kontrollér målet. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ugyldig indtastning {input}: et mellemrum binder kun et helt tal og en ægte brøk (fx 14-1/2). Skriv {sum} for en sum.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ugyldig indtastning {input}: skriv 14-1/2 med bindestreg for en brøk, eller tryk Enter efter hvert tal.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Mente du {whole} {fraction}? Tryk U, og skriv {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Mente du {whole} {fraction}? Tryk Ctrl+Z, og skriv {suggestion}."
 }

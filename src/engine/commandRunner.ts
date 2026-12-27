@@ -218,9 +218,11 @@ import {
   isTypedCommaModeActive,
   withTypedCommaMode,
   type TypedCommaMode,
+  feetInchesRefusal,
   lengthReadingLine,
   parseAngleExpr,
   parseCommandNumber,
+  spacedFractionRefusal,
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
@@ -9349,19 +9351,33 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const textStep = isCommandTextStep(state, rawInput);
+  const units = doc.settings?.units ?? null;
+  const angleStep = isAngleInputStep(state);
   // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
-  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  const angleLock = tryHandleAngleLockInput(state, rawInput, textStep);
   if (angleLock) return angleLock;
   if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
   // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
-  const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
+  const { result: res, readings } = withInputUnits(units, () =>
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), angleStep);
   const out = withCommandUndoTracking(
     state,
     withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
+  // Let the command parse lengths and points first. Only explain a rejected expression.
+  const trimmed = rawInput.trim();
+  if (!textStep && out.nextState === state && out.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
+    const help = feetInchesRefusal(rawInput, units) ?? spacedFractionRefusal(rawInput, units, angleStep);
+    if (help) {
+      return {
+        ...out,
+        logs: out.logs.map((l) => (l.startsWith(`Invalid input "${trimmed}"`) ? help : l)),
+      };
+    }
+  }
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }

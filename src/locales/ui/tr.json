@@ -12213,5 +12213,10 @@
   "2nd ref pt": "2. ref noktası",
   "New length": "Yeni uzunluk",
   "1st point of new length": "Yeni uzunluğun 1. noktası",
-  "2nd point": "2. nokta"
+  "2nd point": "2. nokta",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Geçersiz giriş {input}. Uzunluğu kontrol edin. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Geçersiz giriş {input}: boşluk yalnızca bir tam sayı ile basit bir kesri birleştirir (ör. 14-1/2). Toplam için {sum} yazın.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Geçersiz giriş {input}: kesir için tire ile 14-1/2 yazın ya da her sayıdan sonra Enter tuşuna basın.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "{whole} {fraction} mi demek istediniz? U tuşuna basın ve {suggestion} yazın.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "{whole} {fraction} mi demek istediniz? Ctrl+Z tuşlarına basın ve {suggestion} yazın."
 }

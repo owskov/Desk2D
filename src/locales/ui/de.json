@@ -12146,5 +12146,10 @@
   "2nd ref pt": "2. Ref-Punkt",
   "New length": "Neue Länge",
   "1st point of new length": "1. Punkt der neuen Länge",
-  "2nd point": "2. Punkt"
+  "2nd point": "2. Punkt",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Ungültige Eingabe {input}. Prüfen Sie die Länge. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ungültige Eingabe {input}: ein Leerzeichen verbindet nur eine ganze Zahl mit einem echten Bruch (z. B. 14-1/2). Geben Sie {sum} für eine Summe ein.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ungültige Eingabe {input}: geben Sie für einen Bruch 14-1/2 mit Bindestrich ein, oder drücken Sie nach jeder Zahl Enter.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Meinten Sie {whole} {fraction}? Drücken Sie U, und geben Sie {suggestion} ein.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Meinten Sie {whole} {fraction}? Drücken Sie Ctrl+Z, und geben Sie {suggestion} ein."
 }

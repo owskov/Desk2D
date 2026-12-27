@@ -12214,5 +12214,10 @@
   "2nd ref pt": "第2个参照点",
   "New length": "新长度",
   "1st point of new length": "新长度第1点",
-  "2nd point": "第2点"
+  "2nd point": "第2点",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "输入无效 {input}。请检查长度。16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "输入无效 {input}：空格只能连接整数和真分数（例如 14-1/2）。若要相加，请输入 {sum}。",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "输入无效 {input}：输入分数请用连字符写 14-1/2，或在每个数字后按 Enter。",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "您是指 {whole} {fraction} 吗？请按 U，然后输入 {suggestion}。",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "您是指 {whole} {fraction} 吗？请按 Ctrl+Z，然后输入 {suggestion}。"
 }

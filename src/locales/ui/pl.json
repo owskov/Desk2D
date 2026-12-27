@@ -12146,5 +12146,10 @@
   "2nd ref pt": "2. pkt odn.",
   "New length": "Nowa długość",
   "1st point of new length": "1. punkt nowej długości",
-  "2nd point": "2. punkt"
+  "2nd point": "2. punkt",
+  "Invalid input {input}. Check the length. 16\", 1', 1'4\".": "Nieprawidłowa wartość {input}. Sprawdź długość. 16\", 1', 1'4\".",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Nieprawidłowe dane wejściowe {input}: spacja łączy tylko liczbę całkowitą z ułamkiem właściwym (np. 14-1/2). Wpisz {sum}, aby uzyskać sumę.",
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Nieprawidłowe dane wejściowe {input}: dla ułamka wpisz 14-1/2 z łącznikiem albo naciśnij Enter po każdej liczbie.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Czy chodziło o {whole} {fraction}? Naciśnij U i wpisz {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Czy chodziło o {whole} {fraction}? Naciśnij Ctrl+Z i wpisz {suggestion}."
 }
