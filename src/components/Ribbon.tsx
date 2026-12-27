@@ -1790,7 +1790,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
+                      label={COMPILE_ENABLE_AI ? tr("AI Chat") : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1857,7 +1857,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             {feat('compare_data_qa') && (
               <div className="ribbon-group">
-                <div className="ribbon-group-body">
+                <div className={aiEnabled ? 'ribbon-col' : 'ribbon-group-body'}>
                   <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
                   <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
                   <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />

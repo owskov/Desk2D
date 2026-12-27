@@ -4877,6 +4877,15 @@ body {
   gap: 8px;
   padding: 6px 2px;
 }
+@media (max-height: 850px) {
+  .ai-empty-state {
+    gap: 5px;
+    padding-block: 0;
+  }
+  .ai-empty-state > .prop-hint {
+    margin-top: 0;
+  }
+}
 .ai-empty-title {
   font-weight: 600;
   font-size: 13px;
