@@ -37,7 +37,7 @@ it('keeps architectural inches through UNITSWITCH and all exchange files', async
     expect(dim(f).p2.x).toBeCloseTo(16, 10);
     expect.soft(label(f)).toBe("16'-0\"");
     const back = apply(f, 'UNITSWITCH', 'in');
-    expect(dim(back).p2.x).toBeCloseTo(192, 10);
+    expect(dim(back).p2.x).toBe(192);
     expect.soft(label(back)).toBe("16'-0\"");
   }
 });

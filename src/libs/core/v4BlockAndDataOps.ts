@@ -638,12 +638,15 @@ export function switchDocumentUnits(
 ): { doc: CadDocument; scaleFactor: number } {
   const fromUnit = doc.settings.units;
   if (fromUnit === targetUnit) return { doc, scaleFactor: 1 };
-  const fromMm = UNIT_TO_MM[fromUnit];
-  const toMm = UNIT_TO_MM[targetUnit];
-  const factor = fromMm / toMm;
+  // Use an exact 12:1 ratio for feet and inches, including in dimension expressions.
+  // Dividing the two millimetre equivalents would turn 16 feet into 192.00000000000003 inches.
+  const imperialPair = (fromUnit === 'ft' || fromUnit === 'in') && (targetUnit === 'ft' || targetUnit === 'in');
+  const fromScale = imperialPair ? (fromUnit === 'ft' ? 12 : 1) : UNIT_TO_MM[fromUnit];
+  const toScale = imperialPair ? (targetUnit === 'ft' ? 12 : 1) : UNIT_TO_MM[targetUnit];
+  const factor = fromScale / toScale;
   const origin = pt(0, 0);
   const scaleNum = (v: number) => Number((v * factor).toFixed(4));
-  const scalePrecise = (v: number) => (v * fromMm) / toMm;
+  const scalePrecise = (v: number) => (v * fromScale) / toScale;
   const factorStr = String(factor);
 
   // A definition with its own unit (standard parts, library symbols) keeps its numbers: its copies change scale instead.
@@ -1061,37 +1064,37 @@ export function switchDocumentUnits(
   // Exact rational multiply/divide helpers in AST form (avoids double rounding from `1 / 25.4`!)
   const makeScaledNode = (inner: ExprAst): ExprAst => {
     const wrapped: ExprAst = inner.k === 'id' || inner.k === 'num' || inner.k === 'paren' || inner.k === 'call' ? inner : { k: 'paren', inner };
-    if (fromMm === 1) {
-      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } } };
+    if (fromScale === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: toScale, raw: String(toScale) } } };
     }
-    if (toMm === 1) {
-      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } } };
+    if (toScale === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromScale, raw: String(fromScale) } } };
     }
     return {
       k: 'paren',
       inner: {
         k: 'bin',
         op: '/',
-        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } },
-        r: { k: 'num', v: toMm, raw: String(toMm) },
+        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromScale, raw: String(fromScale) } },
+        r: { k: 'num', v: toScale, raw: String(toScale) },
       },
     };
   };
   const makeUnscaledNode = (inner: ExprAst): ExprAst => {
     const wrapped: ExprAst = inner.k === 'id' || inner.k === 'num' || inner.k === 'paren' || inner.k === 'call' ? inner : { k: 'paren', inner };
-    if (fromMm === 1) {
-      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } } };
+    if (fromScale === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toScale, raw: String(toScale) } } };
     }
-    if (toMm === 1) {
-      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } } };
+    if (toScale === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: fromScale, raw: String(fromScale) } } };
     }
     return {
       k: 'paren',
       inner: {
         k: 'bin',
         op: '/',
-        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } },
-        r: { k: 'num', v: fromMm, raw: String(fromMm) },
+        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toScale, raw: String(toScale) } },
+        r: { k: 'num', v: fromScale, raw: String(fromScale) },
       },
     };
   };

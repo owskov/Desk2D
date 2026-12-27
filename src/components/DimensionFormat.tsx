@@ -40,7 +40,9 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
     <DimensionZeros format={format} zin={zin} changeZero={changeZero} />
     <div className="span-2 prop-hint">
       {tr('Preview')} · <strong data-testid="dimstyle-sample" aria-live="polite">
-        {[16.3125, 192, 0.3125].map(n => sample(units === 'ft' ? n / 12 : n)).join('  ·  ')}
+        {[16.3125, 192, 0.3125].map((n, i) => <React.Fragment key={n}>
+          {i > 0 && ' · '}<span style={{ whiteSpace: 'nowrap' }}>{sample(units === 'ft' ? n / 12 : n)}</span>
+        </React.Fragment>)}
       </strong>
       {fractional(format) && style.fractionFormat !== 2 && <div>{tr('Stacked fractions are shown inline. The file keeps the original layout.')}</div>}
     </div>
