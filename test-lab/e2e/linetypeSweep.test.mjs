@@ -136,6 +136,45 @@ function syntheticPage(fault) {
   };
 }
 
+describe('LINETYPE log windows', () => {
+  const cycle = ['> LINETYPE', 'Unknown command LINETYPE', 'ready'];
+  const full = ['ready', ...cycle, ...cycle, ...cycle];
+
+  function openWithLogs(previous, submitted, final = submitted) {
+    const page = syntheticPage('normal');
+    const samples = [previous, submitted, final];
+    window.__DESK2D_TEST__.getStateSummary = () => ({ lastLogs: samples.shift() });
+    return openSweepLinetype(page);
+  }
+
+  it('rejects repeat-window even when the new error leaves the same ten lines', async () => {
+    const repeated = [...full, ...cycle].slice(-10);
+    expect(repeated).toEqual(full);
+    await expect(openWithLogs(full, repeated)).rejects.toThrow(/Unknown command LINETYPE/);
+  });
+
+  it('rejects a repeated error while waiting for the list', async () => {
+    const pair = ['Unknown command "LINETYPE"', 'ready'];
+    const submitted = [...pair, ...pair, ...pair, ...pair, ...pair];
+    const previous = ['old', ...submitted.slice(0, -1)];
+    await expect(openWithLogs(previous, submitted, [...submitted, ...pair].slice(-10))).rejects.toThrow(/Unknown command "LINETYPE"/);
+  });
+
+  it.each(['Unknown command "OLD". Did you mean LINETYPE?', 'Unknown command LINETYPE2'])(
+    'ignores an unrelated old error in a full unchanged window (%s)', async (old) => {
+      const logs = full.map(line => line === cycle[1] ? old : line);
+      await expect(openWithLogs(logs, [...logs])).resolves.toMatchObject({ usable: true });
+    },
+  );
+
+  it('keeps an old error out of a growing log but rejects a new identical message', async () => {
+    const old = [...cycle];
+    const submitted = [...old, '> LINETYPE'];
+    await expect(openWithLogs(old, submitted)).resolves.toMatchObject({ usable: true });
+    await expect(openWithLogs(old, submitted, [...submitted, cycle[1], 'ready'])).rejects.toThrow(/Unknown command LINETYPE/);
+  });
+});
+
 describe('LINETYPE actions in order', () => {
   it.each(['normal', 'default', 'reversed'])('edits the line at y=150 (%s)', async (mode) => {
     const result = await checkSelectedLinetype(syntheticPage(mode));

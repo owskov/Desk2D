@@ -29,6 +29,14 @@ export function checkLinetypeTransition(before, after) {
 function checkLinetypeLogs(before, after) {
   let retained = Math.min(before.length, after.length);
   while (retained && !before.slice(-retained).every((line, i) => line === after[i])) retained--;
+  // getStateSummary exposes only the last ten strings, without event IDs.
+  // An identical full window can hide a whole new cycle. Fail closed for
+  // this command, without blaming it for an unrelated old diagnostic.
+  if (retained === 10 && before.length === after.length) {
+    for (const line of after) {
+      assert.doesNotMatch(line, /unknown command\s*:?\s*["']?LINETYPE(?=["'\s.]|$)/i);
+    }
+  }
   for (const line of after.slice(retained)) assert.doesNotMatch(line, /unknown command/i);
 }
 
