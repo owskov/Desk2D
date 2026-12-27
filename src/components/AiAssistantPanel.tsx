@@ -131,12 +131,6 @@ function makeMsgId(): string {
   return `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const DANISH_STARTER_PROMPTS = [
-  { label: 'Undersøg tegningen', readOnly: 'inspect', prompt: 'Undersøg den aktive tegning, og opsummér enheder, lag, antal objekter og udstrækning.' },
-  { label: '500 × 300 plade med mål', prompt: 'Tegn en 500 × 300 mm monteringsplade med centrum i (0,0), fire Ø20 bolthuller 40 mm fra hvert hjørne og udvendige mål på laget DIMENSIONS.' },
-  { label: 'Kontrollér tegningen', readOnly: true, prompt: 'Kontrollér tegningen med AUDIT og OVERKILL uden at ændre den. Beskriv eventuelle problemer.' },
-  { label: 'Forklar markeringen', readOnly: true, prompt: 'Undersøg de markerede objekter. Angiv type, lag, mål og koordinater.' },
-];
 const STARTER_PROMPTS = [
   { label: 'Inspect drawing', readOnly: 'inspect', prompt: 'Inspect the active drawing and summarize units, layers, entity counts, and extents.' },
   { label: '500x300 plate + dims', prompt: 'Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.' },
@@ -2773,7 +2767,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
   const examples = (
     <div className="ai-starter-list">
-      {(da ? DANISH_STARTER_PROMPTS : STARTER_PROMPTS).map((s) => (
+      {STARTER_PROMPTS.map((s) => (
         <button
           key={s.label}
           type="button"
@@ -2782,11 +2776,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           onClick={() => {
             if (!busy && voiceModeState !== 'transcribing') {
               setShowExamples(false);
-              void sendPrompt(s.prompt, false, undefined, undefined, false, s.readOnly === 'inspect' ? 'inspect' : !!s.readOnly);
+              void sendPrompt(tr(s.prompt, 'aiStart'), false, undefined, undefined, false, s.readOnly === 'inspect' ? 'inspect' : !!s.readOnly);
             }
           }}
         >
-          {s.label}
+          {tr(s.label, 'aiStart')}
         </button>
       ))}
     </div>
@@ -3263,7 +3257,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   ? (da ? 'Lytter… sig din tegneinstruktion' : 'Listening… speak your 2D CAD instruction')
                   : voiceModeState === 'recording'
                     ? (da ? 'Optager… klik på mikrofonen for at få teksten' : 'Recording audio clip… click mic to transcribe')
-                    : (da ? 'Bed AI om at tegne, målsætte eller kontrollere, eller brug mikrofonen…' : 'Ask AI to draft, dimension, inspect, or speak with mic…')
+                    : tr('Ask AI to draft, dimension, inspect, or speak with mic…', 'aiStart')
             }
             aria-label={tr("AI prompt input")}
           />

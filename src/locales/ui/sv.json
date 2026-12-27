@@ -11405,5 +11405,14 @@
   "aiStart::Enter your OpenAI API key.": "Ange din API-nyckel för OpenAI.",
   "aiStart::Connection code": "Anslutningskod",
   "aiStart::Check connection": "Kontrollera anslutningen",
-  "aiStart::API key for this session": "API-nyckel för den här sessionen"
+  "aiStart::API key for this session": "API-nyckel för den här sessionen",
+  "aiStart::Inspect drawing": "Granska ritningen",
+  "aiStart::500x300 plate + dims": "Plåt 500 × 300 med mått",
+  "aiStart::Audit & check": "Kontrollera ritningen",
+  "aiStart::Explain selection": "Förklara markeringen",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Be AI rita, måttsätta eller kontrollera, eller använd mikrofonen…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Granska den aktiva ritningen och sammanfatta enheter, lager, antal objekt och utbredning.",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Rita en monteringsplåt på 500 × 300 mm med centrum i (0,0) och fyra bulthål Ø20, 40 mm från varje hörn. Lägg yttermåtten på lagret DIMENSIONS.",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "Kontrollera ritningen med AUDIT och OVERKILL utan att ändra den och beskriv eventuella problem.",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "Granska de markerade objekten och ange typ, lager, mått och koordinater."
 }

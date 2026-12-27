@@ -11405,5 +11405,14 @@
   "aiStart::Enter your OpenAI API key.": "Skriv inn API-nøkkelen for OpenAI.",
   "aiStart::Connection code": "Tilkoblingskode",
   "aiStart::Check connection": "Kontroller tilkoblingen",
-  "aiStart::API key for this session": "API-nøkkel for denne økten"
+  "aiStart::API key for this session": "API-nøkkel for denne økten",
+  "aiStart::Inspect drawing": "Undersøk tegningen",
+  "aiStart::500x300 plate + dims": "Plate 500 × 300 med mål",
+  "aiStart::Audit & check": "Kontroller tegningen",
+  "aiStart::Explain selection": "Forklar utvalget",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Be AI tegne, målsette eller kontrollere, eller bruk mikrofonen…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Undersøk den aktive tegningen og oppsummer enheter, lag, antall objekter og utstrekning.",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Tegn en monteringsplate på 500 × 300 mm med sentrum i (0,0) og fire bolthull Ø20, 40 mm fra hvert hjørne. Legg yttermålene på laget DIMENSIONS.",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "Kontroller tegningen med AUDIT og OVERKILL uten å endre den. Beskriv eventuelle problemer.",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "Undersøk de valgte objektene og oppgi type, lag, mål og koordinater."
 }

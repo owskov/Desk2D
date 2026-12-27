@@ -11405,5 +11405,14 @@
   "aiStart::Enter your OpenAI API key.": "Saisissez votre clé API OpenAI.",
   "aiStart::Connection code": "Code de connexion",
   "aiStart::Check connection": "Vérifier la connexion",
-  "aiStart::API key for this session": "Clé API pour cette session"
+  "aiStart::API key for this session": "Clé API pour cette session",
+  "aiStart::Inspect drawing": "Examiner le dessin",
+  "aiStart::500x300 plate + dims": "Plaque cotée 500 × 300",
+  "aiStart::Audit & check": "Vérifier le dessin",
+  "aiStart::Explain selection": "Expliquer la sélection",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Demandez à l’IA de dessiner, de coter ou de vérifier, ou utilisez le micro…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Examine le dessin actif et résume les unités, les calques, le nombre d’objets et les limites.",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Dessine une plaque de fixation de 500 × 300 mm centrée en (0,0) avec quatre trous Ø20 à 40 mm de chaque coin. Ajoute les cotes extérieures sur le calque DIMENSIONS.",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "Vérifie le dessin avec AUDIT et OVERKILL sans le modifier et signale les problèmes.",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "Examine les objets sélectionnés et indique leur type, calque, dimensions et coordonnées."
 }

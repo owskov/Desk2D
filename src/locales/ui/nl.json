@@ -11405,5 +11405,14 @@
   "aiStart::Enter your OpenAI API key.": "Voer je OpenAI-API-sleutel in.",
   "aiStart::Connection code": "Verbindingscode",
   "aiStart::Check connection": "Verbinding controleren",
-  "aiStart::API key for this session": "API-sleutel voor deze sessie"
+  "aiStart::API key for this session": "API-sleutel voor deze sessie",
+  "aiStart::Inspect drawing": "Tekening bekijken",
+  "aiStart::500x300 plate + dims": "Plaat 500 × 300 met maten",
+  "aiStart::Audit & check": "Tekening controleren",
+  "aiStart::Explain selection": "Selectie uitleggen",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Vraag AI om te tekenen, maten toe te voegen of te controleren, of gebruik de microfoon…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Bekijk de actieve tekening en vat de eenheden, lagen, aantallen objecten en grenzen samen.",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Teken een montageplaat van 500 × 300 mm met het midden op (0,0) en vier boutgaten van Ø20 op 40 mm van elke hoek. Zet de buitenmaten op de laag DIMENSIONS.",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "Controleer de tekening met AUDIT en OVERKILL zonder wijzigingen en meld eventuele problemen.",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "Bekijk de geselecteerde objecten en geef hun type, laag, maten en coördinaten."
 }

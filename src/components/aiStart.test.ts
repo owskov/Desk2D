@@ -53,3 +53,13 @@ it.each(SUPPORTED_APP_LANGUAGES)('explains all three paths and localizes the con
     }
   }
 });
+
+it.each(SUPPORTED_APP_LANGUAGES)('uses the UI language for chat starters and the prompt in %s', lang => {
+  const html = render(chat, lang);
+  for (const key of ['Inspect drawing', '500x300 plate + dims', 'Audit & check', 'Explain selection',
+    'Ask AI to draft, dimension, inspect, or speak with mic…']) {
+    const value = trUi(key, lang, 'aiStart');
+    if (lang !== 'en') expect(value).not.toBe(key);
+    expect(html).toContain(value.replaceAll('&', '&amp;'));
+  }
+});

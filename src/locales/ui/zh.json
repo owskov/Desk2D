@@ -11473,5 +11473,14 @@
   "aiStart::Enter your OpenAI API key.": "请输入 OpenAI API 密钥。",
   "aiStart::Connection code": "连接码",
   "aiStart::Check connection": "检查连接",
-  "aiStart::API key for this session": "本次会话的 API 密钥"
+  "aiStart::API key for this session": "本次会话的 API 密钥",
+  "aiStart::Inspect drawing": "查看图纸",
+  "aiStart::500x300 plate + dims": "标注 500 × 300 板件",
+  "aiStart::Audit & check": "检查图纸",
+  "aiStart::Explain selection": "解释所选对象",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "请 AI 绘图、标注尺寸或检查图纸，也可使用麦克风…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "查看当前图纸，概述单位、图层、对象数量和图形范围。",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "绘制一块以 (0,0) 为中心、尺寸为 500 × 300 毫米的安装板，在距每个角 40 毫米处各绘制一个 Ø20 螺栓孔，并在 DIMENSIONS 图层标注外部尺寸。",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "使用 AUDIT 和 OVERKILL 检查图纸，不做修改，并报告发现的问题。",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "检查当前选中的对象，并列出类型、图层、尺寸和坐标。"
 }

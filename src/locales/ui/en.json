@@ -11405,5 +11405,14 @@
   "aiStart::Enter your OpenAI API key.": "Enter your OpenAI API key.",
   "aiStart::Connection code": "Connection code",
   "aiStart::Check connection": "Check connection",
-  "aiStart::API key for this session": "API key for this session"
+  "aiStart::API key for this session": "API key for this session",
+  "aiStart::Inspect drawing": "Inspect drawing",
+  "aiStart::500x300 plate + dims": "500x300 plate + dims",
+  "aiStart::Audit & check": "Audit & check",
+  "aiStart::Explain selection": "Explain selection",
+  "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Ask AI to draft, dimension, inspect, or speak with mic…",
+  "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Inspect the active drawing and summarize units, layers, entity counts, and extents.",
+  "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.",
+  "aiStart::Run an audit and overkill check (read-only first) and report any issues found.": "Run an audit and overkill check (read-only first) and report any issues found.",
+  "aiStart::Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.": "Inspect my currently selected entities and report their type, layer, dimensions, and coordinates."
 }
