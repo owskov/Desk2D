@@ -48,6 +48,7 @@ import {
   GeometricConstraintKind,
   getToleranceDisplayRows,
   GradientEntity,
+  InsertEntity,
   isEntityVisible,
   layoutToleranceCell,
   parseToleranceCellTokens,
@@ -756,6 +757,60 @@ export function drawXrefFrame(
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = entity.loaded ? '#e2e8f0' : '#fbbf24';
+    ctx.fillText(label, badgeX + 5, badgeY - 9);
+  }
+  ctx.restore();
+}
+
+/**
+ * Dashed clip boundary + ✂ badge for a clipped ordinary block (`InsertEntity`), matching `drawXrefFrame` so clipped
+ * blocks have the same on-screen visual cue as clipped XREFs. Never called in PDF / Plot preview.
+ */
+export function drawInsertClipFrame(
+  ctx: CanvasRenderingContext2D,
+  entity: InsertEntity,
+  toScreen: ToScreen,
+  color: string,
+  selected: boolean,
+  hovered: boolean,
+): void {
+  if (!entity.clipPolygon || entity.clipPolygon.length < 3) return;
+  const pts = entity.clipPolygon.map(toScreen).filter(isFinitePoint);
+  if (pts.length < 3) return;
+  const active = selected || hovered;
+  const frameColor = selected ? SELECT_COLOR : hovered ? HOVER_COLOR : color;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = selected ? 1.8 : hovered ? 1.5 : 1;
+
+  const sb = bboxFromPoints(pts);
+  const badgeX = sb.minX;
+  const badgeY = sb.minY;
+  const widthPx = sb.maxX - sb.minX;
+
+  ctx.save();
+  if (!active) ctx.globalAlpha *= 0.5;
+  ctx.setLineDash([10, 3, 2, 3]);
+  ctx.beginPath();
+  traceScreen(ctx, pts, true);
+  ctx.stroke();
+  ctx.restore();
+
+  if (active || widthPx >= 60) {
+    const label = `${entity.blockName} ✂`;
+    ctx.font = `600 10px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 10;
+    if (!active) ctx.globalAlpha *= 0.8;
+    roundRectPath(ctx, badgeX, badgeY - 17, w, 15, 3);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
     ctx.fillText(label, badgeX + 5, badgeY - 9);
   }
   ctx.restore();

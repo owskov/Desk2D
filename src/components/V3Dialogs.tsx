@@ -934,7 +934,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                           onStartCommandState(createClipPickState());
                         } else {
                           onSelectIds(new Set([xr.id]));
-                          onStartCommandState(createClipState('XCLIP', xr.id));
+                          onStartCommandState(createClipState('XCLIP', xr.id, xr));
                         }
                         onClose();
                       }}

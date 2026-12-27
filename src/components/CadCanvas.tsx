@@ -76,6 +76,7 @@ import {
   sketchTargetFromDimension,
 } from '@parametric/index';
 import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
+import { pickClipTarget } from '../engine/blockXrefCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
 import { BlockFieldValueBox } from './BlockFieldValueBox';
 import { perCopyBlockFields } from '@core/blockFieldEntry';
@@ -2342,9 +2343,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
       const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
-      setHoveredId(draggingStretchBox ? null : curvePick
-        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
-        : findEntityAtWorld(wp, paneCam.zoom));
+      const clipPickTarget =
+        activeCommand.blockXref?.kind === 'pick' && (activeCommand.name === 'XCLIP' || activeCommand.name === 'IMAGECLIP')
+          ? activeCommand.name
+          : null;
+      setHoveredId(
+        draggingStretchBox
+          ? null
+          : clipPickTarget
+            ? (pickClipTarget(doc, wp, 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM), clipPickTarget)?.id ?? null)
+            : curvePick
+              ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+              : findEntityAtWorld(wp, paneCam.zoom),
+      );
       return;
     }
 

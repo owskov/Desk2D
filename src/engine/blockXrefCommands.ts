@@ -8,6 +8,8 @@ import {
   CadEntity,
   DynamicBlockParam,
   entityBBox,
+  entityClipIsOff,
+  entityHasClip,
   freeFieldText,
   stretchParamAxis,
   findReferenceInsert,
@@ -31,9 +33,8 @@ import {
   xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { spaceEntities } from '@core/spaceEntities';
-import { insertClipIsOff, insertHasClip } from '@core/blockClip';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -55,7 +56,7 @@ export interface WBlockRequest {
 }
 
 export type BlockXrefPayload =
-  | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK' }
+  | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK'; suggestedId?: string }
   | { kind: 'xbind'; xrefId: string }
   /** `free`: a field before its block exists, placed on the drawing (BLOCK makes it a field, insert-feltvaerdier-01). */
   | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'>; free?: boolean }
@@ -77,7 +78,30 @@ const PICK_PROMPTS: Record<string, string> = {
   WBLOCK: 'WBLOCK: Click the block on the sheet to save as a file (Esc = cancel):',
 };
 
-function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK'): ActiveCommandState {
+/** Human-readable type + name of a clip target ("Block DØR-90", "External reference STOMME", "Image PLAN"). */
+export function clipTargetLabel(target: CadEntity): HistoryText {
+  if (target.type === 'insert') return historyPart('Block {name}', { name: target.blockName });
+  if (target.type === 'xref') return historyPart('External reference {name}', { name: target.name || target.fileName });
+  if (target.type === 'image') return historyPart('Image {name}', { name: target.name || target.file || 'image' });
+  return historyPart('this object');
+}
+
+function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK', suggested?: CadEntity): ActiveCommandState {
+  if (suggested && (target === 'XCLIP' || target === 'IMAGECLIP')) {
+    const label = clipTargetLabel(suggested);
+    const prompt = target === 'XCLIP'
+      ? historyLine('XCLIP: Click the block, Xref or image to clip, or press Enter for {target}:', { target: label })
+      : historyLine('IMAGECLIP: Click the image (or Xref) to clip, or press Enter for {target}:', { target: label });
+    return {
+      name: target,
+      step: 0,
+      mode: 'PICKOBJ',
+      prompt,
+      options: [{ label: 'Use suggested', labelDa: 'Brug forslag', keyword: 'USE' }],
+      points: [],
+      blockXref: { kind: 'pick', target, suggestedId: suggested.id },
+    };
+  }
   return {
     name: target,
     step: 0,
@@ -203,8 +227,75 @@ const isXrefOrImage = (e: CadEntity) => e.type === 'xref' || e.type === 'image';
 /** What XCLIP clips (blok-beskaering-01): an ordinary block too, as well as an Xref or an image. */
 const isClipTarget = (e: CadEntity) => e.type === 'insert' || isXrefOrImage(e);
 
+/** Smallest visible entity containing `pt`, breaking equal-area ties toward the topmost entity in draw order. */
+function pickContainingTopmost(
+  doc: CadDocument,
+  pt: Point2D,
+  pickTol: number,
+  filter: (e: CadEntity) => boolean,
+): CadEntity | null {
+  const list = spaceEntities(doc);
+  let best: CadEntity | null = null;
+  let bestArea = Infinity;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (!filter(e) || !isEntityVisible(e, doc)) continue;
+    const raw = entityBBox(e, doc);
+    if (!isBBoxValid(raw) || pt.x < raw.minX || pt.x > raw.maxX || pt.y < raw.minY || pt.y > raw.maxY) continue;
+    const area = (raw.maxX - raw.minX) * (raw.maxY - raw.minY);
+    if (area < bestArea - 1e-6) {
+      best = e;
+      bestArea = area;
+    }
+  }
+  if (best) return best;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (!filter(e) || !isEntityVisible(e, doc)) continue;
+    const raw = entityBBox(e, doc);
+    if (!isBBoxValid(raw)) continue;
+    const bb = bboxExpand(raw, pickTol);
+    if (pt.x < bb.minX || pt.x > bb.maxX || pt.y < bb.minY || pt.y > bb.maxY) continue;
+    const area = (raw.maxX - raw.minX) * (raw.maxY - raw.minY);
+    if (area < bestArea - 1e-6) {
+      best = e;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+/**
+ * Shared target picker for XCLIP / IMAGECLIP (both hover highlight and click): uses the exact same topmost /
+ * nearest-geometry rule as ordinary canvas selection (`pickBestEntity` with block-interior picking), falling back to
+ * the smallest containing clip target when clicking open space inside an object.
+ */
+export function pickClipTarget(
+  doc: CadDocument,
+  pt: Point2D,
+  pickTol: number,
+  cmd: 'XCLIP' | 'IMAGECLIP',
+): CadEntity | null {
+  if (cmd === 'IMAGECLIP') {
+    return (
+      pickBestEntity(doc, pt, pickTol, (e) => e.type === 'image', false)
+      ?? pickContainingTopmost(doc, pt, pickTol, (e) => e.type === 'image')
+      ?? pickBestEntity(doc, pt, pickTol, isXrefOrImage, false)
+      ?? pickContainingTopmost(doc, pt, pickTol, isXrefOrImage)
+    );
+  }
+  return (
+    pickBestEntity(doc, pt, pickTol, isClipTarget, true)
+    ?? pickContainingTopmost(doc, pt, pickTol, isClipTarget)
+  );
+}
+
 function startClip(name: 'XCLIP' | 'IMAGECLIP', target: CadEntity): CommandActionResult {
-  return { nextState: createClipState(name, target.id, target), selection: new Set([target.id]) };
+  return {
+    nextState: createClipState(name, target.id, target),
+    selection: new Set([target.id]),
+    logs: [historyLine('{cmd}: Selected {target}.', { cmd: name, target: clipTargetLabel(target) })],
+  };
 }
 
 /** XCLIP that asks which insertion to clip (the Xref Manager's "Clip" for an Xref inserted more than once). */
@@ -213,37 +304,54 @@ export function createClipPickState(): ActiveCommandState {
 }
 
 /**
- * XCLIP on a known block, Xref or image (also the Xref Manager's "Clip" button). A block offers a rectangle or a
- * polygon, Delete, Off (the whole block shows, the boundary is kept), On and Frame; an Xref or image a rectangle or a
- * polygon, Off (removes the clip) and Frame.
+ * XCLIP on a known block, Xref or image (also the Xref Manager's "Clip" button).
+ * - If the target already has a clip (and `replace` is not set), asks explicitly to choose New boundary, Polygonal,
+ *   Off/On, Delete or Frame so an existing clip is never silently replaced.
+ * - Otherwise prompts for the first corner of a rectangular clip boundary (or Polygonal / Frame), naming the target.
  */
-export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string, target?: CadEntity): ActiveCommandState {
-  if (target?.type === 'insert') {
+export function createClipState(
+  name: 'XCLIP' | 'IMAGECLIP',
+  targetId: string,
+  target?: CadEntity,
+  opts?: { replace?: boolean },
+): ActiveCommandState {
+  const label = target ? clipTargetLabel(target) : null;
+  if (target && entityHasClip(target) && !opts?.replace) {
+    const isOff = entityClipIsOff(target);
     const options = [
+      { label: 'New boundary', labelDa: 'Ny beskæring', keyword: 'N' },
       { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
-      ...(insertHasClip(target) ? [{ label: 'Delete', labelDa: 'Slet', keyword: 'D' }] : []),
-      ...(target.clipPolygon && target.clipPolygon.length >= 3 ? [{ label: 'Off', labelDa: 'Fra', keyword: 'OFF' }] : []),
-      ...(insertClipIsOff(target) ? [{ label: 'On', labelDa: 'Til', keyword: 'ON' }] : []),
+      isOff
+        ? { label: 'On', labelDa: 'Til', keyword: 'ON' }
+        : { label: 'Off', labelDa: 'Fra', keyword: 'OFF' },
+      { label: 'Delete', labelDa: 'Slet', keyword: 'D' },
       { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
     ];
+    const optList = `[${options.map((o) => o.label).join('/')}]`;
     return {
       name,
       step: 0,
-      prompt: `${name}: Pick first corner of a rectangular clip boundary, or [${options.map((o) => o.label).join('/')}]:`,
+      mode: 'EXISTING',
+      prompt: isOff
+        ? historyLine('{cmd} ({target} has a clip that is off): Choose {options}:', { cmd: name, target: label!, options: optList })
+        : historyLine('{cmd} ({target} already has a clip): Choose {options}:', { cmd: name, target: label!, options: optList }),
       options,
       points: [],
       entityIds: [targetId],
     };
   }
+  const options = [
+    { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
+    { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
+  ];
+  const optList = `[${options.map((o) => o.label).join('/')}]`;
   return {
     name,
     step: 0,
-    prompt: `${name}: Pick first corner of clip boundary, or [Polygonal/Frame] (or [Off] to remove clip):`,
-    options: [
-      { label: 'Polygonal', labelDa: 'Polygon', keyword: 'P' },
-      { label: 'Frame', labelDa: 'Ramme', keyword: 'F' },
-      { label: 'Off (Unclip)', labelDa: 'Fra (fjern afskæring)', keyword: 'OFF' },
-    ],
+    prompt: label
+      ? historyLine('{cmd} ({target}): Pick first corner of clip rectangle, or {options}:', { cmd: name, target: label, options: optList })
+      : historyLine('{cmd}: Pick first corner of clip rectangle, or {options}:', { cmd: name, options: optList }),
+    options,
     points: [],
     entityIds: [targetId],
   };
@@ -413,13 +521,15 @@ export function tryStartBlockXrefCommand(
         ?? (cmd === 'XCLIP' ? doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert') : undefined)
         ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
-      if (cmd === 'XCLIP' && !doc.entities.some(isClipTarget)) {
-        return { nextState: null, outcome:{cmd,summary:'Insert a block or attach an Xref or image first (INSERT / XATTACH / IMAGEATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no block, Xref or image in this drawing — insert or attach one first (INSERT / XATTACH / IMAGEATTACH).', { cmd })] };
-      }
-      if (cmd === 'IMAGECLIP' && !doc.entities.some(isXrefOrImage)) {
+      const filter = cmd === 'XCLIP' ? isClipTarget : isXrefOrImage;
+      const candidates = doc.entities.filter((e) => filter(e) && isEntityVisible(e, doc));
+      if (!doc.entities.some(filter)) {
+        if (cmd === 'XCLIP') {
+          return { nextState: null, outcome:{cmd,summary:'Insert a block or attach an Xref or image first (INSERT / XATTACH / IMAGEATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no block, Xref or image in this drawing — insert or attach one first (INSERT / XATTACH / IMAGEATTACH).', { cmd })] };
+        }
         return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).', { cmd })] };
       }
-      return { nextState: pickState(cmd) };
+      return { nextState: pickState(cmd, candidates.length === 1 ? candidates[0] : undefined) };
     }
     case 'XBIND': {
       const xr = doc.entities.find((e): e is XrefEntity => selectedIds.has(e.id) && e.type === 'xref');
@@ -524,10 +634,7 @@ export function tryHandleBlockXrefPoint(
         if (!hit || hit.type !== 'xref') return { nextState: state, logs: ['XBIND: No Xref there — click on or inside the Xref.'] };
         return { nextState: xbindChoiceState(hit), selection: new Set([hit.id]) };
       }
-      const preferType = payload.target === 'IMAGECLIP' ? 'image' : 'xref';
-      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType)
-        ?? (payload.target === 'XCLIP' ? pickContaining(doc, pt, pickTol, (e) => e.type === 'insert') : null)
-        ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
+      const hit = pickClipTarget(doc, pt, pickTol, payload.target);
       if (!hit) {
         return { nextState: state, logs: [payload.target === 'XCLIP'
           ? historyLine('{cmd}: No block, Xref or image there — click on or inside it.', { cmd: payload.target })
@@ -828,9 +935,18 @@ export function tryHandleBlockXrefInput(
       if (coord.kind === 'point') return tryHandleBlockXrefPoint(state, coord.point, doc, 0);
       return { nextState: state, logs: [historyLine('{cmd}: Click on the block, or type x,y.', { cmd: state.name })] };
     }
-    case 'pick':
+    case 'pick': {
+      if ((payload.target === 'XCLIP' || payload.target === 'IMAGECLIP') && payload.suggestedId && (!upper || upper === 'USE')) {
+        const suggested = doc.entities.find((e) => e.id === payload.suggestedId);
+        if (suggested) return startClip(payload.target, suggested);
+      }
       if (!upper || upper === 'CANCEL') return { nextState: null, logs: [historyLine('{cmd}: Cancelled.', { cmd: state.name })] };
+      if (payload.target === 'XCLIP' || payload.target === 'IMAGECLIP') {
+        const coord = parseCadInput(trimmed, null, null, doc.ucs);
+        if (coord.kind === 'point') return tryHandleBlockXrefPoint(state, coord.point, doc, 0);
+      }
       return { nextState: state, logs: [PICK_PROMPTS[payload.target]] };
+    }
   }
 }
 

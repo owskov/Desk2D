@@ -152,6 +152,7 @@ import {
   drawSplineControlPolygon,
   drawToleranceEntity,
   drawTraceBannerAndOverlay,
+  drawInsertClipFrame,
   drawXrefFrame,
   getCachedConstraintBadges,
   LassoMode,
@@ -1307,7 +1308,14 @@ function drawCompiledInsertCulled(
   if (hasClip) {
     batcher.flushAll(ctx);
     ctx.restore();
+    if (!dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+      drawInsertClipFrame(ctx, entity, dc.toScreen, ownColor, dc.selected, dc.hovered);
+    }
   }
+}
+
+function isSuperHatchTile(entity: Extract<CadEntity, { type: 'insert' }>, doc: CadDocument): boolean {
+  return Boolean(entity.groupId && doc.groups?.[entity.groupId]?.name?.startsWith('SUPERHATCH_'));
 }
 
 function drawDocumentEntitiesFast(
@@ -3700,7 +3708,12 @@ function drawEntity(
         if (dc.plotCtx ? !isEntityPlotted(ch, doc) : !isEntityVisible(ch, doc)) continue;
         drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
-      if (hasClip) ctx.restore();
+      if (hasClip) {
+        ctx.restore();
+        if (depth === 0 && !dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+          drawInsertClipFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered);
+        }
+      }
       break;
     }
 
@@ -3769,7 +3782,7 @@ function drawEntity(
         }
       }
       ctx.restore();
-      if (!dc.plotCtx) {
+      if (!dc.plotCtx && !dc.isPaperSpace) {
         drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
       }
       break;
