@@ -63,8 +63,8 @@ const startBrowser = () => spawn(browserPath, [
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Stops only the browser this check started. Browser.close is sent first (by the caller); then every process
-// that still uses this check's own profile directory is stopped by PID, and the result is printed.
+// The caller can request Browser.close only on an open connection. In all cases, check for processes
+// still using this check's own profile, stop them by PID and report whether any remain.
 const stopBrowser = async (graceMs = 5000) => {
   let left = processesUsingProfile(profile);
   for (let waited = 0; left?.length && waited < graceMs; waited += 250) {
@@ -72,7 +72,7 @@ const stopBrowser = async (graceMs = 5000) => {
     left = processesUsingProfile(profile);
   }
   if (left?.length) {
-    console.log(`  browser still running after Browser.close (PIDs ${left.join(', ')}) — stopping those PIDs`);
+    console.log(`  processes still using the check profile (PIDs ${left.join(', ')}) — stopping those PIDs`);
     stopPids(left);
     await sleep(500);
     left = processesUsingProfile(profile);
