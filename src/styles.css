@@ -14913,6 +14913,10 @@ div.ribbon-smart-wide {
   .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
   .cad-statusbar .status-coords { min-width: 0; }
 }
+/* Leave room for a long focused layout between the pinned Model and Add sheet buttons. */
+@media (min-width: 1000px) and (width < 1024px) {
+  .cad-statusbar .status-toggles .st-btn { padding-inline: 2px; }
+}
 /* Keep focus inside the bar, including the bottom edge of the active tab. */
 .cad-topbar .topbar-label { pointer-events: none; }
 .cad-app .cad-topbar :is(button, select):focus-visible {
