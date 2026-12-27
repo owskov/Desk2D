@@ -5790,6 +5790,12 @@ export function buildSheetLocalExportDocument(
       const ent = entityById.get(eid);
       if (!ent) continue;
       const zeroed = translateEntity(ent, shiftX, shiftY);
+      // Without a frame CAM uses this corner. Combined exports share the first selected sheet's offset.
+      const tag = zeroed.nestCopy;
+      if (tag?.sheetBox && (shiftX !== 0 || shiftY !== 0)) {
+        const box = tag.sheetBox;
+        zeroed.nestCopy = { ...tag, sheetBox: { ...box, x: box.x + shiftX, y: box.y + shiftY } };
+      }
       if ('dxfHandle' in zeroed) delete (zeroed as { dxfHandle?: string }).dxfHandle;
       const cleanLayer = sanitizeExportLayerName(zeroed.layer);
       const cleanEnt = cleanLayer === zeroed.layer ? zeroed : { ...zeroed, layer: cleanLayer };
