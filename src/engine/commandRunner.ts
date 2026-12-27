@@ -437,6 +437,8 @@ export interface CommandStepUndoEntry<T = ActiveCommandState> {
 }
 
 export interface ActiveCommandState {
+  /** A confirmed deletion completes the same AUDIT repair. */
+  auditRepaired?: boolean;
   name: string;
   step: number;
   prompt: string;
@@ -1493,6 +1495,7 @@ export interface JoinGapRepairOffer {
 }
 
 export interface CommandActionOutcome {
+  audit?: import('../libs/laser/auditCutPaths').AuditResult;
   cmd: string;
   summary: string;
   tone?: 'success' | 'info' | 'warn';
@@ -9575,10 +9578,12 @@ function handleCommandInputInner(
       // Delete exactly the objects that were listed — nothing else, and never on a layer locked in the meantime.
       const del = (d: CadDocument) => new Set(d.entities.filter((e) => ids.has(e.id) && !isEntityLocked(e, d)).map((e) => e.id));
       const count = del(doc).size;
+      const amend = count > 0 && !!state.auditRepaired;
       return {
         nextState: null,
         docPatch: count > 0 ? (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; } : undefined,
-        pushUndo: count > 0,
+        pushUndo: count > 0 && !amend,
+        amendsLastStep: amend,
         selection: count > 0 ? new Set() : undefined,
         executed: true,
         logs: [count > 0 ? `AUDIT: Deleted ${count} broken ${count === 1 ? 'object. Ctrl+Z restores it.' : 'objects. Ctrl+Z restores them.'}` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],

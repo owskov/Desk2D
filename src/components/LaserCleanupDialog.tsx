@@ -1,5 +1,7 @@
 import { isoCutNotice } from '@core/isoLinkText';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { renderHistoryText } from '@core/historyMessage';
+import { cutPathCounts, cutPathSummary } from '../libs/laser/auditCutPaths';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
@@ -51,6 +53,7 @@ const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
 const ACTIVE_PROFILE_KEY = 'desk2d.laserCleanup.activeProfile.v1';
 
 interface LaserItemResult {
+  input?: ReturnType<typeof cutPathCounts>;
   res?: LaserCleanupResult;
   sourceLayers: ReadonlyMap<string, { name: string }>;
 }
@@ -703,7 +706,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         error: `${readerUnitsMessage(badUnits, l)} ${lcText(LC_STUDIO.unitsHint, l)}`,
       };
     }
-    const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
+    const source = correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc;
+    const res = cleanDocumentForLaser(source, profileRef.current, {
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
@@ -714,7 +718,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     });
     const warnings = [...parsed.warnings];
     if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
-    return { result: { res, sourceLayers: res.preview.layers }, warnings: [...warnings, ...res.warnings].map((w) => laserCleanMessage(w, l)) };
+    return { result: { res, input: cutPathCounts(source, scopeIds), sourceLayers: res.preview.layers }, warnings: [...warnings, ...res.warnings].map((w) => laserCleanMessage(w, l)) };
   }, []);
 
   const num = (fn: (r: LaserCleanupResult) => number) => (it: BatchItem<LaserItemResult>) => (it.result?.res ? fn(it.result.res) : null);
@@ -849,6 +853,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         const infoNotes = r.notes.filter((n) => !/^\d+ bend note\(s\) /.test(n));
         return (
           <div className="laser-details" data-testid="laser-details">
+            {item.result.input && <div data-testid="laser-file-check">
+              {tr("In the file:")} {renderHistoryText(cutPathSummary(item.result.input), lang)}
+            </div>}
             {activeLayer !== null && <div role="status">{selectedLayer
               ? lcText(selectedLayer.path ? LC_STUDIO.layerHighlighted : LC_STUDIO.layerNoGeometry, lang, { name: selectedLayer.name })
               : lcText(LC_STUDIO.layerNotUsed, lang)}</div>}
