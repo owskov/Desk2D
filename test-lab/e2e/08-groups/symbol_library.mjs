@@ -221,6 +221,13 @@ export default {
           const txt = await page.locator('[data-testid="symbol-grid"]').innerText().catch(() => '');
           assert((await tileIds()).length >= 1 && new RegExp(q, 'i').test(txt), `Search "${q}" found nothing useful: ${txt.slice(0, 120)}`);
         }
+        await page.getByTestId('symbol-cat-Plumbing').click();
+        await search.fill('NF');
+        for (const id of ['CONTACT-NC', 'PUSHBUTTON-NC']) {
+          assert(await page.getByTestId('symbol-place-ELEC-' + id).isVisible(), 'Search hid ' + id + ' outside Electrical');
+        }
+        await search.fill('HPFI');
+        assert(await page.getByTestId('symbol-place-ELEC-RCD').isVisible(), 'Missing residual current device');
         // Actionable empty result
         await search.fill('zzqx');
         await waitRaf(page);
@@ -694,6 +701,28 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 5. WIRECONNECT / AUTOWIRENUM / WIREREPORT on an 8-component schematic
       // ------------------------------------------------------------------------------------------
+      await recordStep('Shared relay reference', 'Insert -> Symbol Library', 'Continuous placement', async () => {
+        await startBlankViaRibbon(page);
+        await openPalette();
+        await zoomWindow(-100, -120, 180, 90);
+        await pickTile('ELEC-RELAY-COIL');
+        await clickWorld(-50, 0);
+        await page.getByTestId('symbol-placing-bar').getByRole('button', { name: /Rotate 90/i }).click();
+        await pickTile('ELEC-CONTACT-NC');
+        await page.getByTestId('symbol-reference').selectOption({ label: 'K1' });
+        await clickWorld(10, 0);
+        await pickTile('ELEC-MAIN-SWITCH');
+        await clickWorld(65, 0);
+        await clickWorld(130, 0);
+        await esc();
+        const devices = inserts(await getActiveDoc(page));
+        assert(devices.map(e => e.attributes?.TAG).join() === 'K1,K1,Q1,Q2', 'Wrong shared reference or stamp sequence');
+        assert(devices.slice(1).every(e => near(e.rotation, Math.PI / 2, 1e-6)), 'Working angle lost');
+        await capture('shared-contact');
+        await closePalette();
+        return 'K1 shared by relay and NC contact, Q1 and Q2 at the chosen angle';
+      });
+
       let f2dPath = null;
       await recordStep('Wires (WIRECONNECT, AUTOWIRENUM, WIREREPORT)', 'Ribbon Annotate -> Connect Wire / Renumber / Wire List', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
@@ -967,7 +996,7 @@ export default {
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the placed table');
 
-        // Duplicate designators after COPY: warning + one-click fix
+        // COPY allocates H10. An explicit duplicate still gets the warning and one-click fix.
         await esc();
         await clickWorld(tag('H9').position.x, tag('H9').position.y + 3);
         await submitCli(page, 'COPY');
@@ -975,6 +1004,16 @@ export default {
         await submitCli(page, '0,-60');
         await submitCli(page, '');
         await esc();
+        const copied = inserts(await getActiveDoc(page)).find(e => e.attributes?.TAG === 'H10');
+        assert(copied, 'COPY failed to allocate H10');
+        await submitCli(page, 'ATTEDIT');
+        await clickWorld(copied.position.x, copied.position.y + 3);
+        const field = page.locator('.modal-card [data-testid="attr-value-TAG"]');
+        await field.fill('H9');
+        await field.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await esc(); // ATTEDIT keeps its insert selected. Start the wire-list and deletion checks with no selection.
+        assert((await summary()).selectionIds.length === 0, 'Esc did not clear the edited lamp');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-fix-designators"]', { timeout: 3000 });
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
@@ -1076,6 +1115,7 @@ export default {
         await esc();
         const checkLabels = async (beforePlacement) => {
           const current = await getActiveDoc(page);
+          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 2.5), 'Wire numbers should be below component label height');
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);

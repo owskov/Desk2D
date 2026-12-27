@@ -80,6 +80,10 @@ import {
 import {
   formatGapDistance,
   getDesignatorPrefix,
+  resolveBlockAttributeTexts,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   nextFreeDesignator,
   detectFillArea,
   pointInLoops,
@@ -481,6 +485,8 @@ export interface ActiveCommandState {
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /** Optional shared reference for an auxiliary contact on the cursor. */
+  relayTag?: string;
   /**
    * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
    * the last ones typed), and whether the value box asks for them at each further copy.
@@ -671,6 +677,25 @@ function formatScaleLabel(sx: number, sy: number): string {
 
 export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
+// Turn the library TAG about its own centre without turning the pins. An ordinary world-space
+// ATTRIB also keeps the position and reading direction in exchange files. Only mutate fresh inserts.
+function orientLibraryTag(ins: InsertEntity, block: BlockDefinition): void {
+  if (!ins.blockName.startsWith('ELEC-') || block.attDefs?.[0]?.tag !== 'TAG' || !getDesignatorPrefix(block)) return;
+  // Mirrored text is already made readable by the attribute renderer. Skip the common upright preview.
+  if (ins.scaleX * ins.scaleY < 0) return;
+  const angle = normalizeAngle(ins.rotation + (ins.scaleX < 0 ? Math.PI : 0));
+  if (angle <= Math.PI / 2 + 1e-8 || angle > 3 * Math.PI / 2 + 1e-8) return;
+  const [tag] = resolveBlockAttributeTexts(ins, block);
+  if (!tag) return;
+  ins.attributeOverrides = {
+    TAG: {
+      position: polarPoint(tag.position, tag.height, tag.rotation + Math.PI / 2),
+      rotation: normalizeAngle(tag.rotation + Math.PI),
+      align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
+    },
+  };
+}
+
 export function createPlaceBlockCommandState(
   blockName: string,
   scaleX = 1,
@@ -787,7 +812,7 @@ function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number
   return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
-// A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
+// Re-selecting the active tile keeps its complete transform.
 export function switchPlaceBlockSymbol(
   state: ActiveCommandState,
   blockName: string,
@@ -797,9 +822,10 @@ export function switchPlaceBlockSymbol(
   scaleY = scale,
 ): ActiveCommandState {
   const same = state.pendingText === blockName;
-  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,rotation];
+  const angle = schematicRotation(state.pendingText, blockName, state.numbers?.[2] ?? rotation, rotation);
+  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,angle];
   const next = createPlaceBlockCommandState(blockName, sx, sy, rot, pendingBlockDef);
-  return same ? { ...next, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
+  return same ? { ...next, relayTag: state.relayTag, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
 }
 
 export function createConstrainPickCommandState(
@@ -5604,7 +5630,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
+    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
@@ -5617,6 +5644,7 @@ function handleCommandPointInner(
       rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
       ...(attributes ? { attributes } : {}),
     };
+    if (state.fromSymbolLibrary && designator) orientLibraryTag(ins, blockDef);
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
@@ -12414,6 +12442,7 @@ export function computeCommandPreview(
           rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
         };
+        if (state.fromSymbolLibrary && blockDef) orientLibraryTag(ghost, blockDef);
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;
