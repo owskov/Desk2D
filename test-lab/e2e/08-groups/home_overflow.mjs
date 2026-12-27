@@ -227,6 +227,7 @@ export default {
               at(r.left + 1) && at(r.right - 1) && !covered;
           };
           const focus = document.activeElement;
+          const active = strip.querySelector('.space-tab.active');
           const app = document.querySelector('.cad-app').getBoundingClientRect();
           return {
             shifted: scrollX !== 0 || Math.abs(app.left) > 0.5 || document.documentElement.scrollLeft !== 0,
@@ -236,7 +237,8 @@ export default {
             focused: all.includes(focus) ? focus.textContent.trim() : null,
             focusWhole: all.includes(focus) ? whole(focus) && focus.matches(':focus-visible') && getComputedStyle(focus).outlineStyle !== 'none' : null,
             model: whole(all[0]),
-            active: whole(strip.querySelector('.space-tab.active')),
+            active: whole(active),
+            lastActive: active === all.at(-1),
             scrollLeft: strip.scrollLeft,
           };
         });
@@ -279,13 +281,16 @@ export default {
         await page.setViewportSize({ width: 1024, height: 680 });
         await waitRaf(page);
         await tabs.last().click();
-        await page.waitForFunction(() => document.querySelector('[data-testid="statusbar"] .space-tab:last-child')?.classList.contains('active'), null, { timeout: 4000 });
+        await page.waitForFunction(() => {
+          const tabs = document.querySelectorAll('[data-testid="statusbar"] .space-tab');
+          return tabs[tabs.length - 1]?.classList.contains('active');
+        }, null, { timeout: 4000 });
         await tabs.first().focus();
         await page.keyboard.press('Tab');
         await page.getByTestId('statusbar').locator('.st-btn').first().focus();
         await waitRaf(page);
         let s = await state();
-        assert(s.active && s.model && !s.shifted, 'Active layout tab hidden after focus left the strip: ' + JSON.stringify(s));
+        assert(s.lastActive && s.active && s.model && !s.shifted, 'Last layout tab inactive or hidden after focus left the strip: ' + JSON.stringify(s));
         const strip = page.locator('[data-testid="statusbar"] .space-tabs');
         const box = await strip.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
