@@ -1,3 +1,4 @@
+import { availableSiteBlock, siteAnnotation, siteScale } from '@core/siteSymbols';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
@@ -615,6 +616,10 @@ function formatScaleLabel(sx: number, sy: number): string {
 
 export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
+function northDirection(origin: Point2D, cursor: Point2D) {
+  return Math.atan2(origin.x - cursor.x, cursor.y - origin.y);
+}
+
 export function createPlaceBlockCommandState(
   blockName: string,
   scaleX = 1,
@@ -636,7 +641,7 @@ export function createPlaceBlockCommandState(
     numbers: [sx, sy, rot],
     points: [],
     prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
-    options: PLACEBLOCK_OPTIONS,
+    options: blockName.startsWith('D2D-SCALE-') ? PLACEBLOCK_OPTIONS.filter(o => !['F','S'].includes(o.keyword)) : PLACEBLOCK_OPTIONS,
   };
 }
 
@@ -2284,6 +2289,12 @@ function startCommandInner(
   opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  if (name === 'SCALEBAR' || name === 'NORTHARROW') {
+    if (name === 'SCALEBAR' && !siteScale(doc)) return { nextState: null, openDialog: 'palettes' };
+    const { block, scale } = siteAnnotation(doc, name === 'SCALEBAR' ? 'SITE-BAR' : 'NORTH-ARROW');
+    const def = availableSiteBlock(doc.blocks, block);
+    return { nextState: { ...createPlaceBlockCommandState(def.name, scale, scale, 0, def), fromSymbolLibrary: true } };
+  }
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
@@ -5110,6 +5121,16 @@ function handleCommandPointInner(
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
     const blockName = state.pendingText ?? '';
+    if (state.mode === 'NORTH_BASE') {
+      return { nextState: { ...state, mode: 'NORTH_DIRECTION', basePoint: worldPt, points: [worldPt] } };
+    }
+    if (state.mode === 'NORTH_DIRECTION' && state.basePoint) {
+      const base = state.basePoint;
+      if (base.x === worldPt.x && base.y === worldPt.y) return { nextState: state };
+      const angle = northDirection(base, worldPt) - ucsRotation(doc.ucs);
+      const numbers = [state.numbers![0], state.numbers![1], angle / DEG2RAD];
+      return handleCommandPoint({ ...state, mode: 'PLACE', points: [], numbers }, base, doc, pickTol);
+    }
     const blockDef = state.pendingBlockDefs?.[blockName] ?? doc.blocks[blockName] ?? state.pendingBlockDef;
     if (!blockName || !blockDef) {
       return { nextState: null, logs: [`PLACEBLOCK: Block "${blockName}" no longer exists in drawing.`] };
@@ -9194,6 +9215,7 @@ function handleCommandInputInner(
         expectText: true,
       };
     }
+    if (blockName.startsWith('D2D-SCALE-') && ['S', 'SCALE', 'F', 'FLIP'].includes(upper)) return { nextState: state };
     if (upper === 'S' || upper === 'SCALE') {
       return {
         nextState: { ...state, mode: 'SCALE_INPUT', prompt: `PLACEBLOCK: Enter uniform scale factor <${Math.abs(sx)}>:` },
@@ -11484,14 +11506,15 @@ export function computeCommandPreview(
         // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
         const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
         const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
+        const pivot = state.mode === 'NORTH_DIRECTION' ? state.basePoint : undefined;
         const ghost: InsertEntity = {
           ...base(),
           type: 'insert',
           blockName,
-          position: { x: cursor.x, y: cursor.y },
+          position: pivot ?? { x: cursor.x, y: cursor.y },
           scaleX: sx,
           scaleY: sy,
-          rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
+          rotation: pivot ? northDirection(pivot, cursor) : rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
         };
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);

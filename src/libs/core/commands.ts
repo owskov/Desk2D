@@ -258,6 +258,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
   { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
   { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'SCALEBAR', aliases: [], label: 'Scale bar', category: 'blocks', description: 'Scale bar' },
+  { name: 'NORTHARROW', aliases: [], label: 'North arrow', category: 'blocks', description: 'North arrow' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3

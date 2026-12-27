@@ -1,3 +1,5 @@
+import { siteSymbols } from './siteSymbols';
+import { tUi, type AppLanguage } from './i18n';
 import { Point2D, pt } from '@geom/index';
 import type {
   BlockConnectionPin,
@@ -12,6 +14,7 @@ import { attributeDefaultValues, makeBaseProps } from './entityOps';
 import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
 
 export type ExpandedSymbolCategory =
+  | 'Site'
   | 'Architectural'
   | 'Interior'
   | 'Plumbing'
@@ -52,6 +55,7 @@ export function resolveSymbolNativeUnit(id: string, category: ExpandedSymbolCate
   if (CM_PLAN_SYMBOL_IDS.has(id)) return 'cm';
   if (MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
   switch (category) {
+    case 'Site': return ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id) ? 'mm' : 'm';
     case 'Architectural':
     case 'Interior':
     case 'Plumbing':
@@ -502,7 +506,7 @@ const BASE_SYMBOL_META_OVERRIDES: Partial<
 };
 
 /**
- * FR-028: Full unified deduplicated searchable symbol library (56 built-in vector symbols).
+ * FR-028: Full unified deduplicated searchable symbol library.
  * Parametric ISO/DIN M3–M24 fasteners, holes, and involute spur gears are provided
  * separately from `standardParts.ts` (`STDPART`) so Symbol Library never presents an
  * incomplete static fastener subset.
@@ -529,6 +533,7 @@ export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
   });
   return [
     ...baseConverted,
+    ...siteSymbols,
     ...V4_EXTRA_SYMBOLS.map((it) => withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) })),
   ];
 }
@@ -596,6 +601,7 @@ export function searchSymbolLibrary(
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
   /** My Blocks kept on this computer (shown in every drawing), already as library items. */
   extraItems?: readonly ExpandedSymbolItem[],
+  language: AppLanguage = 'en',
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -632,7 +638,10 @@ export function searchSymbolLibrary(
       scored.push({ item, score: 0, order });
       return;
     }
-    const primary = [item.name, item.id, ...item.tags].join(' ').toLowerCase();
+    const localized = item.category === 'Site'
+      ? [tUi('symbol::' + item.name, language), tUi('tekstfejl::Site plan', language),
+        ...item.tags.map(tag => tUi('siteSearch::' + tag, language, ''))] : [];
+    const primary = [item.name, item.id, ...item.tags, ...localized].join(' ').toLowerCase();
     const secondary = `${item.category} ${item.description}`.toLowerCase();
     let score = 0;
     for (const tok of tokens) {

@@ -17,7 +17,7 @@ const ptNear = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);
 export default {
   id: 'symbol_library',
   title: 'Symbol Library & Smart Domain Tools: palette, wall openings, room tags, wires & wire list',
-  commands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
+  commands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -181,6 +181,31 @@ export default {
 
     try {
       // ------------------------------------------------------------------------------------------
+      await recordStep('Site plan', 'Insert -> Symbol Library', 'Parking row, north arrow and scale bar', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-10000, -7000, 18000, 12000);
+        await openPalette();
+        await page.getByTestId('symbol-cat-Site').click();
+        await page.getByTestId('site-count').fill('3');
+        await page.getByTestId('site-count').press('Tab');
+        await pickTile('SITE-PARKING');
+        await clickWorld(0, 0);
+        await esc();
+        assert(inserts(await getActiveDoc(page)).some(e => e.blockName === 'SITE-PARKING-3'), 'Parking row missing');
+        await closePalette();
+        for (const [label, command, x] of [[/^North arrow$/i, 'NORTHARROW', -5000], [/^Scale bar$/i, 'SCALEBAR', 0]]) {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, label);
+          await moveWorld(x, -3500);
+          await capture(command);
+          await clickWorld(x, -3500);
+          await esc();
+          await closePalette();
+        }
+        const rows = inserts(await getActiveDoc(page));
+        assert(rows.some(e => e.blockName === 'NORTH-ARROW') && rows.some(e => e.blockName.startsWith('D2D-SCALE-')), 'Annotations missing');
+      });
+
       // 1. TOOLPALETTES: search, verb/noun-first, ghost + OSNAP, R/F, multi-stamp, Esc, Undo, units
       // ------------------------------------------------------------------------------------------
       await recordStep('Symbol Library (TOOLPALETTES)', 'Ribbon Insert -> Symbol Library', 'Verb-First + Canvas-First stamping', async () => {

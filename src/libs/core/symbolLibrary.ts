@@ -1,3 +1,4 @@
+import { compass } from './siteSymbols';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -11,7 +12,7 @@ import { METRIC_FASTENER_TABLE } from './isoFasteners';
 
 export interface SymbolLibraryItem {
   id: string;
-  category: 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
+  category: 'Site' | 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
   name: string;
   description: string;
   block: BlockDefinition;
@@ -479,45 +480,7 @@ const sofa3Seat: SymbolLibraryItem = {
   },
 };
 
-const northArrow: SymbolLibraryItem = {
-  id: 'NORTH-ARROW',
-  category: 'Architectural',
-  name: 'Compass North Arrow',
-  description: 'Architectural plan North arrow compass rose with cardinal ticks and N label.',
-  block: {
-    name: 'NORTH-ARROW',
-    basePoint: { x: 0, y: 0 },
-    description: 'Plan North arrow symbol',
-    entities: [
-      { ...symBase('NORTH-ARROW', 1), type: 'circle', center: { x: 0, y: 0 }, radius: 15 },
-      { ...symBase('NORTH-ARROW', 2), type: 'line', p1: { x: -18, y: 0 }, p2: { x: 18, y: 0 } },
-      { ...symBase('NORTH-ARROW', 3), type: 'line', p1: { x: 0, y: -18 }, p2: { x: 0, y: 24 } },
-      // Compass pointer chevron
-      {
-        ...symBase('NORTH-ARROW', 4),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 24 },
-          { x: -6, y: -8 },
-          { x: 0, y: -3 },
-          { x: 6, y: -8 },
-        ],
-        closed: true,
-      },
-      // North indicator text
-      {
-        ...symBase('NORTH-ARROW', 5),
-        type: 'text',
-        position: { x: 0, y: 27 },
-        text: 'N',
-        height: 7,
-        rotation: 0,
-        align: 'center',
-        bold: true,
-      },
-    ],
-  },
-};
+const northArrow: SymbolLibraryItem = { ...compass, category: 'Site' };
 
 // ============================================================================
 // MECHANICAL SYMBOLS (3 active + legacy ISO fastener fallbacks)

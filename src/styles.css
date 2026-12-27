@@ -10033,6 +10033,8 @@ body {
   border-radius: 6px;
   background: var(--bg-panel-alt);
 }
+.site-options input { width: 76px; }
+.site-options { font-size: 12px; }
 .symlib-units {
   color: var(--text-dim);
 }
