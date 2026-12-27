@@ -27,6 +27,7 @@ import type {
   DwgSplineEntity,
   DwgTableEntity,
   DwgTextEntity,
+  DwgViewportEntity,
   DwgWipeoutEntity,
   DwgXlineEntity,
   LibreDwg,
@@ -2253,7 +2254,8 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
         try {
           const meta = JSON.parse(json);
           if (meta && typeof meta === 'object' && !Array.isArray(meta) && meta.v === 1) {
-            map.set(name.toUpperCase(), meta as Record<string, unknown>);
+            // Paper block headers can all store the same unnumbered name in R2000.
+            map.set(meta.layoutName ? `*PAPER_SPACE:${i}` : name.toUpperCase(), meta as Record<string, unknown>);
           }
         } catch {
           // Malformed/foreign DESK2D payload: ignore
@@ -2266,9 +2268,82 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
   return map;
 }
 
+function validatedViewports(values: unknown[]): PaperViewport[] {
+  // Only well-formed viewports (a malformed payload must not reach the renderer).
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  return values
+    .filter((v): v is PaperViewport => {
+      const o = v as Partial<PaperViewport> | null;
+      return Boolean(
+        o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
+          num(o.height) && (o.height as number) > 0 && num(o.scale) &&
+          o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
+      );
+    })
+    .map((v) => {
+      // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
+      const clipOk =
+        Array.isArray(v.clipPolygon) &&
+        v.clipPolygon.length >= 3 &&
+        v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
+      const ov = v.layerOverrides;
+      const ovOk =
+        ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
+        Object.entries(ov).every(([k, o]) => {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
+          const r = o as Record<string, unknown>;
+          return (
+            (r.color === undefined || typeof r.color === 'string') &&
+            (r.linetype === undefined || typeof r.linetype === 'string') &&
+            (r.lineweight === undefined || num(r.lineweight)) &&
+            (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+            (r.visible === undefined || typeof r.visible === 'boolean') &&
+            (r.frozen === undefined || typeof r.frozen === 'boolean')
+          );
+        });
+      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+      const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
+      return {
+        ...rest,
+        ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
+        ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
+        ...(ovOk ? { layerOverrides: ov } : {}),
+        locked: Boolean(v.locked),
+        frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
+      };
+    });
+}
+
+function viewportSettings(rv: DwgViewportEntity, native: PaperViewport): PaperViewport {
+  const strings = desk2dXdataStrings(rv.xdata);
+  if (!strings?.length) return native;
+  try {
+    const meta = JSON.parse(strings.join(''));
+    if (meta?.v !== 1 || !meta.viewport) return native;
+    const [saved] = validatedViewports([meta.viewport]);
+    if (!saved) return native;
+    // Never undo a pan, scale, rotation, layer change or new frame made by another editor.
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-8;
+    if (!near(saved.width, rv.width) || !near(saved.height, rv.height) ||
+        !near(saved.x + saved.width / 2, rv.viewportCenter.x) || !near(saved.y + saved.height / 2, rv.viewportCenter.y) ||
+        !near(meta.viewHeight, rv.viewHeight) || !near(meta.display.x, rv.displayCenter.x) || !near(meta.display.y, rv.displayCenter.y) ||
+        rv.targetPoint?.x || rv.targetPoint?.y || !near(saved.viewTwistAngle ?? 0, native.viewTwistAngle ?? 0)) return native;
+    const ids = rv.frozenLayerIds ?? [];
+    const sameLayers = Array.isArray(meta.layers) && meta.layers.length === ids.length &&
+      meta.layers.every((id: string, i: number) => id === ids[i]);
+    if (!sameLayers || !Array.isArray(meta.viewport.frozenLayers)) {
+      saved.frozenLayers = native.frozenLayers;
+      delete saved.layerOverrides;
+    }
+    return { ...saved, locked: native.locked };
+  } catch {
+    return native;
+  }
+}
+
 function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<string, unknown>>): void {
   if (metaMap.size === 0) return;
-  // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
+  // Legacy files kept viewports only on the paper block. New files carry them on the entities.
   for (const meta of metaMap.values()) {
     if (typeof meta.layoutName !== 'string') continue;
     // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
@@ -2278,49 +2353,7 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
     // Page Setup fields (title block on/off, title, drawing number …).
     applySheetFieldsFromFile(layout, meta.sheet);
     if (!Array.isArray(meta.layoutViewports) || layout.viewports?.length) continue;
-    // Only well-formed viewports (a malformed payload must not reach the renderer).
-    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-    const vps = (meta.layoutViewports as unknown[])
-      .filter((v): v is PaperViewport => {
-        const o = v as Partial<PaperViewport> | null;
-        return Boolean(
-          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
-            num(o.height) && (o.height as number) > 0 && num(o.scale) &&
-            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
-        );
-      })
-      .map((v) => {
-        // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
-        const clipOk =
-          Array.isArray(v.clipPolygon) &&
-          v.clipPolygon.length >= 3 &&
-          v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
-        const ov = v.layerOverrides;
-        const ovOk =
-          ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
-          Object.entries(ov).every(([k, o]) => {
-            if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
-            const r = o as Record<string, unknown>;
-            return (
-              (r.color === undefined || typeof r.color === 'string') &&
-              (r.linetype === undefined || typeof r.linetype === 'string') &&
-              (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean') &&
-              (r.frozen === undefined || typeof r.frozen === 'boolean')
-            );
-          });
-        const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
-        const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
-        return {
-          ...rest,
-          ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
-          ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
-          ...(ovOk ? { layerOverrides: ov } : {}),
-          locked: Boolean(v.locked),
-          frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
-        };
-      });
+    const vps = validatedViewports(meta.layoutViewports);
     if (vps.length > 0) layout.viewports = vps;
   }
   for (const [key, block] of Object.entries(doc.blocks)) {
@@ -2782,13 +2815,16 @@ function convertDwgDatabase(
   // Blocks & Space separation (`*Model_Space` vs `*Paper_Space*` so Paper Space entities NEVER merge into Model Space!)
   const unitMm =
     detectedUnits === 'in' ? 25.4 : detectedUnits === 'ft' ? 304.8 : detectedUnits === 'cm' ? 10 : detectedUnits === 'm' ? 1000 : 1;
-  const convertDwgViewports = (rawVps: any[], paperScaleToMm = 1): PaperViewport[] => {
+  const convertDwgViewports = (rawVps: any[], paperScaleToMm = 1, layoutViewport?: string): PaperViewport[] => {
     const out: PaperViewport[] = [];
+    // LibreDWG numbers views across blocks and reports status 0 for an inactive paper block.
+    // Its first entity is the overall view when the layout points to it. Bit 17 still means off.
+    const inactive = layoutViewport && rawVps[0]?.handle === layoutViewport && rawVps[0]?.status === 0;
     for (const rv of rawVps) {
       const vpId = Number(rv?.viewportId ?? 0);
       const status = Number(rv?.status ?? 1);
       const flags = Number(rv?.statusBitFlags ?? 0);
-      if (vpId === 1 || status === 0 || (flags & 131072) !== 0) continue;
+      if (vpId === 1 || (inactive ? rv === rawVps[0] : status === 0) || (flags & 131072) !== 0) continue;
       const wRaw = Number(rv?.width ?? 0);
       const hRaw = Number(rv?.height ?? 0);
       if (wRaw <= 1e-4 || hRaw <= 1e-4) continue;
@@ -2816,7 +2852,7 @@ function convertDwgDatabase(
         { x: Number(rv?.displayCenter?.x ?? 0), y: Number(rv?.displayCenter?.y ?? 0) },
         twistRad,
       );
-      out.push({
+      out.push(viewportSettings(rv, {
         id: createId(),
         x: Number((cxMm - wMm * 0.5).toFixed(3)),
         y: Number((cyMm - hMm * 0.5).toFixed(3)),
@@ -2831,7 +2867,7 @@ function convertDwgDatabase(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
-      });
+      }));
     }
     return out;
   };
@@ -3137,7 +3173,7 @@ function convertDwgDatabase(
         if (vps.length > 0) sheet.viewports = vps;
       } else {
         if (matched.entities.length > 0) sheet.paperEntities = paperEntitiesToMm([...matched.entities], sheetUnitMm, doc);
-        const vps = convertDwgViewports(matched.rawViewports, sheetUnitMm);
+        const vps = convertDwgViewports(matched.rawViewports, sheetUnitMm, lyt.viewportId);
         if (vps.length > 0) sheet.viewports = vps;
       }
       return sheet;

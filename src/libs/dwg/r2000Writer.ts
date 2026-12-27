@@ -34,6 +34,8 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  */
 import {
   arcSweepCCW,
+  bboxCenter,
+  bboxSize,
   BBox,
   generateHatchSegments, isMaterial, materialDefinition, type MaterialName,
   isBBoxValid,
@@ -42,6 +44,7 @@ import {
   polarPoint,
   triangulateLoops2D,
 } from '@geom/index';
+import { computeViewportModelTransform, viewportWcsToDcsCenter } from '@core/paperSheet';
 import {
   arctextGlyphs,
   BlockAttributeDef,
@@ -71,6 +74,7 @@ import {
   InsertEntity,
   Layer,
   LayoutConfig,
+  PaperViewport,
   LINETYPE_DASHES,
   exchangeLinetypeName,
   exchangeLinetypePattern,
@@ -428,6 +432,7 @@ const T = {
   DIMENSION_ANG3PT: 23,
   DIMENSION_RADIUS: 25,
   DIMENSION_DIAMETER: 26,
+  VIEWPORT: 34,
   ELLIPSE: 35,
   DICTIONARY: 42,
   GROUP: 72,
@@ -450,6 +455,7 @@ const T = {
   DIMSTYLE_CONTROL: 68,
   DIMSTYLE: 69,
   VX_CONTROL: 70,
+  VX_TABLE_RECORD: 71,
   MLINESTYLE: 73,
   LWPOLYLINE: 77,
   HATCH: 78,
@@ -640,6 +646,7 @@ interface AttribSpec {
 }
 
 type PrimBody =
+  | { k: 'viewport'; width: number; height: number; view?: PaperViewport }
   | { k: 'material'; pattern: MaterialName; loops: Point2D[][]; angle: number; scale: number }
   | { k: 'line'; p1: Point2D; p2: Point2D }
   | { k: 'circle'; c: Point2D; r: number }
@@ -881,9 +888,8 @@ export interface DwgR2000WriteReport {
   /** Associative dimensions written as fixed dimensions: the file cannot point to their geometry (maal-kobling-dxf-dwg-01). */
   dimensionLinksLost: number;
   /**
-   * Layout MVIEW viewports, stored as DESK2D XDATA (restored when Desk2D reopens the file; other programs do
-   * not show them). `trimmed` were kept without their frozen-layer / layer-override lists to fit the XDATA
-   * size limit; `dropped` did not fit at all.
+   * Native user viewports (kept), with any trimmed or omitted Desk2D-only metadata counted separately.
+   * The overall paper views are implicit in the sheet count.
    */
   layoutViewports: { kept: number; trimmed: number; dropped: number };
   /**
@@ -907,15 +913,8 @@ export interface DwgR2000WriteReport {
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
 export function describeLayoutViewportReport(r: DwgR2000WriteReport['layoutViewports']): string {
-  const parts: string[] = [];
-  if (r.kept > 0) {
-    parts.push(
-      `${r.kept} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them` +
-        (r.trimmed > 0 ? ` (${r.trimmed} without their frozen-layer lists / layer overrides, which were too large to store)` : ''),
-    );
-  }
-  if (r.dropped > 0) parts.push(`${r.dropped} layout viewport(s) were too large to store and are not in the file`);
-  return parts.length ? `${parts.join('; ')}.` : '';
+  const limited = r.trimmed + r.dropped;
+  return limited ? `${limited} native layout viewport(s) saved without some Desk2D settings (XDATA size limit).` : '';
 }
 
 /** One sentence about blocks whose grips / Desk2D data did not fit in the file, or '' when none. */
@@ -1036,6 +1035,7 @@ class R2000Builder {
   private H_DIMSTYLE_ACTIVE = 0;
 
   private layers: Array<{ handle: number; name: string; layer: Layer }> = [];
+  private readonly viewportHeaders = new Map<number, number>();
   private readonly layerByKey = new Map<string, number>();
   private layer0 = 0;
   private ltypes: Array<{ handle: number; name: string; desc: string; dashes: number[] }> = [];
@@ -1126,9 +1126,6 @@ class R2000Builder {
     // After lowering: XREF layers are added while their objects are written.
     this.attachLayerColors();
 
-    this.writeControls();
-    this.writeTableRecords();
-    this.writeDictionariesAndLayouts();
     // Allocate every entity handle up front, so each BLOCK_HEADER lists all INSERTs that reference it
     // (including INSERTs inside blocks written after it).
     const all = this.allBlocks();
@@ -1140,6 +1137,13 @@ class R2000Builder {
         if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
       }
     }
+    // R2000 infers the overall viewport (ID 1) from the first entity in each paper block.
+    for (const layout of this.layouts) {
+      if (!layout.isModel) layout.activeVport = byHeader.get(layout.block)!.handles[0];
+    }
+    this.writeControls();
+    this.writeTableRecords();
+    this.writeDictionariesAndLayouts();
     this.writeGroups();
     this.writeDimAssocs();
     this.writeClipFilters(all);
@@ -1332,41 +1336,17 @@ class R2000Builder {
       };
       out.layout = lyt.handle;
       this.layouts.push(lyt);
-      this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+      const paper = this.paperSizeOf(src);
+      this.paperSizeByLayout.set(lyt.handle, paper);
+      const sty: Sty = { layer: this.layer0, color: 256, ltFlag: 0, ltype: 0, lw: LW_BYLAYER, ltscale: 1 };
+      out.prims.push({ k: 'viewport', sty, width: paper.w, height: paper.h });
+      for (const view of src?.viewports ?? []) {
+        out.prims.push({ k: 'viewport', sty, width: view.width, height: view.height, view });
+      }
       // Page Setup fields (title block on/off, title, drawing number …) that the reader's defaults would lose.
       const sheet = src ? sheetFieldsForFile(src, this.doc.name) : null;
-      const base = { v: 1, layoutName: lyt.name, ...(sheet ? { sheet } : {}) };
-      // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
-      // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
-      if (src?.viewports?.length) {
-        const n = src.viewports.length;
-        let chunks = jsonEedChunks({ ...base, layoutViewports: src.viewports });
-        if (chunks) {
-          this.layoutViewports.kept += n;
-        } else {
-          // Too big for one object's XDATA (long frozen-layer lists): keep the frames and views, drop the lists.
-          // Only viewports that actually had such lists count as trimmed.
-          const hasLists = (vp: (typeof src.viewports)[number]) =>
-            (vp.frozenLayers?.length ?? 0) > 0 || Object.keys(vp.layerOverrides ?? {}).length > 0;
-          const lean = src.viewports.map((vp) => {
-            if (!hasLists(vp)) return vp;
-            const { layerOverrides: _o, ...rest } = vp;
-            return { ...rest, frozenLayers: [] as string[] };
-          });
-          chunks = jsonEedChunks({ ...base, layoutViewports: lean });
-          if (chunks) {
-            this.layoutViewports.kept += n;
-            this.layoutViewports.trimmed += src.viewports.filter(hasLists).length;
-          } else {
-            // Reported once, via layoutViewports.dropped (not also as "skipped" objects).
-            this.layoutViewports.dropped += n;
-            if (sheet) chunks = jsonEedChunks(base);
-          }
-        }
-        if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
-        else if (sheet) this.sheetFieldsDropped.push(src);
-      } else if (sheet) {
-        const chunks = jsonEedChunks(base);
+      if (sheet) {
+        const chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, sheet });
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
         else this.sheetFieldsDropped.push(src!);
       }
@@ -2462,7 +2442,24 @@ class R2000Builder {
         w.RC(1); // R2000+: count of extra DIMSTYLE hard pointers
       },
     );
-    this.writeControl(T.VX_CONTROL, this.H_VX_CONTROL, []);
+    // Only the current paper block participates in the R2000 viewport header chain.
+    // Other layouts activate their own views when selected. The first VX entry is reserved.
+    const records = [this.alloc()];
+    for (let i = 0; i < this.paperSpace.prims.length && this.paperSpace.prims[i].k === 'viewport'; i++) {
+      const h = this.alloc();
+      this.viewportHeaders.set(this.paperSpace.handles[i], h);
+      records.push(h);
+    }
+    this.writeControl(T.VX_CONTROL, this.H_VX_CONTROL, records);
+    records.forEach((h, i) => {
+      const { w, sizePos } = this.beginObject(T.VX_TABLE_RECORD, h, []);
+      this.tableCommon(w, i === 1 ? '1' : '');
+      w.B(1); // on
+      this.tableHandles(w, sizePos, this.H_VX_CONTROL);
+      w.H(2, i ? this.paperSpace.handles[i - 1] : 0);
+      w.H(5, i ? records[i + 1] ?? 0 : 0);
+      this.finish(h, w);
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -3079,8 +3076,10 @@ class R2000Builder {
 
     // BLOCK_HEADER table record
     const { w, sizePos } = this.beginObject(T.BLOCK_HEADER, b.header, [], b.eed);
-    // AutoCAD appends a unique number when loading an anonymous block header.
-    this.tableCommon(w, b.anonymous ? b.name.slice(0, 2) : b.name);
+    // AutoCAD adds the numeric suffix to both anonymous and extra paper block headers.
+    // The BLOCK entity itself retains its full name.
+    const paper = b.layout && b !== this.modelSpace;
+    this.tableCommon(w, b.anonymous ? b.name.slice(0, 2) : paper ? '*Paper_Space' : b.name);
     w.B(b.anonymous ? 1 : 0);
     w.B(b.hasAttDefs ? 1 : 0);
     w.B(0); // is xref
@@ -3175,6 +3174,73 @@ class R2000Builder {
     const owner = b.header;
     const sty = prim.sty;
     switch (prim.k) {
+      case 'viewport': {
+        const { width, height, view } = prim;
+        const fit = this.bbox ? { center: bboxCenter(this.bbox), size: bboxSize(this.bbox) }
+          : { center: { x: 0, y: 0 }, size: { width: 100, height: 100 } };
+        const t = view && computeViewportModelTransform(view, this.doc.settings.units, fit);
+        const center = { x: width / 2, y: height / 2 };
+        const frozen = new Set<number>();
+        const freeze = (name: string) => {
+          const h = this.layerByKey.get(name.toLowerCase());
+          if (h) frozen.add(h);
+        };
+        for (const name of view?.frozenLayers ?? []) freeze(name);
+        for (const [name, settings] of Object.entries(view?.layerOverrides ?? {})) {
+          if (settings?.visible === false || settings?.frozen) freeze(name);
+        }
+        const viewHeight = t ? height / t.paperMmPerModelUnit : height;
+        const display = t ? viewportWcsToDcsCenter({ x: t.modelCx, y: t.modelCy }, t.twistRad) : center;
+        // Put the editable settings on their own viewport. A large sheet no longer shares a single
+        // 16 KB XDATA allowance. Keep enough of the native view to recognize edits in other programs.
+        let eed: EedBlock[] | undefined;
+        if (view) {
+          this.layoutViewports.kept++;
+          const native = { v: 1, display, viewHeight, layers: [...frozen].map(h => h.toString(16).toUpperCase()) };
+          let chunks = jsonEedChunks({ ...native, viewport: view });
+          if (!chunks) {
+            const { layerOverrides, frozenLayers, ...lean } = view;
+            chunks = jsonEedChunks({ ...native, viewport: lean });
+            if (chunks) this.layoutViewports.trimmed++;
+            else this.layoutViewports.dropped++;
+          }
+          if (chunks) eed = [eedStrings(this.H_APPID_DESK2D, chunks)];
+        }
+        const ctx = this.beginEntity(T.VIEWPORT, handle, sty, entmode, eed);
+        const { w } = ctx;
+        // Open Design Specification 20.4.38. Paper coordinates are mm, VIEWCTR is in DCS,
+        // and VIEWSIZE is in model units. DXF 68/69 have no serialized slots in AC1015.
+        w.P3BD(t?.paperCx ?? center.x, t?.paperCy ?? center.y, 0);
+        w.BD(width);
+        w.BD(height);
+        w.P3BD(0, 0, 0); // target
+        w.P3BD(0, 0, 1); // direction
+        w.BD(t?.twistRad ?? 0);
+        w.BD(viewHeight);
+        w.BD(50); // lens
+        w.BD(0); w.BD(0); w.BD(0); // clipping planes and snap angle
+        w.P2RD(display);
+        w.P2RD({ x: 0, y: 0 }); // snap base
+        w.P2RD({ x: 10, y: 10 }); // snap spacing
+        w.P2RD({ x: 10, y: 10 }); // grid spacing
+        w.BS(100); // circle zoom
+        w.BL(frozen.size);
+        w.BL(32800 | (view?.locked ? 16384 : 0));
+        w.TV(''); // style sheet
+        w.RC(0); // 2D wireframe
+        w.B(0); w.B(1); // UCS icon at origin, UCS per viewport
+        w.P3BD(0, 0, 0);
+        w.P3BD(1, 0, 0);
+        w.P3BD(0, 1, 0);
+        w.BD(0); w.BS(0); // elevation, ortho type
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        for (const h of frozen) w.H(5, h);
+        w.H(4, 0); // clip boundary
+        w.H(5, this.viewportHeaders.get(handle) ?? 0);
+        w.H(5, 0); w.H(5, 0); // named and base UCS
+        this.finish(handle, w);
+        return;
+      }
       case 'material': {
         const ctx = this.beginEntity(T.HATCH, handle, sty, entmode, prim.eed);
         const w = ctx.w;
@@ -3477,7 +3543,7 @@ class R2000Builder {
     w.TV('');
     w.BL(24);
     w.BL(0);
-    w.H(5, 0); // current viewport entity header
+    w.H(5, this.viewportHeaders.get(this.paperSpace.handles[0]) ?? 0);
     w.B(1); // DIMASO
     w.B(1); // DIMSHO
     w.B(0); // PLINEGEN

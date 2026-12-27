@@ -249,7 +249,7 @@ export default {
           return `Cancel saved nothing and asked again; Also save a .f2d downloaded ${names.join(' and ')}, the tab went on as Bracket.f2d without *, and the .f2d kept the arc length dimension`;
         });
 
-        await recordStep('Viewports on the sheets are named in the question and come back', 'Output > + Viewport ×2 > Ctrl+Shift+S > DWG > reopen', 'Synthetic sheet with 2 viewports', async () => {
+        await recordStep('Native sheet viewports save without a loss question and come back', 'Output > + Viewport ×2 > Ctrl+Shift+S > DWG > reopen', 'Synthetic sheet with 2 viewports', async () => {
           await page.getByTestId('ribbon-new').click();
           await h.drawLinearDimension();
           // Two viewports on the A3 sheet, placed with the mouse (same paper mapping as Suite 08 mview_position).
@@ -270,17 +270,13 @@ export default {
           await page.getByTestId('save-as-fmt-dwg').click();
           const from = h.downloads.length;
           await page.getByTestId('save-as-confirm-btn').click();
-          await h.question.waitFor({ timeout: 8000 });
-          const text = await h.question.innerText();
-          assert(/2 viewports on the sheets/.test(text) && /other CAD programs/i.test(text),
-            `The question must name the 2 sheet viewports that other programs will not show, got "${text.slice(0, 500)}"`);
-          await page.getByTestId('confirm-dialog-secondary').click();
           const [saved] = await h.takeDownloads(from, 1);
+          assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Native viewports must not trigger a loss question');
           assert(saved.name === 'Sheets.dwg', `Save As downloaded "${saved.name}"`);
           await h.openFile(saved.file);
           const after = await viewports();
           assert(after === 2, `Reopened in Desk2D the DWG must give the 2 viewports back, found ${after}`);
-          return `The question named the 2 sheet viewports: "${text.split('\n').find((l) => /viewports/.test(l))?.slice(0, 200)}"; reopening ${saved.name} gave ${after} viewports back`;
+          return `No loss question. Reopening ${saved.name} gave ${after} viewports back`;
         });
 
         await recordStep('The command line never asks', 'SAVE', 'Lossy DWG tab', async () => {

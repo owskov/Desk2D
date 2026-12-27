@@ -367,6 +367,10 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
   return null;
 }
 
+const viewportLimit = /^(\d+) native layout viewport\(s\) saved without some Desk2D settings/;
+const viewportLimitText = (note: string, lang: AppLanguage) =>
+  say('Some Desk2D settings were too large to save for {v0} viewports.', lang, { v0: viewportLimit.exec(note)![1] });
+
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
@@ -390,6 +394,7 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (images) return say(images.n === 1 ? 'imageLink.log.one' : 'imageLink.log.many', lang, images);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
+  if (viewportLimit.test(note)) return viewportLimitText(note, lang);
   const titleNote = translateTitleFieldNote(note, lang);
   if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
@@ -540,7 +545,7 @@ function dwgLosses(notices: readonly string[]) {
   const parametric = notices.map(parametricParts).find(Boolean) ?? null;
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
-  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
+  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || viewportLimit.test(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
     !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
     !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
@@ -553,6 +558,7 @@ function dwgLosses(notices: readonly string[]) {
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
     xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
+    limitedViews: notices.find(n => viewportLimit.test(n)),
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
     states: notices.map(layerStatesParts).find(Boolean) ?? null,
     wires: notices.map(wireLossCount).find(Boolean) ?? 0,
@@ -562,7 +568,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.limitedViews || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -591,6 +597,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
     ...(l.states ? [say(l.states.length === 1 ? 'dwgAsk.part.layerStates.one' : 'dwgAsk.part.layerStates.many', lang, { list: quoted(l.states, lang) })] : []),
     ...(l.wires ? [say(l.wires === 1 ? 'dwgAsk.part.wires.one' : 'dwgAsk.part.wires.many', lang, { n: l.wires })] : []),
     ...(l.annotative ? [say(l.annotative === 1 ? 'dwgAsk.part.annotative.one' : 'dwgAsk.part.annotative.many', lang, { n: l.annotative })] : []),
+    ...(l.limitedViews ? [viewportLimitText(l.limitedViews, lang)] : []),
     ...(viewports ? [say(viewports === 1 ? 'dwgAsk.part.viewports.one' : 'dwgAsk.part.viewports.many', lang, { n: viewports })] : []),
     ...(l.other ? [say('dwgAsk.part.other', lang)] : []),
   ];
@@ -635,7 +642,8 @@ export function dwgLossQuestion(
   if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
   const notKept = notKeptItems(losses, lang);
   if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
-  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (losses.limitedViews) sentences.push(viewportLimitText(losses.limitedViews, lang));
+  // Older export reports can still describe sheets without native views.
   if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
