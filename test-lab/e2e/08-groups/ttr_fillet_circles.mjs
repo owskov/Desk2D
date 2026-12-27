@@ -133,8 +133,8 @@ export default {
         return `R=0 notice "${zeroText}"; R=10 notice "${smallText}"`;
       });
 
-      await ctx.recordStep('FILLET circle-circle (typed points)', 'CLI > FILLET > R > 60 > 0,20 > 120,42', 'Script-style typed points', async () => {
-        for (const input of ['FILLET', 'R', '60', '0,20', '120,42']) await submitCli(page, input);
+      await ctx.recordStep('FILLET circle-circle (typed points)', 'CLI > FILLET > R > 60 > 0;20 > 120;42', 'Explicit point pairs', async () => {
+        for (const input of ['FILLET', 'R', '60', '0;20', '120;42']) await submitCli(page, input);
         await key('Escape');
         const doc = await getActiveDoc(page);
         assert(doc.entities.length === 3 && doc.entities[2].type === 'arc', 'Typed FILLET on circles did not create fillet arc');
