@@ -55,10 +55,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's, Adobe Illustrator (.ai)- of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
-      "coreTitle": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
       "keywords": [
         "nieuw",
         "openen",
@@ -75,6 +73,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai importeren",
+        "illustrator importeren",
+        ".ai",
         "svg",
         "laser",
         "slepen",
@@ -89,7 +91,9 @@
         "Nieuwe tekeningen worden opgeslagen als verliesvrije Desk2D-bestanden (.f2d), die maten en arceringen behouden. Geopende DWG- en DXF-bestanden houden hun eigen formaat. Wil je nieuwe tekeningen als .dwg of .dxf beginnen, kies dan Instellingen (⚙ Instellingen of OPTIONS) → Standaard bestandstype nieuwe tekening.",
         "Open bestaande bestanden met Ctrl+O, Bestanden openen…, Invoegen → PDF importeren / SVG importeren, of door .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- of rasterafbeeldingen rechtstreeks naar het tekenveld te slepen. Wanneer je een pdf opent of importeert, vraagt een klein venster naar de pagina (of alle pagina's naast elkaar) en de tekeningschaal (1:1, 1:50 … of een andere 1:N). Desk2D stelt de schaal van de tekening voor als die duidelijk is aangegeven. Is de schaal onduidelijk of zijn er meerdere schalen, kies er dan een vóór het importeren. Controleer daarna een bekende lengte en klik in het bericht op Schaal kalibreren om die te corrigeren met twee punten waarvan je de afstand kent.",
         "Bij het importeren van SVG worden percentages en eenheden per waarde gelezen. De melding geeft aan hoeveel objecten zijn overgeslagen wegens onleesbare maten.",
-        "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → AI importeren (AIIMPORT) of via slepen en neerzetten.",
+        "Bij het importeren van PDF en SVG blijven effen vlakken met gaten als arceringen behouden. Lijnen blijven apart. Het overzicht telt weggelaten achtergronden, lettervormen, patronen en kleurverlopen.",
+        "Kies bij vormen zonder lijn voor vullingen, snijcontouren of beide. Tekenen en snijden onthouden elk hun eigen keuze. Scripts en MCP behouden vullingen en bestaande lijnen zonder te vragen.",
+        "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → Illustrator importeren (AIIMPORT) of via slepen en neerzetten.",
         "Onder Windows kan Ctrl+S een geverifieerde DXF, R2000 DWG of F2D rechtstreeks op dezelfde locatie opslaan. Als conversie gegevens kan verwijderen, gebruik dan een nieuwe naam. Ctrl+Shift+S opent Opslaan als. Bestand → Vorige versie herstellen opent een lokale back-up op een nieuw tabblad. Oudere kopieën worden bij opslaan opgeschoond na 30 dagen of bij overschrijding van de opslaglimiet (standaard 4 GiB). Maak altijd aparte back-ups.",
         "Voor DXF-bestanden met tabellen of verwijslijnen kan Opslaan de oorspronkelijke records intact houden terwijl je eenvoudige modelgeometrie bewerkt. Als een bewerking niet kan worden geverifieerd, blijft het origineel ongewijzigd. Kies Opslaan als om een aparte kopie te maken.",
         "Druk op Ctrl+S (of klik op Opslaan) om in het actieve formaat van de tekening op te slaan, of gebruik DWGOUT, DXFOUT, SVGOUT, PNG en PLOT voor gerichte exports.",
@@ -98,7 +102,7 @@
       "tips": [
         "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",
         "AIIMPORT behoudt Adobe Illustrator-lagen (Cut, Engrave, Score…), herkent vloeiende cirkelbogen/cirkels voor lasersnijden en ondersteunt zowel PDF-compatibele CS+-bestanden als oudere PostScript .ai-bestanden. Laat in Illustrator \"PDF-compatibel bestand maken\" ingeschakeld bij het opslaan.",
-        "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
+        "Gebruik Laser Studio (Extra → Laser Studio of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
         "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Selecteer een omtrek om alleen dat onderdeel met gaten, gravure en tekst op te slaan of kies de hele tekening. In hetzelfde venster kun je maten en bladen met eigen inhoud behouden. Standaard vervallen alle bladen en maten, ook in blokken. Alleen automatische bladen leiden niet tot een vraag.",
@@ -204,7 +208,7 @@
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, zodat 12,5 het punt x=12, y=5 is (typ 12.5 voor een getal). In Instellingen kun je Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typ je een punt als 10,5;20. De eerste keer dat je 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het na met Decimaalteken voorgeselecteerd (Enter gebruikt 12,5; Esc bewaart de tekst). Wanneer Scheidt x en y is gekozen, wordt een komma-paar met een tip geweigerd bij stappen die maar één getal aannemen. @ en < werken met beide keuzes; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
-        "Breuken in tekeningen in inch en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt. Op de opdrachtregel beëindigt een spatie de invoer net als Enter, dus typ 6-3/4 zonder spatie.",
+        "Breuken in tekeningen in inches en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. Op de opdrachtregel beëindigt Spatie de invoer in elke eenheid zoals Enter; typ breuken daarom met een koppelteken zoals 6-3/4 of 14-1/2,-1 (een spatie werkt ook in het veld bij de cursor en bij plakken). Als je in inches of voet per ongeluk op Spatie drukt tussen een geheel getal en een breuk, stopt Desk2D de breuk, laat de tekst op de regel staan en laat zien hoe je ongedaan maakt en met koppelteken typt (druk nogmaals op Enter om de breuk zo te gebruiken). In tekeningen in inches en voet kunt u dit invoeren: 16\", 1', 1'4\". In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt.",
         "Hoeken zijn graden en worden in elke tekeningeenheid hetzelfde gelezen: 45-1/2 is 45 min 1/2 = 44,5 (typ 45+1/2 voor 45,5) op de opdrachtregel, bij de cursor, in @10<45-1/2 en in scripts, en de opdrachtgeschiedenis laat dat zien. De hoekvelden van Eigenschappen en dialoogvensters nemen 45-1/2 niet aan; typ 44,5. Er is geen hoekvergrendeling met <45: typ de lengte en de hoek samen (@10<45).",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS. UCS Z 30 draait het 30°, UCS O verplaatst de oorsprong, UCS P gaat één stap terug en UCS W gaat terug naar Wereld. Wat je tekent, volgt het UCS, getypt of geklikt: rechthoeken, veelhoeken, constructielijnen, arceerpatronen, tekst, verwijslijnen, blokken en reeksen. DWG- en DXF-bestanden bewaren het UCS. Typ * voor een punt (*400,0) voor wereldcoördinaten."
       ],
@@ -403,14 +407,15 @@
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte, en maatlijnen en arceringen op die boog volgen mee; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
         "Gebruik BREAKATPOINT om een lijn, polylijn, boog, ellipsboog of spline op één exact punt te splitsen: selecteer één object (of selecteer het vooraf) en kies daarna het splitspunt met OSNAP. Kies in BREAK na het selecteren van een object Eerste punt (F) om beide breekpunten met OSNAP te plaatsen.",
         "Na TRIM of BREAK volgen de maten de oorspronkelijke uiteinden. Snijdt u een uiteinde af, dan volgt de maat het nieuwe uiteinde. De zaaglijst telt elk resterend stuk met zijn eigen lengte.",
-        "Maak evenwijdige geometrie met OFFSET (O) — kopieën komen standaard op de bronlaag (schakel op de opdrachtregel zo nodig over naar Huidige laag; je keuze wordt onthouden) — of maak herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad). In ARRAY maakt u met Ongedaan maken, Ctrl+Z of U eerst de wijzigingen in het paneel en daarna de selectie ongedaan. Sluit het paneel om eerder werk ongedaan te maken.",
+        "Maak evenwijdige geometrie met OFFSET (O) — kopieën komen standaard op de bronlaag (schakel op de opdrachtregel zo nodig over naar Huidige laag; je keuze wordt onthouden) — of maak herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad). In ARRAY maakt u met Ongedaan maken, Ctrl+Z of U eerst de wijzigingen in het paneel en daarna de selectie ongedaan. Sluit het paneel om eerder werk ongedaan te maken. OFFSET en SYMOFFSET tonen een gele waarschuwing als er aan één kant te weinig ruimte is of als die kant in meerdere delen wordt gesplitst.",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
         "Gebruik MATCHPROP (MA) om laag, kleur en lijntype tussen objecten over te nemen en OVERKILL om dubbele overlappende lijnen te verwijderen.",
         "ERASE (E) werkt op beide manieren: selecteer eerst objecten en druk op Delete of ERASE, of start eerst ERASE, klik of sleep een venster- of kruisingskader om objecten toe te voegen (houd Shift ingedrukt tijdens het klikken of slepen om te verwijderen), en druk daarna op Enter, klik rechts of klik op Wissen om ze samen in één Ongedaan maken-stap te verwijderen (Esc annuleert). Gebruik OOPS om de laatst gewiste objecten te herstellen. Na PURGE herstelt OOPS ook ontbrekende blokken en lagen. Als een blok met dezelfde naam een andere inhoud heeft, krijgt het herstelde blok een nieuwe naam.",
         "Ctrl+V en Plakken in het rechtermuismenu zetten de gekopieerde objecten aan de cursor met objectsnap: klik of typ x,y voor de linkeronderhoek van de kopie, of druk op Esc om niets te plakken. PASTEORIG plakt objecten die in een andere tekening zijn gekopieerd op de coördinaten waarvandaan ze zijn gekopieerd. Geplakte maten gebruiken de getalnotatie van de doeltekening. UNITSWITCH rekent afmetingen en toleranties om. Controleer zelf ingevoerde tekst. Zet in Instellingen de hele tekening om. Als je SCALE al hebt gebruikt, pas dan alleen de groottes aan.",
         "FILLET en CHAMFER werken ook op een rechthoek of gesloten polylijn: kies twee van de zijden om de hoek ertussen af te ronden of af te schuinen (straal 0 maakt hem weer scherp).",
         "FILLET rondt ook af tussen een lijn en een cirkel, twee bogen, een boog en een cirkel of twee cirkels (cirkels worden niet getrimd; lijnen en bogen worden tot het raakpunt getrimd of verlengd).",
-        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen."
+        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen.",
+        "Kies in SCALE voor Referentie (R) om de oude lengte in te typen of twee punten aan te klikken om deze te meten (ook het basispunt), en typ daarna de nieuwe lengte, klik vanaf het basispunt of kies Punten (P) om de nieuwe lengte tussen twee punten te meten. Ongedaan maken (U of Ctrl+Z) gaat één stap terug binnen het commando."
       ]
     },
     "layers-properties": {
@@ -555,6 +560,7 @@
       "steps": [
         "Zoek op verwarming of lassen. Vul voor plaatsing a (hoeklas) of s en de lengte in. Kies zo nodig beide zijden of rondom.",
         "Tabblad Invoegen → Symboolbibliotheek (TOOLPALETTES) opent een gedockt palet dat open blijft staan: kies een categorie of zoek, en klik op een symbool. Het volgt de cursor met een live voorbeeld en OSNAP — klik om te plaatsen en klik door voor meer exemplaren. Start → Plattegrond → Deur / raam opent hem direct op Deuren en ramen; Wand (MLINE) in dezelfde groep tekent wanden als dubbele lijn (typ W voor de dikte).",
+        "Situatietekening (SCALEBAR, NORTHARROW) — Kies in het model de afdrukschaal. Kies op het blad een venster met vaste schaal. De schaalbalk volgt die schaal. Wijs het noorden aan met twee klikken of voer een hoek in. Kies het aantal plaatsen voordat je de rij plaatst.",
         "Druk tijdens het plaatsen op R om 90° te roteren (Shift+R de andere kant op) en op F om te spiegelen. Klik op een ander symbool in het palet om direct te wisselen. Enter of Esc rondt af; een tweede keer Esc sluit het palet.",
         "Symbolen zijn op ware grootte getekend en worden automatisch naar je tekeningeenheden omgerekend (een deur van 90 cm wordt 900 in een mm-tekening). Elke tegel toont de maat; gebruik Grootte % voor andere maten. Met Recent en ★ Favorieten heb je veelgebruikte symbolen met één klik bij de hand. Wijzig de wanddikte met Breedte (W). Begin of eindig een scheidingswand op een andere wand om ze te verbinden. Klik op de wand om de deur of het raam te centreren en de opening te maken. Ctrl+Z maakt beide ongedaan. Pas een van de breedtes in het palet aan. Een deur van 900 mm heeft met kozijn 980 mm nodig. F spiegelt op dezelfde plek. Elk nieuw symbool heeft een eigen schaal en hoek.",
         "Start → Plattegrond → Wandopening (WALLOPENING): klik op een deur of raam dat op een wand staat — de wand wordt automatisch herkend, de deur wordt gecentreerd en er wordt een haakse opening uitgesneden. Bij MLINE-wanden beweegt de opening mee bij MOVE en sluit de wand weer als je de deur verwijdert. Wanden van LINE/PLINE krijgen een eenmalige uitsnijding aan beide zijden; lopen er meerdere evenwijdige lijnen langs de deur, klik dan eerst de ene wandzijde aan en daarna de andere (tussenliggende spouw- of parallelle wandlijnen worden ook doorgesneden). Ruimtelabel meet tot de wandvlakken: elke lijn van wand tot wand (zoals een scheidingswand of aanrechtlijn) deelt de ruimte op.",
@@ -984,8 +990,8 @@
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
         "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
         "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
-        "Straal of diameter: klik op een cirkel, een boog of een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
-        "Hoek: klik op een lijn en daarna op een tweede lijn of rechte zijde die niet parallel is. Beweeg de muis in de gewenste hoek (de maat laat zien welke) en klik om hem te plaatsen.",
+        "Straal of diameter: Klik op het middelpunt of de rand van een cirkel, op een boog of op een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
+        "Klik op een lijn, kies Hoek en klik op een tweede rechte rand die niet evenwijdig loopt. Klik in de gewenste hoek om de maat te plaatsen.",
         "Typ de waarde in het vak in de maat en druk op Enter: de geometrie verandert meteen. Zowel 12,5 als 12.5 werkt. Enter zonder nieuwe waarde behoudt de huidige waarde. Esc in het vak gaat terug zodat u op een ander object kunt klikken; nog een keer Esc stopt het gereedschap.",
         "Als andere maten of regels in de weg zitten, noemt het vak ze in gewone woorden en omlijnt ze rood in de tekening. Wijzig of verwijder die eerst, of klik op Als gestuurde maat om de nieuwe maat tussen haakjes te houden.",
         "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
@@ -1027,13 +1033,35 @@
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel. Een onderdeel met vaste nerf (Eigenschappen › Zaaglijstonderdeel, of Vaste nerfrichting in de dozengenerator) ligt met de nerf parallel aan die van de plaat: een 0°-onderdeel draait 0° of 180°, een 90°-onderdeel 90° of 270°. Kies de nerf van de plaat langs X (standaard) of langs Y; het venster toont hoeveel onderdelen een vaste nerf hebben. Een onderdeel dat zo niet past, wordt met de reden weggelaten, en je eigen rotatie op een rij gaat nog steeds voor, met een zichtbare waarschuwing. Platen met een eigen dikte, zoals een doos van 6 mm en een van 3 mm, worden op aparte platen genest, en elke onderdeelrij toont de dikte.",
         "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
         "NEST gebruikt de oorspronkelijke contouren, ook als u alleen freesbanen selecteert. Voer KERFCOMP uit op de geneste onderdelen vóór GCODEOUT.",
-        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening. Nest je dezelfde onderdelen opnieuw, dan vervangt Toepassen de eerdere nesting als de platen onaangeroerd zijn, met een melding en Ongedaan maken; zijn de platen met de hand gewijzigd of staan maar enkele onderdelen in de nieuwe, dan vraagt het venster eerst en biedt Eerdere nesting vervangen. Wat je zelf hebt getekend en nestings van andere onderdelen blijven altijd staan. Vervangen haalt alleen de eerdere kopieën weg van de onderdelen die je opnieuw nest; platen met nog andere onderdelen blijven staan.",
+        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand, en de vraag zegt wat er verder in staat dat niet gesneden moet worden (maten, DEFPOINTS, lagen zonder plot en hulplagen). Na Alleen platen noemt een melding per laag wat niet in het bestand staat; kies Behouden als markering voor hun laag in 2D Nesting om lijnen van een onderdeel mee te nemen. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening. Nest je dezelfde onderdelen opnieuw, dan vervangt Toepassen de eerdere nesting als de platen onaangeroerd zijn, met een melding en Ongedaan maken; zijn de platen met de hand gewijzigd of staan maar enkele onderdelen in de nieuwe, dan vraagt het venster eerst en biedt Eerdere nesting vervangen. Wat je zelf hebt getekend en nestings van andere onderdelen blijven altijd staan. Vervangen haalt alleen de eerdere kopieën weg van de onderdelen die je opnieuw nest; platen met nog andere onderdelen blijven staan.",
         "DXF- en DWG-bestanden uit Desk2D behouden de nulpunten van de platen, de materialen en de gekoppelde freesbanen. Meldt Desk2D na wijzigingen in een ander programma dat gegevens zijn verwijderd, controleer dan de platen en materialen en bereken de banen opnieuw voordat je gaat snijden. Gebruik voor oudere bestanden zonder deze gegevens de originele .f2d-tekening.",
         "In een DXF- of DWG-bestand zonder plaatsingsmarkeringen kunnen identieke onderdelen met dezelfde aantalsaanduiding al geplaatst zijn. Elk onderdeel telt één keer mee. Selecteer je vier onderdelen met ×6, houd dan 4 aan of kies ‘Gebruik ×6 per onderdeel’ voor 24.",
         "Controleren voor het snijden in het nestingvenster telt lijnen en bogen die dubbel getekend zijn (die zouden dubbel gesneden worden) en verwijdert ze met één klik (Duplicaten verwijderen). Het toont elke contour die niet sluit met de reden, en laat een titelblok of tekeningkader buiten de nest (Als onderdeel nesten neemt het weer mee). Plaat-DXF exporteren schrijft één DXF per plaat, op 0,0 genuld, in één ZIP. Een restplaat (de laag, het blok of een tekst erin zegt RESTPLAAT, REMNANT, OFFCUT …) komt binnen zonder vinkje en gemarkeerd als „restplaat”: Nesten op deze restplaat → nest de andere onderdelen erop, en Als onderdeel nesten neemt hem weer mee. Alleen hele woorden tellen, en er wordt niets uit de vorm geraden. Een plaat die een eerdere nesting in de tekening als restplaat gebruikte, wordt op dezelfde manier gemarkeerd.",
         "Onderdelen gebruiken tekst naast of in het onderdeel of de bloknaam (bij twijfel blijft het nummer staan en je kunt elk onderdeel direct hernoemen) en houden de tekenvolgorde aan. De plaat-DXF behoudt standaard de eigen lagen en kleuren (zoals CUT en HOLES), zet de plaatrand op NEST_SHEET en labels op NEST_LABELS als losse keuzes die je kunt uitzetten, en houdt één NESTED-laag als keuze. De snelkoppeling Alleen platen (DXF) na Toepassen gebruikt dezelfde 0,0-coördinaten zonder overlappende platen. Bij heropenen voor dezelfde onderdelen worden aantallen, labels, plaatformaat, tussenruimte, Plaat vullen en laagkeuzes onthouden, en je krijgt een melding als onderdelen zijn gewijzigd.",
         "Wanneer onderdelen op meerdere materiaal- of diktelagen staan (zoals STEEL_3MM en ALU_5MM), toont Nesting Studio een kolom Materiaal en vraagt eenmaal of elk materiaal op een eigen plaat of alles samen moet worden genest (gaten-, buig- en graveerlagen binnen onderdelen tellen niet als aparte materialen). In de modus aparte platen blijven plaatoverzicht, overzichts-PDF, DXF-bestanden, Toepassen op tekening en restplaten per materiaal gescheiden, bevatten bestandsnamen het materiaal zonder opeenvolgende exports te overschrijven, stellen teksten zoals \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\" of \"2 st.\" het aantal voor (maten zoals 40x20 worden genegeerd), krijgen ronde schijven net als andere onderdelen een naam uit tekst, en tonen buig- en graveerlagen duidelijk de gekozen optie, schalen ze de teller mee met de aantallen en behouden ze stippellijnen in de geëxporteerde DXF. Een opmerking als ‘A-01, 5 stuks, 90° buigen’ geeft 5 als voorstel. Als het aantal bij meerdere onderdelen kan horen, controleer dan de gemarkeerde rijen en voer de aantallen in.",
         "Het nestingvenster benut het volledige browservenster met een smalle rand en toont een plaatoverzicht met materiaal, dikte, plaatafmeting, onderdelen, benutting en rest, plus een totaal per materiaal (aantal platen, oppervlakte en onderdelen) en niet-geplaatste onderdelen. Identieke platen worden samengevoegd op één regel (bijv. \"3 × Plaat 1\"); klik op een regel of gebruik de pijltjestoetsen en Enter om de plaat groot weer te geven. Hetzelfde overzicht staat op de eerste pagina van PDF exporteren en als Excel-geschikte CSV (CSV exporteren), en onderdeelabels worden verkleind, vervangen door een nummer met uitleg in het overzicht of weggelaten zodat ze nooit buiten het onderdeel vallen."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Plaat uitslaan (UNFOLD)",
+      "summary": "Uitslag met buiglijnen",
+      "keywords": [
+        "Plaat uitslaan",
+        "Buigtoeslag",
+        "Buigaftrek van buitenmaten",
+        "K = 0,44 is een beginwaarde. Controleer deze met een proefbuiging op uw machine met uw materiaal.",
+        "Buiglabels",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Kies Plaat uitslaan bij Uitvoer. Kies een profiel of voer de lengtes tot de denkbeeldige scherpe hoeken in. De hoek geeft de richtingsverandering aan.",
+        "Voer dikte, binnenradius en breedte in. Kies K, BA of BD per buiging. Klik om te plaatsen. R draait het deel en Esc sluit af."
+      ],
+      "tips": [
+        "Uitgeslagen lengte",
+        "Nesten houdt BEND bij CUT. Het laserbestand laat BEND weg. Exporteer alleen de geneste platen om het oorspronkelijke profiel buiten het snijbestand te houden."
       ]
     },
     "nesting-remnant": {
@@ -1101,7 +1129,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Illustrator-bestanden (.ai) naar lasersnijklare bestanden (AILASER)",
+      "title": "Laser Studio — DXF-, Illustrator- (.ai), SVG- en PDF-bestanden naar lasersnijklare bestanden (AILASER)",
       "summary": "Maak .ai-, SVG-, PDF- of CAD-tekeningen klaar voor lasersnijden. Opschonen kan dubbele paden verwijderen, openingen sluiten en krommen binnen de gekozen tolerantie vereenvoudigen. Vergelijk Voor en Na voordat u het resultaat toepast of exporteert.",
       "keywords": [
         "ai",
@@ -1128,11 +1156,16 @@
         "wijzigingen",
         "verschil",
         "diff",
-        "vergelijken"
+        "vergelijken",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Open Extra → Illustrator → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
-        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
+        "Open Extra → Laser Studio (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .dxf/.ai/.svg/.pdf-bestanden naar het venster.",
+        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) houdt alles wat gelijk bleef in Na in de CUT/SCORE/ENGRAVE-kleuren (rood, blauw, groen) en tekent wat veranderde erbovenop — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit om de markeringen te verbergen. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
         "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
         "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
         "Kies een voorinstelling (Auto Cut + Score, Alleen snijden of Exacte curven behouden), stel brugbreedte, openingstolerantie, curvetolerantie (standaard 0,03 mm) of een optionele doelbreedte in mm in.",
@@ -1145,7 +1178,8 @@
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
         "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst.",
-        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt."
+        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt.",
+        "Laagnamen worden in alle 13 talen van de app gelezen. Een laag met een naam voor gaten (HOLES, GATEN, OTWORY, AGUJEROS …) wordt altijd gesneden, ook als die groen of blauw getekend is. Een laag waarvan de naam niets zegt (KONTROLA_QC), krijgt een gele waarschuwing met Snijden, Graveren en Weglaten: het label toont ⚠ en het bestand wordt niet opgeslagen of toegepast tot je kiest, en de keuze geldt voor alle bestanden in de lijst, Opslaan en Toepassen op tekening. Standaardnamen in .ai-, SVG- en PDF-bestanden (Laag 1) volgen zoals voorheen hun kleur."
       ]
     },
     "academy-mode": {
@@ -1205,8 +1239,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Illustrator → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
+      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Laser Studio (LASERHEAL)",
+      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1220,7 +1254,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Illustrator → Laser, of typ LASERHEAL. Het actieplan verschijnt in Illustrator → Laser Studio onder de bestandslijst.",
+        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Laser Studio, of typ LASERHEAL. Het actieplan verschijnt in Laser Studio onder de bestandslijst.",
         "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet.",
         "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerk je in het plan.",
         "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat je het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."
@@ -1397,9 +1431,39 @@
         "PLOTSTYLE importeert en exporteert standaard .ctb- en benoemde .stb-bestanden.",
         "SHEETSET bundelt meerdere .f2d/.dxf-bestanden in één automatisch genummerd pakket met inhoudsopgave en samengevoegde PDF-export.",
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
-        "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in.",
+        "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Kies in STDPART een staalprofiel en de maat. Bij kokers en buizen is het laatste getal de wanddikte. EN 10210 en EN 10219 gebruiken verschillende hoekstralen. Plaats het midden op de tekening, draai met R en klik opnieuw voor een kopie. Sluit af met Esc of Enter.",
         "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven.",
         "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Gekoppelde iso-weergaven (ISOLINK, voorvertoning)",
+      "summary": "Maak een iso-weergave die gekoppeld blijft aan de 2D-originelen: verplaats, rek, schaal, rond af, trim of verwijder de originelen, of voeg een gat toe, en de weergave wordt in dezelfde Ctrl+Z-stap bijgewerkt.",
+      "keywords": [
+        "isolink",
+        "gekoppelde iso",
+        "associatief",
+        "live koppeling",
+        "iso-weergave",
+        "isometrisch",
+        "isoproject",
+        "projectie",
+        "koppeling verbreken"
+      ],
+      "steps": [
+        "Zet Instellingen -> Preview- / experimentele functies tonen aan, open het tabblad Power Edit en klik in de groep Power Tekenen onder Iso-projectie op Gekoppelde iso-weergave (of typ ISOLINK).",
+        "Selecteer eerst de originelen, of klik eerst op de knop, klik de originelen aan op het tekenvlak en druk op Enter.",
+        "Kies een projectie (Iso boven, Iso links, Iso rechts, Dimetrisch, Kabinet, Cavalier of Cilinder). De weergave volgt de muis: klik om hem te plaatsen, of druk op Enter om hem naast de originelen te zetten.",
+        "Bewerk de originelen zoals gewoonlijk: de weergave wordt bijgewerkt in dezelfde ongedaan-maken-stap. Stukken uit Trim, Breken of Afronden worden automatisch originelen. Om de hele weergave te verplaatsen klik je op een van haar lijnen (dat selecteert de hele weergave) en gebruik je Verplaatsen; ze blijft gekoppeld.",
+        "Klik op een willekeurige lijn van de weergave en daarna op Gekoppelde iso-weergave (of start Gekoppelde iso-weergave en klik op de weergave) om Projectie wisselen, Originelen toevoegen (bijvoorbeeld een nieuw gat), Originelen verwijderen, Originelen selecteren, Weergave selecteren of Koppeling verbreken te kiezen.",
+        "Bewerk je maar een deel van een gekoppelde weergave, dan wordt dat met een melding ongedaan gemaakt en verschijnen dezelfde keuzes. Koppeling verbreken maakt van de weergave gewone geometrie."
+      ],
+      "tips": [
+        "De oorsprong van de projectie ligt vast, dus een nieuw of verplaatst gat laat de rest van de weergave nooit verspringen. Verplaats je alle originelen samen, dan blijft de weergave staan.",
+        "Blokken kunnen originelen zijn: een wijziging opslaan in de blokeditor werkt de gekoppelde weergaven bij.",
+        "DXF-, DWG- en PDF-exports bevatten alleen gewone 2D-geometrie; de koppeling zelf wordt alleen in .f2d-tekeningen opgeslagen.",
+        "Gekoppelde iso-aanzichten zijn illustraties en worden niet gesneden. Wil je er een als geometrie gebruiken, selecteer het dan en verbreek de koppeling. Verbreek de koppeling voordat je een iso-aanzicht in een blok opneemt. De lijnen kunnen daarna worden gesneden.",
+        "Een maat op de weergave meet de getekende (geprojecteerde) lengte, niet de echte lengte van het origineel. Ze volgt de weergave wanneer de originelen veranderen."
       ]
     },
     "split-parts-to-files": {

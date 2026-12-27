@@ -21,7 +21,7 @@ import {
 } from '@core/index';
 import { arcEndpoints, decomposePolyline, dist, distPointToSegment, pointInPolygon, type Point2D } from '@geom/index';
 // nestingEngine imports removePolylineSpikes from here; both are only called after the modules have loaded.
-import { extractNestableParts, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
+import { extractNestableParts, isBendInstruction, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
 
 const UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const mmToDoc = (doc: CadDocument, mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
@@ -80,7 +80,7 @@ export function removeNestDuplicates(
   opts: NestDuplicateOptions = {},
 ): { doc: CadDocument; count: NestDuplicateCount } {
   const scope = new Set(scopeIds);
-  const inScope = doc.entities.filter((e) => scope.has(e.id));
+  const inScope = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id));
   // An empty scope means "everything" to Overkill: never pass one.
   if (inScope.length < 2 || inScope.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
   // The whole drawing, limited to the parts: Overkill sees the dimensions, hatches and constraints outside the parts
@@ -231,7 +231,7 @@ function removeCoveredObjects(
   givenParts: readonly ExtractedNestPart[] | undefined,
 ): { doc: CadDocument; touched: CadEntity[]; linked: number } {
   const none = { doc, touched: [] as CadEntity[], linked: 0 };
-  const ents = doc.entities.filter((e) => scope.has(e.id) && isEntityVisible(e, doc) &&
+  const ents = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id) && isEntityVisible(e, doc) &&
     (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline'));
   if (ents.length < 2) return none;
 
@@ -351,7 +351,14 @@ function removeCoveredObjects(
   };
 
   let linkedIds: Set<string> | null = null;
-  const removable = (e: CadEntity) => !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
+  const removable = (e: CadEntity) => {
+    if (!linkedIds) {
+      linkedIds = linkedEntityIds(doc);
+      // One edge cannot follow an entire covering polyline. Count it as protected.
+      for (const link of doc.isoLinks ?? []) for (const id of link.sourceIds) linkedIds.add(id);
+    }
+    return !isAssociated(e) && !linkedIds.has(e.id);
+  };
   // Parts are read only when something lies on an edge.
   let partState: { sources: Set<string>; byEntity: Map<string, string[]> } | null = null;
   const parts = () => {
@@ -555,7 +562,7 @@ function distToInfiniteLine(p: Point2D, a: Point2D, b: Point2D): number {
 /** How many of these objects Overkill would remove if nothing were linked to them (for the warning only). */
 function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]): number {
   const loose = entities.map((e) => (e.groupId || e.url ? { ...e, groupId: undefined, url: undefined } : e));
-  return overkillDocument({ ...doc, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
+  return overkillDocument({ ...doc, isoLinks: undefined, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
 }
 
 /** Above this many objects in the parts the duplicate check is skipped. */
@@ -793,7 +800,7 @@ export function diagnoseOpenOutlines(
   const candidates = duplicateCandidates(ents);
   const res = candidates.size >= 2
     ? overkillDocument(doc, DUP_TOL, candidates, true)
-    : { removedEntities: [] as CadEntity[], doc: { ...doc, entities: [] as CadEntity[] } };
+    : { removedEntities: [] as CadEntity[], trimmedLines: undefined, doc: { ...doc, entities: [] as CadEntity[] } };
   const cleaned = { removed: new Set(res.removedEntities.map((e) => e.id)), kept: new Map(res.doc.entities.map((e) => [e.id, e])) };
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
@@ -827,7 +834,13 @@ export function diagnoseOpenOutlines(
       }
     }
     // What is left after Overkill (on the whole drawing, so linked copies stay) decides whether the outline closes.
-    const after = group.filter((e) => !cleaned.removed.has(e.id)).map((e) => cleaned.kept.get(e.id) ?? e);
+    // A trimmed line counts as one cleanup but can leave one or two
+    // stretches. Use their final geometry, including the newly allocated ID.
+    const after = group.flatMap(e => {
+      const pieces = res.trimmedLines?.get(e.id);
+      if (pieces) return pieces.flatMap(p => cleaned.kept.get(p.id) ?? []);
+      return cleaned.removed.has(e.id) ? [] : [cleaned.kept.get(e.id) ?? e];
+    });
     const taggedEnds: Array<{ p: Point2D; ent: CadEntity; endIndex: 0 | 1 }> = [];
     for (const e of after) {
       const pair = openEnds(e);
@@ -996,7 +1009,7 @@ function textAnchors(doc: CadDocument): Point2D[] {
   const pts: Point2D[] = [];
   let inserts = 0;
   const visit = (e: CadEntity, depth: number) => {
-    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim()) pts.push(e.position);
+    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim() && !isBendInstruction(e)) pts.push(e.position);
     else if (e.type === 'insert' && depth < 2 && inserts++ < 400) {
       for (const child of explodeEntity(e, doc) ?? []) visit(child, depth + 1);
     }

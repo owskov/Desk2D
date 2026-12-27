@@ -44,6 +44,7 @@ import {
   resolveSnap,
   snapApertureWorld,
   SnapResult,
+  selectionUnitKey,
   type AppLanguage,
   type TypedCommaMode,
 } from '@core/index';
@@ -105,6 +106,7 @@ import {
   ActiveCommandState,
   CommandPointMeta,
   computeCommandPreview,
+  curveEditPreview,
   isObjectPickStep,
   isPickingRotationReference,
   isRectSizeStep,
@@ -113,6 +115,7 @@ import {
   rectSizeRotationRad,
   snapDocForCommandStep,
   cursorValueKind,
+  formatScaleRefLength,
   scaleFactorFromDrag,
   PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
@@ -432,6 +435,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   sizeRef.current = size;
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const curvePicker = useMemo(() =>
+    hoveredId && activeCommand && doc.activeSpace === 'model'
+      ? curveEditPreview(doc, activeCommand, hoveredId) : null,
+    [doc, activeCommand, hoveredId]);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
@@ -1031,6 +1038,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const needsReferenceAngle = isPickingRotationReference(activeCommand);
 
+  const scaleRefMode =
+    activeCommand?.name === 'SCALE' &&
+    activeCommand.step === 1 &&
+    (activeCommand.mode === 'REF_BASE' ||
+      activeCommand.mode === 'REF_SECOND' ||
+      activeCommand.mode === 'REF_NEW' ||
+      activeCommand.mode === 'REF_NEW_FIRST' ||
+      activeCommand.mode === 'REF_NEW_SECOND')
+      ? activeCommand.mode
+      : null;
+  const scaleRefLengthHud =
+    scaleRefMode === 'REF_SECOND' || scaleRefMode === 'REF_NEW' || scaleRefMode === 'REF_NEW_SECOND';
+  const scaleRefShown =
+    scaleRefMode && (activeCommand?.numbers?.[0] ?? 0) > 0
+      ? formatScaleRefLength(activeCommand!.numbers![0], doc.settings.precision)
+      : null;
+
   // Clear stale snap and angle inputs when switching reference anchors.
   useEffect(() => {
     if ((!activeCommand && !activeGrip) || needsReferenceAngle) {
@@ -1044,6 +1068,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setDynAng('');
     }
   }, [activeCommand, activeGrip, needsReferenceAngle]);
+
+  // Clear typed DYN length whenever SCALE Reference switches between sub-steps so stale digits never carry over.
+  useEffect(() => {
+    if (scaleRefMode) {
+      setDynDist('');
+      setDynAng('');
+      setDynAnchor(null);
+      setDynFieldFocused(null);
+    }
+  }, [scaleRefMode]);
 
   // A new reference direction takes an absolute angle. The engine subtracts the reference.
   const referenceDirection = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_NEW';
@@ -1606,9 +1640,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
+    const edit = curvePicker && cursorWorld && !powerTrimRef.current ? curvePicker(cursorWorld) : null;
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
-      hoveredId,
+      hoveredId: edit ? null : hoveredId,
+      curveEdit: edit,
       hoveredGrip,
       activeGrip,
       previewEntities,
@@ -1937,9 +1973,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const selectHit = (hitId: string, shift: boolean) => {
     const clicked = getEntityById(doc, hitId);
+    const unit = clicked ? selectionUnitKey(clicked) : undefined;
     const idsToToggle =
-      clicked?.groupId
-        ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
+      unit
+        ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
     const next = new Set(selectedIds);
     if (shift) {
@@ -2052,7 +2089,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
       if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
-        if (ent.groupId) hitGroups.add(ent.groupId);
+        const unit = selectionUnitKey(ent);
+        if (unit) hitGroups.add(unit);
         else directIds.add(ent.id);
       }
     };
@@ -2064,7 +2102,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     for (const gid of hitGroups) {
       const members = doc.entities
-        .filter((ent) => ent.groupId === gid && isEntityVisible(ent, doc))
+        .filter((ent) => selectionUnitKey(ent) === gid && isEntityVisible(ent, doc))
         .map((ent) => ent.id);
       const allSelected = shiftKey && members.length > 0 && members.every((id) => selectedIds.has(id));
       for (const id of members) {
@@ -2331,7 +2369,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
-      setHoveredId(draggingStretchBox ? null : findEntityAtWorld(wp, paneCam.zoom));
+      const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
+      setHoveredId(draggingStretchBox ? null : curvePick
+        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+        : findEntityAtWorld(wp, paneCam.zoom));
       return;
     }
 
@@ -2735,7 +2776,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else commitDynInput();
         return;
       }
-      if (cursorKind === 'factor' && typedFactor !== null && e.button === 0) {
+      if ((cursorKind === 'factor' || scaleRefLengthHud) && typedFactor !== null && e.button === 0) {
         if (commandDraft) submitCommandDraft?.();
         else commitDynInput();
         return;
@@ -3585,7 +3626,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const measuredHudW = dynHudRef.current?.offsetWidth;
           const hudW = rotateDegrees
             ? angleHud.width
-            : cursorKind
+            : scaleRefLengthHud ? 210 : cursorKind
               ? 110
               : rectSize
                 ? Math.max(260, measuredHudW ?? 300)
@@ -3657,6 +3698,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             onMouseMove={(e) => e.stopPropagation()}
           >
             {rectSize && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{__tr("Width", "prop")}</span>}
+            {scaleRefLengthHud && (
+              <span
+                data-testid="scale-ref-hud-label"
+                style={{ opacity: 0.88, whiteSpace: 'nowrap', fontWeight: 500 }}
+              >
+                {scaleRefMode === 'REF_SECOND'
+                  ? __tr('2nd ref pt')
+                  : scaleRefMode === 'REF_NEW'
+                    ? `Ref ${scaleRefShown ?? ''} → ${__tr('New length')}`
+                    : `Ref ${scaleRefShown ?? ''} → ${__tr('2nd point')}`}
+              </span>
+            )}
             {!rotateDegrees && hudPoint && <input
               ref={dynDistRef}
               aria-label={__tr(rectSize ? "Dynamic Width"
@@ -3695,7 +3748,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 if (e.key === 'Tab') {
                   e.preventDefault();
                   e.stopPropagation();
-                  if (cursorKind) return;
+                  if (cursorKind || scaleRefLengthHud) return;
                   dynAngRef.current?.focus();
                   dynAngRef.current?.select();
                 } else if (e.key === 'Enter') {
@@ -3727,8 +3780,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             {cursorKind === 'factor' && <span aria-hidden="true">×</span>}
             {cursorKind === 'angle' && <span aria-hidden="true">°</span>}
             {rectSize && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{__tr("Height", "prop")}</span>}
-            {!cursorKind && !rectSize && <span style={{ opacity: 0.7 }}>∠</span>}
-            {!cursorKind && <input
+            {!cursorKind && !scaleRefLengthHud && !rectSize && <span style={{ opacity: 0.7 }}>∠</span>}
+            {!cursorKind && !scaleRefLengthHud && <input
               ref={dynAngRef}
               data-reference-angle={referenceDirection ? true : undefined}
               data-cursor-value={rectSize ? 'height' : 'angle'}
@@ -3817,7 +3870,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               }}
             />}
             {rectSize && <span style={{ opacity: 0.85, fontWeight: 600, whiteSpace: 'nowrap' }}>{doc.settings.units}</span>}
-            {!cursorKind && !rectSize && <span>°</span>}
+            {!cursorKind && !scaleRefLengthHud && !rectSize && <span>°</span>}
           </div>
           );
         })();
@@ -4280,6 +4333,53 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
                 color: isLight ? '#0f172a' : '#e2e8f0',
                 border: `1px solid ${eraseCount > 0 ? '#f87171' : '#38bdf8'}`,
+                borderRadius: 4,
+                padding: '2px 7px',
+                fontSize: 11,
+                fontWeight: 500,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
+              }}
+            >
+              {hintText}
+            </div>
+          );
+        })()}
+
+      {doc.activeSpace === 'model' &&
+        doc.settings.dynInput &&
+        !doc.settings.suppressCursorBadges &&
+        cursorScreen &&
+        (scaleRefMode === 'REF_BASE' || scaleRefMode === 'REF_NEW_FIRST') && (() => {
+          const hintText =
+            scaleRefMode === 'REF_BASE'
+              ? __tr('1st reference point (or type length)')
+              : `Ref ${scaleRefShown ?? ''} · ${__tr('1st point of new length')}`;
+          const estW = Math.min(300, Math.max(160, hintText.length * 7 + 16));
+          const estH = 24;
+          const gap = 18;
+          const margin = 8;
+          const left =
+            cursorScreen.x + gap + estW <= size.width - margin
+              ? Math.max(margin, cursorScreen.x + gap)
+              : Math.max(margin, cursorScreen.x - gap - estW);
+          const top =
+            cursorScreen.y + gap + estH <= size.height - margin
+              ? Math.max(margin, cursorScreen.y + gap)
+              : Math.max(margin, cursorScreen.y - gap - estH);
+          const isLight = theme === 'light';
+          return (
+            <div
+              data-testid="scale-ref-cursor-hint"
+              style={{
+                position: 'absolute',
+                left,
+                top,
+                zIndex: 35,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+                background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
+                color: isLight ? '#0f172a' : '#e2e8f0',
+                border: '1px solid #38bdf8',
                 borderRadius: 4,
                 padding: '2px 7px',
                 fontSize: 11,

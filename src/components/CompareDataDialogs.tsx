@@ -947,13 +947,11 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
   const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
   const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
-  const plotItemRef = useRef<HTMLLIElement | null>(null);
   const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
   const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : fromPlot || null);
   useEffect(() => {
     if (!fromPlot) return;
     setActiveCatKey(fromPlot);
-    plotItemRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [fromPlot]);
   const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
@@ -977,6 +975,10 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const problems = cats.filter(isPreExportIssue);
   // A plan or diagram (not cut work): its open ends and double paths are one short note, not a list of items (K4).
   const laserNotes = cats.filter((c) => c.laser && c.informational && c.count > 0);
+  const findings = cats.filter((c) => !laserNotes.includes(c));
+  // Keep the PDF return button in view and put the requested finding first without scrolling past other titles.
+  const requested = plotItem ? findings.indexOf(plotItem) : -1;
+  if (requested > 0) findings.unshift(...findings.splice(requested, 1));
   const laserNoteCat: PreflightCategory | null = laserNotes.length > 0
     ? {
       key: laserNotes[0].key,
@@ -1180,14 +1182,13 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           </p>
         )}
         <ul className="preflight-list">
-          {cats.filter((c) => !laserNotes.includes(c)).map((c) => {
+          {findings.map((c) => {
             const stepTotal = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
             return (
               <li
                 key={c.key}
-                ref={c.key === fromPlot ? plotItemRef : undefined}
                 className={`${isPreExportIssue(c) ? 'has-issue' : ''}${c.key === fromPlot ? ' is-focused' : ''}`}
                 data-testid={`preflight-${c.key}`}
                 aria-current={c.key === fromPlot ? 'true' : undefined}

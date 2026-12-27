@@ -76,7 +76,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.boltholes.clickEdgeEach", "Click the edge of each hole or drag a box around the holes, then press Enter:"],
   // CUTLIST
   ["prompt.cutlist.noClosedPanels", "No closed panels found — {w0}. Close them with Geometry Doctor? {o0} <{d0}>:"],
-  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{d0}>, e.g. \"Birch {v0}\":"],
+  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{t1}>, e.g. \"Birch {v0}\":"],
   // A box keeps its own thickness and leaves the material open, so the default is a number only (<6>).
   ["prompt.cutlist.thicknessOnlyBirch", "{w0}. Material and thickness ({t0}) <{v1}>, e.g. \"Birch {v0}\":"],
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
@@ -332,7 +332,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.isoproject.objectChooseProjection", "({v0} object): Choose projection (Enter = Iso Top):"],
   ["prompt.isoproject.objectsChooseProjection", "({v0} objects): Choose projection (Enter = Iso Top):"],
   // PURE2D
-  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:"],
+  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?"],
+  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:"],
   // ARRAYEDIT
   ["prompt.arrayedit.clickAnyObject", "Click any object of an array made with Array:"],
   // SELECTSIMILAR
@@ -354,7 +355,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT
-  ["prompt.isoproject.clickWherePlace", "({w0}): Click where to place the projection (Enter = beside the original):"],
+  ["prompt.isoproject.clickWherePlace", "({w0}): Click to place the projection or press Esc to cancel:"],
   // MVIEW
   ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.placedClickOpposite", "({w0}, {v0} placed): Click the opposite corner (Esc to finish):"],

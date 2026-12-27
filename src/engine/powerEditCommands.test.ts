@@ -329,15 +329,47 @@ describe('Power Edit — ISOPROJECT and NCOPY place results with a ghost (RAPPOR
     expect((bb.minX + bb.maxX) / 2).toBeCloseTo(500, 0);
   });
 
-  it('ISOPROJECT Enter places the projection beside the original (no overlap)', () => {
+  it('ISOPROJECT keeps the ghost until a point is chosen, even with the legacy Beside input', () => {
     const doc = plate();
-    let res = startCommand('ISOPROJECT', doc, new Set(['l1', 'l2', 'c1', 'c2']));
-    res = input(res, '', doc); // Iso Top
-    res = input(res, '', doc); // beside
-    const after = res.docPatch!(doc);
-    const created = after.entities.filter((e) => res.selection!.has(e.id));
-    const minX = Math.min(...created.map((e) => entityBBox(e, after).minX));
-    expect(minX).toBeGreaterThan(100);
+    const st = startCommand('ISOPROJECT', doc, new Set(['l1', 'l2', 'c1', 'c2']));
+    const place = input(st, '', doc);
+    expect(place.nextState?.options.some((o) => o.keyword === 'BESIDE')).toBe(false);
+    for (const key of ['', 'BESIDE', 'B']) {
+      const result = input(place, key, doc);
+      expect(result.docPatch).toBeUndefined();
+      expect(result.nextState?.mode).toBe('PLACE');
+    }
+    expect(isObjectPickStep(place.nextState!)).toBe(false);
+  });
+
+  it('projects nested, transformed block geometry, preserves hidden geometry and uses the same preview for placement', () => {
+    const doc = doc0();
+    const base = makeBaseProps(doc);
+    doc.blocks.Part = { name: 'Part', basePoint: pt(2, 0), entities: [
+      { ...base, type: 'line', id: 'edge', p1: pt(2, 0), p2: pt(12, 0) },
+      { ...base, type: 'circle', id: 'hole', center: pt(7, 0), radius: 1 },
+      { ...base, type: 'circle', id: 'hidden', center: pt(100, 200), radius: 30, visible: false },
+    ] };
+    doc.blocks.Pair = { name: 'Pair', basePoint: pt(0, 0), entities: [
+      { ...base, type: 'insert', id: 'inner', blockName: 'Part', position: pt(10, 5), scaleX: 2, scaleY: 2, rotation: Math.PI / 2 },
+    ] };
+    add(doc, { id: 'outer', type: 'insert', blockName: 'Pair', position: pt(50, 20), scaleX: 1, scaleY: 1, rotation: 0 });
+    const place = input(startCommand('ISOPROJECT', doc, new Set(['outer'])), 'TOP', doc);
+    expect(place.nextState?.ghostEntities?.map(e => e.type)).toEqual(['line', 'ellipse']);
+    const target = pt(400, 200);
+    const preview = computeCommandPreview(place.nextState!, target, doc).entities;
+    const commit = handleCommandPoint(place.nextState!, target, doc, 1);
+    expect(commit.pushUndo).toBe(true);
+    const after = commit.docPatch!(doc);
+    expect(after.entities[0]).toBe(doc.entities[0]);
+    expect(after.entities.slice(1).map(e => entityBBox(e, after))).toEqual(preview.map(e => entityBBox(e, doc)));
+    const [line, ellipse] = after.entities.slice(1);
+    if (line.type !== 'line' || ellipse.type !== 'ellipse') throw Error('Wrong projection');
+    expect(Math.abs(line.p2.x - line.p1.x)).toBeCloseTo(10 * Math.sqrt(3));
+    expect(Math.abs(line.p2.y - line.p1.y)).toBeCloseTo(10);
+    expect(ellipse.center.x).toBeCloseTo(400);
+    expect(ellipse.center.y).toBeCloseTo(200);
+    expect(input(place, 'REPLACE', doc).docPatch).toBeUndefined();
   });
 
   it('NCOPY: verb-first block pick, nested subset, base -> second point with ghost; block stays', () => {
@@ -459,15 +491,36 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(res.logs?.[0]).toMatch(/Removed 2 Z values from 1 object/);
   });
 
+  it('PURE2D flattens a block once without changing the source or opting into future imports', () => {
+    const doc = doc0();
+    doc.blocks.Part = { name: 'Part', basePoint: pt(0, 0), entities: [
+      { ...makeBaseProps(doc), type: 'line', id: 'edge', p1: { ...pt(0, 0), z: 7 }, p2: pt(10, 0) } as CadEntity,
+    ] };
+    const once = input(startCommand('PURE2D', doc, new Set()), '', doc);
+    const flat = once.docPatch!(doc);
+    expect(countDocumentZ(doc).zValues).toBe(1);
+    expect(countDocumentZ(flat).zValues).toBe(0);
+    expect(flat.settings.enforcePure2D).toBeFalsy();
+    expect(once.pushUndo).toBe(true);
+    expect(once.logs?.join(' ')).not.toContain('now ON');
+  });
+
   it('PURE2D logs its prefix, explains the setting, and can turn it off', () => {
     const doc = plate();
-    const res = startCommand('PURE2D', doc, new Set());
+    const start = startCommand('PURE2D', doc, new Set());
+    expect(start.docPatch).toBeUndefined();
+    expect(start.nextState?.options.map(o => o.keyword)).toEqual(['ONCE', 'ON']);
+    expect(input(start, '', doc).docPatch).toBeUndefined();
+    const res = input(start, 'ON', doc);
     expect(res.logs?.every((l) => l.startsWith('PURE2D:'))).toBe(true);
     expect(res.logs?.join(' ')).toMatch(/Enforce pure 2D" is now ON/);
-    const on = res.docPatch!(doc);
-    const again = startCommand('PURE2D', on, new Set());
-    const off = input(again, 'OFF', on).docPatch!(on);
-    expect(off.settings.enforcePure2D).toBe(false);
+    expect(start.nextState?.prompt).toContain('DXF/DWG');
+    expect(res.pure2DImports).toBe(true);
+    expect(res.docPatch).toBeUndefined();
+    expect(input(start, 'ONCE', doc).pure2DImports).toBeUndefined();
+    // Opening an old project cannot opt this installation in.
+    doc.settings.enforcePure2D = true;
+    expect(startCommand('PURE2D', doc, new Set()).nextState?.options[0].keyword).toBe('ONCE');
   });
 
   it('GOTOURL normalizes, rejects unsafe schemes and can open an existing link', () => {
@@ -1055,7 +1108,8 @@ describe('Power Edit — council round 2 fixes', () => {
   it('PURE2D reports NaN repairs; tooltips never advertise a command name re-mapped by a custom alias', () => {
     const doc = doc0();
     add(doc, { id: 'bad', type: 'line', p1: pt(0, 0), p2: { x: Number.NaN, y: 0 } });
-    const res = startCommand('PURE2D', doc, new Set());
+    const res = input(startCommand('PURE2D', doc, new Set()), 'ONCE', doc);
+    expect(res.docPatch!(doc).settings.enforcePure2D).toBeFalsy();
     expect(res.logs?.join(' ')).toMatch(/repaired 1 invalid number/);
     const t = { label: 'Lasso', cmd: 'LASSO', when: 'Select with a free-form outline.' };
     expect(formatPowerEditTooltip(t, true, { LASSO: 'LINE' })).toBe('Lasso — Select with a free-form outline.');

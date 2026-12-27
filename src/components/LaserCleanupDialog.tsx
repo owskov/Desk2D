@@ -1,8 +1,11 @@
+import { isoCutNotice } from '@core/isoLinkText';
+import { commandHistoryLine } from '@core/commandDisplay';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
  */
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
@@ -12,7 +15,7 @@ import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFi
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
-  applyLaserCleanupToDocument,
+  prepareLaserApply,
   cleanDocumentForLaser,
   collectLaserSourceLayers,
   cloneLaserProfile,
@@ -33,8 +36,9 @@ import {
 } from '../libs/laser/laserCleanup';
 import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
-import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserLayerRoleText, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
-import { laserLayerPlanView, type LaserLayerRoleView } from '../libs/laser/laserLayerPlanView';
+import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
+import { laserLayerPlanView } from '../libs/laser/laserLayerPlanView';
+import { LayerRoleButtons } from './LaserLayerRoleButtons';
 import { laserDrawingScope, laserNestScope, laserNestSelectionDoubles, laserNestTagsMissing, type LaserNestScope } from '../libs/laser/laserNestScope';
 import { nestExportQuestionText } from '../libs/cam/nestExport';
 import type { Point2D } from '@geom/index';
@@ -321,27 +325,6 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   );
 });
 
-/** Cut, Engrave or Leave out for one layer: one click, for every file in the batch. */
-function LayerRoleButtons({ name, layerKey, role, choose }: { name: string; layerKey: string; role: LaserLayerRoleView; choose: (key: string, role: LaserLayerChoice | 'remove') => void }) {
-  const { lang } = useUiI18n();
-  return (
-    <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.planRoleAria, lang, { name })}>
-      {(['cut', 'engrave', 'remove'] as const).map((r) => (
-        <button
-          key={r}
-          type="button"
-          className={`bfs-seg-btn ${role === r ? 'active' : ''}`}
-          aria-pressed={role === r}
-          data-testid={`laser-plan-role-${r}`}
-          onClick={() => choose(layerKey, r)}
-        >
-          {laserLayerRoleText(r, lang)}
-        </button>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Which layers are cut, engraved, kept as bend lines or left out — for the open drawing or the whole batch, always in
  * view above the file list, so Save never cuts a layer the user has not seen (laser-lagnavne-01, K3).
@@ -582,6 +565,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [baseProfileId, setBaseProfileId] = usePanelState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
+  const { askFill, fillDialog } = useFillPrompt(true);
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
@@ -697,7 +681,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true, lang: l });
+        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true, lang: l, askFill });
         if (!res.ok && res.unreadableDwg) return { error: res.error };
         parsed = !res.ok
           ? { error: res.error }
@@ -792,8 +776,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           {tr("One drawing with many parts? Split it first with")} <b>{tr("Split Parts")}</b> {tr("(SPLITPARTS), save the parts as DXF files and drop them here.")}
         </>
       ),
-      accept: '.dxf,.dwg',
-      acceptLabel: '.DXF/.DWG',
+      accept: '.dxf,.dwg,.svg,.pdf',
+      acceptLabel: '.DXF · .DWG · .SVG · .PDF',
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
@@ -1046,8 +1030,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];
+          const next = prepareLaserApply(unitCorrection ? withCorrectedUnits(doc) : doc, r, plan.childIds);
+          if (typeof next === 'string') {
+            onLog(next);
+            return commandHistoryLine(next, lang);
+          }
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r, plan.childIds),
+            () => next,
             laserCleanApplySummary({
               removed: r.removedTotal,
               joined: r.joinedSources.length,
@@ -1212,13 +1201,14 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   );
 
   return (
-    <BatchFileStudio<LaserItemResult>
+    <>{fillDialog}<BatchFileStudio<LaserItemResult>
       operation={operation}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(lang) : undefined}
       initialSources={initialSources}
       onClose={onClose}
       onDownload={onDownload}
       onLog={onLog}
       uiLang={lang}
-    />
+     /></>
   );
 }

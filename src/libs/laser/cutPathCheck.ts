@@ -164,7 +164,7 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
     out.push({ ownerId, prims, closed, start, end, length, exactPieces: e.type !== 'ellipse' && e.type !== 'spline', entity: e });
   };
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'insert') {
       // A clipped copy is cut where its clip leaves it visible (blok-beskaering-01).
@@ -548,7 +548,7 @@ export function sheetThicknessMm(doc: CadDocument, scopeIds?: ReadonlySet<string
   let best: number | null = null;
   const u = mmPerUnit(doc.settings.units);
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     const t = e.cutListMeta?.thickness;
     if (typeof t === 'number' && t > 0 && Number.isFinite(t)) best = Math.max(best ?? 0, t * u);
   }

@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels, des fichiers Adobe Illustrator (.ai) ou SVG, configurez votre format par défaut et enregistrez proprement.",
-      "coreTitle": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels ou des fichiers SVG, configurez votre format par défaut et enregistrez proprement.",
       "keywords": [
         "nouveau",
         "ouvrir",
@@ -70,6 +68,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import illustrator",
+        ".ai",
         "svg",
         "laser",
         "glisser",
@@ -85,7 +87,9 @@
         "Les nouveaux dessins sont enregistrés comme fichiers Desk2D sans perte (.f2d), qui conservent les cotes et les hachures. Les fichiers DWG et DXF ouverts gardent leur propre format. Pour commencer les nouveaux dessins en .dwg ou .dxf, choisissez Paramètres (⚙ Paramètres ou OPTIONS) → Type de fichier par défaut pour un nouveau dessin.",
         "Ouvrez des fichiers existants avec Ctrl+O, Ouvrir des fichiers…, Insertion → Importer PDF / Importer SVG, ou en glissant-déposant des fichiers .dwg, .dxf, .f2d, .dwt, .pdf, .svg ou des images raster directement sur la zone de dessin. Quand vous ouvrez ou importez un PDF, une petite fenêtre demande la page (ou toutes les pages côte à côte) et l'échelle du dessin (1:1, 1:50 … ou une autre 1:N). Desk2D propose l’échelle du dessin si elle est clairement indiquée. En cas de doute ou si plusieurs échelles figurent sur le plan, choisissez-en une avant l’importation. Vérifiez ensuite une longueur connue et cliquez sur Calibrer l'échelle dans le message pour la corriger à partir de deux points dont vous connaissez la distance.",
         "L’importation SVG lit les pourcentages et les unités de chaque valeur. Le message d’importation indique le nombre d’objets ignorés en raison de dimensions illisibles.",
-        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import AI (AIIMPORT) ou par glisser-déposer.",
+        "Les aplats avec trous des PDF et SVG sont importés sous forme de hachures. Les traits restent séparés. Le résumé indique le nombre de fonds, formes de lettres, motifs et dégradés omis.",
+        "Pour les formes sans trait, choisissez les remplissages, les contours de découpe ou les deux. Le dessin et la découpe mémorisent vos choix séparément. Les scripts et MCP conservent les remplissages et les traits existants sans poser de question.",
+        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import Illustrator (AIIMPORT) ou par glisser-déposer.",
         "Sous Windows, Ctrl+S peut enregistrer sur place un fichier DXF, DWG R2000 ou F2D vérifié. Si une conversion risque de supprimer des données, utilisez un nouveau nom. Ctrl+Shift+S ouvre Enregistrer sous. Fichier → Restaurer une version précédente ouvre une sauvegarde locale dans un nouvel onglet. Les anciennes copies sont purgées lors de l'enregistrement après 30 jours ou au-delà de la limite de stockage (4 Gio par défaut). Conservez des sauvegardes indépendantes.",
         "Pour les fichiers DXF contenant des tableaux ou des lignes de repère, Enregistrer peut préserver les enregistrements d'origine intacts pendant que vous modifiez une géométrie simple dans l'Espace objet. Si une modification ne peut pas être vérifiée, l'original reste intact. Choisissez Enregistrer sous pour créer une copie distincte.",
         "Appuyez sur Ctrl+S (ou Enregistrer) pour enregistrer dans le format actif du dessin, ou utilisez DWGOUT, DXFOUT, SVGOUT, PNG et PLOT pour des exports explicites.",
@@ -94,7 +98,7 @@
       "tips": [
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
         "AIIMPORT conserve les calques Adobe Illustrator (Cut, Engrave, Score…), reconnaît les arcs circulaires et cercles lisses pour la découpe laser et prend en charge les fichiers .ai CS+ compatibles PDF ainsi que les anciens fichiers .ai PostScript. Dans Illustrator, gardez l'option « Créer un fichier compatible PDF » activée lors de l'enregistrement.",
-        "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
+        "Utilisez Studio Laser (Outils → Studio Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
         "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
         "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré.",
         "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Sélectionnez un contour pour enregistrer la pièce avec ses trous, sa gravure et son texte, ou choisissez tout le dessin. La même fenêtre permet de conserver les cotes et les feuilles avec votre contenu. Par défaut, toutes les feuilles et les cotes, même dans les blocs, sont exclues. Les feuilles automatiques seules ne déclenchent aucune question.",
@@ -201,7 +205,7 @@
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
         "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
         "Virgule dans la ligne de commande : par défaut une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (saisissez 12.5 pour un nombre). Dans les Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 devient un nombre et un point se saisit 10,5;20. La première fois que vous saisissez 12,5 lorsqu'un nombre est attendu, Desk2D pose la question avec Séparateur décimal présélectionné (Entrée utilise 12,5 ; Échap conserve le texte). Lorsque Sépare x et y est choisi, une paire avec virgule est refusée avec une indication sur les étapes n'acceptant qu'un seul nombre. @ et < fonctionnent avec les deux choix ; les scripts, LISP et commandes IA lisent toujours la virgule comme x,y.",
-        "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, aussi dans @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques des Propriétés et des boîtes de dialogue. Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L’historique des commandes indique le nombre utilisé. Sur la ligne de commande, un espace termine la saisie comme Enter : saisissez donc 6-3/4 sans espace.",
+        "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, y compris dans 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques de Propriétés et des boîtes de dialogue. Dans la ligne de commande, Espace termine la saisie comme Enter dans toutes les unités ; saisissez donc les fractions avec un tiret, par exemple 6-3/4 ou 14-1/2,-1 (une espace fonctionne aussi dans le champ près du curseur et lors d'un collage). Si vous appuyez par erreur sur Espace entre un entier et une fraction en pouces ou en pieds, Desk2D retient la fraction, laisse le texte dans la ligne et indique comment annuler et saisir avec un tiret (appuyez de nouveau sur Enter pour utiliser la fraction telle quelle). Dans les dessins en pouces et en pieds, saisissez 16\", 1', 1'4\". Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L'historique des commandes indique quel nombre a été utilisé.",
         "Les angles sont en degrés et se lisent de la même façon dans toutes les unités de dessin : 45-1/2 vaut 45 moins 1/2 = 44,5 (saisissez 45+1/2 pour 45,5) sur la ligne de commande, au curseur, dans @10<45-1/2 et dans les scripts, et l’historique des commandes l’indique. Les champs d’angle des Propriétés et des boîtes de dialogue n’acceptent pas 45-1/2 ; saisissez 44,5. Il n’existe pas de verrouillage d’angle avec <45 : saisissez la longueur et l’angle ensemble (@10<45).",
         "Utilisez UCS pour déplacer ou faire pivoter l'origine du système de coordonnées de travail pour des ailes inclinées ou des sous-ensembles pivotés ; cliquez sur le bouton UCS dans la Barre d'état pour revenir au WCS. UCS Z 30 le fait pivoter de 30°, UCS O déplace l'origine, UCS P revient d'une étape et UCS W revient au système général. Ce que vous dessinez suit l'UCS, au clavier ou à la souris : rectangles, polygones, droites de construction, motifs de hachures, textes, lignes de repère, blocs et réseaux. Les fichiers DWG et DXF conservent l'UCS. Saisissez * devant un point (*400,0) pour utiliser les coordonnées générales."
       ],
@@ -407,14 +411,15 @@
         "TRIM et BREAK fonctionnent aussi sur les ellipses, arcs d’ellipse et splines ouvertes ou fermées ; STRETCH déplace une extrémité d’un arc en conservant l’autre extrémité et la flèche, et les cotes et hachures de cet arc le suivent ; JOIN fusionne les lignes colinéaires en une seule ligne et les arcs d’un même cercle en un seul arc ; LENGTHEN agit sur les polylignes ouvertes (en conservant centre et rayon des arcs d’extrémité) et les splines ouvertes.",
         "Utilisez BREAKATPOINT pour diviser une ligne, une polyligne, un arc, un arc d’ellipse ou une spline en un point exact : sélectionnez un objet (ou présélectionnez-le d’abord), puis indiquez le point de division avec OSNAP. Dans BREAK, choisissez Premier point (F) après avoir choisi un objet pour placer les deux points de coupure avec OSNAP.",
         "Après TRIM ou BREAK, les cotes suivent les extrémités d’origine. Si vous coupez une extrémité, la cote suit la nouvelle. La fiche de débit compte chaque morceau restant à sa propre longueur.",
-        "Créez des géométries parallèles avec OFFSET (O) — les copies sont placées sur le calque source par défaut (passez à Calque courant dans la ligne de commande si besoin ; votre choix est mémorisé) — ou créez des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire). Dans ARRAY, Annuler, Ctrl+Z ou U annule les modifications du panneau puis efface la sélection. Fermez le panneau pour annuler le travail précédent.",
+        "Créez des géométries parallèles avec OFFSET (O) — les copies sont placées sur le calque source par défaut (passez à Calque courant dans la ligne de commande si besoin ; votre choix est mémorisé) — ou créez des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire). Dans ARRAY, Annuler, Ctrl+Z ou U annule les modifications du panneau puis efface la sélection. Fermez le panneau pour annuler le travail précédent. OFFSET et SYMOFFSET affichent un avertissement jaune si un côté manque de place ou se divise en plusieurs parties.",
         "Sélectionnez n'importe quelle entité au repos pour faire apparaître les poignées bleues ; cliquez sur une poignée pour étirer directement des extrémités, centres ou rayons.",
         "Utilisez MATCHPROP (MA) pour copier le calque, la couleur et le type de ligne d'un objet à un autre, et OVERKILL (Épurer doublons) pour supprimer les lignes superposées en double.",
         "ERASE (E) fonctionne dans les deux sens : sélectionnez d’abord des objets puis appuyez sur Delete ou ERASE, ou lancez d’abord ERASE, cliquez ou tracez une fenêtre/capture pour ajouter des objets (maintenez Shift en cliquant ou en traçant un cadre pour retirer), puis appuyez sur Enter, faites un clic droit ou cliquez sur Effacer pour les supprimer ensemble en une seule étape Annuler (Esc annule). Utilisez OOPS pour restaurer les derniers objets effacés. Après PURGE, OOPS restaure aussi les blocs et les calques manquants. Si un bloc du même nom a un contenu différent, le bloc restauré reçoit un nouveau nom.",
         "Ctrl+V et Coller dans le menu contextuel placent les objets copiés sur le curseur avec l'accrochage aux objets : cliquez ou tapez x,y pour le coin inférieur gauche de la copie, ou appuyez sur Esc pour ne rien coller. PASTEORIG colle les objets copiés dans un autre dessin aux coordonnées d'où ils ont été copiés. Les cotes collées utilisent le format du dessin de destination. UNITSWITCH convertit les tailles et les tolérances. Vérifiez les textes saisis manuellement. Dans les paramètres, convertissez tout le dessin. Si vous avez déjà utilisé SCALE, adaptez uniquement les tailles.",
         "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif).",
         "FILLET crée aussi un raccord entre une ligne et un cercle, deux arcs, un arc et un cercle ou deux cercles (les cercles ne sont pas ajustés ; les lignes et les arcs sont ajustés ou prolongés jusqu’au point de tangence).",
-        "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré."
+        "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré.",
+        "Dans SCALE, choisissez Référence (R) pour saisir l’ancienne longueur ou cliquer deux points pour la mesurer (y compris le point de base), puis saisissez la nouvelle longueur, cliquez depuis le point de base ou choisissez Points (P) pour mesurer la nouvelle longueur entre deux points. Annuler (U ou Ctrl+Z) revient d’une étape dans la commande."
       ]
     },
     "layers-properties": {
@@ -560,6 +565,7 @@
       "steps": [
         "Recherchez chauffage ou soudure. Avant de placer la soudure, indiquez a (angle) ou s et la longueur. Choisissez si besoin les deux côtés ou tout le pourtour.",
         "Onglet Insertion → Bibliothèque de symboles (TOOLPALETTES) ouvre une palette ancrée qui reste ouverte : choisissez une catégorie ou faites une recherche, puis cliquez sur un symbole. Il suit le curseur avec aperçu en direct et OSNAP — cliquez pour poser, continuez de cliquer pour en placer d'autres. Début → Plan d'étage → Porte / fenêtre l'ouvre directement sur Portes et fenêtres ; Mur (MLINE) dans le même groupe dessine les murs en double ligne (tapez W pour l'épaisseur).",
+        "Plan de masse (SCALEBAR, NORTHARROW) — Dans le modèle, choisissez l’échelle d’impression. Sur la feuille, sélectionnez une fenêtre à échelle fixe. L’échelle graphique suit celle de la fenêtre. Indiquez le nord en deux clics ou saisissez un angle. Choisissez le nombre de places avant de placer la rangée.",
         "Pendant le placement, appuyez sur R pour pivoter de 90° (Shift+R dans l'autre sens) et sur F pour retourner. Cliquez sur un autre symbole dans la palette pour changer sans interrompre. Enter ou Esc termine ; un second Esc ferme la palette.",
         "Les symboles sont dessinés à taille réelle et convertis automatiquement dans les unités de votre dessin (une porte de 90 cm devient 900 dans un dessin en mm). Chaque vignette indique la taille ; utilisez Taille % pour d'autres dimensions. Récents et ★ Favoris gardent vos symboles courants à portée d'un clic. Réglez l’épaisseur avec Largeur (W). Commencez ou terminez une cloison sur un mur pour les raccorder. Cliquez sur le mur pour centrer la porte ou la fenêtre et créer l’ouverture. Ctrl+Z annule les deux opérations. Modifiez une largeur dans la palette. Une porte de 900 mm avec cadre exige une baie de 980 mm. F retourne le symbole sur place. Chaque nouveau symbole a sa propre échelle et son propre angle.",
         "Début → Plan d'étage → Ouverture de mur (WALLOPENING) : cliquez sur une porte ou une fenêtre posée sur un mur — le mur est détecté automatiquement, la porte y est centrée et une ouverture droite est découpée. Sur les murs MLINE, l'ouverture suit la porte lors d'un MOVE et se referme si la porte est supprimée. Les murs tracés avec LINE/PLINE reçoivent une découpe ponctuelle des deux faces ; lorsque plusieurs lignes parallèles longent la porte, cliquez sur une face du mur puis sur l'autre (les lignes de cloison/lame d'air parallèles entre les deux faces sont aussi coupées). Étiquette de pièce mesure jusqu'aux faces des murs : toute ligne tracée de mur à mur (cloison, plan de travail) divise la pièce.",
@@ -1001,8 +1007,8 @@
         "Activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres, ouvrez l’onglet Paramétrique et cliquez sur Cote d’esquisse (ou tapez SKETCHDIM).",
         "Dessinez d’abord la forme grossièrement avec LINE, PLINE, RECTANG, CIRCLE ou ARC. Les dimensions n’ont pas besoin d’être justes.",
         "Longueur : cliquez sur une ligne ou un segment droit de polyligne. Une cote suit le curseur : cliquez à l’emplacement de la ligne de cote (l’OSNAP fonctionne). Alignée, Horizontale et Verticale dans la ligne de commande changent ce qui est mesuré.",
-        "Rayon ou diamètre : cliquez sur un cercle, un arc ou un segment courbe de polyligne. Cliquez à l’endroit où placer la cote. Rayon et Diamètre dans la ligne de commande basculent entre R et Ø.",
-        "Angle : cliquez sur une ligne, puis sur une seconde ligne ou un segment droit non parallèle. Déplacez la souris dans l’angle voulu (la cote indique lequel) et cliquez pour la placer.",
+        "Rayon ou diamètre : Cliquez sur le centre ou le bord d’un cercle, sur un arc ou sur un segment courbe de polyligne. Cliquez à l’endroit où placer la cote. Rayon et Diamètre dans la ligne de commande basculent entre R et Ø.",
+        "Cliquez sur une ligne, choisissez Angle, puis cliquez sur une deuxième arête droite non parallèle. Cliquez à l’intérieur de l’angle souhaité pour placer la cote.",
         "Saisissez la valeur dans la case de la cote et appuyez sur Entrée : la géométrie change aussitôt. 12,5 comme 12.5 fonctionnent. Entrée sans nouvelle valeur conserve la valeur actuelle. Échap dans la case revient en arrière pour cliquer sur un autre objet ; Échap une seconde fois termine l’outil.",
         "Si d’autres cotes ou règles gênent, la case les nomme en termes simples et les entoure en rouge sur le dessin. Modifiez ou supprimez d’abord celle-ci, ou cliquez sur Ajouter comme pilotée pour garder la nouvelle cote entre parenthèses.",
         "Double-cliquez plus tard sur une cote pour saisir une nouvelle valeur. Ctrl+Z annule une cote ou une modification à la fois. Sélectionnez une cote et appuyez sur Suppr pour la supprimer avec sa règle."
@@ -1047,13 +1053,35 @@
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel. Une pièce à fil fixe (Propriétés › Pièce de liste de débit, ou Sens du fil fixe dans le générateur de boîtes) est posée avec le fil parallèle à celui du panneau : une pièce à 0° tourne de 0° ou 180°, une pièce à 90° de 90° ou 270°. Choisissez le fil du panneau selon X (par défaut) ou selon Y ; la fenêtre indique combien de pièces ont un fil fixe. Une pièce qui ne peut pas être posée ainsi est laissée de côté avec la raison, et votre propre rotation sur une ligne reste prioritaire, avec un avertissement visible. Les plaques qui ont leur propre épaisseur, comme une boîte de 6 mm et une de 3 mm, sont imbriquées sur des panneaux séparés, et chaque ligne de pièce indique son épaisseur.",
         "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin).",
         "NEST utilise les contours d’origine, même si vous sélectionnez uniquement des trajectoires de fraisage. Appliquez KERFCOMP aux pièces imbriquées avant de lancer GCODEOUT.",
-        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier. Si vous imbriquez à nouveau les mêmes pièces, Appliquer remplace l’imbrication précédente quand ses panneaux sont intacts, avec un message et Annuler ; si les panneaux ont été modifiés à la main ou si seules certaines pièces sont dans la nouvelle, la fenêtre demande d’abord et propose Remplacer l’imbrication précédente. Les objets que vous avez dessinés et les imbrications d’autres pièces restent toujours. Remplacer ne retire que les copies précédentes des pièces que vous imbriquez à nouveau ; les tôles qui portent encore d’autres pièces restent.",
+        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier, et la question indique ce qu’il contient d’autre qui ne doit pas être découpé (cotes, DEFPOINTS, calques non tracés et calques d’aide). Après Tôles uniquement, un message indique par calque ce qui est absent du fichier ; pour garder les lignes d’une pièce, choisissez Garder comme marquage pour leur calque dans 2D Nesting. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier. Si vous imbriquez à nouveau les mêmes pièces, Appliquer remplace l’imbrication précédente quand ses panneaux sont intacts, avec un message et Annuler ; si les panneaux ont été modifiés à la main ou si seules certaines pièces sont dans la nouvelle, la fenêtre demande d’abord et propose Remplacer l’imbrication précédente. Les objets que vous avez dessinés et les imbrications d’autres pièces restent toujours. Remplacer ne retire que les copies précédentes des pièces que vous imbriquez à nouveau ; les tôles qui portent encore d’autres pièces restent.",
         "Les fichiers DXF et DWG enregistrés par Desk2D conservent les origines des plaques, les matériaux et les parcours liés. Si Desk2D signale des données supprimées après modification dans un autre logiciel, vérifiez les plaques et les matériaux et recalculez les parcours avant la découpe. Pour les anciens fichiers sans ces données, utilisez le dessin .f2d d’origine.",
         "Dans un DXF ou DWG sans repères de placement, des pièces identiques portant la même quantité peuvent être déjà placées. Chaque pièce compte une fois. Pour quatre pièces sélectionnées portant ×6, gardez 4 ou choisissez « Appliquer ×6 à chaque pièce » pour obtenir 24.",
         "Vérifier avant la découpe, dans la fenêtre d'imbrication, compte les lignes et arcs dessinés deux fois (ils seraient découpés deux fois) et les supprime en un clic (Supprimer les doublons). Il montre chaque contour qui ne se ferme pas avec la raison, et laisse un cartouche ou un cadre de dessin hors de l'imbrication (L'imbriquer comme pièce le réintègre). Exporter la feuille en DXF écrit un DXF par feuille, mis à zéro en 0,0, dans un seul ZIP. Une chute (son calque, son bloc ou un texte à l’intérieur dit CHUTE DE TÔLE, REMNANT, OFFCUT …) arrive décochée et marquée « chute » : Imbriquer sur cette chute → imbrique les autres pièces dessus, et L'imbriquer comme pièce la réintègre. Seuls les mots entiers comptent, et rien n’est deviné d’après la forme. Une tôle qu’une imbrication précédente du dessin a utilisée comme chute est marquée de la même façon.",
         "Les pièces prennent le texte proche ou intérieur ou le nom du bloc (un texte ambigu conserve le numéro, et vous pouvez renommer chaque pièce sur place) et gardent l’ordre du dessin. Le DXF de plaque conserve par défaut les calques et couleurs d’origine (comme CUT et HOLES), place le cadre de plaque sur NEST_SHEET et les étiquettes sur NEST_LABELS en options séparées désactivables, et garde le calque unique NESTED en option. Le raccourci Plaques uniquement (DXF) après Appliquer utilise les mêmes coordonnées à partir de 0,0 sans plaques superposées. À la réouverture pour les mêmes pièces, les quantités, les étiquettes, le format de plaque, l’espacement, Remplir la plaque et les choix de calques sont mémorisés, et un avis vous prévient si les pièces ont changé.",
         "Lorsque les pièces se trouvent sur plusieurs calques de matériau ou d’épaisseur (comme STEEL_3MM et ALU_5MM), le Studio d’imbrication affiche une colonne Matériau et demande une seule fois s’il faut placer chaque matériau sur sa propre feuille ou tout ensemble (les calques de trous, pliage et gravure à l’intérieur des pièces ne sont pas comptés comme matériaux). En mode feuilles séparées, les onglets de feuille, le PDF récapitulatif, les fichiers DXF, Appliquer au dessin et les chutes restent séparés par matériau, les noms de fichiers incluent le matériau sans jamais écraser deux exports successifs, les textes tels que « ST-01 x2 », « 2 x ST-01 », « ST-03 ×3 » ou « 2 pcs » proposent la quantité (les dimensions comme 40x20 sont ignorées), les disques ronds reprennent le nom du texte comme les autres pièces, et les bandeaux de calques de pliage/gravure indiquent clairement le choix actif, adaptent le compteur aux quantités et conservent les traits pointillés dans le DXF. Une note comme « A-01, 5 pièces, plier à 90° » suggère 5. Si la quantité peut concerner plusieurs pièces, vérifiez les lignes signalées et saisissez les quantités.",
         "La fenêtre d’imbrication occupe toute la fenêtre du navigateur avec une bordure fine et affiche un aperçu des tôles indiquant matériau, épaisseur, format, pièces, utilisation et chute, ainsi que le total par matériau (nombre de tôles, surface et pièces) et les pièces non placées. Les tôles identiques sont regroupées sur une seule ligne (par ex. « 3 × Tôle 1 ») ; cliquez sur une ligne ou utilisez les flèches et Entrée pour afficher la tôle en grand. Le même aperçu figure en première page d’Exporter PDF et en CSV compatible Excel (Exporter CSV), et les étiquettes de pièces sont réduites, remplacées par un numéro expliqué dans l’aperçu ou omises afin de ne jamais dépasser de la pièce."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Déplier la tôle (UNFOLD)",
+      "summary": "Développé avec lignes de pliage",
+      "keywords": [
+        "Déplier la tôle",
+        "Longueur du pli",
+        "Déduction de pliage sur les cotes extérieures",
+        "K = 0,44 est une valeur de départ. Vérifiez-la par un pli d’essai sur votre machine avec votre matériau.",
+        "Repères de pliage",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Dans Sortie, choisissez Déplier la tôle. Sélectionnez un profil ou saisissez les longueurs jusqu’aux angles vifs théoriques. L’angle représente le changement de direction.",
+        "Indiquez l’épaisseur, le rayon intérieur et la largeur. Choisissez K, BA ou BD par pli. Cliquez pour placer. R fait pivoter la pièce et Échap termine."
+      ],
+      "tips": [
+        "Longueur développée",
+        "L’imbrication associe BEND à CUT. Le fichier laser exclut BEND. Exportez uniquement les tôles imbriquées pour exclure le profil initial de la découpe."
       ]
     },
     "nesting-remnant": {
@@ -1123,7 +1151,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio Illustrator → Laser — Fichiers Illustrator (.ai) prêts pour le laser (AILASER)",
+      "title": "Studio Laser — Fichiers DXF, Illustrator (.ai), SVG et PDF prêts pour le laser (AILASER)",
       "summary": "Préparez vos dessins .ai, SVG, PDF ou CAO pour la découpe laser. Le nettoyage peut supprimer les tracés en double, fermer les petits espaces et simplifier les courbes dans la tolérance choisie. Comparez les vues Avant et Après avant de valider ou d’exporter.",
       "keywords": [
         "ai",
@@ -1152,11 +1180,16 @@
         "modifications",
         "différence",
         "diff",
-        "comparer"
+        "comparer",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Ouvrez Outils → Illustrator → Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .ai/.svg/.pdf.",
-        "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) grise tout ce qui n'a pas changé dans Après et ne surligne que ce qui a changé — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour retrouver les couleurs normales CUT/SCORE/ENGRAVE. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
+        "Ouvrez Outils → Studio Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .dxf/.ai/.svg/.pdf.",
+        "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) garde les couleurs CUT/SCORE/ENGRAVE (rouge, bleu, vert) de tout ce qui n'a pas changé dans Après et dessine ce qui a changé par-dessus — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour masquer les surlignages. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
         "Cliquez sur n'importe quelle ligne du résumé des modifications (par exemple « 1 doublon supprimé… ») pour zoomer Avant et Après exactement sur l'endroit concerné ; cliquez de nouveau pour passer à l'occurrence suivante (1/3, 2/3…). Appuyez sur Esc ou Ajuster tout pour effacer la mise en évidence et dézoomer.",
         "Consultez le tableau de bord (Coupes ouvertes, Croisements, Îlots, Arcs ajustés, Nœuds, Taille en mm) et remplacez directement le rôle de n'importe quel calque Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorer).",
         "Choisissez un préréglage (Auto Découpe + Traçage, Découpe seule ou Conserver les courbes exactes), ajustez la largeur des ponts, la tolérance d'espace, la tolérance de courbe (0,03 mm par défaut) ou une largeur cible optionnelle en mm.",
@@ -1169,7 +1202,8 @@
         "Le lissage en arcs tangents remplace les splines lourdes et les micro-segments denses par de vrais arcs circulaires (erreur de corde <= 0,03 mm), garantissant une découpe laser G02/G03 rapide et sans brûlure en DXF R12 comme en SVG.",
         "Les tracés lissés (courbes converties en arcs) concernent généralement presque tous les tracés ; cette catégorie est donc masquée au départ dans Afficher les modifications — sauf si le lissage est la seule modification géométrique de ce fichier. Cliquez sur sa pastille pour voir quelles courbes ont été réajustées.",
         "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers.",
-        "Les trajectoires de saignée créées dans CNC / CAM sont découpées au lieu de leur contour, jamais les deux, et la saignée réglée ici ne leur est pas ajoutée une seconde fois ; les détails indiquent la saignée utilisée. Si un contour a changé après la création de sa trajectoire, le fichier n'est créé qu'après un clic sur Recalculer les trajectoires."
+        "Les trajectoires de saignée créées dans CNC / CAM sont découpées au lieu de leur contour, jamais les deux, et la saignée réglée ici ne leur est pas ajoutée une seconde fois ; les détails indiquent la saignée utilisée. Si un contour a changé après la création de sa trajectoire, le fichier n'est créé qu'après un clic sur Recalculer les trajectoires.",
+        "Les noms de calques sont lus dans les 13 langues de l’application. Un calque nommé pour des trous (HOLES, TROUS, OTWORY, AGUJEROS …) est toujours découpé, même s’il est dessiné en vert ou en bleu. Un calque dont le nom ne dit rien (KONTROLA_QC) reçoit un avertissement jaune avec Découper, Graver et Omettre : le badge affiche ⚠ et le fichier n’est ni enregistré ni appliqué tant que vous n’avez pas choisi, et le choix vaut pour tous les fichiers de la liste, Enregistrer et Appliquer au dessin. Les noms par défaut des fichiers .ai, SVG et PDF (Calque 1) suivent leur couleur comme avant."
       ]
     },
     "academy-mode": {
@@ -1229,8 +1263,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Fonction Preview : un plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser qui détecte poussières, petits écarts, micro-trous, doubles coupes, angles ultra-aigus, courbes trop détaillées, fentes fines et îlots libres, affiche pour chaque règle les constats, la valeur recommandée et votre valeur, puis applique le plan au dessin en une seule étape d’annulation.",
+      "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Laser (LASERHEAL)",
+      "summary": "Fonction Preview : un plan d’action selon la largeur de coupe dans le Studio Laser qui détecte poussières, petits écarts, micro-trous, doubles coupes, angles ultra-aigus, courbes trop détaillées, fentes fines et îlots libres, affiche pour chaque règle les constats, la valeur recommandée et votre valeur, puis applique le plan au dessin en une seule étape d’annulation.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1244,7 +1278,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Illustrator → Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Illustrator → Laser, sous la liste des fichiers.",
+        "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Studio Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Laser, sous la liste des fichiers.",
         "Lisez le plan d’action Laser-Heal sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle affiche le nombre de constats, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore.",
         "Le préréglage coche aussi les règles Laser-Heal correspondantes ; les valeurs d’écart, de courbe et de pont se modifient dans le plan.",
         "Cliquez sur Appliquer le plan au dessin pour remplacer le canevas actif par des calques CUT/SCORE/ENGRAVE propres en une seule annulation (Ctrl+Z) — la vue zoome sur le résultat. Un fichier ajouté est placé à côté du dessin existant ; avec plusieurs fichiers, le studio s’efface pour vous laisser vérifier le résultat, et Retour ramène le lot. Ou cliquez sur Enregistrer pour exporter un DXF R12, DXF R2000 ou SVG 1:1 mm prêt pour le laser (fichier unique ou ZIP par lot + rapport CSV/JSON)."
@@ -1426,9 +1460,39 @@
         "PLOTSTYLE importe et exporte les fichiers standards de styles de tracé .ctb et nommés .stb.",
         "SHEETSET regroupe plusieurs fichiers .f2d/.dxf en un jeu de feuilles numéroté automatiquement avec sommaire (TOC) et export PDF fusionné.",
         "ISOPROJECT projette une géométrie 2D en vues isométrique, dimétrique, cavalière, cabinet ou cylindrique avec conversion exacte des cercles en ellipses.",
-        "STDPART / GEAR insère des boulons, écrous, rondelles, perçages et engrenages droits à développante paramétriques ISO/DIN.",
+        "STDPART / GEAR insère des boulons, écrous, rondelles, perçages et engrenages droits à développante paramétriques ISO/DIN. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Dans STDPART, choisissez un profilé en acier et ses dimensions. Pour les tubes, le dernier nombre indique l’épaisseur de paroi. Les rayons des angles diffèrent selon la norme EN 10210 ou EN 10219. Placez le centre sur le dessin, tournez avec R et cliquez à nouveau pour placer une copie. Terminez avec Échap ou Entrée.",
         "LANGUAGE change la langue de l'interface tout en gardant actives toutes les commandes CAD internationales.",
         "Une image insérée avec IMAGEATTACH est atténuée à l'écran pour que les lignes que vous dessinez dessus restent visibles. Pour voir une photo ou un logo à pleine intensité, comme à l'impression, sélectionnez-la et décochez Afficher comme calque sous-jacent dans Propriétés."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Vues iso liées (ISOLINK, aperçu)",
+      "summary": "Créez une vue iso qui reste liée à ses originaux 2D : déplacez, étirez, mettez à l’échelle, raccordez, ajustez ou supprimez les originaux, ou ajoutez un trou, et la vue se met à jour dans la même étape Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso liée",
+        "associative",
+        "lien actif",
+        "vue iso",
+        "isométrique",
+        "isoproject",
+        "projection",
+        "rompre le lien"
+      ],
+      "steps": [
+        "Activez Paramètres -> Afficher les fonctions en aperçu / expérimentales, ouvrez l’onglet Édition avancée et cliquez sur Vue iso liée dans le groupe Dessin avancé, sous Projection iso (ou tapez ISOLINK).",
+        "Sélectionnez d’abord les originaux, ou cliquez d’abord sur le bouton, cliquez sur les originaux dans le dessin et appuyez sur Entrée.",
+        "Choisissez une projection (Iso dessus, Iso gauche, Iso droite, Dimétrique, Cabinet, Cavalière ou Cylindre). La vue suit la souris : cliquez pour la placer, ou appuyez sur Entrée pour la mettre à côté des originaux.",
+        "Modifiez les originaux comme d’habitude : la vue est mise à jour dans la même étape d’annulation. Les morceaux créés par Ajuster, Couper ou Raccord deviennent automatiquement des originaux. Pour déplacer toute la vue, cliquez sur l’une de ses lignes (cela sélectionne toute la vue) et utilisez Déplacer ; elle reste liée.",
+        "Cliquez sur une ligne quelconque de la vue, puis sur Vue iso liée (ou lancez Vue iso liée et cliquez sur la vue) pour Changer de projection, Ajouter des originaux (par exemple un nouveau trou), Retirer des originaux, Sélectionner les originaux, Sélectionner la vue ou Rompre le lien.",
+        "Si vous ne modifiez qu’une partie d’une vue liée, la modification est annulée avec un message et les mêmes choix apparaissent. Rompre le lien transforme la vue en géométrie ordinaire."
+      ],
+      "tips": [
+        "L’origine de la projection est fixe : un trou ajouté ou déplacé ne fait jamais sauter le reste de la vue. Si vous déplacez tous les originaux ensemble, la vue reste en place.",
+        "Les blocs peuvent être des originaux : enregistrer une modification dans l’éditeur de blocs met à jour les vues liées.",
+        "Les exports DXF, DWG et PDF ne contiennent que de la géométrie 2D ordinaire ; le lien lui-même n’est enregistré que dans les dessins .f2d.",
+        "Les vues iso liées sont des illustrations exclues de la découpe. Pour en utiliser une comme géométrie, sélectionnez-la et rompez le lien. Rompez le lien avant de placer une vue iso dans un bloc. Ses lignes pourront alors être découpées.",
+        "Une cote sur la vue mesure la longueur dessinée (projetée), pas la longueur réelle de l’original. Elle suit la vue quand les originaux changent."
       ]
     },
     "split-parts-to-files": {

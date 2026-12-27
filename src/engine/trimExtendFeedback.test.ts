@@ -15,6 +15,8 @@ import { layerWithArgumentHint } from '@core/commandWords';
 import { outcomeAfterCanvasClick, outcomeAfterCommandStep } from '@core/commandOutcomePolicy';
 import { runCadScript } from '@scripting/scriptRunner';
 import {
+  computeCommandPreview,
+  curveEditPreview,
   handleCommandInput,
   handleCommandPoint,
   startCommand,
@@ -304,5 +306,149 @@ describe('TRIM and EXTEND feedback, Boundary option, coordinates, and LAYER hint
     expect(ext1.docPatch).toBeDefined();
     const extEnter1 = handleCommandInput(ext1.nextState!, '', ext1.docPatch!(doc), null, 4);
     expect(extEnter1.nextState).toBeNull();
+  });
+});
+
+describe('Curve edits before and after the click', () => {
+  it('previews just the cut interval and updates as the pointer crosses a cutter', () => {
+    const doc = makeFixture();
+    const st = startCommand('TRIM', doc, new Set()).nextState!;
+    const preview = curveEditPreview(doc, st, 'lineCross');
+    expect(preview?.({ x: 65, y: 0 })?.piece).toMatchObject({ type: 'line', p1: { x: 50 }, p2: { x: 80 } });
+    expect(preview?.({ x: 10, y: 0 })?.piece).toMatchObject({ p1: { x: 0 }, p2: { x: 50 } });
+    expect(doc.entities[2]).toMatchObject({ p1: { x: 0 }, p2: { x: 110 } });
+  });
+
+  it('shows the nearest stop and respects an explicit boundary beyond it', () => {
+    const doc = makeFixture();
+    const st = startCommand('EXTEND', doc, new Set()).nextState!;
+    const at = { x: 29, y: 20 };
+    const limited = handleCommandPoint(handleCommandInput(st, 'B', doc, null, 1).nextState!, { x: 80, y: 35 }, doc, 1).nextState!;
+    for (const [state, x] of [[st, 50], [limited, 80]] as const) {
+      const hover = curveEditPreview(doc, state, 'lineShort');
+      expect(hover?.(at)).toMatchObject({ piece: { type: 'line', p1: { x: 30, y: 20 }, p2: { x, y: 20 } }, stop: { x, y: 20 } });
+      expect(hover?.({ x: 1, y: 20 })).toBeNull();
+      const after = handleCommandPoint(state, at, doc, 1).docPatch!(doc);
+      expect(after.entities[4]).toMatchObject({ p2: { x, y: 20 } });
+    }
+  });
+
+  it('preserves circular and elliptical arcs, polyline corners and spline geometry in the removed span', () => {
+    const doc = makeFixture();
+    const st = startCommand('TRIM', doc, new Set()).nextState!;
+    const cuts = doc.entities.slice(0, 2);
+    for (const [id, point, expected] of [
+      ['cir2', { x: 65, y: 125 }, 'arc'],
+      ['ellFull', { x: 65, y: -35 }, 'ellipse'],
+      ['polyClosed', { x: 40, y: -80 }, 'polyline'],
+      ['splClosed', { x: 40, y: 180 }, 'spline'],
+    ] as const) {
+      const fixture = { ...doc, entities: [...cuts, doc.entities.find(e => e.id === id)!] };
+      const piece = curveEditPreview(fixture, st, id)?.(point)?.piece;
+      expect(piece?.type, id).toBe(expected);
+      if (piece?.type === 'arc' || piece?.type === 'ellipse') {
+        expect(piece.startAngle!).toBeLessThan(Math.PI / 2);
+        expect(piece.endAngle!).toBeGreaterThan(Math.PI / 2);
+      }
+      if (piece?.type === 'polyline') expect(piece.vertices.map(p => p.x)).toEqual([50, 40, 40, 50]);
+    }
+  });
+
+  it('excludes text, the boundary itself and a boundary pick from the cut preview', () => {
+    const doc = makeFixture();
+    const st = startCommand('TRIM', doc, new Set()).nextState!;
+    const pick = handleCommandInput(st, 'B', doc, null, 1).nextState!;
+    expect(curveEditPreview(doc, pick, 'lineCross')).toBeNull();
+    const limited = handleCommandPoint(pick, { x: 50, y: 35 }, doc, 1).nextState!;
+    expect(curveEditPreview(doc, limited, 'cut50')).toBeNull();
+    expect(curveEditPreview(doc, limited, 'lineCross')?.({ x: 65, y: 0 })?.piece).toMatchObject({ p1: { x: 50 }, p2: { x: 110 } });
+    expect(curveEditPreview(doc, st, 'txt1')).toBeNull();
+  });
+
+  it.each(['TRIM', 'EXTEND'])('%s uses preselected edges for both preview and edit', cmd => {
+    const doc = makeFixture();
+    for (const ids of [['cut80'], ['cut50', 'cut80']]) {
+      const result = startCommand(cmd, doc, new Set(ids));
+      const st = result.nextState!;
+      expect(st.mode).toBe('LIMITED');
+      expect(st.entityIds).toEqual(ids);
+      expect(result.selection?.size).toBe(0);
+      const trim = cmd === 'TRIM';
+      const at = trim ? { x: 65, y: 0 } : { x: 28, y: 20 };
+      const target = trim ? 'lineCross' : 'lineShort';
+      const expected = ids.length === 1 ? 80 : 50;
+      const preview = curveEditPreview(doc, st, target)?.(at);
+      if (trim) expect(preview?.piece).toMatchObject({ p1: { x: ids.length === 1 ? 0 : 50 }, p2: { x: 80 } });
+      else expect(preview?.stop).toEqual({ x: expected, y: 20 });
+      const edited = handleCommandPoint(st, at, doc, 1);
+      expect(edited.docPatch!(doc).entities.find(e => e.id === target)).toMatchObject(
+        trim && ids.length === 1 ? { p1: { x: 80 } } : { p2: { x: expected } });
+      expect(edited.nextState?.mode).toBeUndefined();
+      expect(edited.pushUndo).toBe(true);
+    }
+  });
+
+  it.each(['TRIM', 'EXTEND'])('%s confirms existing boundaries on Enter and supports adding another', cmd => {
+    const doc = makeFixture();
+    const st = startCommand(cmd, doc, new Set()).nextState!;
+    const picking = handleCommandInput(st, 'B', doc, null, 1).nextState!;
+    expect(handleCommandInput(picking, '', doc, null, 1).nextState).toEqual(st);
+    const first = handleCommandPoint(picking, { x: 80, y: 35 }, doc, 1).nextState!;
+    const confirmed = handleCommandInput(first, '', doc, null, 1);
+    expect(confirmed.nextState).toMatchObject({ mode: 'LIMITED', entityIds: ['cut80'] });
+    expect(confirmed.outcome?.summary).toContain('confirmed');
+    const add = first.options.find(o => o.label === 'Add boundary')!;
+    const more = handleCommandInput(first, add.keyword, doc, null, 1).nextState!;
+    expect(handleCommandInput(more, '', doc, null, 1).nextState?.entityIds).toEqual(['cut80']);
+    const second = handleCommandPoint(more, { x: 50, y: 35 }, doc, 1).nextState!;
+    expect(second.entityIds).toEqual(['cut80', 'cut50']);
+    expect(handleCommandPoint(second, { x: 50, y: 35 }, doc, 1).docPatch).toBeUndefined();
+    expect(handleCommandInput(second, 'All', doc, null, 1).nextState).toEqual(st);
+    for (const lang of NON_EN) {
+      expect(commandPrompt(second, lang)).not.toContain('Selected boundaries');
+      expect(commandChoiceLabel(add, cmd, lang)).not.toBe(add.label);
+      expect(commandHistoryLine(confirmed.logs![0], lang)).not.toBe(confirmed.logs![0]);
+    }
+  });
+
+  it.each(['TRIM', 'EXTEND', 'OFFSET'])('%s explains a block pick in every language and waits for another pick', (cmd) => {
+    const doc = makeFixture();
+    doc.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [doc.entities[2]] };
+    doc.entities.push({ ...makeBaseProps(doc), type: 'insert', id: 'block', blockName: 'B', position: { x: 0, y: 300 }, rotation: 0, scaleX: 1, scaleY: 1 });
+    const st = startCommand(cmd, doc, new Set()).nextState!;
+    const result = handleCommandPoint(st, { x: 12, y: 300 }, doc, 1);
+    expect(result.outcome?.summary).toMatch(/block.*EXPLODE/i);
+    expect(result.nextState).toEqual(st);
+    expect(result.docPatch).toBeUndefined();
+    for (const lang of NON_EN) expect(commandHistoryLine(result.logs![0], lang)).not.toBe(result.logs![0]);
+  });
+
+  it('keeps preselection through a layer change and rejects the whole batch when one copy cannot fit', () => {
+    const doc = makeFixture();
+    const st = startCommand('OFFSET', doc, new Set(['lineCross', 'cir2'])).nextState!;
+    const layer = handleCommandInput(st, 'Source', doc, null, 1).nextState!;
+    const side = handleCommandInput(layer, '30', doc, null, 1).nextState!;
+    const center = { x: 65, y: 100 };
+    expect(side.entityIds).toEqual(['lineCross', 'cir2']);
+    expect(computeCommandPreview(side, center, doc).entities).toEqual([]);
+    expect(handleCommandPoint(side, center, doc, 1).docPatch).toBeUndefined();
+  });
+
+  it.each([['5', 1], ['', 2]] as const)('offsets preselected curves together after distance "%s"', (input, count) => {
+    const doc = makeFixture();
+    const ids = ['lineCross', 'lineShort'].slice(0, count);
+    const st = startCommand('OFFSET', doc, new Set(ids)).nextState!;
+    for (const lang of NON_EN) {
+      expect(commandPrompt(st, lang)).not.toContain('Specify distance');
+    }
+    const side = handleCommandInput(st, input, doc, null, 1).nextState!;
+    expect(side.entityIds).toEqual(ids);
+    expect(side.step).toBe(1);
+    const at = { x: 10, y: 40 };
+    expect(computeCommandPreview(side, at, doc).entities).toHaveLength(count);
+    const result = handleCommandPoint(side, at, doc, 1);
+    expect(result.pushUndo).toBe(true);
+    expect(result.docPatch!(doc).entities).toHaveLength(doc.entities.length + count);
+    expect(result.nextState?.entityIds).toEqual([]);
   });
 });

@@ -19,7 +19,6 @@ import {
   handleCommandInput,
   handleCommandPoint,
   startCommand,
-  type ActiveCommandState,
 } from './commandRunner';
 
 function makeDocWithHShape(currentLayer = 'ACTIVE'): CadDocument {
@@ -48,29 +47,6 @@ function makeDocWithHShape(currentLayer = 'ACTIVE'): CadDocument {
   };
   doc.entities.push(hPoly);
   return doc;
-}
-
-function runOffsetCmd(
-  doc: CadDocument,
-  steps: Array<string | [number, number]>,
-): { doc: CadDocument; state: ActiveCommandState | null; logs: string[]; pushUndoCount: number } {
-  let d = doc;
-  const started = startCommand('OFFSET', d, new Set());
-  let state = started.nextState;
-  const logs = [...(started.logs ?? [])];
-  let pushUndoCount = 0;
-  if (started.docPatch) d = started.docPatch(d);
-  for (const step of steps) {
-    if (!state) break;
-    const res = Array.isArray(step)
-      ? handleCommandPoint(state, { x: step[0], y: step[1] }, d, 2)
-      : handleCommandInput(state, step, d, null, 2);
-    if (res.docPatch) d = res.docPatch(d);
-    if (res.pushUndo) pushUndoCount++;
-    if (res.logs) logs.push(...res.logs);
-    state = res.nextState;
-  }
-  return { doc: d, state, logs, pushUndoCount };
 }
 
 afterEach(() => {
@@ -104,6 +80,7 @@ describe('OFFSET narrow neck — preview parity, layer/properties, single Undo, 
     // Commit at (50, 20) MUST create the exact same 2 entities in ONE undoable patch
     const committed = handleCommandPoint(sPicked.nextState!, { x: 50, y: 20 }, doc, 2);
     expect(committed.pushUndo).toBe(true);
+    expect(committed.outcome).toMatchObject({ tone: 'warn', summary: expect.stringMatching(/split.*2/i) });
     expect(committed.docPatch).toBeDefined();
     const nextDoc = committed.docPatch!(doc);
     expect(nextDoc.entities).toHaveLength(3); // 1 source + 2 offset parts
@@ -170,10 +147,14 @@ describe('OFFSET narrow neck — preview parity, layer/properties, single Undo, 
       vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }],
     });
 
-    const run = runOffsetCmd(doc, ['15', [10, 0], [10, 10]]);
-    expect(run.doc.entities).toHaveLength(1);
-    expect(run.pushUndoCount).toBe(0);
-    expect(run.logs.some((l) => /no room/i.test(l))).toBe(true);
+    const start = startCommand('OFFSET', doc, new Set()).nextState!;
+    const ready = handleCommandInput(start, '15', doc, null, 2).nextState!;
+    const picked = handleCommandPoint(ready, { x: 10, y: 0 }, doc, 2).nextState!;
+    const failed = handleCommandPoint(picked, { x: 10, y: 10 }, doc, 2);
+    expect(failed.docPatch).toBeUndefined();
+    expect(failed.pushUndo).toBeFalsy();
+    expect(failed.logs?.at(-1)).toMatch(/no room/i);
+    expect(failed.outcome).toMatchObject({ cmd: 'OFFSET', tone: 'warn', summary: failed.logs!.at(-1) });
   });
 
   it('works identically via .scr script and AutoLISP', () => {

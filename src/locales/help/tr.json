@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri, Adobe Illustrator (.ai) veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
-      "coreTitle": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
       "keywords": [
         "yeni",
         "aç",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai içe aktarma",
+        "illustrator içe aktar",
+        ".ai",
         "svg",
         "lazer",
         "sürükle",
@@ -84,7 +86,9 @@
         "Yeni çizimler, ölçüleri ve taramaları koruyan kayıpsız Desk2D dosyaları (.f2d) olarak kaydedilir. Açılan DWG ve DXF dosyaları kendi biçimlerini korur. Yeni çizimleri .dwg veya .dxf olarak başlatmak için Ayarlar (⚙ Ayarlar veya OPTIONS) -> Varsayılan yeni çizim dosya türü'nü seçin.",
         "Mevcut dosyaları Ctrl+O, Dosyaları aç…, Ekle → PDF içe aktarma / SVG içe aktarma ile ya da .dwg, .dxf, .f2d, .dwt, .pdf, .svg dosyalarını veya raster görüntüleri doğrudan çizim alanına sürükleyip bırakarak açın. Bir PDF açtığınızda veya içe aktardığınızda küçük bir pencere sayfayı (veya yan yana tüm sayfaları) ve çizim ölçeğini (1:1, 1:50 … veya başka bir 1:N) sorar. Desk2D, açıkça belirtilmiş çizim ölçeğini önerir. Ölçek belirsizse veya birden fazla ölçek varsa içe aktarmadan önce birini seçin. Ardından bilinen bir uzunluğu kontrol edin ve aradaki mesafeyi bildiğiniz iki noktayla düzeltmek için mesajdaki Ölçek kalibrasyonu'na tıklayın.",
         "SVG içe aktarımı her değerin yüzdesini ve birimini okur. İçe aktarma iletisi, ölçüleri okunamadığı için kaç nesnenin atlandığını gösterir.",
-        "Adobe Illustrator (.ai) çizimlerini Ekle → AI içe aktarma (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
+        "PDF ve SVG dosyalarındaki delikli dolu alanlar tarama olarak içe aktarılır. Çizgiler ayrı kalır. Özette atlanan arka plan, harf şekli, desen ve renk geçişi sayıları gösterilir.",
+        "Çizgisiz şekiller için dolguları, kesim konturlarını veya her ikisini seçin. Çizim ve kesim seçimleri ayrı kaydedilir. Betikler ve MCP, dolguları ve mevcut çizgileri sormadan korur.",
+        "Adobe Illustrator (.ai) çizimlerini Ekle → Illustrator içe aktar (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
         "Windows'ta Ctrl+S, doğrulanmış bir DXF, R2000 DWG veya F2D dosyasını yerinde kaydedebilir. Dönüştürme veri kaybına yol açabilecekse yeni bir ad kullanın. Ctrl+Shift+S, Farklı kaydet'i açar. Dosya → Önceki sürümü geri yükle, yerel bir yedeği yeni bir sekmede açar. Eski kopyalar, 30 gün sonra veya depolama sınırı (varsayılan olarak 4 GiB) aşıldığında kaydetme sırasında silinir. Bağımsız yedekler tutun.",
         "Tablo veya kılavuz çizgi içeren DXF'lerde Kaydet, basit model geometrisini düzenlerken özgün kayıtları bozmadan koruyabilir. Bir düzenleme doğrulanamazsa özgün dosyaya dokunulmaz. Ayrı bir kopya oluşturmak için Farklı kaydet'i seçin.",
         "Çizimin etkin biçiminde kaydetmek için Ctrl+S'ye (veya Kaydet'e) basın ya da açıkça dışa aktarmak için DWGOUT, DXFOUT, SVGOUT, PNG ve PLOT komutlarını kullanın.",
@@ -93,7 +97,7 @@
       "tips": [
         "DWG kayıtları R2000 biçimini kullanır. Windows masaüstü uygulamasında Farklı kaydet, yüklü bir CAD Core Console (accoreconsole.exe) kullanarak doğrulanmış bir 2018 kopyası oluşturabilir. Düzenlenebilir Desk2D verileri için .f2d dosyasını saklayın.",
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
-        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
+        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Lazer stüdyosu'nu (Araçlar → Lazer stüdyosu veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
         "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
         "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. Yalnızca parçayı delikleri, kazıması ve metniyle kaydetmek için dış konturu seçin veya tüm çizimi seçin. Aynı pencerede ölçüleri ve içerik eklediğiniz paftaları tutabilirsiniz. Varsayılan olarak tüm paftalar ve bloklardakiler dahil tüm ölçüler çıkarılır. Sadece otomatik paftalar varsa soru sorulmaz.",
@@ -195,7 +199,7 @@
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
         "Komut satırında virgül: varsayılan olarak virgül x ve y değerlerini ayırır, bu nedenle 12,5 ifadesi x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar'da bunun yerine Ondalık işareti (12,5) seçeneğini seçebilirsiniz: o zaman 12,5 bir sayı olur ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen bir adımda ilk kez 12,5 yazdığınızda Desk2D, Ondalık işareti önceden seçili olarak sorar (Enter 12,5 değerini kullanır; Esc metni korur). x ve y'yi ayırır seçiliyken yalnızca tek sayı kabul eden adımlarda virgüllü çift bir ipucuyla reddedilir. @ ve < her iki seçenekte de çalışır; betikler, LISP ve yapay zeka komutları virgülü her zaman x,y olarak okur.",
-        "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75'tir; @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da. Milimetre çizimlerinde 100-3/4, 100 eksi 3/4'tür (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir. Komut satırında boşluk girişi Enter gibi bitirir, bu yüzden 6-3/4 değerini boşluksuz yazın.",
+        "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75 olur; bu 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da geçerlidir. Komut satırında Boşluk her birimde girişi Enter gibi bitirir; bu nedenle kesirleri 6-3/4 veya 14-1/2,-1 gibi tire ile yazın (boşluk imleç yanındaki alanda ve yapıştırırken de çalışır). İnç veya fit çiziminde tam sayı ile kesir arasında yanlışlıkla Boşluk tuşuna basarsanız Desk2D kesri durdurur, metni satırda tutar ve nasıl geri alıp tire ile yazacağınızı gösterir (kesri olduğu gibi kullanmak için tekrar Enter tuşuna basın). İnç ve fit çizimlerinde örnek ölçüler: 16\", 1', 1'4\". Milimetre çizimlerinde 100-3/4 değeri 100 eksi 3/4 olur (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir.",
         "Açılar derecedir ve her çizim biriminde aynı okunur: komut satırında, imleçte, @10<45-1/2 içinde ve betiklerde 45-1/2, 45 eksi 1/2 = 44,5'tir (45,5 için 45+1/2 yazın) ve komut geçmişi bunu gösterir. Özellikler ve iletişim kutularındaki açı alanları 45-1/2 kabul etmez; 44,5 yazın. <45 ile açı kilidi yoktur: uzunluğu ve açıyı birlikte yazın (@10<45).",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın. UCS Z 30 onu 30° döndürür, UCS O orijini taşır, UCS P bir adım geri gider ve UCS W Dünya'ya döner. Çizdikleriniz, yazılarak veya tıklanarak, UCS'yi izler: dikdörtgenler, çokgenler, yapı çizgileri, tarama desenleri, metin, açıklama çizgileri, bloklar ve diziler. DWG ve DXF dosyaları UCS'yi korur. Dünya koordinatları için noktanın önüne * yazın (*400,0)."
       ],
@@ -363,14 +367,15 @@
         "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; bu yaydaki ölçüler ve taramalar da onu izler; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
         "Bir çizgiyi, çoklu çizgiyi, yayı, elips yayını veya spline eğrisini tek bir kesin noktadan bölmek için BREAKATPOINT kullanın: bir nesne seçin (veya önceden seçin), ardından OSNAP ile bölme noktasını belirtin. BREAK komutunda, nesneyi seçtikten sonra her iki bölme noktasını da OSNAP ile yerleştirmek için İlk nokta (F) seçeneğini seçin.",
         "TRIM veya BREAK sonrasında ölçüler özgün uçları izler. Bir ucu keserseniz ölçü yeni ucu izler. Kesim listesi kalan her parçayı kendi uzunluğuyla sayar.",
-        "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın.",
+        "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın. OFFSET ve SYMOFFSET, bir tarafta yeterli alan yoksa veya bir taraf birden fazla parçaya bölünürse sarı bir uyarı gösterir.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
         "Nesneler arasında katman/renk/çizgi tipi kopyalamak için MATCHPROP (MA), yinelenen üst üste binen çizgileri kaldırmak için OVERKILL kullanın.",
         "ERASE (E) her iki şekilde de çalışır: önce nesneleri seçip Delete veya ERASE komutunu kullanın ya da önce ERASE başlatın, nesne eklemek için tıklayın veya pencere/kesişen çerçeve sürükleyin (çıkarmak için tıklarken veya çerçeve sürüklerken Shift tuşunu basılı tutun), ardından tek bir Geri Al adımında topluca silmek için Enter'a basın, sağ tıklayın veya Sil düğmesine tıklayın (Esc iptal eder). Son silinen nesneleri geri yüklemek için OOPS kullanın. PURGE sonrasında OOPS eksik blokları ve katmanları da geri getirir. Aynı adlı bir bloğun içeriği farklıysa geri getirilen bloğa yeni bir ad verilir.",
         "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır. Yapıştırılan ölçüler hedef çizimin sayı biçimini kullanır. UNITSWITCH boyutları ve toleransları dönüştürür. Elle girdiğiniz metinleri kontrol edin. Ayarlarda tüm çizimi dönüştürün. SCALE kullandıysanız yalnızca boyutları uyarlayın.",
         "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir).",
         "FILLET ayrıca bir çizgi ile daire, iki yay, bir yay ile daire veya iki daire arasında da yuvarlatma yapar (daireler kırpılmaz; çizgiler ve yaylar teğet noktasına kadar kırpılır veya uzatılır).",
-        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler."
+        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler.",
+        "SCALE komutunda Referans (R) seçeneğiyle eski uzunluğu yazabilir veya iki nokta tıklayarak ölçebilirsiniz (taban noktası dâhil); ardından yeni uzunluğu yazın, taban noktasından tıklayın veya yeni uzunluğu iki nokta arasında ölçmek için Noktalar (P) seçeneğini kullanın. Geri Al (U veya Ctrl+Z) komut içinde bir adım geri gider."
       ]
     },
     "layers-properties": {
@@ -508,6 +513,7 @@
       "steps": [
         "Isıtma veya kaynak arayın. Yerleştirmeden önce a (köşe) veya s ve uzunluğu girin. İki tarafı veya tüm çevreyi seçebilirsiniz.",
         "Ekle sekmesi -> Sembol kitaplığı (TOOLPALETTES) açık kalan yerleşik bir palet açar: bir kategori seçin veya arama yapın, ardından bir sembole tıklayın. Sembol canlı önizleme ve OSNAP ile imleci takip eder — yerleştirmek için tıklayın, daha fazlası için tıklamaya devam edin. Ana -> Kat planı -> Kapı / pencere onu doğrudan Kapılar ve pencereler bölümünde açar; aynı gruptaki Duvar (MLINE) duvarları çift çizgi olarak çizer (kalınlık için W yazın).",
+        "Vaziyet planı (SCALEBAR, NORTHARROW) — Modelde baskı ölçeğini seçin. Paftada sabit ölçekli bir görünüm penceresi seçin. Ölçek çubuğu bu ölçeği izler. İki tıklamayla kuzeyi gösterin veya açı girin. Sırayı yerleştirmeden önce park yeri sayısını seçin.",
         "Yerleştirirken 90° döndürmek için R'ye (diğer yöne Shift+R), çevirmek için F'ye basın. Durmadan değiştirmek için paletteki başka bir sembole tıklayın. Enter veya Esc işlemi bitirir; ikinci bir Esc paleti kapatır.",
         "Semboller gerçek boyutta çizilir ve otomatik olarak çizim birimlerinize dönüştürülür (90 cm'lik bir kapı, mm çiziminde 900 olur). Her karo boyutu gösterir; başka boyutlar için Boyut %'yi kullanın. Son kullanılanlar ve ★ Sık kullanılanlar, sık kullandığınız sembolleri bir tık uzağınızda tutar. Duvar kalınlığını Genişlik (W) ile değiştirin. Birleştirmek için bölmeyi başka bir duvarda başlatın veya bitirin. Kapı ya da pencereyi ortalayıp boşluk açmak için duvara tıklayın. Ctrl+Z her iki işlemi geri alır. Palette iki genişlikten birini değiştirin. 900 mm kapı için kasayla birlikte 980 mm gerekir. F yerinde aynalar. Yeni simgenin kendi ölçeği ve açısı vardır.",
         "Ana -> Kat planı -> Duvar açıklığı (WALLOPENING): duvara yerleştirilmiş bir kapıya veya pencereye tıklayın — duvar otomatik olarak bulunur, kapı duvarın içinde ortalanır ve kare bir açıklık kesilir. MLINE duvarlarda açıklık MOVE ile kapıyı takip eder ve kapı silindiğinde kapanır. LINE/PLINE ile çizilmiş duvarlarda her iki yüze tek seferlik kesim uygulanır; kapı boyunca birkaç paralel çizgi uzanıyorsa önce duvar yüzüne, ardından diğer yüze tıklayın (iki yüz arasındaki paralel duvar/boşluk çizgileri de açıklık boyunca kesilir). Oda etiketi duvar yüzlerine kadar ölçer: duvardan duvara çizilen herhangi bir çizgi (bir bölme duvarı, bir tezgâh çizgisi) odayı böler.",
@@ -917,8 +923,8 @@
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
         "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
         "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
-        "Yarıçap veya çap: bir daireye, yaya ya da eğri bir çoklu çizgi parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
-        "Açı: bir çizgiye, sonra paralel olmayan ikinci bir çizgiye veya düz kenara tıklayın. Fareyi istediğiniz açının içine getirin (ölçü hangisi olduğunu gösterir) ve yerleştirmek için tıklayın.",
+        "Yarıçap veya çap: Bir çemberin merkezine veya kenarına, bir yaya ya da çoklu çizginin eğri bir parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
+        "Bir çizgiye tıklayın, Açı seçeneğini seçin ve paralel olmayan ikinci bir düz kenara tıklayın. Ölçüyü yerleştirmek için istediğiniz açının içine tıklayın.",
         "Değeri ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Hem 12,5 hem 12.5 çalışır. Yeni değer olmadan Enter geçerli değeri korur. Kutudaki Esc geri döner, böylece başka bir nesneye tıklayabilirsiniz; bir kez daha Esc aracı bitirir.",
         "Başka ölçüler veya kurallar engel oluyorsa kutu bunları sade sözlerle belirtir ve çizimde kırmızıyla çerçeveler. Önce onu değiştirin veya silin ya da yeni ölçüyü parantez içinde tutmak için Sürülen ölçü olarak ekle'ye tıklayın.",
         "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
@@ -958,13 +964,35 @@
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin. Sabit lif yönlü bir parça (Özellikler › Kesim listesi parçası veya kutu oluşturucudaki Sabit lif yönü) lifleri levhanın lif yönüne paralel olacak şekilde yerleştirilir: 0° parça 0° veya 180°, 90° parça 90° veya 270° döner. Levhanın lif yönünü X boyunca (varsayılan) veya Y boyunca seçin; pencere kaç parçanın sabit lif yönü olduğunu gösterir. Böyle yerleşemeyen parça nedeniyle birlikte dışarıda bırakılır ve bir satırdaki kendi döndürmeniz görünür bir uyarıyla yine önceliklidir. Kendi kalınlığı olan plakalar, örneğin 6 mm ve 3 mm iki kutu, ayrı levhalara yerleştirilir ve her parça satırı kalınlığı gösterir.",
         "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın.",
         "Yalnızca freze yollarını seçseniz bile NEST özgün konturları kullanır. GCODEOUT öncesinde yerleştirilen parçalara KERFCOMP uygulayın.",
-        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder. Aynı parçaları yeniden yerleştirdiğinizde, levhalarına dokunulmamışsa Uygula önceki yerleştirmeyi bir mesaj ve Geri Al ile değiştirir; levhalar elle değiştirilmişse veya parçaların yalnızca bir kısmı yenisindeyse pencere önce sorar ve Önceki yerleştirmeyi değiştir seçeneğini sunar. Kendi çizdiğiniz nesneler ve başka parçaların yerleştirmeleri her zaman kalır. Değiştir yalnızca yeniden yerleştirdiğiniz parçaların önceki kopyalarını kaldırır; başka parçalar içeren levhalar kalır.",
+        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir ve soru, kesilmemesi gereken başka neleri içerdiğini söyler (ölçüler, DEFPOINTS, yazdırılmayan katmanlar ve yardımcı katmanlar). Yalnızca levhalar sonrasında bir bildirim, dosyada olmayanları katman katman belirtir; bir parçaya ait çizgileri tutmak için 2D Nesting’de katmanları için İşaretleme olarak tut seçin. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder. Aynı parçaları yeniden yerleştirdiğinizde, levhalarına dokunulmamışsa Uygula önceki yerleştirmeyi bir mesaj ve Geri Al ile değiştirir; levhalar elle değiştirilmişse veya parçaların yalnızca bir kısmı yenisindeyse pencere önce sorar ve Önceki yerleştirmeyi değiştir seçeneğini sunar. Kendi çizdiğiniz nesneler ve başka parçaların yerleştirmeleri her zaman kalır. Değiştir yalnızca yeniden yerleştirdiğiniz parçaların önceki kopyalarını kaldırır; başka parçalar içeren levhalar kalır.",
         "Desk2D ile kaydedilen DXF ve DWG dosyaları yeniden açıldığında levha sıfır noktaları, malzemeler ve bağlantılı freze yolları korunur. Başka bir programdaki değişikliklerden sonra Desk2D verilerin kaldırıldığını bildirirse kesmeden önce levhaları ve malzemeleri kontrol edip yolları yeniden hesaplayın. Bu bilgileri içermeyen eski dosyalar için özgün .f2d çizimini kullanın.",
         "Yerleşim işaretleri olmayan bir DXF veya DWG dosyasında aynı adet bilgisini taşıyan özdeş parçalar önceden yerleştirilmiş olabilir. Her parça bir kez sayılır. ×6 yazan dört parça seçtiğinizde 4 adedi koruyabilir veya 24 adet için “Her birine ×6 uygula” seçeneğini kullanabilirsiniz.",
         "Yerleştirme penceresindeki Kesimden önce kontrol, iki kez çizilmiş çizgileri ve yayları sayar (iki kez kesilirlerdi) ve bunları tek tıkla kaldırır (Yinelenenleri sil). Kapanmayan her konturu nedeniyle gösterir ve bir antet veya çizim çerçevesini yerleşimin dışında bırakır (Parça olarak yerleştir onu geri alır). Levha DXF'ini dışa aktar her levha için 0,0 noktasına sıfırlanmış bir DXF yazar, hepsi tek bir ZIP içinde. Bir artık parça (katmanı, bloğu veya içindeki bir metin ARTIK SAC, ARTIK PARÇA, REMNANT … diyorsa) işaretsiz ve \"artık parça\" olarak gelir: Bu artık parçaya yerleştir → diğer parçaları onun üzerine yerleştirir, Parça olarak yerleştir ise onu yeniden dahil eder. Yalnızca tam sözcükler sayılır ve şekle bakılarak tahmin yapılmaz. Çizimdeki önceki bir yerleştirmenin artık parça olarak kullandığı bir sac da aynı şekilde işaretlenir.",
         "Parçalar yakındaki ya da içteki metni veya blok adını alır (belirsiz metinlerde numara korunur ve her parçayı doğrudan yeniden adlandırabilirsiniz) ve çizim sırasını korur. Levha DXF dosyası varsayılan olarak özgün katmanları ve renkleri (ör. CUT ve HOLES) korur, levha kenarını NEST_SHEET ve etiketleri NEST_LABELS üzerine kapatılabilir ayrı seçenekler olarak koyar ve tek NESTED katmanını seçenek olarak sunar. Uygula sonrası Yalnızca levhalar (DXF) kısayolu, levhalar üst üste binmeden aynı 0,0 koordinatlarını verir. Aynı parçalar için yeniden açıldığında adetler, etiket seçimi, levha boyutu, boşluk, Levhayı doldur ve katman seçimleri hatırlanır; parçalar değiştiyse pencere bunu bildirir.",
         "Parçalar birden fazla malzeme veya kalınlık katmanında yer aldığında (ör. STEEL_3MM ve ALU_5MM), Nesting Studio bir Malzeme sütunu gösterir ve her malzemenin kendi plakasına mı yoksa hepsinin aynı plakaya mı yerleştirileceğini bir kez sorar (parçaların içindeki delik, büküm ve kazıma katmanları ayrı malzeme sayılmaz). Ayrı plakalar modunda plaka sekmeleri, Özet PDF, DXF dosyaları, Çizime Uygula ve artık plaka yerleştirme her malzeme için ayrı tutulur, dışa aktarılan dosya adları malzemeyi içerir ve art arda yapılan dışa aktarımların üzerine yazmaz, \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\" veya \"2 adet\" gibi metinler parça adedini önerir (40x20 gibi ölçüler yok sayılır), yuvarlak diskler diğer parçalar gibi metinden ad alır ve büküm veya kazıma katmanı uyarıları etkin seçimi açıkça gösterir, sayacı adetle birlikte günceller ve DXF dosyalarında kesikli çizgi tiplerini korur. “A-01, 5 adet, 90° bük” gibi bir not için 5 önerilir. Adet birden fazla parçaya ait olabiliyorsa işaretli satırları kontrol edin ve adetleri girin.",
         "Yerleştirme penceresi dar bir kenarlıkla tüm tarayıcı penceresini kullanır; malzeme, kalınlık, plaka boyutu, parçalar, kullanım ve fire oranıyla birlikte malzemeye göre toplamı (plaka sayısı, alan ve parça sayısı) ve yerleştirilemeyen parçaları gösteren bir plaka özeti sunar. Özdeş plakalar tek satırda gruplanır (ör. \"3 × Plaka 1\"); bir satıra tıklayın veya ok tuşları ve Enter ile plakayı büyük görün. Aynı özet PDF dışa aktar çıktısının ilk sayfası ve Excel uyumlu CSV (CSV dışa aktar) olarak dışa aktarılır; parça etiketleri küçültülür, özette açıklanan numarayla gösterilir veya parçanın dışına taşmaması için gizlenir."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Sac açınımı (UNFOLD)",
+      "summary": "Büküm çizgileriyle açınım",
+      "keywords": [
+        "Sac açınımı",
+        "Büküm payı",
+        "Dış ölçülerden büküm düşümü",
+        "K = 0,44 bir başlangıç değeridir. Makinenizde kendi malzemenizle deneme bükümü yaparak kontrol edin.",
+        "Büküm etiketleri",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Çıktı sekmesinde Sac açınımı seçeneğini seçin. Profil seçin veya teorik keskin köşelere kadar olan uzunlukları girin. Açı yön değişimini gösterir.",
+        "Kalınlığı, iç yarıçapı ve genişliği girin. Her büküm için K, BA veya BD seçin. Yerleştirmek için tıklayın. R döndürür ve Esc bitirir."
+      ],
+      "tips": [
+        "Açınım uzunluğu",
+        "Yerleştirme işleminde BEND ve CUT birlikte taşınır. Lazer dosyası BEND katmanını dışarıda bırakır. İlk profili kesmemek için yalnızca yerleşim yapılan sacları dışa aktarın."
       ]
     },
     "nesting-remnant": {
@@ -1033,7 +1061,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
+      "title": "Lazer stüdyosu — DXF, Illustrator (.ai), SVG ve PDF dosyalarından lazere hazır dosyalar (AILASER)",
       "summary": ".ai, SVG, PDF veya CAD çizimlerini lazer kesime hazırlayın. Temizleme işlemi yinelenen yolları kaldırabilir, boşlukları kapatabilir ve eğrileri seçilen tolerans içinde sadeleştirebilir. Uygulamadan veya dışa aktarmadan önce Önce ve Sonra görünümlerini karşılaştırın.",
       "keywords": [
         "ai",
@@ -1059,11 +1087,16 @@
         "değişiklikler",
         "fark",
         "diff",
-        "karşılaştır"
+        "karşılaştır",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Araçlar → Illustrator → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
-        "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyi griye çevirir ve yalnızca değişenleri vurgular — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; normal CUT/SCORE/ENGRAVE renkleri için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
+        "Araçlar → Lazer stüdyosu öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .dxf/.ai/.svg/.pdf dosyasını sürükleyip bırakın.",
+        "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyin CUT/SCORE/ENGRAVE renklerini (kırmızı, mavi, yeşil) korur ve değişenleri üstüne çizer — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; vurguları gizlemek için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
         "Önce ve Sonra görünümlerini tam olarak gerçekleştiği yere yakınlaştırmak için değişiklik özetindeki herhangi bir satıra (örneğin \"1 yinelenen kaldırıldı…\") tıklayın; sonraki noktaya geçmek için tekrar tıklayın (1/3, 2/3 …). Vurgulanan noktayı temizlemek ve uzaklaştırmak için Esc'ye basın veya Tam sığdır'a tıklayın.",
         "Puan tablosunu inceleyin (Açık kesimler, Kesişmeler, Adalar, Uydurulan yaylar, Düğümler, mm cinsinden boyut) ve herhangi bir Illustrator katman rolünü doğrudan geçersiz kılın (Otomatik / CUT / SCORE / ENGRAVE / Yoksay).",
         "Bir ön ayar seçin (Otomatik kesim + çizik, Yalnızca kesim veya Tam eğrileri koru); köprü genişliğini, boşluk toleransını, eğri toleransını (varsayılan 0.03 mm) veya isteğe bağlı hedef genişliği mm cinsinden ayarlayın.",
@@ -1076,7 +1109,8 @@
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
         "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar.",
-        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur."
+        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur.",
+        "Katman adları uygulamanın 13 dilinin hepsinde okunur. Delik adını taşıyan bir katman (HOLES, DELIKLER, OTWORY, AGUJEROS …) yeşil veya mavi çizilmiş olsa bile her zaman kesilir. Adı hiçbir şey söylemeyen bir katman (KONTROLA_QC), Kes, Gravür ve Çıkar seçenekleriyle sarı bir uyarı alır: siz seçene kadar rozet ⚠ gösterir ve dosya kaydedilmez ya da uygulanmaz ve seçim listedeki tüm dosyalar, Kaydet ve Çizime uygula için geçerlidir. .ai, SVG ve PDF dosyalarındaki varsayılan adlar (Katman 1) eskisi gibi renklerini izler."
       ]
     },
     "academy-mode": {
@@ -1136,8 +1170,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Illustrator → Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
-      "summary": "Preview özelliği: Illustrator → Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
+      "title": "Laser-Heal — Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
+      "summary": "Preview özelliği: Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1151,7 +1185,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Illustrator → Lazer öğesini açın ya da LASERHEAL yazın. Eylem planı, Illustrator → Lazer stüdyosunda dosya listesinin altında görünür.",
+        "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Lazer stüdyosu öğesini açın ya da LASERHEAL yazın. Eylem planı, Lazer stüdyosunda dosya listesinin altında görünür.",
         "Dosya listesinin altındaki Laser-Heal eylem planını okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir; bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez.",
         "Ön ayar, ilgili Laser-Heal işaretlerini de ayarlar; boşluk, eğri ve köprü değerleri planda düzenlenir.",
         "Etkin tuvali tek bir geri alma adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Planı çizime uygula’ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz bir dosya mevcut çizimin yanına yerleştirilir; birden çok dosyada stüdyo sonucu kontrol edebilmeniz için kenara çekilir ve Geri toplu işi geri getirir. Ya da lazere hazır DXF R12, DXF R2000 veya 1:1 mm SVG dışa aktarmak için Kaydet’e tıklayın (tek dosya veya toplu ZIP + CSV/JSON raporu)."
@@ -1328,9 +1362,39 @@
         "PLOTSTYLE standart .ctb ve adlandırılmış .stb dosyalarını içe ve dışa aktarır.",
         "SHEETSET, birden çok .f2d/.dxf dosyasını içindekiler dizin tablosu ve birleştirilmiş PDF dışa aktarımıyla otomatik numaralandırılmış tek bir pakette birleştirir.",
         "ISOPROJECT, 2B geometriyi tam daire-elips dönüşümüyle İzometrik, Dimetrik, Kabinet, Kavalye veya Silindirik görünümlere yansıtır.",
-        "STDPART / GEAR parametrik ISO/DIN cıvatalar, somunlar, pullar, delikler ve evolvent düz dişliler ekler.",
+        "STDPART / GEAR parametrik ISO/DIN cıvatalar, somunlar, pullar, delikler ve evolvent düz dişliler ekler. HEA · HEB · IPE · UPN · SHS · RHS · CHS. STDPART içinde çelik profili ve boyutunu seçin. Borularda son sayı et kalınlığıdır. EN 10210 ve EN 10219 farklı köşe yarıçapları kullanır. Merkezi çizime yerleştirin, R ile döndürün ve bir kopya için tekrar tıklayın. Esc veya Enter ile bitirin.",
         "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak arayüzü 13 dilden bir sonrakine geçirir.",
         "IMAGEATTACH ile eklenen bir görüntü, üzerine çizdiğiniz çizgiler görünür kalsın diye ekranda soluk gösterilir. Bir fotoğrafı veya logoyu yazdırıldığı gibi tam güçte görmek için onu seçin ve Özellikler'de Altlık olarak göster işaretini kaldırın."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Bağlı izometrik görünümler (ISOLINK, önizleme)",
+      "summary": "2B orijinallerine bağlı kalan bir izometrik görünüm oluşturun: orijinalleri taşıyın, uzatın, ölçekleyin, yuvarlatın, kırpın veya silin ya da bir delik ekleyin; görünüm aynı Ctrl+Z adımında güncellenir.",
+      "keywords": [
+        "isolink",
+        "bağlı iso",
+        "ilişkisel",
+        "canlı bağ",
+        "iso görünüm",
+        "izometrik",
+        "isoproject",
+        "projeksiyon",
+        "bağı kopar"
+      ],
+      "steps": [
+        "Ayarlar -> Önizleme / Deneysel Özellikleri Göster’i açın, Power Edit sekmesini açın ve Power çizim grubunda İzo projeksiyon’un altındaki Bağlı izometrik görünüm’e tıklayın (veya ISOLINK yazın).",
+        "Önce orijinalleri seçin ya da önce düğmeye tıklayın, çizim alanında orijinallere tıklayın ve Enter tuşuna basın.",
+        "Bir projeksiyon seçin (Iso üst, Iso sol, Iso sağ, Dimetrik, Kabinet, Kavalyer veya Silindir). Görünüm fareyi izler: yerleştirmek için tıklayın ya da orijinallerin yanına koymak için Enter tuşuna basın.",
+        "Orijinalleri her zamanki gibi düzenleyin: görünüm aynı geri alma adımında güncellenir. Kırp, Böl veya Pah/Yuvarlatma ile oluşan parçalar otomatik olarak orijinal olur. Tüm görünümü taşımak için çizgilerinden birine tıklayın (bu tüm görünümü seçer) ve Taşı’yı kullanın; bağlı kalır.",
+        "Görünümün herhangi bir çizgisine ve ardından Bağlı izometrik görünüm’e tıklayın (veya Bağlı izometrik görünüm’ü başlatıp görünüme tıklayın); böylece Projeksiyonu değiştir, Orijinal ekle (örneğin yeni bir delik), Orijinal çıkar, Orijinalleri seç, Görünümü seç veya Bağı kopar’ı seçebilirsiniz.",
+        "Bağlı bir görünümün yalnızca bir kısmını düzenlerseniz değişiklik bir mesajla geri alınır ve aynı seçenekler görünür. Bağı kopar, görünümü sıradan geometriye dönüştürür."
+      ],
+      "tips": [
+        "Projeksiyon orijini sabittir; yeni veya taşınmış bir delik görünümün geri kalanını asla zıplatmaz. Tüm orijinalleri birlikte taşırsanız görünüm yerinde kalır.",
+        "Bloklar orijinal olabilir: Blok düzenleyicide bir değişikliği kaydetmek bağlı görünümleri günceller.",
+        "DXF, DWG ve PDF dışa aktarımları yalnızca sıradan 2B geometri içerir; bağın kendisi yalnızca .f2d çizimlerinde kaydedilir.",
+        "Bağlı izometrik görünümler çizimi açıklamak içindir ve kesime dahil edilmez. Birini geometri olarak kullanmak için seçip bağlantıyı kesin. İzometrik görünümü bir bloğa eklemeden önce bağlantıyı kesin. Ardından görünümün çizgileri kesilebilir.",
+        "Görünüm üzerindeki bir ölçü, orijinalin gerçek uzunluğunu değil çizilen (yansıtılan) uzunluğu ölçer. Orijinaller değiştiğinde görünümü izler."
       ]
     },
     "split-parts-to-files": {

@@ -105,7 +105,7 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
         { cmd: 'FLATTEN', label: 'Flatten Z', icon: 'MOVE', when: 'Remove all Z heights so the drawing is truly flat (3D exports from other programs).' },
       ],
       [
-        { cmd: 'PURE2D', label: 'Keep 2D', icon: 'UNITS', when: 'Flatten Z like Flatten Z AND keep future SVG imports flat (setting “Enforce pure 2D”; run again and choose Off to stop).' },
+        { cmd: 'PURE2D', label: 'Keep 2D', icon: 'UNITS', when: 'Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?' },
       ],
     ],
   },

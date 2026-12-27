@@ -7,17 +7,11 @@ import { generateRevCloudVertices, type Point2D, type PolylineVertex } from '@ge
 import type { CadDocument, CadEntity, PolylineEntity } from './types';
 import { effectiveTextHeight, entityBBox, makeBaseProps } from './entityOps';
 import { dimensionLabelBox } from './partLayout';
+import { REVISION_CLOUD_LAYER, isRevisionCloudLayer } from './cutLayerNames';
+export { REVISION_CLOUD_LAYER, isRevisionCloudLayer } from './cutLayerNames';
 import { ensureLayer } from './fillArea';
 
 export interface ChangeBox { minX: number; minY: number; maxX: number; maxY: number }
-
-/** The layer saved change clouds go on. Reference only: never cut (see `isRevisionCloudLayer`). */
-export const REVISION_CLOUD_LAYER = 'REVISION_CLOUDS';
-
-/** Whether a layer holds saved revision clouds: never part of a cutting file (nesting, CAM, laser, cut SVG). */
-export function isRevisionCloudLayer(name: string | undefined): boolean {
-  return typeof name === 'string' && name.toUpperCase() === REVISION_CLOUD_LAYER;
-}
 
 /** A cloud's arcs stand out by about this share of their chord (bulge 0.52 → sagitta 0.26 × chord). */
 const BUMP = 0.27;

@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, Adobe Illustrator (.ai), or SVG files, configure your default file format, and save cleanly.",
-      "coreTitle": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, or SVG files, configure your default file format, and save cleanly.",
       "keywords": [
         "new",
         "open",
@@ -69,6 +67,9 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "illustrator import",
+        ".ai",
         "svg",
         "laser",
         "drag",
@@ -84,7 +85,9 @@
         "New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
         "Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas. When you open or import a PDF, a small window asks for the page (or all pages side by side) and the drawing scale (1:1, 1:50 … or another 1:N). Desk2D suggests a clearly labelled drawing scale. If the scale is unclear or several scales are shown, choose one before importing. Check a known length afterwards, and click Calibrate Scale in the message to correct it from two points whose distance you know.",
         "SVG import reads percentages and units on individual values. The import message counts objects skipped because a length could not be read.",
-        "Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.",
+        "PDF and SVG imports keep solid fills and holes as hatches. Strokes stay separate. The summary counts omitted backgrounds, letter shapes, patterns and gradients.",
+        "For shapes without a stroke, choose filled areas, cutting outlines or both. Drawing and cutting tools remember separate choices. Scripts and MCP keep fills and existing strokes without prompting.",
+        "Import Adobe Illustrator (.ai) artwork via Insert → Illustrator Import (AIIMPORT) or drag-and-drop.",
         "On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.",
         "For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.",
         "Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.",
@@ -93,7 +96,7 @@
       "tips": [
         "DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.",
         "AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep \"Create PDF Compatible File\" enabled when saving.",
-        "Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
+        "Use Laser Studio (Tools → Laser Studio or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
         "Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.",
         "When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.",
         "Output › Parts, Laser & Nesting › Laser file (DXF). Select an outline to save just that part with its holes, engraving and text, or choose Whole drawing. The same window lets you keep dimensions and sheets with your own content. By default all sheets and dimensions, even inside blocks, are left out. Automatic sheets alone cause no question.",
@@ -197,7 +200,7 @@
         "Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).",
         "Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.",
         "Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.",
-        "Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.",
+        "Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends the input like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16\", 1', 1'4\". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.",
         "Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).",
         "Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS. UCS Z 30 turns it 30°, UCS O moves the origin, UCS P goes back one step and UCS W returns to World. What you draw follows the UCS, typed or clicked: rectangles, polygons, construction lines, hatch patterns, text, leaders, blocks and arrays. DWG and DXF files keep the UCS. Type * before a point (*400,0) for world coordinates."
       ],
@@ -365,14 +368,15 @@
         "TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height, and the dimensions and hatches on that arc follow it; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.",
         "Use BREAKATPOINT to split a line, polyline, arc, ellipse arc, or spline at one exact point: select one object (or preselect it first), then pick the split point with OSNAP. In BREAK, choose First point (F) after picking an object to place both break points with OSNAP.",
         "After TRIM or BREAK, dimensions follow the original ends. If you cut off an end, the dimension follows the new end. The cut list counts each remaining piece at its own length.",
-        "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path). In ARRAY, Undo, Ctrl+Z or U steps back through panel changes and then clears the selection. Close the panel to undo earlier work.",
+        "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path). In ARRAY, Undo, Ctrl+Z or U steps back through panel changes and then clears the selection. Close the panel to undo earlier work. OFFSET and SYMOFFSET show a yellow warning if a side has no room or splits into several parts.",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
         "Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.",
         "ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects. After PURGE, OOPS also restores missing blocks and layers. If a block name is in use for different content, the restored block gets a new name.",
         "Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from. Pasted dimensions use the receiving drawing’s format. UNITSWITCH converts sizes and tolerances. Check any text you typed yourself. In Settings, convert the whole drawing, or match sizes only if you already used SCALE.",
         "FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).",
         "FILLET also rounds between a line and a circle, two arcs, an arc and a circle, or two circles (circles are not trimmed; lines and arcs are trimmed or extended to the tangent point).",
-        "Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped."
+        "Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped.",
+        "In SCALE, choose Reference (R) to type the old length or click two points to measure it (including the base point), then type the new length, click from the base point, or choose Points (P) to measure the new length between two points. Undo (U or Ctrl+Z) steps back inside the command."
       ]
     },
     "layers-properties": {
@@ -512,6 +516,7 @@
       "steps": [
         "Search for heating or welding. Before placing a weld, enter a (fillet) or s and the length. Choose both sides or all around as needed.",
         "Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).",
+        "Site plan (SCALEBAR, NORTHARROW) — Choose the plot scale in the model. On a sheet, select a fixed-scale viewport. The bar follows its scale. Point north with two clicks or enter an angle. Set the number of parking spaces before placing the row.",
         "While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.",
         "Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away. Choose Width (W) to change the wall thickness. Start or end a partition on a wall to join them. Click a wall to centre a door or window and cut its opening. Ctrl+Z undoes both. Edit either width in the palette. A 900 mm door needs a 980 mm opening with the frame. F flips in place. Switching symbols resets the scale and angle.",
         "Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.",
@@ -924,8 +929,8 @@
         "Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).",
         "Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.",
         "Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.",
-        "Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.",
-        "Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.",
+        "Radius or diameter: Click the centre or rim of a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.",
+        "Click a line, choose Angle, then click a second straight edge that is not parallel. Move into the desired angle and click to place it.",
         "Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.",
         "If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.",
         "Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule."
@@ -965,13 +970,35 @@
         "Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table. A part with a fixed grain (Properties › Cut list part, or Fixed grain direction in the Box Maker) lies with its grain parallel to the sheet’s grain: a 0° part turns 0° or 180°, a 90° part 90° or 270°. Choose Sheet grain along X (the default) or along Y; the window shows how many parts have a fixed grain. A part that cannot lie that way is left out with the reason, and your own rotation on a row still wins, with a visible warning. Plates that carry their own thickness, such as a 6 mm and a 3 mm box, are nested on separate sheets, and each part row shows its thickness.",
         "Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.",
         "NEST uses the original outlines, even when you select only cutter paths. Run KERFCOMP on the packed parts before GCODEOUT.",
-        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing. Nesting the same parts again replaces the earlier nest when its sheets are untouched, with a message and Undo; when the earlier sheets were changed by hand or only some of their parts are in the new nest, the window asks first and offers Replace the earlier nest. Objects you drew yourself and nests of other parts always stay. Replace takes only the earlier copies of the parts you nest again; sheets that still hold other parts stay.",
+        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only, and the question says what else it holds that must not be cut (dimensions, DEFPOINTS, Plot-off and helper layers). After Sheets only a notice names, by layer, what is not in the file; to keep lines that belong to a part, choose Keep as marking for their layer in 2D Nesting. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing. Nesting the same parts again replaces the earlier nest when its sheets are untouched, with a message and Undo; when the earlier sheets were changed by hand or only some of their parts are in the new nest, the window asks first and offers Replace the earlier nest. Objects you drew yourself and nests of other parts always stay. Replace takes only the earlier copies of the parts you nest again; sheets that still hold other parts stay.",
         "DXF and DWG files saved by Desk2D keep the sheet origins, materials and linked kerf paths when reopened. If objects changed in another program and Desk2D reports removed data, check the sheets and materials and rebuild toolpaths before cutting. Older files without this data need the original .f2d drawing.",
         "In a DXF or DWG without placement tags, identical parts with the same quantity text may already be laid out. Each counts once. For four selected parts marked ×6, keep 4 or choose “Use ×6 for each” to make 24.",
         "Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP. A remnant sheet (its layer, block or a text inside it says REMNANT, OFFCUT, RESTPLADE …) comes in unticked and marked \"remnant sheet\": Nest on this remnant → nests the other parts on it, and Nest it as a part brings it back. Only whole words count, and nothing is guessed from the shape. A plate that an earlier nesting in the drawing used as its remnant sheet is marked the same way.",
         "Parts use nearby or inside text or the block name (ambiguous text keeps the part number, and you can rename any part inline) and stay in drawing order. Sheet DXF keeps each part's original layers and colors (such as CUT and HOLES) by default, puts the sheet edge on NEST_SHEET and labels on NEST_LABELS as separate options you can turn off, and keeps single-layer NESTED as an option. The Sheets only (DXF) shortcut after Apply uses the same 0,0 coordinates without overlapping sheets. Quantities, label visibility, sheet size, gap, Fill Sheet, and layer choices are remembered when you reopen for the same parts, and you are told if the parts changed.",
         "When parts lie on multiple material or thickness layers (such as STEEL_3MM and ALU_5MM), Nesting Studio shows a Material column and asks once whether to nest each material on its own sheet or all together (hole, bend, and engraving layers inside parts are not treated as separate materials). In separate-sheets mode, sheet tabs, Overview PDF, DXF files, Apply to Drawing, and Remnant nesting stay separated per material, exported filenames include the material name and never overwrite consecutive exports, text like \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\", or \"2 stk.\" suggests part quantities (dimensions like 40x20 are ignored), round discs pick up text labels like other parts, and bend or engraving layer banners show the active choice, scale their counts with part quantities, and keep dashed linetypes in exported DXF files. A note such as “A-01, 5 pcs, bend 90°” suggests 5. If the quantity could belong to several parts, check the marked rows and enter the quantities.",
         "Nesting Studio fills the browser window with a narrow border and shows a Sheet Overview listing each sheet’s material, thickness, size, parts, utilization, and scrap, plus totals by material (sheet count, area, and parts) and any unplaced parts. Identical sheets are grouped into one row (such as \"3 × Sheet 1\"); click a row or use Arrow keys and Enter to inspect that sheet large. Export PDF includes this overview on page 1, Export CSV downloads the same overview formatted for Excel, and part labels shrink, fall back to a part number explained in the overview, or are omitted so they never overflow a part."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Unfold sheet (UNFOLD)",
+      "summary": "Flat pattern with bend lines",
+      "keywords": [
+        "Unfold sheet",
+        "Bend allowance",
+        "Bend deduction from outside dimensions",
+        "K = 0.44 is a starting point. Check it with a test bend on your machine and material.",
+        "Bend labels",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "On Output, choose Unfold sheet. Select a profile or enter the lengths to the virtual sharp corners. Angles are changes in direction.",
+        "Enter thickness, inside radius and width. For each bend choose K, BA or BD. Click to place. R rotates the part and Esc ends placement."
+      ],
+      "tips": [
+        "Flat length",
+        "Nesting carries BEND with CUT. Laser file omits BEND. Keep the source profile out of the cutting file by exporting only the nested sheets."
       ]
     },
     "nesting-remnant": {
@@ -1043,7 +1070,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)",
+      "title": "Laser Studio — DXF, Illustrator (.ai), SVG and PDF Files to Laser-Ready Files (AILASER)",
       "summary": "Prepare .ai, SVG, PDF or CAD drawings for laser cutting. Cleanup can remove duplicate paths, close gaps and simplify curves within the selected tolerance. Compare Before and After before applying or exporting.",
       "keywords": [
         "ai",
@@ -1069,11 +1096,16 @@
         "changes",
         "difference",
         "diff",
-        "compare"
+        "compare",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
-        "Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
+        "Open Tools → Laser Studio (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .dxf/.ai/.svg/.pdf files.",
+        "Compare Before and After side by side or with the swipe slider. Show changes (on by default) keeps everything that stayed the same in After in its CUT/SCORE/ENGRAVE colour (red, blue, green) and draws what changed on top — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off to hide the highlights. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
         "Click any line in the change summary (for example \"Removed 1 duplicate…\") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.",
         "Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).",
         "Choose a preset (Auto Cut + Score, Cut Only, or Preserve Exact Curves), adjust bridge width, gap tolerance, curve tolerance (default 0.03 mm), or optional target width in mm.",
@@ -1086,7 +1118,8 @@
         "Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.",
         "Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.",
         "The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.",
-        "Kerf toolpaths made in CNC / CAM are cut instead of their outline, never both, and the kerf set here is not added to them again; the details say which kerf is used. If an outline changed after its toolpath was made, the file is not made until you click Make the toolpaths again."
+        "Kerf toolpaths made in CNC / CAM are cut instead of their outline, never both, and the kerf set here is not added to them again; the details say which kerf is used. If an outline changed after its toolpath was made, the file is not made until you click Make the toolpaths again.",
+        "Layer names are read in all 13 app languages. A layer named for holes (HOLES, HULLER, OTWORY, AGUJEROS …) is always cut, even when it is drawn green or blue. A layer whose name says nothing (KONTROLA_QC) gets a yellow warning with Cut, Engrave and Leave out: the badge shows ⚠ and the file is neither saved nor applied until you choose, and the choice holds for every file in the list, Save and Apply to Drawing. Default names in .ai, SVG and PDF artwork (Layer 1) follow their colour as before."
       ]
     },
     "academy-mode": {
@@ -1152,8 +1185,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Kerf-Based Action Plan in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview feature: a kerf-based action plan in Illustrator → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.",
+      "title": "Laser-Heal — Kerf-Based Action Plan in Laser Studio (LASERHEAL)",
+      "summary": "Preview feature: a kerf-based action plan in Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1166,7 +1199,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Illustrator → Laser, or type LASERHEAL. The action plan appears in Illustrator → Laser Studio under the file list.",
+        "Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Laser Studio, or type LASERHEAL. The action plan appears in Laser Studio under the file list.",
         "Read the Laser-Heal action plan under the file list. Set the kerf (laser cut width, typically 0.1–0.3 mm): every rule gets a recommended value from it. Each rule shows how many spots it found, the recommendation and Your value — untick a rule to skip it or type your own value. Nothing in the drawing changes yet.",
         "The preset also sets the matching Laser-Heal ticks; gap, curve and bridge values are edited in the plan.",
         "Click Apply plan to drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z) — the view zooms to the result. A file you added is placed beside the existing drawing; with several files the studio steps aside so you can check the result, and Back brings the batch back. Or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report)."
@@ -1344,9 +1377,39 @@
         "PLOTSTYLE imports and exports standard .ctb and named .stb files.",
         "SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.",
         "ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.",
-        "STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.",
+        "STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Choose a steel section and size in STDPART. For tubes, the last number is the wall thickness. EN 10210 and EN 10219 use different corner radii. Place the centre on the drawing, press R to rotate and click again for another copy. Esc or Enter finishes.",
         "LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.",
         "An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Linked Iso Views (ISOLINK, Preview)",
+      "summary": "Make an iso view that stays linked to its 2D originals: move, stretch, scale, fillet, trim or delete the originals, or add a hole, and the view updates in the same Ctrl+Z step.",
+      "keywords": [
+        "isolink",
+        "linked iso",
+        "associative",
+        "live link",
+        "iso view",
+        "isometric",
+        "isoproject",
+        "projection",
+        "break link"
+      ],
+      "steps": [
+        "Turn on Settings -> Show Preview / Experimental Features, open the Power Edit tab and click Linked Iso View in the Power Draw group, under Iso Projection (or type ISOLINK).",
+        "Select the originals first, or click the button first, click the originals on the canvas and press Enter.",
+        "Choose a projection (Iso Top, Iso Left, Iso Right, Dimetric, Cabinet, Cavalier or Cylinder). The view follows the mouse: click to place it, or press Enter to put it beside the originals.",
+        "Edit the originals as usual: the view updates in the same undo step. Pieces made by Trim, Break or Fillet become originals automatically. To move the whole view, click any of its lines (that selects the whole view) and use Move; it stays linked.",
+        "Click any line of the view and then Linked Iso View (or start Linked Iso View and click the view) to Switch projection, Add originals (for example a new hole), Remove originals, Select originals, Select view or Break link.",
+        "Editing only part of a linked view is undone with a message and the same choices appear. Break link turns the view into ordinary geometry."
+      ],
+      "tips": [
+        "The projection origin is fixed, so a new or moved hole never makes the rest of the view jump. Moving all originals together leaves the view where it is.",
+        "Blocks can be originals: saving a change in the Block Editor updates the linked views.",
+        "DXF, DWG and PDF exports contain plain 2D geometry only; the link itself is saved in .f2d drawings.",
+        "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link. Break the link before putting an iso view in a block. Its lines can then be cut.",
+        "A dimension on the view measures the drawn (projected) length, not the true length of the original. It follows the view when the originals change."
       ]
     },
     "split-parts-to-files": {

@@ -1,3 +1,4 @@
+import { siteSymbols } from './siteSymbols';
 import { tradeSymbols } from './tradeSymbols';
 import { tUi, type AppLanguage } from './i18n';
 import { Point2D, pt } from '@geom/index';
@@ -14,6 +15,7 @@ import { attributeDefaultValues, makeBaseProps } from './entityOps';
 import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
 
 export type ExpandedSymbolCategory =
+  | 'Site'
   | 'Architectural'
   | 'Interior'
   | 'Plumbing'
@@ -54,6 +56,7 @@ export function resolveSymbolNativeUnit(id: string, category: ExpandedSymbolCate
   if (CM_PLAN_SYMBOL_IDS.has(id)) return 'cm';
   if (id.startsWith('PIPE-') || MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
   switch (category) {
+    case 'Site': return ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id) ? 'mm' : 'm';
     case 'Architectural':
     case 'Interior':
     case 'Plumbing':
@@ -634,6 +637,7 @@ export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
   });
   return [
     ...baseConverted,
+    ...siteSymbols,
     ...V4_EXTRA_SYMBOLS.map((it) => withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) })),
   ];
 }
@@ -771,7 +775,10 @@ export function searchSymbolLibrary(
     const terms = [item.name, item.id, ...item.tags];
     let detail = '';
     if (item.category !== 'Custom') {
-      if (family === 'ELEC') {
+      if (item.category === 'Site') {
+        terms.push(tUi('symbol::' + item.name, language), tUi('tekstfejl::Site plan', language),
+          ...item.tags.map(tag => tUi('siteSearch::' + tag, language, '')));
+      } else if (family === 'ELEC') {
         terms.push(tUi('symbol::' + item.name, language, ''), tUi('symbolKeywords::' + item.id, language, ''));
         detail = tUi('symbolDescription::' + item.id, language, '');
       } else if (family === 'PIPE' || family === 'WELD') {

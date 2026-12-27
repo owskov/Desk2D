@@ -45,7 +45,7 @@ describe('B1 Help steps', () => {
 
   it('the Modify guide shows translated steps, including the TRIM boundary step, in every language', () => {
     const english = localizedArticle('editing-modifying', 'en').steps;
-    expect(english).toHaveLength(15);
+    expect(english).toHaveLength(16);
     for (const lang of OTHER_LANGS) {
       const steps = localizedArticle('editing-modifying', lang).steps;
       expect(steps, lang).toHaveLength(english.length);
@@ -130,7 +130,7 @@ describe('B3 hard-coded English', () => {
   const WELCOME = [
     'Desk2D v1.0.0-beta.33 — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.',
     'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
-    'Desk2D v1.0.0-beta.33 — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.',
+    'Desk2D v1.0.0-beta.33 — Strictly 2D CAD Studio: Native DWG/DXF/PDF/Illustrator Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.',
     'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
   ];
 

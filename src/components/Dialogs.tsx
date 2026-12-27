@@ -154,6 +154,7 @@ import { blockInsertScale, sharedCopyScale, symbolUnitScale } from '@core/v4Symb
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
+import { UnfoldDialog } from './UnfoldDialog';
 import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
@@ -216,6 +217,7 @@ export type ActiveDialog =
   | 'engrave'
   | 'splitParts'
   | 'laserClean'
+  | 'unfold'
   | 'fingerBox'
   | 'aiToLaser'
   | 'array'
@@ -300,6 +302,7 @@ interface DialogsProps {
   onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onPickUnfold?: (prompt: string) => void;
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
   onStartSectionStylePick?: () => void;
@@ -361,6 +364,7 @@ interface DialogsProps {
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
   onSkipAppUpdate?: () => void;
+  onOpenFile?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveAllDrawings?: () => boolean | Promise<boolean>;
   uiLang?: AppLanguage;
@@ -680,10 +684,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     >
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -740,6 +744,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUndo={props.exportDoc && props.exportDoc !== doc ? undefined : props.onUndo}
           />
         )}
+        {dialog === 'unfold' && <UnfoldDialog doc={doc} selectedIds={selectedIds} onClose={onClose}
+          onPick={props.onPickUnfold} onPlace={props.onStartPlaceEntities} />}
         {dialog === 'fingerBox' && <FingerBoxDialog doc={doc} onClose={onClose} onStartPlaceEntities={props.onStartPlaceEntities} />}
         {dialog === 'array' && (
           <ArrayModal
@@ -870,6 +876,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'defaultApps' && (
           <DefaultAppsModal
+            onOpenFile={props.onOpenFile}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
             fileAssocBusy={props.fileAssocBusy}
@@ -3311,6 +3318,7 @@ const FileAssociationSteps: React.FC<{
 };
 
 const DefaultAppsModal: React.FC<{
+  onOpenFile?: () => void;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -3325,6 +3333,7 @@ const DefaultAppsModal: React.FC<{
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
 }> = ({
+  onOpenFile,
   fileAssocStatus,
   fileAssocLoading,
   fileAssocBusy,
@@ -3493,6 +3502,28 @@ const DefaultAppsModal: React.FC<{
     }
   };
 
+  if (!supported) {
+    return (
+      <>
+        <div className="modal-header">
+          <h3 id="desk2d-modal-title">{tr("Open CAD Files with Desk2D")}</h3>
+          <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
+        </div>
+        <div className="modal-body" data-testid="default-apps-dialog" role="status">
+          {fileAssocStatus ? tr("Only the desktop version of Desk2D can set which CAD files open in Desk2D by default. In the browser, open a file here.") : tr("Loading…")}
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn-secondary" onClick={onClose}>{tr("Close dialog")}</button>
+          {fileAssocStatus && onOpenFile && (
+            <button type="button" className="btn-primary" onClick={() => { onClose(); onOpenFile(); }}>
+              {tr("Open file…")}
+            </button>
+          )}
+        </div>
+      </>
+    );
+  }
+
   const primaryLabel = fileAssocBusy
     ? 'Working…'
     : allDone
@@ -3516,83 +3547,74 @@ const DefaultAppsModal: React.FC<{
             : 'Choose which file types open in Desk2D when you double-click them in File Explorer. Your other CAD programs stay installed, and you can switch back anytime in Windows Settings.'}
         </p>
 
-        {fileAssocStatus && !supported ? (
-          <div className="file-assoc-banner">
-            {tr("File types can only be registered from the installed")} <strong>{tr("Desk2D desktop app")}</strong> (or the local{' '}
-            <strong>{tr("Desk2D (Web)")}</strong> {tr("launcher, which can run")} <code>desktop\Register-FileAssociations.ps1</code>).
-          </div>
-        ) : (
-          <>
-            <div className="file-assoc-toolbar">
-              <span className="file-assoc-toolbar-label" role="status" aria-live="polite">
-                {fileAssocLoading
-                  ? 'Checking Windows…'
-                  : settingsOnly
-                    ? 'Current program for each file type:'
-                    : 'File types (current program on the right):'}
-              </span>
-              <div className="file-assoc-toolbar-btns">
-                {!settingsOnly && (
-                  <>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={fileAssocBusy}
-                      onClick={() => {
-                        selectionTouchedRef.current = true;
-                        setMessageStale(true);
-                        setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
-                      }}
-                    >
-                      {tr("Select all")}
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={fileAssocBusy}
-                      onClick={() => {
-                        selectionTouchedRef.current = true;
-                        setMessageStale(true);
-                        setSelected(new Set());
-                      }}
-                    >
-                      {tr("Clear")}
-                    </button>
-                  </>
-                )}
+        <div className="file-assoc-toolbar">
+          <span className="file-assoc-toolbar-label" role="status" aria-live="polite">
+            {fileAssocLoading
+              ? 'Checking Windows…'
+              : settingsOnly
+                ? 'Current program for each file type:'
+                : 'File types (current program on the right):'}
+          </span>
+          <div className="file-assoc-toolbar-btns">
+            {!settingsOnly && (
+              <>
                 <button
                   type="button"
                   className="mini-btn"
-                  data-testid="file-assoc-check-again"
-                  disabled={fileAssocBusy || fileAssocLoading}
-                  onClick={onRefreshFileAssociations}
+                  disabled={fileAssocBusy}
+                  onClick={() => {
+                    selectionTouchedRef.current = true;
+                    setMessageStale(true);
+                    setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
+                  }}
                 >
-                  {tr("↻ Check again")}
+                  {tr("Select all")}
                 </button>
-              </div>
-            </div>
-            <FileAssociationChecklist
-              status={fileAssocStatus}
-              selected={selected}
-              disabled={fileAssocBusy}
-              readOnly={settingsOnly}
-              onToggle={toggleExt}
-            />
-            {allDone ? (
-              <div className="file-assoc-banner is-ok" role="status" data-testid="file-assoc-all-done">
-                {wanted.length === 0
-                  ? '✓ Done — no CAD file types are set to open in Desk2D.'
-                  : `✓ ${wanted.map((it) => it.ext).join(', ')} ${wanted.length === 1 ? 'opens' : 'open'} in Desk2D${offerable.length === items.length ? ' — all set.' : '.'}`}
-              </div>
-            ) : (
-              <FileAssociationSteps
-                settingsOnly={settingsOnly}
-                disabled={fileAssocBusy}
-                keptExts={keptAfterApply}
-                onOpenWindowsSettings={openWindowsSettingsForState}
-              />
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy}
+                  onClick={() => {
+                    selectionTouchedRef.current = true;
+                    setMessageStale(true);
+                    setSelected(new Set());
+                  }}
+                >
+                  {tr("Clear")}
+                </button>
+              </>
             )}
-          </>
+            <button
+              type="button"
+              className="mini-btn"
+              data-testid="file-assoc-check-again"
+              disabled={fileAssocBusy || fileAssocLoading}
+              onClick={onRefreshFileAssociations}
+            >
+              {tr("↻ Check again")}
+            </button>
+          </div>
+        </div>
+        <FileAssociationChecklist
+          status={fileAssocStatus}
+          selected={selected}
+          disabled={fileAssocBusy}
+          readOnly={settingsOnly}
+          onToggle={toggleExt}
+        />
+        {allDone ? (
+          <div className="file-assoc-banner is-ok" role="status" data-testid="file-assoc-all-done">
+            {wanted.length === 0
+              ? '✓ Done — no CAD file types are set to open in Desk2D.'
+              : `✓ ${wanted.map((it) => it.ext).join(', ')} ${wanted.length === 1 ? 'opens' : 'open'} in Desk2D${offerable.length === items.length ? ' — all set.' : '.'}`}
+          </div>
+        ) : (
+          <FileAssociationSteps
+            settingsOnly={settingsOnly}
+            disabled={fileAssocBusy}
+            keptExts={keptAfterApply}
+            onOpenWindowsSettings={openWindowsSettingsForState}
+          />
         )}
 
         {fileAssocMessage && !messageStale && (!allDone || lastApplyHandedBack) && (
@@ -4002,7 +4024,7 @@ const UnitsModal: React.FC<{
           </p>
           {previewEnabled && (
             <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
-              {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
+              {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Laser Studio.")}
             </p>
           )}
           {onSaveAcademyMode && (
@@ -4455,17 +4477,19 @@ const UnitsModal: React.FC<{
             <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
               {fileAssocLoading
                 ? da ? 'Kontrollerer filtilknytninger i Windows…' : 'Checking Windows file association service…'
-                : da ? 'Åbn Desk2D til Windows for at knytte .dwg, .dxf, .f2d og .dwt til programmet.' : 'Open the Desk2D Desktop App (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
+                : __tr("Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.")}
             </p>
           )}
-          <label className="check-inline" style={{ marginTop: 8 }}>
-            <input
-              type="checkbox"
-              checked={!suppressPrompt}
-              onChange={(e) => setSuppressPrompt(!e.target.checked)}
-            />
-            <span>{__tr("Ask on startup until the chosen CAD file types open in Desk2D")}</span>
-          </label>
+          {fileAssocStatus?.supported && (
+            <label className="check-inline" style={{ marginTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={!suppressPrompt}
+                onChange={(e) => setSuppressPrompt(!e.target.checked)}
+              />
+              <span>{__tr("Ask on startup until the chosen CAD file types open in Desk2D")}</span>
+            </label>
+          )}
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Drawing Units & Drafting Aids")}</div>

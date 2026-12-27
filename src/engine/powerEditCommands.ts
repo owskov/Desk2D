@@ -26,10 +26,10 @@ import {
   cloneEntitySetWithRemap,
   convertSplineMode,
   countDocumentZ,
+  readPure2DImports,
   describeSimilarCriteria,
   documentBBox,
   entityBBox,
-  enforcePure2DDocument,
   flattenDocument2D,
   flattenDocument2DWithStats,
   isEntityLocked,
@@ -52,10 +52,12 @@ import {
   type CadDocument,
   type CadEntity,
   updateAssociativeArray,
+  selectionUnitKey,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { handleIsoLinkInput, handleIsoLinkPoint, isoLinkObjectPick, isoLinkPreview, isoLinkSelectPoint, startIsoLink } from './isoLinkCommands';
 
 // ---------------------------------------------------------------------------
 // §7.1 Verb-first selection specs
@@ -100,6 +102,8 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  // ISOLINK (Preview): originals for a linked iso view, or a click on a linked view to manage it.
+  ISOLINK: { noun: 'objects to project or a linked iso view', filter: (e, d) => isEntityVisible(e, d) },
   // Hidden polylines (HIDEOBJECTS, layer off or frozen) are never simplified, also not by "Whole drawing" (as OVERKILL).
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
@@ -295,6 +299,8 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
 
 /** Object-pick override for `isObjectPickStep` (OSNAP off while picking objects, on while placing). */
 export function powerEditObjectPick(state: ActiveCommandState): boolean | undefined {
+  const iso = isoLinkObjectPick(state);
+  if (iso !== undefined) return iso;
   if (state.name === 'NCOPY') return state.mode === 'NESTED' || state.mode === 'SELECT';
   if (state.name === 'SELLAYER') return true;
   if (state.name === 'ARRAYEDIT' && state.step === 0) return true;
@@ -512,6 +518,9 @@ export function tryStartPowerEditCommand(
       return calibrateStart(doc, ids, 'SEL');
     }
 
+    case 'ISOLINK':
+      return startIsoLink(doc, ids);
+
     case 'ISOPROJECT':
       return {
         nextState: {
@@ -617,12 +626,13 @@ export function tryStartPowerEditCommand(
     }
 
     case 'PURE2D': {
-      if (doc.settings.enforcePure2D) {
+      if (readPure2DImports()) {
         return {
           nextState: {
             name: 'PURE2D',
+            mode: 'ENABLED',
             step: 0,
-            prompt: 'PURE2D: "Enforce pure 2D" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:',
+            prompt: 'PURE2D: "Enforce pure 2D" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:',
             options: [
               { label: 'Apply again', keyword: 'APPLY' },
               { label: 'Turn Off', keyword: 'OFF' },
@@ -631,7 +641,18 @@ export function tryStartPowerEditCommand(
           },
         };
       }
-      return applyPure2D(doc);
+      return {
+        nextState: {
+          name: 'PURE2D',
+          step: 0,
+          prompt: 'PURE2D: Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?',
+          options: [
+            { label: 'This drawing only', keyword: 'ONCE' },
+            { label: 'Also enable pure 2D', keyword: 'ON' },
+          ],
+          points: [],
+        },
+      };
     }
 
     case 'SIMPLIFYCURVES': {
@@ -689,22 +710,22 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
   };
 }
 
-function applyPure2D(doc: CadDocument): CommandActionResult {
-  const res = enforcePure2DDocument(doc);
-  const z = countDocumentZ(doc); // same scope as FLATTEN (model + block definitions, NaN repairs)
+function applyPure2D(doc: CadDocument, enable: boolean): CommandActionResult {
+  const z = countDocumentZ(doc);
+  const next = flattenDocument2D(doc);
   return {
     nextState: null,
-    docPatch: (d) => enforcePure2DDocument(d).doc,
-    pushUndo: true,
+    ...(enable ? { pure2DImports: true } : {}),
+    ...(next !== doc ? { docPatch: () => next, pushUndo: true } : {}),
     logs: [
-      res.zValuesFound > 0
-        ? historyLineCount(res.zValuesFound, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
+      z.zValues > 0
+        ? historyLineCount(z.zValues, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
           blocks: z.inBlocks ? historyCount(z.inBlocks, ' (1 object inside block definitions)', ' ({count} objects inside block definitions)') : '',
         })
         : 'PURE2D: No Z heights found — the drawing is already flat.',
       ...(z.nonFinite ? [historyLineCount(z.nonFinite,
         'PURE2D: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'PURE2D: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
-      'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
+      ...(enable ? ['PURE2D: Setting "Enforce pure 2D" is now ON — future DXF/DWG imports are flattened too. Run PURE2D again and choose Turn Off to stop.'] : []),
     ],
   };
 }
@@ -813,6 +834,10 @@ export function tryHandlePowerEditPoint(
 ): CommandActionResult | null {
   if (isPowerEditSelectState(state) && state.mode !== 'SELECT') return null; // W / C corner: commandRunner
   if (isPowerEditSelectState(state) && state.mode === 'SELECT') {
+    if (state.name === 'ISOLINK') {
+      const manage = isoLinkSelectPoint(state, worldPt, doc, pickTol);
+      if (manage) return manage;
+    }
     const spec = POWER_EDIT_PICK_SPECS[state.name];
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
     if (!hit) {
@@ -838,8 +863,9 @@ export function tryHandlePowerEditPoint(
     if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
     const current = new Set(state.entityIds ?? []);
     // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
-    const picked = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const picked = hitUnit
+      ? doc.entities.filter((e) => selectionUnitKey(e) === hitUnit && spec.filter(e, doc)).map((e) => e.id)
       : [hit.id];
     const removing = current.has(hit.id);
     for (const id of picked) {
@@ -854,6 +880,9 @@ export function tryHandlePowerEditPoint(
   }
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkPoint(state, worldPt, doc, pickTol);
+
     case 'SELLAYER': {
       const hit = pickBestEntity(doc, worldPt, pickTol);
       if (!hit) return { nextState: state, logs: ['SELLAYER: No object there — click an object on the layer you want.'] };
@@ -898,7 +927,7 @@ export function tryHandlePowerEditPoint(
         ghost,
         worldPt.x - base.x,
         worldPt.y - base.y,
-        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: isoLabel(state) }),
+        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: historyPart(isoLabel(state)) }),
       );
     }
 
@@ -980,6 +1009,9 @@ export function tryHandlePowerEditInput(
   };
 
   switch (state.name) {
+    case 'ISOLINK':
+      return handleIsoLinkInput(state, rawInput, doc, cursorWorld);
+
     case 'SELECTSIMILAR': {
       if (state.mode !== 'REFINE') return null;
       if (!up || up === 'DONE' || up === 'D') {
@@ -1209,8 +1241,7 @@ export function tryHandlePowerEditInput(
       }
       if (state.mode === 'PLACE') {
         const ids = state.entityIds ?? [];
-        const ghost = state.ghostEntities ?? [];
-        if (up === 'REPLACE') {
+        if (up === 'REPLACE' && state.options.some((o) => o.keyword === 'REPLACE')) {
           const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
           const res = projectEntities2D(doc, ids, { mode, keepOriginal: false, cylinderRadius: state.numbers?.[0] });
           if (res.projectedCount === 0) {
@@ -1222,20 +1253,10 @@ export function tryHandlePowerEditInput(
             pushUndo: true,
             selection: new Set(res.createdIds),
             logs: [historyLineCount(res.projectedCount,
-              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: isoLabel(state) })],
+              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: historyPart(isoLabel(state)) })],
           };
         }
-        if (!up || up === 'BESIDE' || up === 'B') {
-          const src = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
-          const gb = bboxOf(ghost, doc);
-          if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: ['ISOPROJECT: Nothing to place.'] };
-          const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
-          const dx = src.maxX + gap - gb.minX;
-          const dy = bboxCenter(src).y - bboxCenter(gb).y;
-          return commitCopies(ghost, dx, dy, historyLineCount(ghost.length,
-            'ISOPROJECT ({mode}): Placed 1 projected object beside the original.', 'ISOPROJECT ({mode}): Placed {count} projected objects beside the original.', { mode: isoLabel(state) }));
-        }
-        return typedPoint() ?? { nextState: state, logs: ['ISOPROJECT: Click to place, Enter = beside the original, or Replace original.'] };
+        return typedPoint() ?? { nextState: state, logs: [state.prompt] };
       }
       return null;
     }
@@ -1284,15 +1305,19 @@ export function tryHandlePowerEditInput(
     }
 
     case 'PURE2D': {
+      if (state.mode !== 'ENABLED') {
+        if (!up || up === 'ONCE') return applyPure2D(doc, false);
+        if (up === 'ON') return applyPure2D(doc, true);
+        return { nextState: state, logs: [state.prompt] };
+      }
       if (up === 'OFF') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, settings: { ...d.settings, enforcePure2D: false } }),
-          pushUndo: true,
-          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future SVG imports keep their Z values.'],
+          pure2DImports: false,
+          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future DXF/DWG imports keep their Z values.'],
         };
       }
-      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc);
+      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc, false);
       return { nextState: state, logs: ['PURE2D: Choose Apply again or Turn Off.'] };
     }
 
@@ -1321,7 +1346,11 @@ function isoPlaceState(
   const ghost = res.doc.entities.filter((e) => created.has(e.id));
   const gb = bboxOf(ghost, doc);
   const base = isBBoxValid(gb) ? bboxCenter(gb) : { x: 0, y: 0 };
-  const label = `${PROJ_LABEL[mode]}`;
+  const label = PROJ_LABEL[mode];
+  const sources = new Set(ids);
+  // Never replace a subset of the preview, or destroy a block's hidden contents.
+  const canReplace = res.projectedCount === ids.length && !res.skippedCount && doc.entities.every((e) =>
+    !sources.has(e.id) || (e.type !== 'insert' && !isEntityLocked(e, doc)));
   return {
     nextState: {
       ...state,
@@ -1331,20 +1360,14 @@ function isoPlaceState(
       basePoint: base,
       numbers: cylinderRadius ? [cylinderRadius] : [],
       pendingText: mode,
-      prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
-      options: [
-        { label: 'Beside original', keyword: 'BESIDE' },
-        // Replacing changes the originals: only offered when at least one of them is editable AND projectable.
-        ...(projectEntities2D(doc, ids, { mode, keepOriginal: false, ...(cylinderRadius ? { cylinderRadius } : {}) }).projectedCount > 0
-          ? [{ label: 'Replace original', keyword: 'REPLACE' }]
-          : []),
-      ],
+      prompt: `ISOPROJECT (${label}): Click to place the projection or press Esc to cancel:`,
+      options: canReplace ? [{ label: 'Replace original', keyword: 'REPLACE' }] : [],
     },
     logs: [
       historyLineCount(ghost.length,
         'ISOPROJECT ({mode}): 1 projected object follows the mouse{skipped}. Click to place.',
         'ISOPROJECT ({mode}): {count} projected objects follow the mouse{skipped}. Click to place.', {
-          mode: label,
+          mode: historyPart(label),
           skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
         }),
     ],
@@ -1363,6 +1386,8 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
   switch (state.name) {
     case 'SPLINEDIT':
       return state.mode === 'CONFIRM_FIT' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
+    case 'ISOLINK':
+      return isoLinkPreview(state, cursor);
     case 'ISOPROJECT': {
       if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {

@@ -131,6 +131,63 @@ function makeMemoryStorage(): PreferenceStorageLike {
 }
 
 describe('Split Parts Studio Engine (SPLITPARTS)', () => {
+  describe('order sheet after moving text to properties', () => {
+    const profile = createDefaultSplitProfile();
+    function sheet(layer = '0', textLayer = '0') {
+      const doc = createBlankDocument('Plates', 'mm');
+      addRect(doc, 0, 0, 100, 60, layer);
+      addText(doc, 5, 25, 'Pos 101 S235 5mm 4 stk', textLayer, 4);
+      addRect(doc, 160, 0, 100, 60, layer);
+      addText(doc, 165, 25, 'Pos 102 S355 8mm 3 stk', textLayer, 4);
+      return doc;
+    }
+
+    function csv(doc: CadDocument) {
+      return buildSplitPartsExportBatch(doc, analyzeSplitParts(doc, profile), profile).bomCsv!.content;
+    }
+
+    it.each([
+      ['f2d', '0', '0'], ['dxf', '0', '0'],
+      ['f2d', 'CUT', 'TEXT'], ['dxf', 'CUT', 'TEXT'],
+    ])('restores the same CSV from %s with contours on %s and labels on %s', (format, layer, textLayer) => {
+      const doc = sheet(layer, textLayer);
+      const before = csv(doc);
+      expect(before).toContain(';S235;5mm;4;100;60;Pos 101 S235 5mm 4 stk');
+      expect(before).toContain(';S355;8mm;3;100;60;Pos 102 S355 8mm 3 stk');
+      const cleaned = applySplitTextCleanupToDocument(doc, analyzeSplitParts(doc, profile), profile);
+      expect(cleaned.affectedTextCount).toBe(2);
+      const reopened = format === 'f2d'
+        ? deserializeProject(serializeProject(cleaned.doc), 'Plates.f2d')
+        : parseDxf(writeDxf(cleaned.doc), 'Plates');
+      expect(reopened.entities.map(e => e.type)).toEqual(['polyline', 'polyline']);
+      expect(reopened.customProperties?.SplitPart_01).toContain('S235');
+      expect(reopened.customProperties?.SplitPart_02).toContain('S355');
+      expect(csv(reopened)).toBe(before);
+    });
+
+    it('prefers a new label and restores the other plate by contour even in a selection', () => {
+      const doc = sheet();
+      const clean = applySplitTextCleanupToDocument(doc, analyzeSplitParts(doc, profile), profile).doc;
+      addText(clean, 5, 25, 'Pos 103 S275 6mm 9 stk', '0', 4);
+      expect(csv(clean)).toContain(';S275;6mm;9;');
+      expect(csv(clean)).toContain(';S355;8mm;3;');
+      const selected = analyzeSplitParts(clean, profile, { entityIds: [clean.entities[1].id] });
+      expect(buildSplitPartsExportBatch(clean, selected, profile).bomCsv!.content).toContain(';S355;8mm;3;');
+    });
+
+    it('keeps edited fields with a scoped plate when its identical neighbour still has text', () => {
+      const doc = sheet();
+      const selected = analyzeSplitParts(doc, profile, { entityIds: [doc.entities[2].id] });
+      const clean = applySplitTextCleanupToDocument(doc, selected, profile, {
+        [selected.parts[0].id]: { partName: 'Right', quantity: 7, freeFieldValue: 'Deburr' },
+      }).doc;
+      const reopened = parseDxf(writeDxf(clean), 'Plates');
+      const rows = csv(reopened);
+      expect(rows).toContain(';101;S235;5mm;4;100;60;Pos 101 S235 5mm 4 stk');
+      expect(rows).toContain(';Right;S355;8mm;7;100;60;Deburr');
+    });
+  });
+
   it('limits selection metadata to the chosen part, including a nearby label but no other sheet defaults', () => {
     const doc = createBlankDocument('Sheet', 'mm');
     const plate = addRect(doc, 0, 0, 100, 60);

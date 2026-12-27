@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er, Adobe Illustrator (.ai) eller SVG-filer, välj standardfilformat och spara säkert.",
-      "coreTitle": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er eller SVG-filer, välj standardfilformat och spara säkert.",
       "keywords": [
         "ny",
         "öppna",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai-import",
+        "illustrator-import",
+        ".ai",
         "svg",
         "laser",
         "dra",
@@ -84,7 +86,9 @@
         "Nya ritningar sparas som förlustfria Desk2D-filer (.f2d), som behåller mått och skrafferingar. Öppnade DWG- och DXF-filer behåller sitt eget format. Vill du starta nya ritningar som .dwg eller .dxf, välj Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
         "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → Importera PDF / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan. När du öppnar eller importerar en PDF frågar ett litet fönster efter sidan (eller alla sidor bredvid varandra) och ritningens skala (1:1, 1:50 … eller en annan 1:N). Desk2D föreslår en tydligt angiven ritningsskala. Om skalan är oklar eller flera skalor anges måste du välja en före importen. Kontrollera sedan ett känt mått och klicka på Kalibrera skala i meddelandet för att rätta den utifrån två punkter vars avstånd du känner till.",
         "SVG-import läser procent och enheter för enskilda värden. Importmeddelandet visar hur många objekt som hoppades över på grund av oläsliga mått.",
-        "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
+        "Vid import av PDF och SVG bevaras fyllda ytor med hål som skrafferingar. Linjerna förblir separata. Sammanfattningen visar antalet utelämnade bakgrunder, bokstavsformer, mönster och övertoningar.",
+        "Välj fyllda ytor, skärkonturer eller båda för former utan linje. Ritning och skärning sparar varsitt val. Skript och MCP behåller fyllningar och befintliga linjer utan att fråga.",
+        "Importera Adobe Illustrator-filer (.ai) via Infoga → Illustrator-import (AIIMPORT) eller dra-och-släpp.",
         "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
         "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
         "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export.",
@@ -93,7 +97,7 @@
       "tips": [
         "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",
         "AIIMPORT bevarar Adobe Illustrator-lager (Cut, Engrave, Score…), känner igen jämna cirkelbågar/cirklar för laserskärning och stöder både PDF-kompatibla CS+-filer och äldre PostScript-.ai-filer. Låt ”Create PDF Compatible File” vara aktiverat när du sparar i Illustrator.",
-        "Använd Illustrator → Laser Studio (Verktyg → Illustrator → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
+        "Använd Laser Studio (Verktyg → Laser Studio eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
         "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall.",
         "Väljer du en annan startritning i Start → Välkommen och klickar på Spara inställningar, erbjuder resultatfältet Ny ritning nu. Den öppnas i en ny flik; ritningen du har öppen förblir som den är, även med osparat arbete.",
         "För en laserfil av en detalj: använd Utdata › Detaljer, laser & nästling › Laserfil (DXF). Välj en ytterkant för att bara spara arbetsstycket med hål, gravyr och text eller välj hela ritningen. I samma fönster kan du behålla mått och ark med eget innehåll. Som standard utelämnas alla ark och mått, även i block. Enbart automatiska ark ger ingen fråga.",
@@ -199,7 +203,7 @@
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
         "Komma på kommandoraden: som standard skiljer ett komma x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där ett tal förväntas frågar Desk2D med Decimaltecken förvalt (Enter använder 12,5; Esc behåller texten). När Skiljer x och y är valt avvisas ett kommapar med ett tips på steg som bara tar ett tal. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid komma som x,y.",
-        "Bråk i ritningar i tum och fot: 6-3/4 och 6 3/4 är 6,75 och 3/4 är 0,75, även i @6-3/4<0, @1-1/2,2-1/4 och i sifferfälten i Egenskaper och dialogrutor. I ritningar i millimeter är 100-3/4 lika med 100 minus 3/4 (skriv 100+3/4 för 100,75). Kommandohistoriken visar vilket tal som användes. På kommandoraden avslutar ett mellanslag inmatningen som Enter, så skriv 6-3/4 utan mellanslag.",
+        "Bråk i ritningar i tum och fot: 6-3/4 och 6 3/4 är 6,75 och 3/4 är 0,75, även i 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 och i sifferfälten i Egenskaper och dialoger. På kommandoraden avslutar mellanslag inmatningen som Enter i alla enheter, så skriv bråk med bindestreck som 6-3/4 eller 14-1/2,-1 (mellanslag fungerar också i fältet vid markören och vid inklistring). Om du råkar trycka mellanslag mellan heltal och bråk i tum eller fot stoppar Desk2D bråket, låter texten stå kvar och visar hur du ångrar och skriver med bindestreck (tryck Enter igen för att använda bråket som det står). I ritningar i tum och fot kan du skriva 16\", 1', 1'4\". I ritningar i millimeter är 100-3/4 100 minus 3/4 (skriv 100+3/4 för 100,75). Kommandohistoriken visar vilket tal som användes.",
         "Vinklar är grader och läses likadant i alla ritningsenheter: 45-1/2 är 45 minus 1/2 = 44,5 (skriv 45+1/2 för 45,5) på kommandoraden, vid markören, i @10<45-1/2 och i skript, och kommandohistoriken visar det. Vinkelfälten i Egenskaper och dialogrutor tar inte 45-1/2; skriv 44,5. Det finns inget vinkellås med <45: skriv längden och vinkeln tillsammans (@10<45).",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS. UCS Z 30 vrider det 30°, UCS O flyttar origo, UCS P går ett steg tillbaka och UCS W går tillbaka till världen. Det du ritar följer UCS:en, inskrivet eller klickat: rektanglar, polygoner, konstruktionslinjer, snittmönster, text, hänvisningslinjer, block och mönster. DWG- och DXF-filer behåller UCS:en. Skriv * före en punkt (*400,0) för världskoordinater."
       ],
@@ -393,14 +397,15 @@
         "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras, och måtten och skrafferingarna på bågen följer med; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
         "Använd BREAKATPOINT för att dela en linje, polylinje, båge, ellipsbåge eller spline i en exakt punkt: välj ett objekt (eller markera det i förväg) och ange sedan delningspunkten med OSNAP. I BREAK väljer du Första punkt (F) efter objektval för att placera båda brytpunkterna med OSNAP.",
         "Efter TRIM eller BREAK följer måtten de ursprungliga ändarna. Kapar du en ände följer måttet den nya änden. Kaplistan räknar varje kvarvarande bit med dess egen längd.",
-        "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana). I ARRAY går Ångra, Ctrl+Z eller U tillbaka genom ändringarna i panelen och tar sedan bort markeringen. Stäng panelen för att ångra tidigare arbete.",
+        "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana). I ARRAY går Ångra, Ctrl+Z eller U tillbaka genom ändringarna i panelen och tar sedan bort markeringen. Stäng panelen för att ångra tidigare arbete. OFFSET och SYMOFFSET visar en gul varning om det saknas utrymme på en sida eller om sidan delas i flera delar.",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
         "Använd MATCHPROP (MA) för att kopiera lager/färg/linjetyp mellan objekt och OVERKILL för att ta bort överlappande dubblettlinjer.",
         "ERASE (E) fungerar på båda sätten: välj objekt först och tryck Delete eller ERASE, eller starta ERASE först, klicka eller dra en fönster- eller korsningsram för att lägga till (håll ned Shift när du klickar eller drar en ram för att ta bort), och tryck sedan Enter, högerklicka eller klicka på Radera för att ta bort dem tillsammans i ett Ångra-steg (Esc avbryter). Använd OOPS för att återställa de senast raderade objekten. Efter PURGE återställer OOPS även saknade block och lager. Om ett block med samma namn har ett annat innehåll får det återställda blocket ett nytt namn.",
         "Ctrl+V och Klistra in i högerklicksmenyn sätter de kopierade objekten på markören med objektsnäpp: klicka eller skriv x,y för kopians nedre vänstra hörn, eller tryck Esc för att inte klistra in något. PASTEORIG klistrar in objekt som kopierats i en annan ritning på de koordinater de kopierades från. Inklistrade mått använder målritningens talformat. UNITSWITCH räknar om storlekar och toleranser. Kontrollera text du har skrivit själv. I Inställningar kan du räkna om hela ritningen. Om du redan har använt SCALE anpassar du bara storlekarna.",
         "FILLET och CHAMFER fungerar också på en rektangel eller en sluten polylinje: välj två av kanterna för att runda av eller fasa hörnet mellan dem (radie 0 gör det skarpt igen).",
         "FILLET avrundar även mellan en linje och en cirkel, två bågar, en båge och en cirkel eller två cirklar (cirklar trimmas inte; linjer och bågar trimmas eller förlängs till tangeringspunkten).",
-        "Objekt på låsta lager ändras inte. Ligger allt du valde på ett låst lager, nämner kommandot lagret och erbjuder att låsa upp det; är bara några objekt låsta, arbetar det med resten och säger hur många det hoppade över."
+        "Objekt på låsta lager ändras inte. Ligger allt du valde på ett låst lager, nämner kommandot lagret och erbjuder att låsa upp det; är bara några objekt låsta, arbetar det med resten och säger hur många det hoppade över.",
+        "I SCALE väljer du Referens (R) för att skriva den gamla längden eller klicka två punkter för att mäta den (även själva baspunkten), och sedan skriva den nya längden, klicka från baspunkten eller välja Punkter (P) för att mäta den nya längden mellan två punkter. Ångra (U eller Ctrl+Z) går ett steg tillbaka inne i kommandot."
       ]
     },
     "layers-properties": {
@@ -537,6 +542,7 @@
       "steps": [
         "Sök efter värme eller svets. Ange a-mått för kälsvets eller s-mått och längd före placering. Välj vid behov båda sidor eller runt om.",
         "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler. Start → Planritning → Dörr / fönster öppnar det direkt på Dörrar och fönster; Vägg (MLINE) i samma grupp ritar väggar som dubbellinje (skriv W för tjockleken).",
+        "Situationsplan (SCALEBAR, NORTHARROW) — Välj utskriftsskala i modellen. Välj ett visningsfönster med fast skala på arket. Skalstocken följer fönstrets skala. Ange norr med två klick eller skriv en vinkel. Välj antal platser innan du placerar raden.",
         "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
         "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort. Ändra väggtjockleken med Bredd (W). Börja eller avsluta en mellanvägg på en annan vägg för att foga ihop dem. Klicka på väggen för att centrera dörren eller fönstret och skapa öppningen. Ctrl+Z ångrar båda stegen. Ändra en av bredderna i paletten. En dörr på 900 mm behöver 980 mm med karm. F speglar på plats. En ny symbol har egen skala och vinkel.",
         "Start → Planritning → Väggöppning (WALLOPENING): klicka på en dörr eller ett fönster placerat på en vägg — väggen hittas automatiskt, dörren centreras i den och en rak öppning skärs ut. På MLINE-väggar följer öppningen dörren vid MOVE och stängs när dörren tas bort. Väggar ritade med LINE/PLINE får ett engångssnitt genom båda sidorna; om flera parallella linjer löper längs dörren klickar du på ena väggsidan och sedan på den andra (parallella vägg-/luftspaltslinjer mellan sidorna skärs också av över öppningen). Rumsetikett mäter till väggsidorna: varje linje som går från vägg till vägg (en mellanvägg eller bänkskivelinje) delar rummet.",
@@ -956,8 +962,8 @@
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
         "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
         "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
-        "Radie eller diameter: klicka på en cirkel, en båge eller ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
-        "Vinkel: klicka på en linje och sedan på en andra linje eller rak kant som inte är parallell. Flytta musen in i den vinkel du vill ha (måttet visar vilken) och klicka för att placera det.",
+        "Radie eller diameter: Klicka i mitten eller på kanten av en cirkel, på en båge eller på ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
+        "Klicka på en linje, välj Vinkel och klicka på en annan rak kant som inte är parallell. Klicka inuti önskad vinkel för att placera måttet.",
         "Skriv värdet i rutan i måttet och tryck Enter: geometrin ändras direkt. Både 12,5 och 12.5 fungerar. Enter utan nytt värde behåller det nuvarande värdet. Esc i rutan går tillbaka så att du kan klicka på ett annat objekt; ett till Esc avslutar verktyget.",
         "Om andra mått eller regler är i vägen nämner rutan dem med vanliga ord och markerar dem med rött i ritningen. Ändra eller ta bort dem först, eller klicka på Lägg till som drivet för att behålla det nya måttet inom parentes.",
         "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
@@ -1000,13 +1006,35 @@
         "Redigera antal, tillåtna rotationer, låsning av fiberriktning, prioritet samt arkstorlek och marginaler i den Excel-liknande detaljtabellen. En del med fast fiberriktning (Egenskaper › Kaplistedetalj, eller Fast fiberriktning i lådgeneratorn) läggs med fibrerna parallellt med skivans: en 0°-del vrids 0° eller 180°, en 90°-del 90° eller 270°. Välj skivans fiberriktning längs X (standard) eller längs Y; fönstret visar hur många delar som har fast fiberriktning. En del som inte kan ligga så utelämnas med orsaken, och din egen rotation på en rad gäller fortfarande, med en synlig varning. Skivor med egen tjocklek, till exempel en låda i 6 mm och en i 3 mm, nästlas på separata skivor, och varje detaljrad visar tjockleken.",
         "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och klicka sedan på Exportera ark som DXF per ark eller på Tillämpa på ritning.",
         "NEST använder de ursprungliga konturerna även om du bara väljer fräsbanor. Kör KERFCOMP på de utplacerade delarna före GCODEOUT.",
-        "Efter Tillämpa på ritning ligger originalen kvar, så en fil med hela ritningen skulle skära varje del två gånger. Välj Bara skivor för lasern: knappen efter tillämpningen, Exportera DXF/DWG/SVG (även som kommandona DXFOUT, DWGOUT och SVGOUT), DWG + DXF, Skicka som ZIP, Batchexport, WBLOCK, Plotta och Publicera PDF erbjuder det. Bara skivor sparas för den här nästlingen; Hela ritningen gäller bara den enda filen. Dela upp detaljer delar upp delarna på skivorna. Spara och Spara som sparar fortfarande hela ritningen. Nästlar du samma detaljer igen ersätter Verkställ den tidigare nästlingen när dess skivor är orörda, med ett meddelande och Ångra; har skivorna ändrats för hand eller finns bara några av detaljerna med i den nya frågar fönstret först och erbjuder Ersätt den tidigare nästlingen. Det du själv ritat och nästlingar av andra detaljer ligger alltid kvar. Ersätt tar bara bort de tidigare kopiorna av delarna du nästlar igen; skivor med andra delar ligger kvar.",
+        "Efter Tillämpa på ritning ligger originalen kvar, så en fil med hela ritningen skulle skära varje del två gånger. Välj Bara skivor för lasern: knappen efter tillämpningen, Exportera DXF/DWG/SVG (även som kommandona DXFOUT, DWGOUT och SVGOUT), DWG + DXF, Skicka som ZIP, Batchexport, WBLOCK, Plotta och Publicera PDF erbjuder det. Bara skivor sparas för den här nästlingen; Hela ritningen gäller bara den enda filen, och frågan säger vad den annars har som inte ska skäras (mått, DEFPOINTS, lager utan plottning och hjälplager). Efter Bara skivor nämner ett meddelande per lager vad som inte finns i filen; vill du ha med linjer som hör till en del, välj Behåll som märkning för deras lager i 2D Nesting. Dela upp detaljer delar upp delarna på skivorna. Spara och Spara som sparar fortfarande hela ritningen. Nästlar du samma detaljer igen ersätter Verkställ den tidigare nästlingen när dess skivor är orörda, med ett meddelande och Ångra; har skivorna ändrats för hand eller finns bara några av detaljerna med i den nya frågar fönstret först och erbjuder Ersätt den tidigare nästlingen. Det du själv ritat och nästlingar av andra detaljer ligger alltid kvar. Ersätt tar bara bort de tidigare kopiorna av delarna du nästlar igen; skivor med andra delar ligger kvar.",
         "När du öppnar en DXF- eller DWG-fil från Desk2D igen finns skivornas nollpunkter, materialen och de kopplade fräsbanorna kvar. Om Desk2D meddelar att uppgifter tagits bort efter ändringar i ett annat program ska du kontrollera skivor och material och beräkna banorna på nytt före skärning. Använd den ursprungliga .f2d-ritningen för äldre filer utan dessa uppgifter.",
         "I en DXF- eller DWG-fil utan placeringsmärken kan likadana delar med samma antal i texten redan vara utlagda. Varje del räknas en gång. Om du väljer fyra delar med ×6 kan du behålla 4 eller välja ”Använd ×6 per del” för att få 24.",
         "Kontrollera före skärning i nästlingsfönstret räknar linjer och bågar som är ritade två gånger (de skulle skäras två gånger) och tar bort dem med ett klick (Ta bort dubbletter). Den visar varje kontur som inte sluter sig, med orsaken, och håller ett ritningshuvud eller en ritningsram utanför nästlingen (Nästla som del tar med den igen). Exportera ark som DXF skriver en DXF per ark, nollställd i 0,0, i en ZIP. En plåtrest (lagret, blocket eller en text inuti säger RESTPLÅT, PLÅTREST, REMNANT …) kommer in utan bock och märkt ”plåtrest”: Nästla på den här plåtresten → lägger de andra delarna på den, och Nästla som del tar med den igen. Bara hela ord räknas, och inget gissas utifrån formen. En plåt som en tidigare nästling i ritningen använde som plåtrest märks på samma sätt.",
         "Delar använder text bredvid eller inuti konturen eller blocknamnet (tvetydig text behåller numret och du kan byta namn på varje del direkt) och behåller ritningens ordning. Plåt-DXF behåller delarnas egna lager och färger (t.ex. CUT och HOLES) som standard, lägger plåtkanten på NEST_SHEET och märkningar på NEST_LABELS som separata val du kan stänga av, och har samlat NESTED-lager som tillval. Genvägen Endast plåtar (DXF) efter Tillämpa ger samma 0,0-koordinater utan överlappande plåtar. Antal, märkningsval, plåtstorlek, mellanrum, Fyll plåt och lagerval koms ihåg vid ny öppning för samma delar, och fönstret säger till om delarna har ändrats.",
         "När delar ligger på flera material- eller tjocklekslager (som STEEL_3MM och ALU_5MM) visar Nesting-studion en Material-kolumn och frågar en gång om varje material ska läggas på egen plåt eller alla tillsammans (lager för hål, bockning och gravering inuti delar räknas inte som separata material). I läget egna plåtar hålls plåtöversikt, översikts-PDF, DXF-filer, Tillämpa på ritning och restplåtar åtskilda per material, filnamn inkluderar materialet och skriver aldrig över två exporter i rad, texter som \"ST-01 x2\", \"2 x ST-01\", \"ST-03 ×3\" eller \"2 st.\" föreslår antalet (mått som 40x20 ignoreras), runda skivor får namn från texten liksom andra delar, och korten för bocknings- och graveringslager visar tydligt aktivt val, uppdaterar räknaren med antalet och behåller streckade linjetyper i exporterade DXF-filer. En anteckning som ”A-01, 5 st., bocka 90°” föreslår 5. Om antalet kan höra till flera delar, kontrollera de markerade raderna och ange antalen.",
         "Nästlingsfönstret utnyttjar hela webbläsarfönstret med en smal kant och visar en skivöversikt med material, tjocklek, skivmått, detaljer, utnyttjande och spill samt total per material (antal skivor, area och detaljer) och eventuella oplacerade detaljer. Identiska skivor samlas på en rad (t.ex. \"3 × Skiva 1\"); klicka på en rad eller använd piltangenter och Enter för att visa skivan stort. Samma översikt hamnar som första sida i Exportera PDF och som Excel-kompatibel CSV (Exportera CSV), och detaljetiketter krymps, visar nummer med förklaring i översikten eller utelämnas så de aldrig sticker ut över detaljen."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Bred ut plåt (UNFOLD)",
+      "summary": "Utbredd plåt med bocklinjer",
+      "keywords": [
+        "Bred ut plåt",
+        "Bocktillägg",
+        "Bockavdrag från utvändiga mått",
+        "K = 0,44 är ett startvärde. Kontrollera med en provbockning i din maskin med ditt material.",
+        "Bocktexter",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Välj Bred ut plåt under Export. Välj en profil eller ange längderna till de tänkta skarpa hörnen. Vinkeln anger riktningsändringen.",
+        "Ange tjocklek, invändig radie och bredd. Välj K, BA eller BD för varje bock. Klicka för att placera. R roterar delen och Esc avslutar."
+      ],
+      "tips": [
+        "Utbredd längd",
+        "Nesting tar med BEND tillsammans med CUT. Laserfilen utelämnar BEND. Exportera bara de nestade plåtarna för att hålla ursprungsprofilen utanför skärfilen."
       ]
     },
     "nesting-remnant": {
@@ -1077,7 +1105,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Illustrator-filer (.ai) till laserfärdiga filer (AILASER)",
+      "title": "Laser Studio — DXF-, Illustrator- (.ai), SVG- och PDF-filer till laserfärdiga filer (AILASER)",
       "summary": "Förbered .ai-, SVG-, PDF- eller CAD-ritningar för laserskärning. Rensningen kan ta bort dubbla banor, sluta glapp och förenkla kurvor inom vald tolerans. Jämför Före och Efter innan du tillämpar eller exporterar resultatet.",
       "keywords": [
         "ai",
@@ -1104,11 +1132,16 @@
         "ändringar",
         "skillnad",
         "diff",
-        "jämför"
+        "jämför",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Öppna Verktyg → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
-        "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) gråtonar allt oförändrat i Efter och framhäver endast det som ändrats — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för normala CUT/SCORE/ENGRAVE-färger. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
+        "Öppna Verktyg → Laser Studio (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .dxf-/.ai-/.svg-/.pdf-filer.",
+        "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) behåller CUT/SCORE/ENGRAVE-färgerna (rött, blått, grönt) på allt oförändrat i Efter och ritar det som ändrats ovanpå — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för att dölja markeringarna. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
         "Klicka på valfri rad i ändringssammanfattningen (t.ex. ”Tog bort 1 dubblett…”) för att zooma Före och Efter exakt dit det hände; klicka igen för att hoppa till nästa ställe (1/3, 2/3 …). Tryck på Esc eller Anpassa allt för att rensa markeringen och zooma ut.",
         "Granska statuspanelen (Öppna snitt, Korsningar, Öar, Anpassade bågar, Noder, Storlek i mm) och åsidosätt valfri Illustrator-lagerroll direkt (Auto / CUT / SCORE / ENGRAVE / Ignorera).",
         "Välj en förinställning (Auto Cut + Score, Endast Cut eller Bevara exakta kurvor), justera bryggbredd, gliptolerans, kurvtolerans (standard 0,03 mm) eller valfri målbredd i mm.",
@@ -1121,7 +1154,8 @@
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
         "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan.",
-        "Kerf-banor som gjorts i CNC/CAM skärs i stället för sin kontur, aldrig båda, och snittbredden här läggs inte till en gång till; detaljerna visar vilken snittbredd som används. Har en kontur ändrats efter att banan gjordes, görs filen först när du klickar på Beräkna banorna igen."
+        "Kerf-banor som gjorts i CNC/CAM skärs i stället för sin kontur, aldrig båda, och snittbredden här läggs inte till en gång till; detaljerna visar vilken snittbredd som används. Har en kontur ändrats efter att banan gjordes, görs filen först när du klickar på Beräkna banorna igen.",
+        "Lagernamn läses på alla 13 språk i appen. Ett lager som heter något med hål (HOLES, HÅL, OTWORY, AGUJEROS …) skärs alltid, även när det är ritat grönt eller blått. Ett lager vars namn inte säger något (KONTROLA_QC) får en gul varning med Skär, Gravera och Utelämna: märket visar ⚠ och filen varken sparas eller används förrän du har valt, och valet gäller alla filer i listan, Spara och Använd på ritning. Standardnamn i .ai-, SVG- och PDF-filer (Lager 1) följer färgen som förut."
       ]
     },
     "academy-mode": {
@@ -1181,8 +1215,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — åtgärdsplan utifrån snittbredden i Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-funktion: en åtgärdsplan utifrån snittbredden i Illustrator → Laser Studio som hittar damm, små glipor, mikrohål, dubbla snitt, ultraspetsiga hörn, överdetaljerade kurvor, tunna springor och lösa öar, visar fynd, rekommenderat värde och ditt värde för varje regel och tillämpar planen på ritningen i ett ångra-steg.",
+      "title": "Laser-Heal — åtgärdsplan utifrån snittbredden i Laser Studio (LASERHEAL)",
+      "summary": "Preview-funktion: en åtgärdsplan utifrån snittbredden i Laser Studio som hittar damm, små glipor, mikrohål, dubbla snitt, ultraspetsiga hörn, överdetaljerade kurvor, tunna springor och lösa öar, visar fynd, rekommenderat värde och ditt värde för varje regel och tillämpar planen på ritningen i ett ångra-steg.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1196,7 +1230,7 @@
         "åtgärdsplan"
       ],
       "steps": [
-        "Laser-Heal är en Preview-funktion: slå på Inställningar → Visa förhands- / experimentella funktioner. Öppna sedan Utdata → Laser-Heal (under Exportera DXF) eller Verktyg → Illustrator → Laser, eller skriv LASERHEAL. Åtgärdsplanen visas i Illustrator → Laser Studio under fillistan.",
+        "Laser-Heal är en Preview-funktion: slå på Inställningar → Visa förhands- / experimentella funktioner. Öppna sedan Utdata → Laser-Heal (under Exportera DXF) eller Verktyg → Laser Studio, eller skriv LASERHEAL. Åtgärdsplanen visas i Laser Studio under fillistan.",
         "Läs Laser-Heal-åtgärdsplanen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar antal fynd, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte än.",
         "Förinställningen sätter också motsvarande Laser-Heal-bockar; glip-, kurv- och bryggvärden redigeras i planen.",
         "Klicka på Utför på ritningen för att ersätta den aktiva ytan med rena CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen; med flera filer kliver studion åt sidan så att du kan kontrollera resultatet, och Tillbaka hämtar batchen igen. Eller klicka på Spara för att exportera laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV/JSON-rapport)."
@@ -1373,9 +1407,39 @@
         "PLOTSTYLE importerar och exporterar standardfiler i .ctb- och namngivna .stb-format.",
         "SHEETSET samlar flera .f2d-/.dxf-filer i ett autonumrerat paket med innehållsförteckning och sammanslagen PDF-export.",
         "ISOPROJECT projicerar 2D-geometri till isometriska, dimetriska, kabinett-, kavaljer- eller cylindriska vyer med exakt omvandling från cirkel till ellips.",
-        "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul.",
+        "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Välj stålprofil och storlek i STDPART. För rör anger det sista talet godstjockleken. EN 10210 och EN 10219 använder olika hörnradier. Placera mitten på ritningen, rotera med R och klicka igen för en kopia. Avsluta med Esc eller Enter.",
         "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva.",
         "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Länkade iso-vyer (ISOLINK, förhandsversion)",
+      "summary": "Skapa en iso-vy som förblir länkad till 2D-originalen: flytta, sträck, skala, avrunda, trimma eller radera originalen, eller lägg till ett hål, så uppdateras vyn i samma Ctrl+Z-steg.",
+      "keywords": [
+        "isolink",
+        "länkad iso",
+        "associativ",
+        "levande länk",
+        "iso-vy",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryt länk"
+      ],
+      "steps": [
+        "Slå på Inställningar -> Visa förhandsversion / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy i gruppen Kraftritning under Iso-projektion (eller skriv ISOLINK).",
+        "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
+        "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn klickar du på någon av dess linjer (det markerar hela vyn) och använder Flytta; den förblir länkad.",
+        "Klicka på valfri linje i vyn och sedan på Länkad iso-vy (eller starta Länkad iso-vy och klicka på vyn) för att välja Byt projektion, Lägg till original (till exempel ett nytt hål), Ta bort original, Markera original, Markera vy eller Bryt länk.",
+        "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
+        "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
+        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar.",
+        "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken. Bryt länken innan du lägger en iso-vy i ett block. Då kan linjerna skäras.",
+        "Ett mått på vyn mäter den ritade (projicerade) längden, inte originalets verkliga längd. Det följer vyn när originalen ändras."
       ]
     },
     "split-parts-to-files": {

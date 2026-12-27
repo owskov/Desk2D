@@ -1,4 +1,4 @@
-import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex, type Projection2DMode } from '@geom/index';
 import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
@@ -465,6 +465,22 @@ export interface NestCopyTag {
   members?: number;
 }
 
+/**
+ * ISOLINK (Preview): a linked iso view. Its member entities are regenerated from `sourceIds`
+ * on every committed edit (same Ctrl+Z step), with a FIXED projection origin so the view never jumps.
+ */
+export interface IsoLinkDef {
+  id: string;
+  mode: Projection2DMode;
+  cylinderRadius?: number;
+  /** Originals, in projection order (block inserts are projected through their block geometry). */
+  sourceIds: string[];
+  /** Projection origin in world coordinates, fixed when the link was made. */
+  sourceOrigin: Point2D;
+  /** Where the view sits relative to its projection (moving the whole view only changes this). */
+  placementOffset: Point2D;
+}
+
 export interface BaseEntity {
   id: string;
   /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
@@ -496,6 +512,8 @@ export interface BaseEntity {
   annotative?: boolean;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
+  /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
+  isoLinkId?: string;
   /** Optional named SectionStyle override (FR-015) */
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
@@ -591,6 +609,8 @@ export interface PolylineEntity extends BaseEntity {
 }
 
 export interface CircleEntity extends BaseEntity {
+  /** An intentional ring, not an inferred countersink symbol. */
+  cutFromFill?: true;
   type: 'circle';
   center: Point2D;
   radius: number;
@@ -706,6 +726,8 @@ export interface AssociativeFillBoundary {
 }
 
 export interface HatchEntity extends BaseEntity {
+  /** The source painted a separate stroke in the same operation. */
+  importedWithStroke?: true;
   type: 'hatch';
   loops: Point2D[][];
   pattern: HatchPatternName;
@@ -1560,6 +1582,8 @@ export interface CadDocument {
   customHatchPatterns?: CustomPatDefinition[];
   /** Electrical wire netlist connections (FR-044) */
   wireNets?: WireNet[];
+  /** Linked iso views (ISOLINK, Preview) */
+  isoLinks?: IsoLinkDef[];
   /** User-synced custom symbol palette folders (FR-028) */
   paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
   /** Free-form drawing custom properties (DWGPROPS / DXF $CUSTOMPROPERTY / Split Parts metadata) */

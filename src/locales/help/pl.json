@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF, Adobe Illustrator (.ai) lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
-      "coreTitle": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
       "keywords": [
         "nowy",
         "otwórz",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import z illustratora",
+        ".ai",
         "svg",
         "laser",
         "przeciągnij",
@@ -84,7 +86,9 @@
         "Nowe rysunki są zapisywane jako bezstratne pliki Desk2D (.f2d), które zachowują wymiary i kreskowania. Otwarte pliki DWG i DXF zachowują swój format. Aby zaczynać nowe rysunki jako .dwg lub .dxf, wybierz Ustawienia (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania. Gdy otwierasz lub importujesz plik PDF, małe okno pyta o stronę (lub wszystkie strony obok siebie) i skalę rysunku (1:1, 1:50 … lub inną 1:N). Desk2D proponuje wyraźnie oznaczoną skalę rysunku. Jeśli skala jest niejasna lub podano kilka skal, wybierz jedną przed importem. Następnie sprawdź znaną długość i kliknij Kalibracja skali w komunikacie, aby poprawić skalę na podstawie dwóch punktów o znanej odległości.",
         "Import SVG odczytuje procenty i jednostki poszczególnych wartości. Komunikat importu podaje liczbę obiektów pominiętych z powodu nieczytelnych wymiarów.",
-        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",
+        "Import PDF i SVG zachowuje pełne wypełnienia z otworami jako kreskowania. Linie pozostają oddzielne. Podsumowanie podaje liczbę pominiętych teł, kształtów liter, wzorów i gradientów.",
+        "Dla figur bez obrysu wybierz wypełnienia, kontury do cięcia lub obie opcje. Rysowanie i cięcie zapamiętują wybór osobno. Skrypty i MCP zachowują wypełnienia i istniejące linie bez pytania.",
+        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import z Illustratora (AIIMPORT) lub przeciągnij i upuść.",
         "W systemie Windows Ctrl+S może zapisać zweryfikowany plik DXF, DWG R2000 lub F2D bezpośrednio w miejscu. Jeśli konwersja mogłaby odrzucić dane, użyj nowej nazwy. Ctrl+Shift+S otwiera Zapisz jako. Plik → Przywróć poprzednią wersję otwiera lokalną kopię zapasową na nowej karcie. Starsze kopie są usuwane przy zapisie po 30 dniach lub po przekroczeniu limitu miejsca (domyślnie 4 GiB). Zachowuj niezależne kopie zapasowe.",
         "W przypadku plików DXF z tabelami lub liniami odniesienia Zapisz może zachować oryginalne rekordy w stanie nienaruszonym podczas edycji prostej geometrii modelu. Jeśli edycji nie można zweryfikować, oryginał pozostaje nietknięty. Wybierz Zapisz jako, aby utworzyć osobną kopię.",
         "Naciśnij Ctrl+S (lub Zapisz), aby zapisać w aktywnym formacie rysunku, lub użyj DWGOUT, DXFOUT, SVGOUT, PNG i PLOT do jawnego eksportu.",
@@ -93,7 +97,7 @@
       "tips": [
         "Zapis DWG korzysta z formatu R2000. W aplikacji desktopowej Windows polecenie Zapisz jako może utworzyć zweryfikowaną kopię 2018 przy użyciu zainstalowanej konsoli CAD Core Console (accoreconsole.exe). Zachowuj plik .f2d dla pełnych edytowalnych danych Desk2D.",
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
-        "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
+        "Użyj Studio Laser (Narzędzia → Studio Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
         "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą.",
         "Aby zrobić plik do lasera z części, użyj Wyjście › Części, laser i nesting › Plik do lasera (DXF). Wybierz obrys, aby zapisać tylko część z otworami, grawerem i tekstem, lub wybierz cały rysunek. W tym samym oknie można zachować wymiary i arkusze z własną treścią. Domyślnie pomijane są wszystkie arkusze i wymiary, także w blokach. Same arkusze automatyczne nie powodują pytania.",
@@ -197,7 +201,7 @@
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
         "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
         "Przecinek w wierszu poleceń: domyślnie przecinek rozdziela x i y, więc 12,5 oznacza punkt x=12, y=5 (dla liczby wpisz 12.5). W Ustawieniach możesz wybrać Separator dziesiętny (12,5): wtedy 12,5 jest liczbą, a punkt wpisuje się jako 10,5;20. Gdy pierwszy raz wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D pyta z wstępnie wybraną opcją Separator dziesiętny (Enter używa 12,5; Esc zachowuje tekst). Gdy wybrane jest Rozdziela x i y, para z przecinkiem jest odrzucana ze wskazówką na krokach przyjmujących tylko jedną liczbę. @ i < działają w obu trybach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
-        "Ułamki w rysunkach w calach i stopach: 6-3/4 i 6 3/4 to 6,75, a 3/4 to 0,75, także w @6-3/4<0, @1-1/2,2-1/4 i w polach liczbowych we Właściwościach i oknach dialogowych. W rysunkach w milimetrach 100-3/4 to 100 minus 3/4 (wpisz 100+3/4, aby uzyskać 100,75). Historia poleceń pokazuje, jakiej liczby użyto. W wierszu poleceń spacja kończy wpisywanie jak Enter, więc wpisz 6-3/4 bez spacji.",
+        "Ułamki na rysunkach w calach i stopach: 6-3/4 i 6 3/4 to 6,75, a 3/4 to 0,75, również w 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 oraz w polach liczbowych Właściwości i okien dialogowych. W wierszu poleceń spacja kończy wprowadzanie jak Enter w każdej jednostce, więc wpisuj ułamki z łącznikiem, np. 6-3/4 lub 14-1/2,-1 (spacja działa także w polu przy kursorze i przy wklejaniu). Jeśli przypadkowo naciśniesz spację między liczbą całkowitą a ułamkiem w calach lub stopach, Desk2D zatrzyma ułamek, zostawi tekst w wierszu i pokaże, jak cofnąć i wpisać go z łącznikiem (naciśnij Enter ponownie, aby użyć ułamka bez zmian). Na rysunkach w calach i stopach wpisz 16\", 1', 1'4\". Na rysunkach w milimetrach 100-3/4 oznacza 100 minus 3/4 (wpisz 100+3/4, aby uzyskać 100,75). Historia poleceń pokazuje, jakiej liczby użyto.",
         "Kąty są w stopniach i są odczytywane tak samo w każdej jednostce rysunku: 45-1/2 to 45 minus 1/2 = 44,5 (wpisz 45+1/2, aby uzyskać 45,5) w wierszu poleceń, przy kursorze, w @10<45-1/2 i w skryptach, a historia poleceń to pokazuje. Pola kąta we Właściwościach i oknach dialogowych nie przyjmują 45-1/2; wpisz 44,5. Nie ma blokady kąta za pomocą <45: wpisz długość i kąt razem (@10<45).",
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS. UCS Z 30 obraca go o 30°, UCS O przesuwa punkt początkowy, UCS P cofa o jeden krok, a UCS W wraca do układu globalnego. To, co rysujesz, podąża za UCS, wpisane lub kliknięte: prostokąty, wieloboki, linie konstrukcyjne, wzory kreskowania, tekst, linie odniesienia, bloki i szyki. Pliki DWG i DXF zachowują UCS. Wpisz * przed punktem (*400,0), aby podać współrzędne globalne."
       ],
@@ -366,14 +370,15 @@
         "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku, a wymiary i kreskowania tego łuku podążają za nim; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
         "Użyj BREAKATPOINT, aby podzielić linię, polilinię, łuk, łuk eliptyczny lub splajn w jednym dokładnym punkcie: wybierz jeden obiekt (lub zaznacz go wcześniej), a następnie wskaż punkt podziału z OSNAP. W BREAK wybierz Pierwszy punkt (F) po wskazaniu obiektu, aby umieścić oba punkty przerwania z OSNAP.",
         "Po TRIM lub BREAK wymiary śledzą pierwotne końce. Po odcięciu końca wymiar śledzi nowy koniec. Lista cięcia uwzględnia długość każdego pozostałego elementu osobno.",
-        "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania.",
+        "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania. OFFSET i SYMOFFSET wyświetlają żółte ostrzeżenie, gdy po jednej stronie brakuje miejsca lub gdy strona dzieli się na kilka części.",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",
         "ERASE (E) działa w obie strony: najpierw zaznacz obiekty i naciśnij Delete lub ERASE, albo najpierw uruchom ERASE, klikaj lub przeciągnij ramkę okna/przecinającą, aby dodać obiekty (przytrzymaj Shift podczas klikania lub przeciągania ramki, aby usunąć z wyboru), a potem naciśnij Enter, kliknij prawym przyciskiem lub kliknij Usuń, aby usunąć je razem w jednym kroku Cofnij (Esc anuluje). Użyj OOPS, aby przywrócić ostatnio usunięte obiekty. Po użyciu PURGE polecenie OOPS przywraca również brakujące bloki i warstwy. Jeśli blok o tej samej nazwie ma inną zawartość, przywrócony blok otrzymuje nową nazwę.",
         "Ctrl+V i Wklej w menu prawego przycisku umieszczają skopiowane obiekty przy kursorze z przyciąganiem do obiektów: kliknij lub wpisz x,y dla lewego dolnego narożnika kopii albo naciśnij Esc, aby niczego nie wklejać. PASTEORIG wkleja obiekty skopiowane w innym rysunku we współrzędnych, z których zostały skopiowane. Wklejone wymiary używają formatu rysunku docelowego. UNITSWITCH przelicza rozmiary i tolerancje. Sprawdź ręcznie wpisane teksty. W ustawieniach przelicz cały rysunek. Po użyciu SCALE dopasuj tylko rozmiary.",
         "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik).",
         "FILLET zaokrągla także między linią a okręgiem, dwoma łukami, łukiem a okręgiem oraz dwoma okręgami (okręgi nie są przycinane; linie i łuki są przycinane lub wydłużane do punktu styczności).",
-        "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło."
+        "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło.",
+        "W poleceniu SCALE wybierz Odniesienie (R), aby wpisać starą długość lub wskazać dwa punkty do jej zmierzenia (w tym punkt bazowy), a następnie wpisz nową długość, kliknij od punktu bazowego lub wybierz Punkty (P), aby zmierzyć nową długość między dwoma punktami. Cofnij (U lub Ctrl+Z) cofa o jeden krok wewnątrz polecenia."
       ]
     },
     "layers-properties": {
@@ -511,6 +516,7 @@
       "steps": [
         "Wyszukaj ogrzewanie lub spawanie. Przed wstawieniem podaj a (spoina pachwinowa) lub s oraz długość. Możesz wybrać obie strony lub spoinę dookoła.",
         "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie. Start -> Rzut -> Drzwi / okno otwiera ją od razu na Drzwi i okna; Ściana (MLINE) w tej samej grupie rysuje ściany podwójną linią (wpisz W, aby podać grubość).",
+        "Plan sytuacyjny (SCALEBAR, NORTHARROW) — W modelu wybierz skalę wydruku. Na arkuszu wybierz rzutnię o stałej skali. Podziałka dostosuje się do tej skali. Wskaż północ dwoma kliknięciami lub wpisz kąt. Wybierz liczbę miejsc przed wstawieniem rzędu.",
         "Podczas wstawiania naciśnij R, aby obrócić o 90° (Shift+R w drugą stronę) oraz F, aby odbić. Kliknij inny symbol w palecie, aby przełączyć bez przerywania. Enter lub Esc kończy; drugie Esc zamyka paletę.",
         "Symbole są rysowane w rzeczywistym rozmiarze i automatycznie przeliczane na jednostki rysunku (drzwi 90 cm stają się 900 na rysunku w mm). Każdy kafelek podaje rozmiar; użyj Rozmiar % dla innych wielkości. Ostatnie i ★ Ulubione zapewniają szybki dostęp jednym kliknięciem. Zmień grubość opcją Szerokość (W). Zacznij lub zakończ ściankę działową na innej ścianie, aby je połączyć. Kliknij ścianę, aby wyśrodkować drzwi lub okno i wyciąć otwór. Ctrl+Z cofa obie czynności. Zmień jedną z szerokości w palecie. Drzwi 900 mm wymagają otworu 980 mm z ościeżnicą. F odbija bez przesuwania. Nowy symbol ma własną skalę i kąt.",
         "Start -> Rzut -> Otwór w ścianie (WALLOPENING): kliknij drzwi lub okno umieszczone na ścianie — ściana zostanie wykryta automatycznie, drzwi wyśrodkowane, a prostokątny otwór wycięty. W ścianach MLINE otwór podąża za drzwiami przy MOVE i zamyka się po ich usunięciu. Ściany z LINE/PLINE otrzymują jednorazowe cięcie obu lic; gdy wzdłuż drzwi biegnie kilka linii równoległych, wskaż jedno lico ściany, a potem drugie (linie warstwowe między licami także zostaną przecięte). Etykieta pomieszczenia mierzy do lic ścian: każda linia od ściany do ściany (ścianka działowa, krawędź blatu) dzieli pomieszczenie.",
@@ -921,8 +927,8 @@
         "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
         "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE, RECTANG, CIRCLE lub ARC. Wymiary nie muszą się jeszcze zgadzać.",
         "Długość: kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
-        "Promień lub średnica: kliknij okrąg, łuk lub zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
-        "Kąt: kliknij linię, a potem drugą linię lub prostą krawędź, która nie jest równoległa. Przesuń mysz do kąta, który chcesz (wymiar pokazuje, który), i kliknij, aby go umieścić.",
+        "Promień lub średnica: Kliknij środek lub obwód okręgu, łuk albo zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
+        "Kliknij linię, wybierz Kąt i kliknij drugą prostą krawędź, która nie jest równoległa do pierwszej. Kliknij wewnątrz żądanego kąta, aby umieścić wymiar.",
         "Wpisz wartość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Działa zarówno 12,5, jak i 12.5. Enter bez nowej wartości zachowuje obecną wartość. Esc w polu wraca, aby można było kliknąć inny obiekt; kolejne Esc kończy narzędzie.",
         "Jeśli na przeszkodzie stoją inne wymiary lub reguły, pole nazywa je prostymi słowami i zaznacza je na czerwono na rysunku. Najpierw zmień lub usuń to, albo kliknij Dodaj jako sterowany, aby zachować nowy wymiar w nawiasach.",
         "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
@@ -963,13 +969,35 @@
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela. Część ze stałym kierunkiem włókien (Właściwości › Element wykazu cięcia lub Stały kierunek włókien w generatorze pudełek) leży włóknami równolegle do włókien arkusza: część 0° obraca się o 0° lub 180°, część 90° o 90° lub 270°. Wybierz włókna arkusza wzdłuż X (domyślnie) lub wzdłuż Y; okno pokazuje, ile części ma stały kierunek włókien. Część, która nie może tak leżeć, jest pomijana z podaniem powodu, a Twój własny obrót w wierszu nadal ma pierwszeństwo, z widocznym ostrzeżeniem. Płyty z własną grubością, np. pudełko 6 mm i pudełko 3 mm, są rozmieszczane na osobnych arkuszach, a każdy wiersz części pokazuje grubość.",
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
         "NEST używa pierwotnych konturów, nawet gdy zaznaczysz tylko ścieżki frezowania. Przed GCODEOUT uruchom KERFCOMP dla rozmieszczonych części.",
-        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek. Gdy ponownie rozmieszczasz te same części, Zastosuj zastępuje wcześniejsze rozmieszczenie, jeśli jego arkusze są nietknięte, z komunikatem i Cofnij; jeśli arkusze zmieniono ręcznie lub tylko część elementów jest w nowym, okno najpierw pyta i proponuje Zastąp wcześniejszy nesting. Obiekty narysowane przez Ciebie i rozmieszczenia innych części zawsze zostają. Zastąp usuwa tylko wcześniejsze kopie części, które rozmieszczasz ponownie; arkusze z innymi częściami zostają.",
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku, a pytanie mówi, co jeszcze zawiera, czego nie należy ciąć (wymiary, DEFPOINTS, warstwy bez drukowania i warstwy pomocnicze). Po Tylko arkusze komunikat podaje dla każdej warstwy, czego nie ma w pliku; aby zachować linie należące do części, wybierz Zachowaj jako znakowanie dla ich warstwy w 2D Nesting. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek. Gdy ponownie rozmieszczasz te same części, Zastosuj zastępuje wcześniejsze rozmieszczenie, jeśli jego arkusze są nietknięte, z komunikatem i Cofnij; jeśli arkusze zmieniono ręcznie lub tylko część elementów jest w nowym, okno najpierw pyta i proponuje Zastąp wcześniejszy nesting. Obiekty narysowane przez Ciebie i rozmieszczenia innych części zawsze zostają. Zastąp usuwa tylko wcześniejsze kopie części, które rozmieszczasz ponownie; arkusze z innymi częściami zostają.",
         "Po ponownym otwarciu pliku DXF lub DWG z Desk2D zachowane są punkty zerowe płyt, materiały i powiązane ścieżki. Jeśli po zmianach w innym programie Desk2D zgłosi usunięcie danych, przed cięciem sprawdź płyty i materiały i ponownie oblicz ścieżki. Dla starszych plików bez tych danych użyj oryginalnego rysunku .f2d.",
         "W pliku DXF lub DWG bez znaczników rozmieszczenia identyczne elementy z tą samą liczbą sztuk w opisie mogą już być rozmieszczone. Każdy liczy się raz. Po wybraniu czterech elementów z ×6 pozostaw 4 lub wybierz „Zastosuj ×6 do każdego”, aby uzyskać 24.",
         "Sprawdź przed cięciem w oknie nestingu liczy linie i łuki narysowane dwukrotnie (zostałyby wycięte dwa razy) i usuwa je jednym kliknięciem (Usuń duplikaty). Pokazuje każdy niezamknięty kontur z przyczyną i pomija w nestingu tabliczkę rysunkową lub ramkę (Zagnieźdź jako część przywraca ją). Eksportuj arkusz DXF zapisuje jeden DXF na arkusz, wyzerowany w 0,0, w jednym ZIP. Resztka (jej warstwa, blok lub tekst wewnątrz mówi RESZTKA BLACHY, REMNANT, OFFCUT …) wchodzi bez zaznaczenia i z oznaczeniem „resztka”: Nesting na tej resztce → układa na niej pozostałe części, a Zagnieźdź jako część przywraca ją. Liczą się tylko całe słowa i nic nie jest zgadywane z kształtu. Blacha, której wcześniejszy nesting w rysunku użył jako resztki, jest oznaczana tak samo.",
         "Elementy przejmują tekst obok lub wewnątrz konturu albo nazwę bloku (niejednoznaczny tekst zachowuje numer, a każdy element można nazwać bezpośrednio na liście) i utrzymują kolejność z rysunku. Plik DXF arkusza domyślnie zachowuje oryginalne warstwy i kolory (np. CUT i HOLES), umieszcza obrys arkusza na NEST_SHEET, a etykiety na NEST_LABELS jako osobne opcje do wyłączenia oraz pozostawia jedną warstwę NESTED jako wybór. Skrót Tylko arkusze (DXF) po Zastosuj zapisuje te same współrzędne od 0,0 bez nakładania arkuszy. Przy ponownym otwarciu dla tych samych elementów pamiętane są liczby sztuk, etykiety, rozmiar arkusza, odstęp, Wypełnij arkusz i odpowiedzi o warstwach, a zmiana elementów jest sygnalizowana komunikatem.",
         "Gdy części znajdują się na wielu warstwach materiałów lub grubości (np. STEEL_3MM i ALU_5MM), Nesting Studio wyświetla kolumnę Materiał i pyta raz, czy układać każdy materiał na osobnym arkuszu, czy wszystkie razem (warstwy otworów, gięcia i grawerowania wewnątrz części nie są traktowane jako osobne materiały). W trybie osobnych arkuszy przegląd arkuszy, PDF, pliki DXF, Zastosuj do rysunku i resztki pozostają rozdzielone według materiału, nazwy plików zawierają materiał i nie nadpisują kolejnych eksportów, teksty typu „ST-01 x2”, „2 x ST-01”, „ST-03 ×3” lub „2 szt.” sugerują ilość (wymiary typu 40x20 są ignorowane), okrągłe tarcze pobierają nazwy z tekstu jak inne części, a komunikaty warstw gięcia i grawerowania wyraźnie pokazują aktywny wybór, skalują licznik z ilością i zachowują linie przerywane w plikach DXF. Dla opisu „A-01, 5 szt., zgiąć 90°” program proponuje 5. Jeśli liczba może dotyczyć kilku części, sprawdź oznaczone wiersze i wpisz liczby sztuk.",
         "Okno nestingu wykorzystuje całe okno przeglądarki z wąską ramką i wyświetla zestawienie arkuszy z materiałem, grubością, wymiarem, częściami, wykorzystaniem i odpadem, a także sumę wg materiału (liczba arkuszy, powierzchnia i liczba części) oraz nieumieszczone części. Identyczne arkusze są łączone w jeden wiersz (np. „3 × Arkusz 1”); kliknij wiersz lub użyj strzałek i klawisza Enter, aby powiększyć arkusz. To samo zestawienie trafia na pierwszą stronę pliku Eksportuj PDF oraz do pliku CSV dla programu Excel (Eksportuj CSV), a etykiety części zmniejszają się, używają numeru opisanego w zestawieniu lub są pomijane, aby nigdy nie wychodzić poza część."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Rozwiń blachę (UNFOLD)",
+      "summary": "Rozwinięcie z liniami gięcia",
+      "keywords": [
+        "Rozwiń blachę",
+        "Naddatek na gięcie",
+        "Odliczenie gięcia od wymiarów zewnętrznych",
+        "K = 0,44 to wartość początkowa. Sprawdź ją próbnym gięciem na swojej maszynie i materiale.",
+        "Opisy gięć",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Na karcie Eksport wybierz Rozwiń blachę. Wybierz profil lub podaj długości do teoretycznych ostrych narożników. Kąt określa zmianę kierunku.",
+        "Podaj grubość, promień wewnętrzny i szerokość. Wybierz K, BA lub BD dla każdego gięcia. Kliknij, aby umieścić. R obraca detal, a Esc kończy."
+      ],
+      "tips": [
+        "Długość rozwinięcia",
+        "Rozmieszczanie przenosi BEND razem z CUT. Plik laserowy pomija BEND. Eksportuj tylko rozmieszczone arkusze, aby nie wycinać pierwotnego profilu."
       ]
     },
     "nesting-remnant": {
@@ -1036,7 +1064,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
+      "title": "Studio Laser — pliki DXF, Illustrator (.ai), SVG i PDF gotowe na laser (AILASER)",
       "summary": "Przygotuj rysunki .ai, SVG, PDF lub CAD do cięcia laserem. Czyszczenie może usunąć powielone ścieżki, zamknąć szczeliny i uprościć krzywe w granicach wybranej tolerancji. Przed zastosowaniem lub eksportem porównaj widoki Przed i Po.",
       "keywords": [
         "ai",
@@ -1060,11 +1088,16 @@
         "wsadowo",
         "zmiany",
         "różnice",
-        "porównaj"
+        "porównaj",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Otwórz Narzędzia → Illustrator → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
-        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) wyszarza niezmienione elementy w Po i podświetla tylko to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby widzieć normalne kolory CUT/SCORE/ENGRAVE. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
+        "Otwórz Narzędzia → Studio Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .dxf/.ai/.svg/.pdf.",
+        "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) zachowuje kolory CUT/SCORE/ENGRAVE (czerwony, niebieski, zielony) niezmienionych elementów w Po i rysuje na nich to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby ukryć podświetlenia. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
         "Kliknij dowolny wiersz w podsumowaniu zmian (np. „Usunięto 1 duplikat…”), aby zbliżyć Przed i Po dokładnie w miejsce zmiany; kliknij ponownie, aby przeskoczyć do kolejnego miejsca (1/3, 2/3 …). Naciśnij Esc lub Dopasuj całość, aby wyczyścić podświetlenie i oddalić widok.",
         "Sprawdź tablicę wyników (Otwarte cięcia, Przecięcia, Wyspy, Dopasowane łuki, Węzły, Rozmiar w mm) i w razie potrzeby nadpisz rolę dowolnej warstwy Illustratora (Auto / CUT / SCORE / ENGRAVE / Ignoruj).",
         "Wybierz preset (Auto Cut + Score, Tylko cięcie lub Zachowaj dokładne krzywe), dostosuj szerokość mostka, tolerancję szczelin, tolerancję krzywych (domyślnie 0,03 mm) lub opcjonalną szerokość docelową w mm.",
@@ -1077,7 +1110,8 @@
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików.",
-        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie."
+        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie.",
+        "Nazwy warstw są odczytywane we wszystkich 13 językach aplikacji. Warstwa nazwana od otworów (HOLES, OTWORY, AGUJEROS, HULLER …) jest zawsze cięta, nawet gdy jest narysowana na zielono lub niebiesko. Warstwa, której nazwa nic nie mówi (KONTROLA_QC), dostaje żółte ostrzeżenie z przyciskami Tnij, Graweruj i Pomiń: plakietka pokazuje ⚠, a plik nie zostanie zapisany ani zastosowany, dopóki nie wybierzesz, a wybór obowiązuje dla wszystkich plików na liście, Zapisz i Zastosuj do rysunku. Domyślne nazwy w plikach .ai, SVG i PDF (Warstwa 1) jak dotąd podążają za kolorem."
       ]
     },
     "academy-mode": {
@@ -1137,8 +1171,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
+      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Laser (LASERHEAL)",
+      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1151,7 +1185,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Illustrator → Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Illustrator → Laser pod listą plików.",
+        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Studio Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Laser pod listą plików.",
         "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
         "Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
         "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."
@@ -1327,9 +1361,39 @@
         "PLOTSTYLE importuje i eksportuje standardowe pliki .ctb oraz nazwane .stb.",
         "SHEETSET łączy wiele plików .f2d/.dxf w jeden automatycznie numerowany pakiet ze spisem treści i scalonym eksportem PDF.",
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",
-        "STDPART / GEAR wstawia parametryczne śruby, nakrętki, podkładki, otwory ISO/DIN oraz ewolwentowe koła zębate walcowe.",
+        "STDPART / GEAR wstawia parametryczne śruby, nakrętki, podkładki, otwory ISO/DIN oraz ewolwentowe koła zębate walcowe. HEA · HEB · IPE · UPN · SHS · RHS · CHS. W STDPART wybierz profil stalowy i rozmiar. Ostatnia liczba w oznaczeniu profilu zamkniętego oznacza grubość ścianki. Normy EN 10210 i EN 10219 stosują różne promienie naroży. Wskaż środek na rysunku, obróć klawiszem R i kliknij ponownie, aby umieścić kopię. Zakończ klawiszem Esc lub Enter.",
         "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD.",
         "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Połączone widoki izo (ISOLINK, podgląd)",
+      "summary": "Utwórz widok izometryczny, który pozostaje połączony z oryginałami 2D: przesuń, rozciągnij, skaluj, zaokrąglij, przytnij lub usuń oryginały albo dodaj otwór, a widok zaktualizuje się w tym samym kroku Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "połączony izo",
+        "asocjacyjny",
+        "aktywne połączenie",
+        "widok izo",
+        "izometryczny",
+        "isoproject",
+        "rzutowanie",
+        "zerwij połączenie"
+      ],
+      "steps": [
+        "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, otwórz kartę Szybka edycja i kliknij Połączony widok izo w grupie Rysowanie Power, pod Rzut izometryczny (albo wpisz ISOLINK).",
+        "Najpierw zaznacz oryginały albo najpierw kliknij przycisk, kliknij oryginały na rysunku i naciśnij Enter.",
+        "Wybierz rzutowanie (Izo góra, Izo lewo, Izo prawo, Dimetryczne, Gabinetowe, Kawalerskie lub Walec). Widok podąża za myszą: kliknij, aby go umieścić, lub naciśnij Enter, aby położyć go obok oryginałów.",
+        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Części powstałe przez Utnij, Przerwij lub Zaokrąglenie automatycznie stają się oryginałami. Aby przesunąć cały widok, kliknij dowolną jego linię (to zaznacza cały widok) i użyj Przesuń; pozostaje połączony.",
+        "Kliknij dowolną linię widoku, a potem Połączony widok izo (albo uruchom Połączony widok izo i kliknij widok), aby wybrać Zmień rzut, Dodaj oryginały (na przykład nowy otwór), Usuń oryginały, Zaznacz oryginały, Zaznacz widok lub Zerwij połączenie.",
+        "Edycja tylko części połączonego widoku jest cofana z komunikatem i pojawiają się te same opcje. Zerwij połączenie zamienia widok w zwykłą geometrię."
+      ],
+      "tips": [
+        "Początek rzutowania jest stały, więc nowy lub przesunięty otwór nigdy nie powoduje przeskoku reszty widoku. Przesunięcie wszystkich oryginałów razem zostawia widok na miejscu.",
+        "Bloki mogą być oryginałami: zapisanie zmiany w edytorze bloków aktualizuje połączone widoki.",
+        "Eksport DXF, DWG i PDF zawiera tylko zwykłą geometrię 2D; samo połączenie jest zapisywane tylko w rysunkach .f2d.",
+        "Połączone widoki izometryczne są ilustracjami pomijanymi podczas cięcia. Aby użyć widoku jako geometrii, zaznacz go i zerwij połączenie. Zerwij połączenie przed umieszczeniem widoku izometrycznego w bloku. Jego linie będzie można wtedy wyciąć.",
+        "Wymiar na widoku mierzy narysowaną (rzutowaną) długość, a nie rzeczywistą długość oryginału. Podąża za widokiem, gdy zmieniają się oryginały."
       ]
     },
     "split-parts-to-files": {

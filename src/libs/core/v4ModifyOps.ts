@@ -72,6 +72,7 @@ import {
   entityToPrimitives,
   extractClosedLoop,
   joinEntities,
+  recordReplacementSources,
   makeBaseProps,
   sampleSplineEntity,
   sourceIdsForTracedFace,
@@ -89,7 +90,7 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
-import { tokenizeCadName } from './cutLayerNames';
+import { isDrawingNoteLayer, tokenizeCadName } from './cutLayerNames';
 import { layerWordsOf } from './layerNameWords';
 import {
   filletMemoryLockedSplit,
@@ -108,6 +109,8 @@ export interface SymmetricOffsetResult {
   entities: CadEntity[];
   /** When `status === 'partial'`, indicates which side could not be offset at this distance. */
   omittedSide?: 'inward' | 'one';
+  /** Count the pieces on the split side before combining the two results. */
+  split?: { side: 'inward' | 'outward' | 'one' | 'both'; parts: number };
 }
 
 /**
@@ -216,6 +219,15 @@ export function offsetEntitySymmetricDetailed(
       });
     }
     if (leftOk && rightOk) {
+      const left = leftRes.polylines.length;
+      const right = rightRes.polylines.length;
+      if (left > 1 || right > 1) {
+        if (left > 1 && right > 1) return { status: 'ok', entities: out, split: { side: 'both', parts: out.length } };
+        const parts = Math.max(left, right);
+        if (!ent.closed) return { status: 'ok', entities: out, split: { side: 'one', parts } };
+        const inward = polylineSignedArea(ent.vertices, true) >= 0 ? left : right;
+        return { status: 'ok', entities: out, split: { side: inward > 1 ? 'inward' : 'outward', parts } };
+      }
       return { status: 'ok', entities: out };
     }
     let omittedSide: 'inward' | 'one' = 'one';
@@ -379,12 +391,12 @@ export function enforcePure2DDocument(doc: CadDocument): { doc: CadDocument; zVa
   for (const e of doc.entities) scan(e);
   for (const b of Object.values(doc.blocks ?? {})) scan(b.entities);
   const flatDoc = flattenDocument2D(doc);
-  flatDoc.settings = { ...flatDoc.settings, enforcePure2D: true };
+  const enforced = { ...flatDoc, settings: { ...flatDoc.settings, enforcePure2D: true } };
   const report =
     zValuesFound > 0
       ? `Pure 2D (Z=0) enforced: flattened ${zValuesFound} non-zero Z coordinate(s).`
       : 'Pure 2D (Z=0) verified: zero 3D drift detected.';
-  return { doc: flatDoc, zValuesFound, report };
+  return { doc: enforced, zValuesFound, report };
 }
 
 /**
@@ -885,7 +897,7 @@ export function selectZeroLengthEntities(doc: CadDocument, tol = 1e-5): string[]
     .map((e) => e.id);
 }
 
-export function selectDuplicateEntities(doc: CadDocument, tol = 1e-4): string[] {
+export function selectDuplicateEntities(doc: CadDocument, tol = 1e-4, replacements?: Map<string, string>): string[] {
   const sig = (e: CadEntity): string | null => {
     const q = (n: number) => Math.round(n / tol);
     if (e.type === 'line') {
@@ -900,14 +912,17 @@ export function selectDuplicateEntities(doc: CadDocument, tol = 1e-4): string[] 
     if (e.type === 'polyline') return polylineGeometryKey(e, tol);
     return null;
   };
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const dups: string[] = [];
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
     const s = sig(e);
     if (!s) continue;
-    if (seen.has(s)) dups.push(e.id);
-    else seen.add(s);
+    const first = seen.get(s);
+    if (first !== undefined) {
+      dups.push(e.id);
+      replacements?.set(e.id, first);
+    } else seen.set(s, e.id);
   }
   return dups;
 }
@@ -943,6 +958,8 @@ export interface GeometryDoctorReport {
   outlinesJoined: number;
   /** Closed loose-line loops left unjoined because they share an edge with another loop (branch junction). */
   outlinesBranched?: number;
+  /** A view references only some edges. Replacing them by the whole outline would change the illustration. */
+  outlinesPartlyLinked?: number;
   polylinesSimplified: number;
   /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
   verticesCleaned: number;
@@ -968,7 +985,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
  * revision clouds saved from DWG Compare (reference, never cut).
  */
 const NON_PART_LAYER_NAMES_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS|REVISION_CLOUDS)$/i;
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS)$/i;
 
 /** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
 const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
@@ -983,7 +1000,7 @@ const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
  */
 export const NON_PART_LAYER_RE: { test(name: string): boolean } = {
   test: (name) => {
-    if (NON_PART_LAYER_NAMES_RE.test(name)) return true;
+    if (isDrawingNoteLayer(name) || NON_PART_LAYER_NAMES_RE.test(name)) return true;
     const tokens = tokenizeCadName(name);
     return tokens.length === 1 && NON_PART_LAYER_WORDS.has(tokens[0]);
   },
@@ -1105,7 +1122,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // with, de-duplicated against, joined into or treated as a divider of part geometry.
   const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
   // (generated CAM kerf toolpaths count as reference too: they are never healed, simplified or de-duplicated)
-  const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
+  const isRef = (e: CadEntity): boolean => !!e.isoLinkId || noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
   // Only what the user can see and edit is fixed. Hidden objects (HIDEOBJECTS, layer off or frozen) are never changed,
   // deleted or used as the reason to change a visible object, in any step (the shared rule of OVERKILL).
   const canFix = (e: CadEntity): boolean => canEdit(e) && !isRef(e) && isEntityVisible(e, doc);
@@ -1119,6 +1136,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   let loopsClosed = 0;
   let outlinesJoined = 0;
   let outlinesBranched = 0;
+  let outlinesPartlyLinked = 0;
   let polylinesSimplified = 0;
   let verticesCleaned = 0;
 
@@ -1134,20 +1152,31 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     working.entities = working.entities.filter((e) => !zeroIds.has(e.id));
   }
 
+  // Keep the surviving equivalent geometry as the original, in both cleanup passes.
+  const duplicates = (entities: CadEntity[]) => {
+    const replacements = autoFix && working.isoLinks?.length ? new Map<string, string>() : undefined;
+    const ids = selectDuplicateEntities({ ...working, entities }, Math.min(gapTol, 1e-3), replacements);
+    if (replacements?.size) {
+      for (const link of working.isoLinks!) {
+        link.sourceIds = [...new Set(link.sourceIds.map(id => replacements.get(id) ?? id))];
+      }
+    }
+    return new Set(ids);
+  };
+
   // 2. Run OVERKILL + bulge/direction-aware duplicate detection on UNLOCKED entities only
   if (opts.removeDuplicates ?? true) {
     const lockedEntities = working.entities.filter((e) => !canEdit(e) || isRef(e));
     const unlockedEntities = working.entities.filter((e) => canEdit(e) && !isRef(e));
     const unlockedDoc: CadDocument = { ...working, entities: unlockedEntities };
     const ov = overkillDocument(unlockedDoc, Math.min(gapTol, 1e-3));
+    if (autoFix && ov.doc.isoLinks !== working.isoLinks) working.isoLinks = ov.doc.isoLinks;
     duplicatesRemoved = ov.removedCount;
     collinearMerged = ov.mergedCount;
     let nextUnlocked = ov.doc.entities;
 
     // Catch exact duplicate closed polylines / curves missed by segment-only overkill
-    const dupIds = new Set(
-      selectDuplicateEntities({ ...working, entities: nextUnlocked }, Math.min(gapTol, 1e-3)),
-    );
+    const dupIds = duplicates(nextUnlocked);
     if (dupIds.size > 0) {
       duplicatesRemoved += dupIds.size;
       nextUnlocked = nextUnlocked.filter((e) => !dupIds.has(e.id));
@@ -1159,6 +1188,10 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working) && !isRef(e)),
       Math.min(gapTol, 1e-3),
     );
+    // A single linked edge cannot be replaced by the entire polyline covering it.
+    if (coveredIds.size && working.isoLinks) {
+      for (const link of working.isoLinks) for (const id of link.sourceIds) coveredIds.delete(id);
+    }
     if (coveredIds.size > 0) {
       duplicatesRemoved += coveredIds.size;
       nextUnlocked = nextUnlocked.filter((e) => !coveredIds.has(e.id));
@@ -1389,8 +1422,16 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
             pr.path.some((q, j) => j > 0 && ring.some((a, k) => intersectSegments(pr.path[j - 1], q, a, ring[(k + 1) % ring.length]) !== null)),
         );
       };
-      const chains = closedChains.filter((c) => !touchesJunction(c.ids) && !dividedBy(c));
-      outlinesBranched = closedChains.length - chains.length;
+      const simple = closedChains.filter((c) => !touchesJunction(c.ids) && !dividedBy(c));
+      outlinesBranched = closedChains.length - simple.length;
+      // Preserve the exact choice of originals in every view, even when two views share a plate.
+      const views = working.isoLinks?.map(link => ({ link, sources: new Set(link.sourceIds) }));
+      const chains = views?.length ? simple.filter(c => views.every(({ sources }) => {
+        let count = 0;
+        for (const id of c.ids) if (sources.has(id)) count++;
+        return count === 0 || count === c.ids.size;
+      })) : simple;
+      outlinesPartlyLinked = simple.length - chains.length;
       if (chains.length > 0) {
         outlinesJoined = chains.length;
         if (autoFix) {
@@ -1400,6 +1441,14 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
           const kept = working.entities.filter((e) => !consumed.has(e.id));
           const insertAt = Math.max(0, Math.min(firstIdx, kept.length));
           working.entities = [...kept.slice(0, insertAt), ...chains.map((c) => c.pl), ...kept.slice(insertAt)];
+          // A joined outline replaces several originals. Only follow the entire outline
+          // when every edge it consumed belonged to the view.
+          for (const { link, sources } of views ?? []) {
+            const joined = chains.filter(c => [...c.ids].every(id => sources.has(id)));
+            if (joined.length) link.sourceIds = [
+              ...link.sourceIds.filter(id => !consumed.has(id)), ...joined.map(c => c.pl.id),
+            ];
+          }
         }
       }
     }
@@ -1408,7 +1457,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // remove those too, otherwise the part is cut twice.
     if ((opts.removeDuplicates ?? true) && (loopsClosed > 0 || microGapsHealed > 0 || outlinesJoined > 0 || verticesCleaned > 0)) {
       const editable = working.entities.filter(canFix);
-      const lateDupIds = new Set(selectDuplicateEntities({ ...working, entities: editable }, Math.min(gapTol, 1e-3)));
+      const lateDupIds = duplicates(editable);
       if (lateDupIds.size > 0) {
         duplicatesRemoved += lateDupIds.size;
         if (autoFix) working.entities = working.entities.filter((e) => !lateDupIds.has(e.id));
@@ -1461,6 +1510,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     loopsClosed,
     outlinesJoined,
     outlinesBranched,
+    outlinesPartlyLinked,
     polylinesSimplified,
     verticesCleaned,
     hiddenSkipped,
@@ -3983,7 +4033,7 @@ export function peditAdvanced(
     | { kind: 'fit' }
     | { kind: 'spline'; subdivisions?: number }
     | { kind: 'editVertex'; index: number; action: 'move' | 'delete' | 'insert'; point?: Point2D }
-    | { kind: 'join'; candidateIds: string[] },
+    | { kind: 'join'; candidateIds: string[]; paths?: import('./entityOps').JoinPaths },
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
 ): { doc: CadDocument; entity: PolylineEntity | null } {
   const pruneWorsenedPolyBulgeConstraints = (baseDoc: CadDocument, beforePoly: PolylineEntity, afterPoly: PolylineEntity): CadDocument => {
@@ -4268,11 +4318,12 @@ export function peditAdvanced(
     }
   }
   if (reachable.length < 2) return { doc, entity: pl };
-  const joined = joinEntities(reachable, joinTol);
+  const joined = joinEntities(reachable, joinTol, false, op.paths);
   const plChainIdx = joined.consumedIdsByChain.findIndex((ids) => ids.has(pl.id));
   if (plChainIdx === -1) return { doc, entity: pl };
   const removed = joined.consumedIdsByChain[plChainIdx];
   const newPl = joined.joined[plChainIdx];
+  if (doc.isoLinks?.length) recordReplacementSources(newPl, [...removed]);
   const nextConstraints =
     doc.constraints && doc.constraints.length > 0
       ? doc.constraints.filter((c) => c.entityIds.every((eid) => !removed.has(eid)))

@@ -26,6 +26,10 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M7 9h10v6H7z" stroke={accent} />
         </svg>
       );
+    case 'SCALEBAR':
+      return <svg {...s}><path d="M2 9v8h20V9M2 12h20M12 9v8" /><path d="M3 14.5h8" stroke={accent} strokeWidth="3" /></svg>;
+    case 'NORTHARROW':
+      return <svg {...s}><circle cx="12" cy="13" r="8" /><path d="M12 2 7 18l5-4 5 4zM12 2v12" stroke={accent} /></svg>;
     case 'DOORSYMBOL':
       return (
         <svg {...s}>
@@ -211,6 +215,16 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="2" y1="22" x2="22" y2="2" strokeDasharray="3 2" />
           <polyline points="6,20 2,22 4,18" stroke={accent} />
           <polyline points="18,4 22,2 20,6" stroke={accent} />
+        </svg>
+      );
+    case 'ISOLINK':
+      // A flat part (left) linked to its iso view (right): small square, link arrow, iso rhombus.
+      return (
+        <svg {...s}>
+          <rect x="2" y="13" width="7" height="7" />
+          <polygon points="15,4 22,8 15,12 8,8" />
+          <path d="M6 11 C6 7 8 6 10 6" stroke={accent} />
+          <polyline points="8,4 10,6 8,8" stroke={accent} />
         </svg>
       );
     case 'RAY':
@@ -454,6 +468,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
       return (
         <svg {...s}>
           <polygon points="4,18 7,6 20,8 17,19" fill="rgba(74,222,128,0.22)" stroke={hi} />
+        </svg>
+      );
+    case 'LAYLCK':
+    case 'LAYULK':
+      return (
+        <svg {...s} aria-hidden="true" strokeWidth={2}>
+          <rect x="4" y="10" width="16" height="12" rx="2" />
+          <path d={name === 'LAYLCK' ? 'M7 10V7a5 5 0 0 1 10 0v3' : 'M7 10V7a5 5 0 0 1 10 0'} />
+          <path d="M12 15v2" />
         </svg>
       );
     case 'LAYER':

@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Abre archivos binarios .DWG, .DXF, .F2D, plantillas .DWT, archivos PDF vectoriales, Adobe Illustrator (.ai) o SVG, configura tu formato de archivo predeterminado y guarda con limpieza.",
-      "coreTitle": "Crear, abrir y guardar dibujos (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Abre archivos binarios .DWG, .DXF, .F2D, plantillas .DWT, archivos PDF vectoriales o SVG, configura tu formato de archivo predeterminado y guarda con limpieza.",
       "keywords": [
         "nuevo",
         "abrir",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "importar ai",
+        "importar illustrator",
+        ".ai",
         "svg",
         "láser",
         "arrastrar",
@@ -84,7 +86,9 @@
         "Los dibujos nuevos se guardan como archivos Desk2D sin pérdidas (.f2d), que conservan cotas y sombreados. Los archivos DWG y DXF abiertos mantienen su propio formato. Para empezar los dibujos nuevos como .dwg o .dxf, elige Ajustes (⚙ Ajustes u OPTIONS) -> Tipo de archivo predeterminado para dibujo nuevo.",
         "Abre archivos existentes con Ctrl+O, Abrir archivos…, Insertar → Importar PDF / Importar SVG, o arrastrando y soltando archivos .dwg, .dxf, .f2d, .dwt, .pdf, .svg o imágenes ráster directamente sobre el lienzo. Al abrir o importar un PDF, una pequeña ventana pregunta la página (o todas las páginas una al lado de otra) y la escala del dibujo (1:1, 1:50 … u otra 1:N). Desk2D propone la escala del dibujo si está indicada claramente. Si hay dudas o aparecen varias escalas, elija una antes de importar. Compruebe después una longitud conocida y haga clic en Calibrar escala en el mensaje para corregirla con dos puntos cuya distancia conozca.",
         "La importación de SVG admite porcentajes y unidades en cada valor. En el mensaje de importación puede ver cuántos objetos se han omitido por tener medidas ilegibles.",
-        "Importa gráficos de Adobe Illustrator (.ai) mediante Insertar → Importar AI (AIIMPORT) o arrastrando y soltando.",
+        "Al importar archivos PDF y SVG se conservan los rellenos sólidos con huecos como sombreados. Los trazos quedan separados. En el resumen puede ver cuántos fondos, formas de letras, patrones y degradados se omitieron.",
+        "Para figuras sin trazo, elija rellenos, contornos de corte o ambos. El dibujo y el corte recuerdan su elección por separado. Los scripts y MCP conservan los rellenos y trazos existentes sin preguntar.",
+        "Importa gráficos de Adobe Illustrator (.ai) mediante Insertar → Importar Illustrator (AIIMPORT) o arrastrando y soltando.",
         "En Windows, Ctrl+S puede guardar un DXF verificado, DWG R2000 o F2D en su ubicación original. Si la conversión pudiera descartar datos, usa un nombre nuevo. Ctrl+Shift+S abre Guardar como. Archivo → Restaurar versión anterior abre una copia de seguridad local en una nueva pestaña. Las copias antiguas se eliminan al guardar pasados 30 días o al superar el límite de almacenamiento (4 GiB por defecto). Mantén copias de seguridad independientes.",
         "En archivos DXF con tablas o directrices, Guardar puede mantener intactos los registros originales mientras editas geometría sencilla del modelo. Si una edición no puede verificarse, el original permanece intacto. Elige Guardar como para crear una copia aparte.",
         "Pulsa Ctrl+S (o Guardar) para guardar en el formato activo del dibujo, o usa DWGOUT, DXFOUT, SVGOUT, PNG y PLOT para exportaciones explícitas.",
@@ -93,7 +97,7 @@
       "tips": [
         "El guardado en DWG utiliza el formato R2000. En la app de escritorio de Windows, Guardar como puede generar una copia verificada 2018 mediante una consola CAD Core instalada (accoreconsole.exe). Conserva el archivo .f2d para mantener los datos editables de Desk2D.",
         "AIIMPORT conserva las capas de Adobe Illustrator (Cut, Engrave, Score…), reconoce arcos circulares y círculos suaves para corte láser y admite tanto archivos .ai CS+ compatibles con PDF como archivos PostScript heredados. En Illustrator, mantén activada la opción «Crear archivo compatible con PDF» al guardar.",
-        "Usa Illustrator → Estudio láser (Herramientas → Illustrator → Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
+        "Usa Estudio Láser (Herramientas → Estudio Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
         "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable.",
         "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar.",
         "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Seleccione un contorno para guardar solo la pieza con sus agujeros, grabado y texto, o elija todo el dibujo. En la misma ventana puede conservar las cotas y las hojas con contenido propio. Por defecto se omiten todas las hojas y cotas, incluso dentro de bloques. Las hojas automáticas por sí solas no generan preguntas.",
@@ -195,7 +199,7 @@
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
         "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
         "Coma en la línea de comandos: de forma predeterminada una coma separa x e y, de modo que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Ajustes puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escriba 12,5 donde se espera un número, Desk2D pregunta con Separador decimal preseleccionado (Intro usa 12,5; Esc conserva el texto). Cuando se elige Separa x e y, un par con coma se rechaza con una sugerencia en los pasos que solo aceptan un número. @ y < funcionan con ambas opciones; los scripts, LISP y comandos de IA siempre leen la coma como x,y.",
-        "Fracciones en dibujos en pulgadas y pies: 6-3/4 y 6 3/4 son 6,75 y 3/4 es 0,75, también en @6-3/4<0, @1-1/2,2-1/4 y en los campos numéricos de Propiedades y de los cuadros de diálogo. En dibujos en milímetros, 100-3/4 es 100 menos 3/4 (escriba 100+3/4 para 100,75). El historial de comandos muestra qué número se usó. En la línea de comandos, un espacio termina la entrada como Enter, así que escriba 6-3/4 sin espacio.",
+        "Fracciones en dibujos en pulgadas y pies: 6-3/4 y 6 3/4 son 6,75 y 3/4 es 0,75, también en 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 y en los campos numéricos de Propiedades y de los cuadros de diálogo. En la línea de comandos, el espacio termina la entrada como Enter en todas las unidades, así que escriba las fracciones con guion como 6-3/4 o 14-1/2,-1 (un espacio también funciona en el campo junto al cursor y al pegar). Si pulsa por error espacio entre un entero y una fracción en pulgadas o pies, Desk2D detiene la fracción, mantiene el texto en la línea y muestra cómo deshacer y escribirla con guion (pulse Enter de nuevo para usar la fracción tal como está). En dibujos en pulgadas y pies, escriba 16\", 1', 1'4\". En dibujos en milímetros, 100-3/4 es 100 menos 3/4 (escriba 100+3/4 para 100,75). El historial de comandos muestra qué número se usó.",
         "Los ángulos son grados y se leen igual en todas las unidades de dibujo: 45-1/2 es 45 menos 1/2 = 44,5 (escriba 45+1/2 para 45,5) en la línea de comandos, junto al cursor, en @10<45-1/2 y en los scripts, y el historial de comandos lo indica. Los campos de ángulo de Propiedades y de los cuadros de diálogo no aceptan 45-1/2; escriba 44,5. No existe bloqueo de ángulo con <45: escriba la longitud y el ángulo juntos (@10<45).",
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS. UCS Z 30 lo gira 30°, UCS O mueve el origen, UCS P vuelve un paso atrás y UCS W vuelve a Universal. Lo que dibuja sigue el UCS, tecleado o con clic: rectángulos, polígonos, líneas auxiliares, patrones de sombreado, texto, directrices, bloques y matrices. Los archivos DWG y DXF conservan el UCS. Escriba * delante de un punto (*400,0) para usar coordenadas universales."
       ],
@@ -367,14 +371,15 @@
         "TRIM y BREAK también funcionan en elipses, arcos elípticos y splines abiertos o cerrados; STRETCH mueve un extremo de un arco conservando el otro extremo y la altura del arco, y las cotas y los sombreados de ese arco lo siguen; JOIN une líneas colineales en una sola línea y arcos sobre el mismo círculo en un solo arco; y LENGTHEN funciona en polilíneas abiertas (conservando centro y radio en arcos extremos) y splines abiertos.",
         "Use BREAKATPOINT para dividir una línea, polilínea, arco, arco de elipse o spline en un punto exacto: seleccione un objeto (o preselecciónelo primero) e indique el punto de división con OSNAP. En BREAK, elija Primer punto (F) tras seleccionar un objeto para situar ambos puntos de ruptura con OSNAP.",
         "Después de TRIM o BREAK, las cotas siguen los extremos originales. Si corta un extremo, la cota sigue el nuevo extremo. La lista de corte cuenta cada pieza restante con su propia longitud.",
-        "Cree geometría paralela con OFFSET (O) — las copias se colocan en la capa de origen de forma predeterminada (cambie a Capa actual en la línea de comandos si lo necesita; su elección se recuerda) — o cree copias en patrón con ARRAY (Rectangular, Polar o de Camino). En ARRAY, con Deshacer, Ctrl+Z o U se deshacen primero los cambios del panel y luego se borra la selección. Cierre el panel para deshacer el trabajo anterior.",
+        "Cree geometría paralela con OFFSET (O) — las copias se colocan en la capa de origen de forma predeterminada (cambie a Capa actual en la línea de comandos si lo necesita; su elección se recuerda) — o cree copias en patrón con ARRAY (Rectangular, Polar o de Camino). En ARRAY, con Deshacer, Ctrl+Z o U se deshacen primero los cambios del panel y luego se borra la selección. Cierre el panel para deshacer el trabajo anterior. OFFSET y SYMOFFSET muestran un aviso amarillo si falta espacio en un lado o si este se divide en varias partes.",
         "Selecciona cualquier entidad sin comando activo para mostrar los pinzamientos azules; haz clic en un pinzamiento para estirar puntos finales, centros o radios directamente.",
         "Usa MATCHPROP (MA) para copiar capa, color y tipo de línea entre objetos, y OVERKILL para eliminar líneas duplicadas o solapadas.",
         "ERASE (E) funciona de ambas formas: seleccione primero los objetos y pulse Delete o ERASE, o inicie ERASE primero, haga clic o arrastre un marco de ventana o cruce para añadir objetos (mantenga pulsada Shift al hacer clic o arrastrar un marco para quitar), y luego pulse Enter, haga clic derecho o haga clic en Borrar para eliminarlos juntos en un solo paso de Deshacer (Esc cancela). Use OOPS para restaurar los últimos objetos borrados. Después de PURGE, OOPS también restaura los bloques y las capas que faltan. Si un bloque con el mismo nombre tiene otro contenido, el bloque restaurado recibe un nombre nuevo.",
         "Ctrl+V y Pegar en el menú contextual colocan los objetos copiados en el cursor con referencia a objetos: haga clic o escriba x,y para la esquina inferior izquierda de la copia, o pulse Esc para no pegar nada. PASTEORIG pega los objetos copiados en otro dibujo en las coordenadas desde las que se copiaron. Las cotas pegadas usan el formato del dibujo de destino. UNITSWITCH convierte tamaños y tolerancias. Revise los textos que escribió. En Configuración, convierta todo el dibujo. Si ya usó SCALE, ajuste solo los tamaños.",
         "FILLET y CHAMFER también funcionan en un rectángulo o una polilínea cerrada: designe dos de sus lados para redondear o achaflanar la esquina entre ellos (el radio 0 la vuelve a dejar en arista viva).",
         "FILLET también empalma entre una línea y un círculo, dos arcos, un arco y un círculo o dos círculos (los círculos no se recortan; las líneas y los arcos se recortan o alargan hasta el punto de tangencia).",
-        "Los objetos en capas bloqueadas no se modifican. Si todo lo que eligió está en una capa bloqueada, el comando nombra la capa y ofrece desbloquearla; si solo algunos objetos están bloqueados, trabaja con el resto e indica cuántos omitió."
+        "Los objetos en capas bloqueadas no se modifican. Si todo lo que eligió está en una capa bloqueada, el comando nombra la capa y ofrece desbloquearla; si solo algunos objetos están bloqueados, trabaja con el resto e indica cuántos omitió.",
+        "En SCALE puede elegir Referencia (R) para escribir la longitud anterior o hacer clic en dos puntos para medirla (incluido el punto base), y luego escribir la nueva longitud, hacer clic desde el punto base o elegir Puntos (P) para medir la nueva longitud entre dos puntos. Deshacer (U o Ctrl+Z) retrocede un paso dentro del comando."
       ]
     },
     "layers-properties": {
@@ -514,6 +519,7 @@
       "steps": [
         "Busque calefacción o soldadura. Antes de colocar la soldadura, indique a (ángulo) o s y la longitud. Puede elegir ambos lados o todo el contorno.",
         "Pestaña Insertar -> Biblioteca de símbolos (TOOLPALETTES) abre una paleta acoplada que permanece abierta: elige una categoría o busca, y haz clic en un símbolo. Seguirá al cursor con vista previa en vivo y OSNAP; haz clic para estampar y sigue haciendo clic para colocar más. Inicio -> Planta -> Puerta / ventana la abre directamente en Puertas y ventanas; Muro (MLINE) en el mismo grupo dibuja muros como línea doble (escribe W para el grosor).",
+        "Plano de situación (SCALEBAR, NORTHARROW) — Elija la escala de impresión en el modelo. En la hoja, seleccione una ventana con escala fija. La escala gráfica se ajusta a ella. Indique el norte con dos clics o introduzca un ángulo. Elija el número de plazas antes de colocar la fila.",
         "Durante la colocación, pulsa R para girar 90° (Shift+R en sentido contrario) y F para voltear. Haz clic en otro símbolo de la paleta para cambiar sin detenerte. Enter o Esc finaliza; un segundo Esc cierra la paleta.",
         "Los símbolos están dibujados a tamaño real y se convierten automáticamente a las unidades de tu dibujo (una puerta de 90 cm pasa a 900 en un dibujo en mm). Cada ficha muestra el tamaño; usa Tamaño % para otros tamaños. Recientes y ★ Favoritos mantienen tus símbolos habituales a un clic. Cambie el grosor con Ancho (W). Inicie o termine un tabique en un muro para unirlos. Haga clic en el muro para centrar la puerta o ventana y abrir el hueco. Ctrl+Z deshace ambas acciones. Edite uno de los anchos en la paleta. Una puerta de 900 mm necesita un hueco de 980 mm con el marco. F invierte el símbolo sin desplazarlo. Cada nuevo símbolo usa su propia escala y ángulo.",
         "Inicio -> Planta -> Hueco en muro (WALLOPENING): haz clic en una puerta o ventana situada sobre un muro; el muro se detecta automáticamente, la puerta se centra en él y se recorta un hueco recto. En muros MLINE el hueco sigue a la puerta al usar MOVE y se cierra al borrarla. Los muros dibujados con LINE/PLINE reciben un corte único en ambas caras; cuando hay varias líneas paralelas junto a la puerta, haz clic en una cara del muro y luego en la opuesta (las líneas paralelas o cámaras intermedias también se recortan). Etiqueta de estancia mide hasta las caras del muro: cualquier línea de muro a muro (un tabique o una encimera) divide la estancia.",
@@ -928,8 +934,8 @@
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
         "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
         "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
-        "Radio o diámetro: haz clic en una circunferencia, un arco o un tramo curvo de polilínea. Haz clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
-        "Ángulo: haz clic en una línea y después en una segunda línea o lado recto que no sea paralelo. Mueve el ratón hacia el ángulo que quieras (la cota muestra cuál) y haz clic para colocarla.",
+        "Radio o diámetro: Haga clic en el centro o el borde de un círculo, en un arco o en un segmento curvo de polilínea. Haga clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
+        "Haga clic en una línea, elija Ángulo y haga clic en otra arista recta que no sea paralela. Haga clic dentro del ángulo deseado para colocar la cota.",
         "Escribe el valor en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Tanto 12,5 como 12.5 funcionan. Intro sin un valor nuevo mantiene el valor actual. Esc en el cuadro vuelve atrás para que puedas hacer clic en otro objeto; un segundo Esc termina la herramienta.",
         "Si otras cotas o reglas lo impiden, el cuadro las nombra con palabras sencillas y las marca en rojo en el dibujo. Cambia o elimina primero esa, o haz clic en Añadir como conducida para mantener la nueva cota entre paréntesis.",
         "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
@@ -970,13 +976,35 @@
         "Edita cantidades, rotaciones permitidas, bloqueo de veta, prioridad y dimensiones/márgenes de chapa en la tabla de piezas tipo Excel. Una pieza con veta fija (Propiedades › Pieza de lista de corte, o Dirección de veta fija en el generador de cajas) se coloca con la veta paralela a la del tablero: una pieza de 0° gira 0° o 180°, una de 90° gira 90° o 270°. Elija la veta del tablero a lo largo de X (predeterminado) o de Y; la ventana muestra cuántas piezas tienen veta fija. Una pieza que no cabe así queda fuera con el motivo, y su propio giro en una fila sigue teniendo prioridad, con un aviso visible. Las placas con su propio espesor, como una caja de 6 mm y otra de 3 mm, se anidan en tableros separados, y cada fila de pieza muestra su espesor.",
         "Ejecuta el anidado de forma real en segundo plano (los taladros internos permanecen bloqueados a su pieza padre), y después usa Exportar DXF de chapa en cada chapa o haz clic en Apply to Drawing (Aplicar al dibujo).",
         "NEST utiliza los contornos originales, aunque seleccione solo trayectorias de fresado. Ejecute KERFCOMP en las piezas anidadas antes de GCODEOUT.",
-        "Después de Apply to Drawing (Aplicar al dibujo) los originales se quedan donde están, así que un archivo del dibujo completo cortaría cada pieza dos veces. Para el láser elija Solo chapas: lo ofrecen el botón después de aplicar, Exportar DXF/DWG/SVG (también con los comandos DXFOUT, DWGOUT y SVGOUT), DWG + DXF, Enviar como ZIP, Exportación por lotes, WBLOCK, Trazar y Publicar PDF. Solo chapas se recuerda para este anidado; Dibujo completo vale solo para ese archivo. Dividir piezas divide las piezas de las chapas. Guardar y Guardar como siguen guardando el dibujo completo. Si anida de nuevo las mismas piezas, Aplicar sustituye el anidado anterior cuando sus tableros no se han tocado, con un mensaje y Deshacer; si los tableros se cambiaron a mano o solo algunas piezas están en el nuevo, la ventana pregunta antes y ofrece Sustituir el anidado anterior. Los objetos que usted dibujó y los anidados de otras piezas siempre se conservan. Sustituir quita solo las copias anteriores de las piezas que vuelve a anidar; las chapas que aún tienen otras piezas se mantienen.",
+        "Después de Apply to Drawing (Aplicar al dibujo) los originales se quedan donde están, así que un archivo del dibujo completo cortaría cada pieza dos veces. Para el láser elija Solo chapas: lo ofrecen el botón después de aplicar, Exportar DXF/DWG/SVG (también con los comandos DXFOUT, DWGOUT y SVGOUT), DWG + DXF, Enviar como ZIP, Exportación por lotes, WBLOCK, Trazar y Publicar PDF. Solo chapas se recuerda para este anidado; Dibujo completo vale solo para ese archivo, y la pregunta indica qué más contiene que no se debe cortar (cotas, DEFPOINTS, capas sin trazar y capas auxiliares). Después de Solo chapas, un aviso indica por capa lo que no está en el archivo; para incluir líneas que pertenecen a una pieza, elija Mantener como marcado para su capa en 2D Nesting. Dividir piezas divide las piezas de las chapas. Guardar y Guardar como siguen guardando el dibujo completo. Si anida de nuevo las mismas piezas, Aplicar sustituye el anidado anterior cuando sus tableros no se han tocado, con un mensaje y Deshacer; si los tableros se cambiaron a mano o solo algunas piezas están en el nuevo, la ventana pregunta antes y ofrece Sustituir el anidado anterior. Los objetos que usted dibujó y los anidados de otras piezas siempre se conservan. Sustituir quita solo las copias anteriores de las piezas que vuelve a anidar; las chapas que aún tienen otras piezas se mantienen.",
         "Al volver a abrir un DXF o DWG guardado en Desk2D se conservan los orígenes de las planchas, los materiales y las trayectorias vinculadas. Si Desk2D indica que se han eliminado datos tras cambios en otro programa, compruebe las planchas y los materiales y vuelva a calcular las trayectorias antes de cortar. Para archivos antiguos sin estos datos, utilice el dibujo .f2d original.",
         "En un DXF o DWG sin marcas de colocación, las piezas idénticas con la misma cantidad escrita pueden estar ya distribuidas. Cada pieza cuenta una vez. Si seleccionas cuatro piezas con ×6, puedes mantener 4 o elegir «Aplicar ×6 a cada pieza» para obtener 24.",
         "Revisar antes de cortar, en la ventana de anidado, cuenta las líneas y arcos dibujados dos veces (se cortarían dos veces) y los elimina con un clic (Eliminar duplicados). Muestra cada contorno que no cierra con el motivo y deja fuera del anidado un cajetín o un marco de dibujo (Anidar como pieza lo vuelve a incluir). Exportar DXF de chapa escribe un DXF por chapa, con origen en 0,0, en un ZIP. Un retal (su capa, bloque o un texto dentro dice RETAL, REMNANT, OFFCUT …) entra sin marcar y señalado como «retal»: Anidar en este retal → anida las demás piezas sobre él, y Anidar como pieza lo vuelve a incluir. Solo cuentan palabras completas y no se adivina nada por la forma. Una chapa que una anidación anterior del dibujo usó como retal se marca igual.",
         "Las piezas toman el texto cercano o interior o el nombre del bloque (el texto ambiguo conserva el número y puede renombrar cualquier pieza en línea) y mantienen el orden del dibujo. El DXF de plancha conserva de forma predeterminada las capas y colores originales (como CUT y HOLES), coloca el borde de la plancha en NEST_SHEET y las etiquetas en NEST_LABELS como opciones separadas que puede desactivar, y mantiene la capa única NESTED como opción. El acceso directo Solo planchas (DXF) tras Aplicar usa las mismas coordenadas desde 0,0 sin planchas superpuestas. Al volver a abrir para las mismas piezas se recuerdan cantidades, etiquetas, tamaño de plancha, separación, Rellenar plancha y respuestas de capas, y se le avisa si las piezas cambiaron.",
         "Cuando las piezas están en varias capas de material o espesor (como STEEL_3MM y ALU_5MM), el estudio de anidamiento muestra una columna Material y pregunta una sola vez si desea anidar cada material en su propia chapa o todas juntas (las capas de agujeros, plegado y grabado dentro de las piezas no se tratan como materiales separados). En el modo de chapas separadas, las pestañas de chapa, el PDF resumen, los archivos DXF, Aplicar al dibujo y el anidamiento en retales se mantienen separados por material, los nombres de archivo incluyen el material y nunca sobrescriben exportaciones consecutivas, textos como «ST-01 x2», «2 x ST-01», «ST-03 ×3» o «2 uds.» sugieren la cantidad (se ignoran medidas como 40x20), los discos redondos toman el nombre del texto igual que las demás piezas, y los avisos de capas de plegado o grabado muestran la opción activa, actualizan el contador con la cantidad y conservan las líneas discontinuas en el archivo DXF. Una nota como «A-01, 5 uds., doblar 90°» sugiere 5. Si la cantidad puede corresponder a varias piezas, revise las filas marcadas e introduzca las cantidades.",
         "La ventana de anidado aprovecha toda la ventana del navegador con un borde estrecho y muestra un resumen de chapas con material, espesor, medida, piezas, aprovechamiento y desperdicio, junto con el total por material (número de chapas, área y piezas) y las piezas sin colocar. Las chapas idénticas se agrupan en una fila (p. ej., «3 × Chapa 1»); haga clic en una fila o utilice las flechas y la tecla Intro para ver la chapa en grande. El mismo resumen se incluye como primera página en Exportar PDF y como archivo CSV compatible con Excel (Exportar CSV), y las etiquetas de piezas se reducen, usan un número explicado en el resumen o se omiten para no salirse nunca de la pieza."
+      ]
+    },
+    "sheet-unfold": {
+      "title": "Desplegar chapa (UNFOLD)",
+      "summary": "Desarrollo con líneas de pliegue",
+      "keywords": [
+        "Desplegar chapa",
+        "Tolerancia de pliegue",
+        "Deducción de pliegue de las medidas exteriores",
+        "K = 0,44 es un valor inicial. Compruébelo con un pliegue de prueba en su máquina con su material.",
+        "Rótulos de pliegue",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "En Salida, elija Desplegar chapa. Seleccione un perfil o introduzca las longitudes hasta los vértices teóricos. El ángulo indica el cambio de dirección.",
+        "Introduzca el espesor, el radio interior y el ancho. Elija K, BA o BD para cada pliegue. Haga clic para colocar. R gira la pieza y Esc finaliza."
+      ],
+      "tips": [
+        "Longitud desarrollada",
+        "El anidado mantiene BEND con CUT. El archivo láser omite BEND. Exporte solo las chapas anidadas para excluir el perfil original del corte."
       ]
     },
     "nesting-remnant": {
@@ -1044,7 +1072,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Estudio Illustrator → Láser — De archivos de Illustrator (.ai) a archivos listos para láser (AILASER)",
+      "title": "Estudio Láser — De archivos DXF, Illustrator (.ai), SVG y PDF a archivos listos para láser (AILASER)",
       "summary": "Prepare dibujos .ai, SVG, PDF o CAD para el corte láser. La limpieza puede eliminar trazados duplicados, cerrar huecos y simplificar curvas dentro de la tolerancia elegida. Compare Antes y Después antes de aplicar o exportar el resultado.",
       "keywords": [
         "ai",
@@ -1069,11 +1097,16 @@
         "lote",
         "cambios",
         "diferencia",
-        "comparar"
+        "comparar",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Abre Herramientas → Illustrator → Láser (o escribe AILASER / AILASERSTUDIO). Con un dibujo abierto u objetos seleccionados se carga al instante; en un dibujo vacío haz clic en + Añadir archivos o suelta uno o varios archivos .ai/.svg/.pdf.",
-        "Compara Antes y Después en paralelo o con el deslizador. Mostrar cambios (activado por defecto) atenúa en gris todo lo que permaneció igual en Después y resalta solo lo modificado: cortes dobles eliminados (discontinuo, ✕), brechas cerradas y segmentos unidos (○), trazados pasados a SCORE/ENGRAVE (◇), contornos reparados o fusionados (□), puentes añadidos (■) y puntos que aún requieren atención (▲), cada uno con su propio color, estilo de línea y símbolo. Los trazados suavizados (curvas ajustadas a arcos, punteado) también forman una categoría. Haz clic en una etiqueta de la leyenda para ocultar o mostrar esa categoría; desactiva Mostrar cambios para ver los colores normales CUT/SCORE/ENGRAVE. En Antes, la leyenda explica además las marcas de problema detectadas en el original: islas flotantes (morado discontinuo), extremos abiertos (puntos rojos) y cruces (aros naranjas).",
+        "Abre Herramientas → Estudio Láser (o escribe AILASER / AILASERSTUDIO). Con un dibujo abierto u objetos seleccionados se carga al instante; en un dibujo vacío haz clic en + Añadir archivos o suelta uno o varios archivos .dxf/.ai/.svg/.pdf.",
+        "Compara Antes y Después en paralelo o con el deslizador. Mostrar cambios (activado por defecto) mantiene los colores CUT/SCORE/ENGRAVE (rojo, azul, verde) de todo lo que permaneció igual en Después y dibuja encima lo modificado: cortes dobles eliminados (discontinuo, ✕), brechas cerradas y segmentos unidos (○), trazados pasados a SCORE/ENGRAVE (◇), contornos reparados o fusionados (□), puentes añadidos (■) y puntos que aún requieren atención (▲), cada uno con su propio color, estilo de línea y símbolo. Los trazados suavizados (curvas ajustadas a arcos, punteado) también forman una categoría. Haz clic en una etiqueta de la leyenda para ocultar o mostrar esa categoría; desactive Mostrar cambios para ocultar los resaltados. En Antes, la leyenda explica además las marcas de problema detectadas en el original: islas flotantes (morado discontinuo), extremos abiertos (puntos rojos) y cruces (aros naranjas).",
         "Haz clic en cualquier línea del resumen de cambios (por ejemplo, «1 duplicado eliminado…») para hacer zoom en Antes y Después exactamente sobre ese punto; vuelve a hacer clic para saltar al siguiente punto (1/3, 2/3 …). Pulsa Esc o Encuadrar todo para quitar el resaltado y alejar.",
         "Revisa el panel de métricas (Cortes abiertos, Cruces, Islas, Arcos ajustados, Nodos, Tamaño en mm) y cambia manualmente el rol de cualquier capa de Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",
         "Elige un ajuste preestablecido (Auto Corte + Marcado, Solo corte o Conservar curvas exactas), ajusta el ancho de puente, la tolerancia de brecha, la tolerancia de curva (0.03 mm por defecto) o un ancho objetivo opcional en mm.",
@@ -1086,7 +1119,8 @@
         "El ajuste suave de arcos tangentes sustituye splines pesadas y microsegmentos densos por arcos circulares reales (<= 0.03 mm de error de cuerda), logrando un corte láser G02/G03 rápido y sin quemaduras tanto en DXF R12 como en SVG.",
         "Los trazados suavizados (curvas ajustadas a arcos) suelen afectar a casi todos los trazados, por lo que esa categoría empieza oculta en Mostrar cambios — salvo cuando el suavizado es el único cambio geométrico del archivo. Haz clic en su etiqueta para ver qué curvas se ajustaron.",
         "La insignia muestra ✓ Listo para láser solo cuando no queda nada por revisar (advertencias de importación o limpieza); en caso contrario indica ⚠ Listo para láser — revisar advertencias, coincidiendo con el estado Revisar en la lista de archivos.",
-        "Las trayectorias de kerf creadas en CNC / CAM se cortan en lugar de su contorno, nunca ambas, y el ancho de corte de aquí no se vuelve a sumar; los detalles indican qué ancho se usa. Si un contorno cambió después de crear su trayectoria, el archivo no se crea hasta que usted haga clic en Volver a calcular las trayectorias."
+        "Las trayectorias de kerf creadas en CNC / CAM se cortan en lugar de su contorno, nunca ambas, y el ancho de corte de aquí no se vuelve a sumar; los detalles indican qué ancho se usa. Si un contorno cambió después de crear su trayectoria, el archivo no se crea hasta que usted haga clic en Volver a calcular las trayectorias.",
+        "Los nombres de capa se leen en los 13 idiomas de la aplicación. Una capa con nombre de agujeros (HOLES, AGUJEROS, OTWORY, HULLER …) siempre se corta, aunque esté dibujada en verde o azul. Una capa cuyo nombre no dice nada (KONTROLA_QC) recibe un aviso amarillo con Cortar, Grabar y Omitir: la insignia muestra ⚠ y el archivo no se guarda ni se aplica hasta que usted elija, y la elección vale para todos los archivos de la lista, Guardar y Aplicar al dibujo. Los nombres predeterminados de los archivos .ai, SVG y PDF (Capa 1) siguen su color como antes."
       ]
     },
     "academy-mode": {
@@ -1146,8 +1180,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Plan de acción según el ancho de corte en el Estudio Illustrator → Láser (LASERHEAL)",
-      "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Illustrator → Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y su valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",
+      "title": "Laser-Heal — Plan de acción según el ancho de corte en el Estudio Láser (LASERHEAL)",
+      "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y su valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1161,7 +1195,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal es una función Preview: activa Ajustes → Mostrar funciones preliminares / experimentales. Después abre Salida → Laser-Heal (debajo de Exportar DXF) o Herramientas → Illustrator → Láser, o escribe LASERHEAL. El plan de acción aparece en el Estudio Illustrator → Láser, debajo de la lista de archivos.",
+        "Laser-Heal es una función Preview: activa Ajustes → Mostrar funciones preliminares / experimentales. Después abre Salida → Laser-Heal (debajo de Exportar DXF) o Herramientas → Estudio Láser, o escribe LASERHEAL. El plan de acción aparece en el Estudio Láser, debajo de la lista de archivos.",
         "Lea el plan de acción Laser-Heal bajo la lista de archivos. Indique el ancho de corte (kerf, normalmente 0,1–0,3 mm): cada regla obtiene de él un valor recomendado. Cada regla muestra cuántos puntos encontró, la recomendación y Su valor; desmarque una regla para omitirla o escriba su propio valor. El dibujo todavía no cambia.",
         "El preajuste también marca las reglas Laser-Heal correspondientes; los valores de huecos, curvas y puentes se editan en el plan.",
         "Pulse Aplicar plan al dibujo para sustituir el lienzo activo por capas CUT/SCORE/ENGRAVE limpias en un solo paso de deshacer (Ctrl+Z); la vista hace zoom al resultado. Un archivo añadido se coloca junto al dibujo existente; con varios archivos el estudio se aparta para que compruebe el resultado y Volver recupera el lote. O pulse Guardar para exportar DXF R12, DXF R2000 o SVG 1:1 mm listos para láser (un archivo o ZIP por lotes + informe CSV/JSON)."
@@ -1334,9 +1368,39 @@
         "PLOTSTYLE importa y exporta archivos estándar .ctb y con nombre .stb.",
         "SHEETSET combina varios archivos .f2d/.dxf en un paquete numerado automáticamente con tabla índice y exportación a PDF combinado.",
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
-        "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes.",
+        "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Elija un perfil de acero y su tamaño en STDPART. En los tubos, la última cifra indica el espesor de pared. EN 10210 y EN 10219 usan radios de esquina distintos. Sitúe el centro en el dibujo, gire con R y vuelva a hacer clic para colocar otra copia. Termine con Esc o Enter.",
         "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD.",
         "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades."
+      ]
+    },
+    "linked-iso-views": {
+      "title": "Vistas iso vinculadas (ISOLINK, funciones preliminares)",
+      "summary": "Crea una vista iso que sigue vinculada a sus originales 2D: mueve, estira, escala, empalma, recorta o borra los originales, o añade un agujero, y la vista se actualiza en el mismo paso de Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso vinculada",
+        "asociativa",
+        "vínculo en vivo",
+        "vista iso",
+        "isométrica",
+        "isoproject",
+        "proyección",
+        "romper vínculo"
+      ],
+      "steps": [
+        "Activa Ajustes -> Mostrar funciones de vista previa / experimentales, abre la pestaña Edición Pro y haz clic en Vista iso vinculada en el grupo Dibujo avanzado, bajo Proyección iso (o escribe ISOLINK).",
+        "Selecciona primero los originales, o haz clic primero en el botón, haz clic en los originales en el lienzo y pulsa Intro.",
+        "Elige una proyección (Iso superior, Iso izquierda, Iso derecha, Dimétrica, Gabinete, Caballera o Cilindro). La vista sigue al ratón: haz clic para colocarla, o pulsa Intro para ponerla junto a los originales.",
+        "Edita los originales como siempre: la vista se actualiza en el mismo paso de deshacer. Las piezas creadas con Recortar, Partir o Empalme pasan a ser originales automáticamente. Para mover toda la vista, haz clic en cualquiera de sus líneas (eso selecciona toda la vista) y usa Mover; sigue vinculada.",
+        "Haz clic en cualquier línea de la vista y luego en Vista iso vinculada (o inicia Vista iso vinculada y haz clic en la vista) para Cambiar proyección, Añadir originales (por ejemplo un agujero nuevo), Quitar originales, Seleccionar originales, Seleccionar vista o Romper vínculo.",
+        "Si editas solo una parte de una vista vinculada, el cambio se deshace con un mensaje y aparecen las mismas opciones. Romper vínculo convierte la vista en geometría normal."
+      ],
+      "tips": [
+        "El origen de la proyección es fijo, así que un agujero nuevo o movido nunca hace saltar el resto de la vista. Si mueves todos los originales juntos, la vista se queda donde está.",
+        "Los bloques pueden ser originales: guardar un cambio en el Editor de bloques actualiza las vistas vinculadas.",
+        "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d.",
+        "Las vistas iso vinculadas son ilustraciones y se omiten en el corte. Para usar una como geometría, selecciónela y rompa el vínculo. Rompa el vínculo antes de incluir una vista iso en un bloque. Sus líneas podrán cortarse.",
+        "Una cota en la vista mide la longitud dibujada (proyectada), no la longitud real del original. Sigue a la vista cuando cambian los originales."
       ]
     },
     "split-parts-to-files": {

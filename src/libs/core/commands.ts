@@ -259,6 +259,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
   { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
   { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'SCALEBAR', aliases: [], label: 'Scale bar', category: 'blocks', description: 'Scale bar' },
+  { name: 'NORTHARROW', aliases: [], label: 'North arrow', category: 'blocks', description: 'North arrow' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
@@ -320,7 +322,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'MIDLINE', aliases: ['MLN'], label: 'Mid-Line', category: 'draw', description: 'Draw a line symmetrically outward from its midpoint (FR-002)' },
   { name: 'SLOT', aliases: ['SLT'], label: 'Slot', category: 'draw', description: 'Draw parametric straight or curved slot profile (FR-004)' },
   { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equal Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
-  { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten the drawing to Z=0 and keep future imports flat (setting "Enforce pure 2D")' },
+  { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?' },
   { name: 'RESTORECORNER', aliases: ['UNFILLET'], label: 'Restore Corner', category: 'modify', description: 'Remove smart fillet/chamfer and extend lines back to original corner (FR-006)' },
   { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
   { name: 'MSTRETCH', aliases: ['MST'], label: 'Multi-Stretch', category: 'modify', description: 'Stretch vertices across multiple disjoint crossing windows at once (FR-007)' },
@@ -348,9 +350,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'FINDBLOCKS', aliases: [], label: 'Find Blocks', category: 'blocks', description: 'Select one copy of repeated geometry; every exact copy (moved or rotated) becomes an insert of one new block' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export R2000 (AC1015) with companion DXF. For a 2018 copy use Save As on Windows with a local CAD Core Console.' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
-  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Import Illustrator (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
-  { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Illustrator → Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
-  { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
+  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Illustrator Import (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
+  { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
+  { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
   { name: 'CALIBRATE', aliases: ['CAL2P', 'POWERSCALE'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
   { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify Curves', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
@@ -358,6 +360,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
   { name: 'NESTREMNANT', aliases: ['NESTREM', 'REMNANT'], label: 'Nest on Remnant', category: 'express', description: 'Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation' },
   { name: 'ENGRAVETEXT', aliases: ['ENGRAVE', 'ENGRAVENAME'], label: 'Engrave File Name', category: 'express', description: 'Engrave the file name or free text inside the part on an engraving layer / pen — open drawing or a batch of 100+ DXF files with before/after review' },
+  { name: 'UNFOLD', aliases: ['UDFOLD', 'PLADEUDFOLDNING', 'AFVIKLING', 'BUKKETILLÆG', 'FLATPATTERN'], label: 'Unfold sheet', category: 'express', description: 'Flat pattern with bend lines' },
   { name: 'FINGERBOX', aliases: ['BOX', 'BOXGEN', 'LASERBOX'], label: 'Finger-Joint Box', category: 'express', description: 'Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas' },
   { name: 'LASERCLEAN', aliases: ['DXFCLEAN', 'LASERPREP'], label: 'DXF Laser Cleanup', category: 'express', description: 'Clean DXF/DWG files for laser cutting (title block, text, dimensions, bend lines, countersinks, threads…), one drawing or a batch of 100+ files with before/after review' },
   { name: 'DOGBONE', aliases: ['TBONE'], label: 'Dog-Bone / T-Bone', category: 'express', description: 'CNC step 2 — router only, after Geometry Doctor: adds round bit-size reliefs to inside corners so square tabs and slots fit; auto picks pocket corners vs. outline inside corners (FR-039)' },
@@ -380,9 +383,10 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks (GAP-02)' },
   { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)' },
   { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language', category: 'settings', description: 'Switch the application UI language to the next of the 13 languages while keeping CAD commands active (GAP-06)' },
+  { name: 'ISOLINK', aliases: ['LINKEDISO', 'ISOVIEWLINK'], label: 'Linked Iso View', category: 'modify', description: 'Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.' },
   { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
   { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
-  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
+  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'Standard parts, gears and steel sections', category: 'blocks', description: 'Standard parts, gears and steel sections' },
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 
@@ -461,6 +465,14 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   return null;
 }
 
+// Keep former button names searchable without making them executable CLI aliases.
+const NO_PREVIOUS_LABELS: readonly string[] = [];
+export function previousCommandLabels(name: string, lang: AppLanguage): readonly string[] {
+  if (name !== 'AIIMPORT') return NO_PREVIOUS_LABELS;
+  const previous = trUi('AI Import', lang, 'search');
+  return previous === 'AI Import' ? [previous] : [previous, 'AI Import'];
+}
+
 export function searchCommands(
   query: string,
   limit = 8,
@@ -503,7 +515,10 @@ export function searchCommands(
     } else if (cmd.aliases.some(a => a.startsWith(q))) {
       // A partial alias such as POLYLINE should not outrank the name POLYGON.
       aliasStarts.push(cmd);
-    } else if (trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q)) {
+    } else if (
+      trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q) ||
+      previousCommandLabels(cmd.name, lang).some(label => label.toUpperCase().includes(q))
+    ) {
       labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||

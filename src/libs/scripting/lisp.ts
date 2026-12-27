@@ -47,6 +47,7 @@ import {
   TextStyle,
   upsertDimStyle,
   withScriptCommaReading,
+  syncIsoLinks,
   layerMakeCurrent,
 } from '@core/index';
 import {
@@ -980,6 +981,7 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
   }
   if (!isTraceActive) {
     nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
+    nextDoc = syncIsoLinks(prevDoc, nextDoc).doc;
     nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), prevDoc);
     nextDoc = syncScriptTableFormulas(nextDoc);
   }

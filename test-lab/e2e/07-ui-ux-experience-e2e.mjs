@@ -99,6 +99,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'ALIASEDIT',
   'CAM',
   'NEST',
+  'UNFOLD',
   'WIREREPORT',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -1431,6 +1432,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         // Page and scale are asked first (pdf-import-side-01).
         await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
         await page.getByTestId('pdf-import-ok').click();
+        const fill = page.getByTestId('fill-import-dialog');
+        await fill.waitFor({ state: 'visible', timeout: 15000 });
+        assert(await fill.locator('input[value="fills"]').isChecked(), 'A drawing keeps the PDF fills by default');
+        await fill.getByTestId('fill-import-ok').click();
         await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });

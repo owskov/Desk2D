@@ -1,4 +1,6 @@
+import { CUT_LIST_LAYER } from '@core/cutLayerNames';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { withoutImages } from '@core/imageExchange';
 import {
   bboxCenter,
@@ -254,6 +256,7 @@ export interface DetectedSplitPart {
   layers: string[];
   previewPolylines: Point2D[][];
   parsed: ParsedPartMetadata;
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -2138,6 +2141,7 @@ function collectCandidateTexts(
 }
 
 interface WorkingPartCluster {
+  stockName?: string;
   id: string;
   entityIds: string[];
   entities: CadEntity[];
@@ -2147,6 +2151,7 @@ interface WorkingPartCluster {
   area: number;
   holeCount: number;
   outerPolygon?: Point2D[];
+  isFrameContour?: boolean;
   contourKey?: string;
   contourShape?: string;
   restoredContourKey?: string;
@@ -2576,7 +2581,9 @@ export function analyzeSplitParts(
   },
 ): SplitAnalysisResult {
   // A PDF underlay or a picture is never a part (underlag-i-dxf-01, billede-i-dxf-01), also inside an XREF or block.
-  const doc = withoutImages(withoutPdfUnderlays(sourceDoc));
+  // Exclude illustrations before proximity clustering. Filtering only closed contours
+  // would still let nearby view strokes change the part's bounds and DXF.
+  const doc = withoutIsoIllustrations(withoutImages(withoutPdfUnderlays(sourceDoc)));
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
   // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
@@ -2593,6 +2600,7 @@ export function analyzeSplitParts(
       : null;
   const mergedIdByMemberId = new Map<string, string>();
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
   const effectiveGap =
     profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
 
@@ -3326,7 +3334,6 @@ export function analyzeSplitParts(
     const contourShapes = new Map<BBox, string>();
     if (archivedByShape.size > 0) {
       for (const contour of [...loops, ...hiddenContours]) {
-        if (!isFrameOrTitleLayer(contour.loop.layer)) continue;
         const shape = splitArchiveShape(contour.loop.layer, contour.bbox, contour.loop.outerPolygon, doc.settings.units);
         contourShapes.set(contour.bbox, shape);
         currentShapeCounts.set(shape, (currentShapeCounts.get(shape) ?? 0) + 1);
@@ -3961,7 +3968,8 @@ export function analyzeSplitParts(
       const exactBb = computeExactEntitiesBBox(partEntities, workingDoc);
       if (!isBBoxValid(exactBb)) continue;
       const outer = loops[rIdx];
-      const isArchiveContour = isFrameOrTitleLayer(outer.loop.layer);
+      // Any cut layer can lose its labels during cleanup. The part index alone
+      // cannot identify the same plate after a selection or a new analysis.
       workingClusters.push({
         id: `part-${outer.loop.id}`,
         entityIds: partEntityIds,
@@ -3970,13 +3978,14 @@ export function analyzeSplitParts(
         bbox: exactBb,
         area: outer.area,
         holeCount: Math.max(0, memberIdxs.length - 1),
+        stockName: outer.loop.sourceEntityIds.length === 1
+          ? workingEntById.get(outer.loop.sourceEntityIds[0])?.cutListMeta?.partName?.trim() : undefined,
         outerPolygon: outer.loop.outerPolygon,
-        contourKey: isArchiveContour
-          ? splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units) : undefined,
-        contourShape: isArchiveContour
-          ? contourShapes.get(outer.bbox) ??
-            splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units) : undefined,
-        restoredContourKey: isArchiveContour ? findContourArchive(outer)?.contour : undefined,
+        isFrameContour: isFrameOrTitleLayer(outer.loop.layer),
+        contourKey: splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units),
+        contourShape: contourShapes.get(outer.bbox) ??
+          splitArchiveShape(outer.loop.layer, outer.bbox, outer.loop.outerPolygon, doc.settings.units),
+        restoredContourKey: splitArchives.size ? findContourArchive(outer)?.contour : undefined,
         holePolygons,
       });
     }
@@ -4838,7 +4847,7 @@ export function analyzeSplitParts(
 
     const sz = bboxSize(cl.bbox);
     const standaloneCaption = associated.length === 0 && texts.length === 0 && workingClusters.length === 1 &&
-      cl.contourKey && freeFieldCaption;
+      cl.isFrameContour && freeFieldCaption;
     const parsed = parsePartMetadataFromTexts(standaloneCaption
       ? [{ rawText: standaloneCaption, cleanText: standaloneCaption }] : associated, profile, idx + 1, 'Part', precompiledRegex);
     const stored = hasUnselectedGeometry ? undefined : doc.customProperties;
@@ -4856,6 +4865,8 @@ export function analyzeSplitParts(
       const quantity = Number(stored.Quantity);
       if (Number.isSafeInteger(quantity) && quantity > 0) parsed.quantity = quantity;
     }
+    // An explicit name on the outer panel wins over a nearby label, never a name on a hole.
+    if (cl.stockName) parsed.partName = cl.stockName;
     for (const w of parsed.warnings) regexWarningsSet.add(w);
 
     const layerSet = new Set<string>();
@@ -4881,6 +4892,7 @@ export function analyzeSplitParts(
       layers: Array.from(layerSet),
       previewPolylines,
       parsed,
+      isFrameContour: cl.isFrameContour,
       contourKey: cl.contourKey,
       contourShape: cl.contourShape,
       restoredContourKey: cl.restoredContourKey,
@@ -5176,6 +5188,7 @@ export function buildSplitPartDocument(
   const stripBlockText = resolved.textAction === 'delete-only' || resolved.textAction === 'move-to-property';
   const moveBlockText = resolved.textAction === 'move-to-layer';
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
 
   const collectReferencedBlocks = (ent: CadEntity) => {
     if (ent.type === 'insert' && sourceDoc.blocks[ent.blockName] && !usedBlocks.has(ent.blockName)) {
@@ -5651,7 +5664,9 @@ function buildCleanupPlan(
   if (!useIndexedSplitKeys && movePropParts.length === 1) {
     Object.assign(extraProps, movePropParts[0].customProperties);
   }
-  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.contourKey);
+  // A standalone part already has drawing-level properties. Only a frame-layer
+  // cut also needs an archive to distinguish it from a frame after cleanup.
+  const archivedParts = useIndexedSplitKeys ? movePropParts : movePropParts.filter(({ part }) => part.isFrameContour);
   if (archivedParts.length > 0) {
     const claimedKeys = new Set<string>([...Object.keys(baseProps), ...Object.keys(extraProps)]);
     for (const item of archivedParts) {

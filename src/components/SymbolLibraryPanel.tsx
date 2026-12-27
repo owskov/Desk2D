@@ -1,3 +1,4 @@
+import { barDimensions, parkingRow, siteAnnotation, siteScale, siteSheet } from '@core/siteSymbols';
 import { weldBlock, weldOptions } from '@core/tradeSymbols';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -72,6 +73,7 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
   { key: 'Favorites', label: '★ Favorites' },
   { key: 'All', label: 'All' },
   { key: 'Architectural', label: 'Doors & Windows' },
+  { key: 'Site', label: 'Site plan' },
   { key: 'Interior', label: 'Furniture' },
   { key: 'Plumbing', label: 'Plumbing' },
   { key: 'Electrical', label: 'Electrical' },
@@ -83,6 +85,8 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
 ];
 
 const ISO_NATIVE: CadUnit = 'mm';
+const isSiteAnnotation = (id: string) => ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id);
+const isParking = (id?: string | null) => id?.startsWith('SITE-PARKING') || id?.startsWith('SITE-ACCESSIBLE');
 
 /**
  * A category asked for by an entry point such as Home › Floor Plan › Door / Window. The request is
@@ -103,7 +107,7 @@ function peekSymbolCategoryRequest(): CatKey | null {
 }
 
 /** Open the Symbol Library on a given category (call before running TOOLPALETTES). */
-export function requestSymbolLibraryCategory(cat: 'Architectural'): void {
+export function requestSymbolLibraryCategory(cat: 'Architectural' | 'Site'): void {
   pendingSymbolCategory = { cat, at: Date.now() };
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYMBOL_CATEGORY_EVENT));
 }
@@ -212,12 +216,22 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       if (!requested) return;
       pendingSymbolCategory = null;
       setCat(requested);
+      if (requested === 'Site') { setViewport(0); setModelScale(undefined); }
       setQuery('');
     };
     apply();
     window.addEventListener(SYMBOL_CATEGORY_EVENT, apply);
     return () => window.removeEventListener(SYMBOL_CATEGORY_EVENT, apply);
   }, []);
+  const paper = doc.activeSpace !== 'model';
+  const sheet = siteSheet(doc);
+  const [viewport, setViewport] = useState(0);
+  const [modelScale, setModelScale] = useState<number>();
+  const [spaces, setSpaces] = useState(1);
+  const vp = sheet?.viewports?.[viewport] ? viewport : 0;
+  const denominator = paper ? siteScale(doc, vp) : modelScale ?? siteScale(doc);
+  const isBar = activeBlockName?.startsWith('D2D-SCALE-');
+  const isNorth = activeBlockName === 'NORTH-ARROW' || activeBlockName === 'SITE-NORTH';
   const [sizePct, setSizePct] = useState(100);
   const [isoSize, setIsoSize] = useState<MetricSize>('M10');
   const [isoView, setIsoView] = useState<'top' | 'side'>('top');
@@ -237,10 +251,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
   useEffect(() => {
     const current = placedUnitScaleRef.current;
-    if (activeScale && current && current.blockName === activeBlockName) {
+    if (!isBar && !isNorth && activeScale && current && current.blockName === activeBlockName) {
       setSizePct(Number((100 * activeScale / symbolUnitScale(current.nativeUnit, units)).toPrecision(8)));
     }
-  }, [activeScale, activeBlockName, units]);
+  }, [activeScale, activeBlockName, units, isBar, isNorth]);
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
@@ -260,6 +274,17 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
+    if (isSiteAnnotation(item.id)) {
+      const { block } = siteAnnotation(doc, item.id, vp, denominator);
+      const sizeReal = item.id === 'SITE-BAR'
+        ? denominator ? barDimensions(units, denominator).labels.join(' – ') : '1 : ?'
+        : '25 mm';
+      return { id: item.id, title: symbolTitle(item), block, sizeReal: paper ? sizeReal : sizeReal + ' · 1:' + denominator, subtitle: item.category,
+        sizeInDrawing: null, description: symbolTitle(item) };
+    }
+    if (item.id === 'SITE-PARKING' || item.id === 'SITE-ACCESSIBLE') {
+      item = { ...item, block: parkingRow(item.id === 'SITE-ACCESSIBLE', spaces) };
+    }
     const size = describeSymbolSize(item, units, activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor);
     return {
       id: item.id,
@@ -269,7 +294,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description) : item.description,
+      description: item.category === 'Site' ? symbolTitle(item)
+        : item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description)
+        : item.description,
     };
   };
 
@@ -292,7 +319,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang, activeBlockName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(
+    () => allStatic.filter(it => !paper || isSiteAnnotation(it.id)).map(toTile),
+    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -334,6 +364,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const byId = new Map<string, Tile>();
     for (const t of staticTiles) byId.set(t.id, t);
     for (const t of isoTiles) byId.set(t.id, t);
+    if (paper) return staticTiles;
     if (cat === 'Recent') return recent.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
     if (cat === 'Favorites') return favorites.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
     if (cat === 'ISOParts') return isoTiles;
@@ -341,7 +372,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const catIds = new Set(allStatic.filter((it) => it.category === cat).map((it) => it.id));
     const list = staticTiles.filter((t) => catIds.has(t.id));
     return cat === 'Mechanical' ? [...list, ...isoTiles] : list;
-  }, [cat, staticTiles, isoTiles, allStatic, recent, favorites]);
+  }, [cat, staticTiles, isoTiles, allStatic, recent, favorites, paper]);
 
   /** Native unit of the symbol last picked here (kept while a search filter hides its tile; the scale is
    *  worked out for the drawing units at the time of the change, so a units change in between is honoured) */
@@ -357,7 +388,18 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
   };
 
-  const place = (t: Tile) => {
+  const place = (t: Tile, n = denominator, index = vp, count = spaces) => {
+    if (isSiteAnnotation(t.id)) {
+      const { block, scale } = siteAnnotation(doc, t.id, index, n);
+      placedUnitScaleRef.current = null;
+      setSizePct(100);
+      try { setRecent(recordRecentSymbolIds([t.id])); } catch { /* storage unavailable */ }
+      onPlaceSymbol(block, t.title, scale, 0, t.id);
+      return;
+    }
+    if (t.id === 'SITE-PARKING' || t.id === 'SITE-ACCESSIBLE') {
+      t = { ...t, block: parkingRow(t.id === 'SITE-ACCESSIBLE', count) };
+    }
     const resetSize = placedUnitScaleRef.current && placedUnitScaleRef.current.blockName !== t.block.name;
     placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
     if (resetSize) setSizePct(100);
@@ -513,7 +555,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           if (e.target.value.trim()) setCat('All');
         }}
       />
-      <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
+      {!paper && <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
         {CATEGORY_TABS.filter((c) => c.key !== 'Custom' || (counts.Custom ?? 0) > 0).map((c) => (
           <button
             key={c.key}
@@ -528,8 +570,46 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
           </button>
         ))}
-      </div>
-      <div className="symlib-size-row">
+      </div>}
+      {(paper || cat === 'Site' || isNorth || isBar || (hasQuery && shown.some(t => t.id === 'SITE-BAR'))) && (
+        <div className="symlib-iso-bar site-options">
+          {paper ? (sheet?.viewports?.length ? (
+            <label>{tr('Viewport', 'site')}
+              <select data-testid="site-viewport" value={vp} onChange={e => {
+                const index = Number(e.target.value);
+                setViewport(index);
+                const bar = staticTiles.find(t => t.id === 'SITE-BAR');
+                if (isBar && bar && siteScale(doc, index)) place(bar, siteScale(doc, index), index);
+                else if (isBar) onDoneActive?.();
+              }}>
+                {sheet.viewports.map((v, i) => <option key={v.id} value={i}>{i+1} · {v.scale ? '1:' + v.scale : '1 : ?'}</option>)}
+              </select>
+            </label>
+          ) : <strong>{tr('Plot scale', 'site')} 1:{denominator || '?'}</strong>) : (
+            <label>{tr('Plot scale', 'site')} 1:
+              <CommitNumberInput data-testid="site-scale" min={0.01} max={10000000} step="any" value={denominator}
+                onCommit={n => {
+                  if (!n || n < .01 || n > 10000000) return;
+                  setModelScale(n);
+                  const tile = staticTiles.find(t => t.block.name === activeBlockName);
+                  if ((isNorth || isBar) && tile) place(tile, n);
+                }} />
+            </label>
+          )}
+          {!denominator && <span role="status">{tr('Set a fixed scale on the sheet first.', 'site')}</span>}
+        </div>
+      )}
+      {!paper && (cat === 'Site' || (hasQuery && shown.some(t => isParking(t.id))) || isParking(activeBlockName)) && (
+        <label className="symlib-size-row site-options">{tr('Parking spaces in a row', 'site')}
+          <CommitNumberInput value={spaces} min={1} max={100} data-testid="site-count" onCommit={v => {
+            const count = Math.min(100, Math.max(1, Math.floor(v || 1)));
+            setSpaces(count);
+            const tile = staticTiles.find(t => t.block.name === activeBlockName);
+            if (tile && ['SITE-PARKING','SITE-ACCESSIBLE'].includes(tile.id)) place(tile, denominator, vp, count);
+          }} />
+        </label>
+      )}
+      {!paper && !isNorth && !isBar && <div className="symlib-size-row">
         <label title={tr("100% = real size. Symbols are converted to your drawing units automatically.")}>
           {tr("Size")}
           <select
@@ -558,8 +638,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         <span className="symlib-units" data-testid="symbol-drawing-units" title={tr("Drawing units (change with UNITS)")}>
           {tr("Drawing in")} <strong>{units}</strong>
         </span>
-      </div>
-      {showIsoBar && (
+      </div>}
+      {!paper && showIsoBar && (
         <div className="symlib-iso-bar" data-testid="symbol-iso-parts-bar">
           {hasMetric && (
             <>
@@ -613,7 +693,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           )}
         </div>
       )}
-      {onSaveFolder && (
+      {!paper && onSaveFolder && (
         <details className="symlib-save">
           <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
           <div className="symlib-save-body">
@@ -688,6 +768,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                 <button
                   type="button"
                   className="symlib-tile-main"
+                  disabled={t.id === 'SITE-BAR' && !denominator}
                   data-testid={`symbol-place-${t.id}`}
                   aria-label={formatUi(tr('Place {name}, {size}'), { name: t.title, size: t.sizeInDrawing
                     ? `${t.sizeReal} (${formatUi(tr('{size} in this drawing'), { size: t.sizeInDrawing })})`
@@ -788,6 +869,8 @@ export interface SymbolPalettePanelProps {
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (result: MyBlocksSaveResult) => void;
   onRotate: (deltaDeg: number) => void;
+  onNorthAngle?: (angle?: number) => void;
+  pickingNorth?: boolean;
   onFlip: () => void;
   onDone: () => void;
   onClose: () => void;
@@ -814,6 +897,8 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onOpenStandardParts,
   onSaveFolder,
   onRotate,
+  onNorthAngle,
+  pickingNorth,
   onFlip,
   onDone,
   onClose,
@@ -906,18 +991,28 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
               ))}
             </div>
           )}
+          {onNorthAngle && (symbol === 'NORTH-ARROW' || symbol === 'SITE-NORTH') && (
+            <div className="symlib-size-row site-options">
+              <label>{tr('Angle', 'site')} °
+                <CommitNumberInput data-testid="site-angle" value={placing.rotDeg} step="any"
+                  onCommit={v => { if (v !== null) onNorthAngle(v); }} />
+              </label>
+              <button type="button" className="mini-btn" aria-pressed={pickingNorth}
+                onClick={() => onNorthAngle()}>{tr('Point north', 'site')}</button>
+            </div>
+          )}
           <div className="symbol-palette-actions">
             <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>
               ⟲ 90° <kbd>R</kbd>
             </button>
-            <button type="button" className="mini-btn" onClick={onFlip} title={tr("Flip / mirror (F)")} aria-label={tr("Flip (F)")}>
+            {!symbol?.startsWith('D2D-SCALE-') && <button type="button" className="mini-btn" onClick={onFlip} title={tr("Flip / mirror (F)")} aria-label={tr("Flip (F)")}>
               {tr("⇋ Flip")} <kbd>F</kbd>
-            </button>
+            </button>}
             <button type="button" className="mini-btn accent" onClick={onDone} title={tr("Finish placing (Enter or Esc)")}>
               {tr("Done")} <kbd>Esc</kbd>
             </button>
           </div>
-          <div className="symbol-palette-hint">{tr("Click the drawing to stamp. Click another symbol to switch.")}</div>
+          <div className="symbol-palette-hint">{pickingNorth ? tr('Click the base, then the north direction.', 'site') : tr("Click the drawing to stamp. Click another symbol to switch.")}</div>
         </>
       ) : (
         <div className="symbol-palette-hint">
@@ -940,7 +1035,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         onDoneActive={onDone}
       />
     </div>
-    {onRunCommand && (
+    {doc.activeSpace === 'model' && onRunCommand && (
       <div className="symbol-palette-tools" data-testid="symbol-palette-tools" role="group" aria-label={tr("Next steps after placing symbols")}>
         <span className="symbol-palette-tools-label">{tr("Next:")}</span>
         {PALETTE_FOLLOW_UP_TOOLS.map((t) => (

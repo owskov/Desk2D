@@ -6265,6 +6265,7 @@ export function pickBestEntity(
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
   pickInterior = false,
+  pickCircleCenter = false,
 ): CadEntity | null {
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
@@ -6321,6 +6322,8 @@ export function pickBestEntity(
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
+      // Radial dimensions can target a centre. Keep the same tolerance, spatial index and tie-breaking as the rim.
+      if (pickCircleCenter && e.type === 'circle') rawD = Math.min(rawD, dist(e.center, worldPt));
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.
@@ -7995,6 +7998,16 @@ function hoistNestedInsert(
   return out;
 }
 
+// Record exact input identities across a single edit. No drawing fields, copies
+// or exports inherit the mapping; it expires with the replacement object.
+const replacementSources = new WeakMap<CadEntity, readonly string[]>();
+export function recordReplacementSources(piece: CadEntity, ids: readonly string[]): void {
+  replacementSources.set(piece, ids);
+}
+export function sourcesOfReplacement(piece: CadEntity): readonly string[] | undefined {
+  return replacementSources.get(piece);
+}
+
 /**
  * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
  * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
@@ -8065,10 +8078,17 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
+  const pieces = explodeGeometry(entity, doc, options);
+  if (pieces && doc.isoLinks?.length) for (const piece of pieces) recordReplacementSources(piece, [entity.id]);
+  return pieces;
+}
+
+function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -8344,11 +8364,17 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   return null;
 }
 
+// Record traversal while assembling the chain. Endpoint searches after the fact
+// cannot distinguish reversed spans or several edges meeting at the same vertex.
+export interface JoinSpan { id: string; first: number; forward: boolean }
+export type JoinPaths = Map<string, JoinSpan[]>;
+
 /** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines in O(N)! */
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
   closedOnly = false,
+  paths?: JoinPaths,
 ): { joined: PolylineEntity[]; consumedIds: Set<string>; consumedIdsByChain: Set<string>[] } {
   if (closedOnly) {
     interface ChainSeg {
@@ -8919,6 +8945,7 @@ export function joinEntities(
 
   interface ChainUnit {
     sourceId: string;
+    reversed?: boolean;
     verts: PolylineVertex[];
     start: Point2D;
     end: Point2D;
@@ -9052,6 +9079,7 @@ export function joinEntities(
     const revVerts = reverseOpenVerts(u.verts);
     return {
       ...u,
+      reversed: true,
       verts: revVerts,
       start: revVerts[0],
       end: revVerts[revVerts.length - 1],
@@ -9096,7 +9124,9 @@ export function joinEntities(
 
       const closed = eqPt(ordered[0].start, ordered[ordered.length - 1].end, tol);
       const vertices: PolylineVertex[] = [];
+      const spans: JoinSpan[] = [];
       for (let k = 0; k < ordered.length; k++) {
+        if (paths) spans.push({ id: ordered[k].sourceId, first: vertices.length, forward: !ordered[k].reversed });
         const uv = ordered[k].verts;
         for (let v = 0; v < uv.length - 1; v++) {
           vertices.push(uv[v].bulge ? { x: uv[v].x, y: uv[v].y, bulge: uv[v].bulge } : { x: uv[v].x, y: uv[v].y });
@@ -9119,6 +9149,7 @@ export function joinEntities(
         vertices,
         closed,
       });
+      paths?.set(joined[joined.length - 1].id, spans);
       for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
@@ -9376,12 +9407,14 @@ function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
+  paths?: JoinPaths,
+  retainVertices?: ReadonlySet<string>,
 ): {
   joined: (PolylineEntity | LineEntity | ArcEntity)[];
   consumedIds: Set<string>;
   consumedIdsByChain: Set<string>[];
 } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
 
@@ -9401,6 +9434,12 @@ export function joinEntitiesForCommand(
     }
     const tmpl = sources[0] ?? poly;
     const style = joinedEntityStyle(tmpl);
+
+    if (retainVertices && sources.some(s => retainVertices.has(s.id))) {
+      out.push({ ...poly, ...style });
+      outConsumedByChain.push(chainIds);
+      continue;
+    }
 
     // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
@@ -10887,6 +10926,9 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
+    (nextDoc.isoLinks !== prevDoc.isoLinks &&
+      JSON.stringify(nextDoc.isoLinks ?? []) !== JSON.stringify(prevDoc.isoLinks ?? [])) ||
+    added.some(e => e.isoLinkId) ||
     (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;
