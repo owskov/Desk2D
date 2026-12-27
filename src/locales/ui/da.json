@@ -12385,5 +12385,14 @@
   "Go to cell {cell}": "Gå til celle {cell}",
   "Go to {cell}": "Gå til {cell}",
   "Edit {cell}": "Rediger {cell}",
-  "Cell {cell}": "Celle {cell}"
+  "Cell {cell}": "Celle {cell}",
+  "Include next room": "Tag naborum med",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Lukkede døråbning på {widths} — kun dette rum er målt.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Lukkede døråbninger på {widths} — kun dette rum er målt.",
+  "roomtag::Included the next room across the {widths} opening.": "Naborummet er taget med gennem åbningen på {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Naborummene er taget med gennem åbningerne på {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Hele området er målt gennem åbningen på {widths} (bredere end {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Hele området er målt gennem åbningerne på {widths} (bredere end {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Hele området er målt gennem åbningerne ({widths}) — tegn en streg for at dele rummene.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Skala {scale} er for tæt til denne flade — vises udtyndet. Skala {suggested} passer til fladen."
 }

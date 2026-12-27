@@ -12326,5 +12326,14 @@
   "Go to cell {cell}": "Ir a la celda {cell}",
   "Go to {cell}": "Ir a {cell}",
   "Edit {cell}": "Editar {cell}",
-  "Cell {cell}": "Celda {cell}"
+  "Cell {cell}": "Celda {cell}",
+  "Include next room": "Incluir habitación contigua",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Se cerró la abertura de puerta de {widths} — solo se midió esta habitación.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Se cerraron las aberturas de puerta de {widths} — solo se midió esta habitación.",
+  "roomtag::Included the next room across the {widths} opening.": "Se incluyó la habitación contigua a través de la abertura de {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Se incluyeron las habitaciones conectadas a través de las aberturas de {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Se midió toda el área a través de la abertura de {widths} (más ancha que {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Se midió toda el área a través de las aberturas de {widths} (más anchas que {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Se midió toda el área a través de las aberturas ({widths}) — dibuje una línea para dividir las habitaciones.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: La escala {scale} es demasiado densa para esta área — se muestra simplificada. La escala {suggested} se ajusta a esta área."
 }

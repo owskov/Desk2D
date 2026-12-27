@@ -79,7 +79,7 @@ import {
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
-import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
+import { analyzeHatchDensity, bboxCenter, bboxFromRect, bboxSize, DEG2RAD, formatHatchScale, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
   hasManualDimensionText,
@@ -570,7 +570,12 @@ import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
-import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import {
+  applyRoomTagIncludeNeighbor,
+  createWireTablePlacementState,
+  resolveInterruptingCommand,
+  roomTagStateAfterIncludeNeighbor,
+} from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
   inspectNestExport,
@@ -9206,6 +9211,54 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  // ROOMTAG closed a narrow door opening to keep the next room out.
+  // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
+  const roomTagIncludeNeighborAction = useCallback(
+    (offer: NonNullable<NonNullable<CommandActionResult['outcome']>['roomTagIncludeNeighbor']>): CommandOutcomeAction => ({
+      label: trUi('Include next room', uiLang),
+      labelForLang: (lang) => trUi('Include next room', lang),
+      tone: 'primary',
+      testId: 'outcome-roomtag-include-neighbor-btn',
+      onClick: () => {
+        let appliedResult: ReturnType<typeof applyRoomTagIncludeNeighbor> = null;
+        commitDocChange(
+          (d) => {
+            appliedResult = applyRoomTagIncludeNeighbor(d, offer);
+            return appliedResult ? appliedResult.doc : d;
+          },
+          true,
+          {
+            undoLabel: 'Include next room',
+            onOutcome: (applied, rejected, finalDoc) => {
+              if (!applied || rejected || !appliedResult) return;
+              setActiveCommand((cur) => {
+                if (cur?.name !== 'ROOMTAG') return cur;
+                const next = roomTagStateAfterIncludeNeighbor(cur, appliedResult!.absorbedTags, (finalDoc ?? doc).settings.units);
+                return recordRepeatingCommandStep(cur, next);
+              });
+              appendLogs([appliedResult.logLine]);
+              const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+              const depthNow = activeTabNow
+                ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                : undefined;
+              publishOutcome(
+                {
+                  cmd: 'ROOMTAG',
+                  summary: appliedResult.summary,
+                  tone: 'success',
+                  changedIds: appliedResult.changedIds,
+                  undoDepth: depthNow,
+                },
+                finalDoc ?? doc,
+              );
+            },
+          },
+        );
+      },
+    }),
+    [uiLang, commitDocChange, appendLogs, publishOutcome, currentTab.tabId, doc],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -9370,15 +9423,28 @@ export const App: React.FC = () => {
                   ? recordRepeatingCommandStep(cur, ent.id) : cur);
               }
               setUxOverlay(null);
+              const denseGapNote =
+                ent.type === 'hatch' && !ent.customPatternName
+                  ? (() => {
+                      const d = analyzeHatchDensity(ent.loops, ent.pattern, ent.angle, ent.scale);
+                      return d.isThinned
+                        ? historyLine(
+                            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+                            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(d.suggestedScale) },
+                          )
+                        : null;
+                    })()
+                  : null;
               appendLogs([
                 `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+                ...(denseGapNote ? [denseGapNote] : []),
               ]);
               publishOutcome(
                 {
                   cmd: hatchOffer.command,
-                  summary:
+                  summary: denseGapNote ? denseGapNote.replace(/^HATCH:\s*/, '') :
                     trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
-                  tone: 'success',
+                  tone: denseGapNote ? 'info' : 'success',
                   changedIds: [...closingIds, ent.id],
                 },
                 finalDoc ?? doc,
@@ -9397,6 +9463,11 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
+      // Keep Search patterns available for a normal preselected hatch, without a command warning.
+      if (res.hatchPatternTarget && !res.outcome) {
+        const { id, pattern } = res.hatchPatternTarget;
+        res = { ...res, outcome: { cmd: 'HATCH', summary: pattern, changedIds: [id] } };
+      }
       const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
         ? dogboneReturn.current : null;
       const resumeStudio = () => {
@@ -9830,6 +9901,9 @@ export const App: React.FC = () => {
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
                   ...(joinExtraActions && joinExtraActions.length > 0 ? { extraActions: joinExtraActions } : {}),
+                  ...(res.outcome.roomTagIncludeNeighbor
+                    ? { extraAction: roomTagIncludeNeighborAction(res.outcome.roomTagIncludeNeighbor) }
+                    : {}),
                 },
                 finalDoc ?? doc,
               );
@@ -9862,14 +9936,14 @@ export const App: React.FC = () => {
                   );
                 } else {
                   setCommandOutcome((prev) =>
-                    prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                    (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                       ? null
                       : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                   );
                 }
               } else {
                 setCommandOutcome((prev) =>
-                  prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                  (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );
@@ -10247,6 +10321,7 @@ export const App: React.FC = () => {
       exportWithNestChoice,
       commandOutcome?.dimLayerNotice,
       unlockLayersAction,
+      roomTagIncludeNeighborAction,
       hatchGapAction,
       offerWholePart,
       unlinkedDimLinkAction,

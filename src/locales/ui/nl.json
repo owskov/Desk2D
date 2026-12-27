@@ -12326,5 +12326,14 @@
   "Go to cell {cell}": "Ga naar cel {cell}",
   "Go to {cell}": "Ga naar {cell}",
   "Edit {cell}": "{cell} bewerken",
-  "Cell {cell}": "Cel {cell}"
+  "Cell {cell}": "Cel {cell}",
+  "Include next room": "Aangrenzende ruimte meenemen",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Deuropening van {widths} gesloten — alleen deze ruimte is gemeten.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Deuropeningen van {widths} gesloten — alleen deze ruimte is gemeten.",
+  "roomtag::Included the next room across the {widths} opening.": "Aangrenzende ruimte meegenomen door de opening van {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Aangrenzende ruimtes meegenomen door de openingen van {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Gehele oppervlakte gemeten door de opening van {widths} (breder dan {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Gehele oppervlakte gemeten door de openingen van {widths} (breder dan {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Gehele oppervlakte gemeten door de openingen ({widths}) — teken een lijn om de ruimtes te splitsen.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Schaal {scale} is te dicht voor dit gebied — uitgedund weergegeven. Schaal {suggested} past bij dit gebied."
 }

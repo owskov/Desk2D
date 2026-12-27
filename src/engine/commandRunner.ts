@@ -26,6 +26,7 @@ import {
   measurePolygonPoints,
 } from './measureGeom';
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   angleOf,
   Arc2D,
@@ -63,6 +64,7 @@ import {
   intersectSegments,
   isBBoxValid,
   filletPolylineCorner,
+  formatHatchScale,
   nearestPolylineSegment,
   normalizeAngle,
   normalizeAngleSigned,
@@ -1516,6 +1518,17 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /** ROOMTAG closed a narrow door opening to a neighbor room: the banner offers one click to include the next room. */
+  roomTagIncludeNeighbor?: {
+    seedPt: Point2D;
+    roomName: string;
+    decimalComma: boolean;
+    maxOpening: number;
+    replacedIds: string[];
+    openingWidths: string;
+    openingCount: number;
+    excludedBridges: Array<{ a: Point2D; b: Point2D; width: number; single?: boolean; collinear?: boolean }>;
+  };
   /**
    * A DIST / AREA result (stregtype-indgang-01): the bar offers Copy with `copyText`, the number exactly as shown, and
    * keeps clear of the measured `points`.
@@ -1529,6 +1542,8 @@ function measureOutcome(cmd: 'DIST' | 'AREA', line: string, copyText: string, po
 }
 
 export interface CommandActionResult {
+  /** Target for the pattern picker after hatching preselected boundaries, even without a density notice. */
+  hatchPatternTarget?: { id: string; pattern: string };
   /** An explicit PURE2D choice, independent of the drawing and its undo stack. */
   pure2DImports?: boolean;
   nextState: ActiveCommandState | null;
@@ -3897,14 +3912,28 @@ function startCommandInner(
           ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
+        const density = analyzeHatchDensity(selLoops, hEntity.pattern, hEntity.angle, hEntity.scale);
+        const denseLog = density.isThinned
+          ? historyLine(
+              'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+              { scale: formatHatchScale(hEntity.scale), suggested: formatHatchScale(density.suggestedScale) },
+            )
+          : null;
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
-          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
+          ...(denseLog || isMaterial(hEntity.pattern)
+            ? { outcome: {
+                cmd: 'HATCH', changedIds: [hEntity.id],
+                summary: denseLog ? denseLog.replace(/^HATCH:\s*/, '') : hEntity.pattern,
+                tone: denseLog ? 'info' as const : 'success' as const,
+              } }
+            : { hatchPatternTarget: { id: hEntity.id, pattern: hEntity.pattern } }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
             { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote,
+            ...(denseLog ? [denseLog] : []),
             ...(materialLimited(hEntity) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : [])],
         };
       }
@@ -5119,6 +5148,7 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
     case 'SKETCH':
       return {
         step: state.step,
+        numbers: state.numbers?.slice(),
         prompt: state.prompt,
         options: state.options,
         roomTagMarks: state.roomTagMarks,
@@ -5195,9 +5225,10 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
       return {
         ...state,
         ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
         ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
         ...(p.options !== undefined ? { options: p.options } : {}),
-        ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
+        ...(state.name === 'ROOMTAG' ? { roomTagMarks: p.roomTagMarks } : {}),
       };
     case 'MVIEW': {
       const curScale = state.numbers?.[0] ?? 0;
@@ -5531,14 +5562,14 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, update?: string | ActiveCommandState | null): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
   const next = state.name === 'TRIM' || state.name === 'EXTEND'
     ? { ...state, step: state.step + 1 }
-    : state.name === 'HATCH' && repairedHatchId
-      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
-      : state;
+    : state.name === 'HATCH' && typeof update === 'string'
+      ? { ...state, lastHatchId: update, pendingHatchGap: undefined }
+      : state.name === 'ROOMTAG' && update && typeof update !== 'string' ? update : state;
   const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
     ...next,
@@ -7204,6 +7235,15 @@ function handleCommandPointInner(
         ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
+      const density = !customPatName
+        ? analyzeHatchDensity(loops, ent.pattern, ent.angle, ent.scale)
+        : null;
+      const denseLog = density?.isThinned
+        ? historyLine(
+            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(density.suggestedScale) },
+          )
+        : null;
       return {
         nextState: {
           ...state,
@@ -7219,7 +7259,18 @@ function handleCommandPointInner(
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
           ...(materialLimited(ent) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : []),
+          ...(denseLog ? [denseLog] : []),
         ],
+        ...(denseLog
+          ? {
+              outcome: {
+                cmd: 'HATCH',
+                summary: denseLog.replace(/^HATCH:\s*/, ''),
+                tone: 'info' as const,
+                changedIds: [ent.id],
+              },
+            }
+          : {}),
       };
     }
 

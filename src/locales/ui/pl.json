@@ -12326,5 +12326,14 @@
   "Go to cell {cell}": "Przejdź do komórki {cell}",
   "Go to {cell}": "Przejdź do {cell}",
   "Edit {cell}": "Edytuj {cell}",
-  "Cell {cell}": "Komórka {cell}"
+  "Cell {cell}": "Komórka {cell}",
+  "Include next room": "Uwzględnij sąsiedni pokój",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Zamknięto otwór drzwiowy {widths} — zmierzono tylko ten pokój.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Zamknięto otwory drzwiowe {widths} — zmierzono tylko ten pokój.",
+  "roomtag::Included the next room across the {widths} opening.": "Uwzględniono sąsiedni pokój przez otwór {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Uwzględniono sąsiednie pokoje przez otwory {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Zmierzono cały obszar przez otwór {widths} (szerszy niż {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Zmierzono cały obszar przez otwory {widths} (szersze niż {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Zmierzono cały obszar przez otwory ({widths}) — narysuj linię, aby rozdzielić pokoje.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Skala {scale} jest zbyt gęsta dla tego obszaru — wyświetlono rzadszy wzór. Skala {suggested} pasuje do tego obszaru."
 }

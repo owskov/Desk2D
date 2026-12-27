@@ -12394,5 +12394,14 @@
   "Go to cell {cell}": "转到单元格 {cell}",
   "Go to {cell}": "转到 {cell}",
   "Edit {cell}": "编辑 {cell}",
-  "Cell {cell}": "单元格 {cell}"
+  "Cell {cell}": "单元格 {cell}",
+  "Include next room": "包含相邻房间",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "已封闭 {widths} 门洞 — 仅测量此房间。",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "已封闭 {widths} 门洞 — 仅测量此房间。",
+  "roomtag::Included the next room across the {widths} opening.": "已通过 {widths} 开口包含相邻房间。",
+  "roomtag::Included the connected rooms across the {widths} openings.": "已通过 {widths} 开口包含相连房间。",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "已跨过 {widths} 开口测量整个区域（宽于 {limit}）。",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "已跨过 {widths} 开口测量整个区域（宽于 {limit}）。",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "已跨过多个开口（{widths}）测量整个区域 — 请画一条线分隔房间。",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: 比例 {scale} 对此区域过密 — 已按稀疏方式显示。比例 {suggested} 适合此区域。"
 }
