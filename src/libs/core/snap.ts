@@ -1235,6 +1235,10 @@ function collectEntitySnapCandidates(
   }
 }
 
+export function snapApertureWorld(zoom: number): number {
+  return 14 / Math.max(zoom, MIN_CAMERA_ZOOM);
+}
+
 /**
  * Full AutoCAD Snap Resolver:
  * 1. OSNAP (Endpoint, Midpoint, Center, Quadrant, Intersection, Perpendicular, Tangent, Node, GeoCenter, Nearest)
@@ -1252,7 +1256,7 @@ export function resolveSnap(
   hoveredLine?: LineEntity | null,
 ): SnapResult {
   const s = doc.settings;
-  const apertureWorld = 14 / Math.max(zoom, MIN_CAMERA_ZOOM);
+  const apertureWorld = snapApertureWorld(zoom);
   const guides: GuideRay[] = [];
 
   // 1. OSNAP (standard + extended EXT / PAR / INS)

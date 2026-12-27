@@ -10420,7 +10420,7 @@
   "Already black & white in Monochrome mode": "Al zwart-wit in monochroommodus",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Maakt gele, cyaankleurige en lichte lijnen en teksten donkerder op wit papier (volle vullingen behouden hun lichtheid)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Selecteer een lijn, polylijn, cirkel, boog, ellips of spline.",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: Een gesloten cirkel of ellips vereist twee verschillende breekpunten.",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK: Kies twee verschillende punten die verder uit elkaar liggen op de gesloten kromme.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: {count} objecten samengevoegd tot 1 lijn.",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN: {count} objecten samengevoegd tot {out} lijnen.",
   "Merged {count} objects into 1 line.": "{count} objecten samengevoegd tot 1 lijn.",

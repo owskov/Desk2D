@@ -10468,7 +10468,7 @@
   "Already black & white in Monochrome mode": "Monokrom modda zaten siyah beyaz",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Beyaz kağıtta sarı, camgöbeği ve açık renkli çizgi ve metinleri koyulaştırır (düz dolgular açıklığını korur)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Bir çizgi, çoklu çizgi, daire, yay, elips veya spline eğrisi seçin.",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: Kapalı bir daire veya elips iki farklı bölme noktası gerektirir.",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK: Kapalı eğri üzerinde birbirinden daha uzak iki farklı nokta seçin.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: {count} nesne 1 çizgide birleştirildi.",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN: {count} nesne {out} çizgide birleştirildi.",
   "Merged {count} objects into 1 line.": "{count} nesne 1 çizgide birleştirildi.",

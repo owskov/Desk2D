@@ -10420,7 +10420,7 @@
   "Already black & white in Monochrome mode": "Déjà en noir et blanc en mode monochrome",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Assombrit les lignes et textes jaunes, cyan et clairs sur papier blanc (les remplissages unis conservent leur clarté)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK : sélectionnez une ligne, une polyligne, un cercle, un arc, une ellipse ou une spline.",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK : un cercle ou une ellipse fermée nécessite deux points de coupure différents.",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK : choisissez deux points distincts plus éloignés sur la courbe fermée.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN : {count} objets joints en 1 ligne.",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN : {count} objets joints en {out} lignes.",
   "Merged {count} objects into 1 line.": "{count} objets joints en 1 ligne.",

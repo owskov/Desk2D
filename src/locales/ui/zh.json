@@ -10469,7 +10469,7 @@
   "Already black & white in Monochrome mode": "单色模式下已是黑白输出",
   "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "在白纸上加深黄色、青色和浅色线条与文字（实体填充保持原有明度）",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK：请选择直线、多段线、圆、圆弧、椭圆或样条曲线。",
-  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK：闭合的圆或椭圆需要两个不同的打断点。",
+  "BREAK: Pick two different points farther apart on the closed curve.": "BREAK：请在闭合曲线上选择两个相距更远的不同点。",
   "JOIN: Merged {count} objects into 1 line.": "JOIN：已将 {count} 个对象合并为 1 条直线。",
   "JOIN: Merged {count} objects into {out} lines.": "JOIN：已将 {count} 个对象合并为 {out} 条直线。",
   "Merged {count} objects into 1 line.": "已将 {count} 个对象合并为 1 条直线。",

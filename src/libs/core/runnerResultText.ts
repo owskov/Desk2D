@@ -147,7 +147,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BREAK: Object is on a locked layer.',
   'BREAK: Select a line, polyline, circle, or arc.',
   'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
-  'BREAK: A closed circle or ellipse needs two different break points.',
+  'BREAK: Pick two different points farther apart on the closed curve.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
   'BREAK: Could not break entity.',
   'BREAK: Select one object at a time — click the object to break.',

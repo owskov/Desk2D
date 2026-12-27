@@ -185,6 +185,34 @@ export default {
         },
       );
 
+      for (const type of ['circle', 'ellipse']) {
+        await recordStep('BREAK double-click on ' + type, 'Double-click near a quadrant, then cut between two quadrants',
+          'No change or undo step on rejection, then a 270 degree arc with exact undo/redo', async () => {
+            const shape = type === 'circle' ? { radius: 40 } : { rx: 40, ry: 20, rotation: 0 };
+            await open('double-click-' + type + '.f2d', [{ id: 'curve', type, center: { x: 0, y: 0 }, ...shape }],
+              ['-70,-60', '70,60']);
+            const before = (await getActiveDoc(page)).entities;
+            const depth = (await summary()).undoDepth;
+            await submitCli(page, 'BREAK');
+            const p = await worldToPagePoint(page, 40, 0);
+            await page.mouse.dblclick(p.x, p.y - 5);
+            await waitRaf(page);
+            const rejected = await summary();
+            assert(rejected.lastLogs.some(l => l.includes('two different points')), 'Missing explanation for repeated point');
+            assert(rejected.undoDepth === depth, 'Rejected BREAK added an undo step');
+            assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'Double-click changed geometry');
+            await key('Escape');
+            await submitCli(page, 'BREAK');
+            await click(40, 1);
+            await click(1, type === 'circle' ? 40 : 20);
+            const after = (await getActiveDoc(page)).entities;
+            assert(after.length === 1 && angNear(after[0].startAngle, Math.PI / 2, 0.001) && angNear(after[0].endAngle, 0, 0.001),
+              'Both points must use quadrant snaps');
+            await undoRedoCheck(before, after, depth);
+            return type + ' preserved on double-click, both cuts snapped, undo/redo verified';
+          });
+      }
+
       // 2. BREAK on ellipse and open spline by mouse
       await recordStep(
         'BREAK on ellipse and spline by mouse',

@@ -42,6 +42,7 @@ import {
   type CommaRefuseReason,
   pickBestEntity,
   resolveSnap,
+  snapApertureWorld,
   SnapResult,
   type AppLanguage,
   type TypedCommaMode,
@@ -2863,6 +2864,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(commitPt, pickTol, {
           endSnap: freshSnap,
           rawWorldPt: wp,
+          snapAperture: snapApertureWorld(paneCam.zoom),
           inferredPreviews,
           suppressConstraints: modHeld,
         });

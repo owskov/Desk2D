@@ -923,6 +923,8 @@ export interface CommandPointMeta {
   centerSnap?: SnapResult | null;
   /** Raw unsnapped world click coordinate from canvas (used by hybrid pick/point steps like DIMANGULAR). */
   rawWorldPt?: Point2D;
+  /** Canvas snap radius in drawing units. Typed coordinates have no screen tolerance. */
+  snapAperture?: number;
   inferredPreviews?: readonly InferredConstraintPreview[];
   suppressedSegmentIndices?: ReadonlySet<number>;
   suppressedVertexIndices?: ReadonlySet<number>;
@@ -1375,6 +1377,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'CHAMFER':
       return state.mode !== 'D1' && state.mode !== 'D2';
     case 'BREAK':
+      // The first click also supplies a break point. Pick the object with rawWorldPt below.
+      return false;
     case 'BREAKATPOINT':
     case 'DIVIDE':
     case 'MEASURE':
@@ -7863,7 +7867,7 @@ function handleCommandPointInner(
 
     case 'BREAK': {
       if (!state.entityIds || state.entityIds.length === 0) {
-        const hit = pickEntityAt(doc, worldPt, pickTol);
+        const hit = pickEntityAt(doc, pointMeta?.rawWorldPt ?? worldPt, pickTol);
         if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'BREAK', hit, doc);
         if (
           !hit ||
@@ -7885,6 +7889,7 @@ function handleCommandPointInner(
             step: 1,
             entityIds: [hit.id],
             points: [worldPt],
+            clickPoints: pointMeta?.rawWorldPt ? [pointMeta.rawWorldPt] : undefined,
             basePoint: worldPt,
             options: [{ label: 'First point', keyword: 'F' }],
             prompt: 'BREAK Specify second break point or [First point]:',
@@ -7899,6 +7904,7 @@ function handleCommandPointInner(
             mode: undefined,
             step: 2,
             points: [worldPt],
+            clickPoints: pointMeta?.rawWorldPt ? [pointMeta.rawWorldPt] : undefined,
             basePoint: worldPt,
             options: [],
             prompt: 'BREAK Specify second break point:',
@@ -7907,21 +7913,18 @@ function handleCommandPointInner(
       }
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!target) return { nextState: null };
-      const pieces = breakEntityAtPoints(target, state.points[0], worldPt);
+      // Check the actual clicks too: a change in tracking or snap candidate can move a repeated click.
+      const closed = isClosedCurveEntity(target);
+      const tolerance = pointMeta?.snapAperture ?? 0;
+      const repeatedClick = closed && state.clickPoints?.[0] && pointMeta?.rawWorldPt &&
+        dist(state.clickPoints[0], pointMeta.rawWorldPt) <= tolerance;
+      const pieces = repeatedClick ? null : breakEntityAtPoints(target, state.points[0], worldPt, tolerance);
       if (!pieces) {
-        const isClosedConic =
-          target.type === 'circle' ||
-          (target.type === 'ellipse' &&
-            (target.startAngle === undefined ||
-              target.endAngle === undefined ||
-              Math.abs(target.endAngle - target.startAngle) >= Math.PI * 2 - 1e-4));
         return {
           nextState: null,
-          logs: [
-            isClosedConic
-              ? 'BREAK: A closed circle or ellipse needs two different break points.'
-              : 'BREAK: Could not break entity.',
-          ],
+          logs: [closed
+            ? 'BREAK: Pick two different points farther apart on the closed curve.'
+            : 'BREAK: Could not break entity.'],
         };
       }
       const { next, removed, detached } = prepareSplitTransfer(doc, target, pieces, resolveSplitPair);
@@ -11156,6 +11159,7 @@ function handleCommandInputInner(
         ...state,
         mode: 'FIRST',
         points: [],
+        clickPoints: undefined,
         basePoint: null,
         options: [],
         prompt: 'BREAK Specify first break point:',

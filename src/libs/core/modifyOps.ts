@@ -1551,11 +1551,18 @@ function slicePolylinePiecesToVerts(
   return verts;
 }
 
+/** Compare projected cuts by distance around the loop, including across its seam. */
+function sameClosedCut(gap: number, length: number, tolerance: number): boolean {
+  return Math.min(gap, length - gap) <= Math.max(1e-4, tolerance);
+}
+
 /** Break a line, circle, arc, polyline, ellipse, or spline between two points (or split at a single point if p1 ~= p2) */
 export function breakEntityAtPoints(
   entity: CadEntity,
   p1: Point2D,
   p2: Point2D,
+  // BREAK requires distinct cuts after projection. Omit for single-point splits (BREAKATPOINT).
+  closedPointTolerance?: number,
 ): CadEntity[] | null {
   const style = {
     ...joinedEntityStyle(entity),
@@ -1582,6 +1589,7 @@ export function breakEntityAtPoints(
     const a2 = normalizeAngle(angleBetweenPoints(entity.center, p2));
     const diff = normalizeAngle(a1 - a2);
     if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+    if (closedPointTolerance && 2 * entity.radius * Math.sin(diff / 2) <= closedPointTolerance) return null;
     // Remove CCW arc from a1 to a2, keep CCW arc from a2 to a1
     return [
       {
@@ -1655,6 +1663,7 @@ export function breakEntityAtPoints(
     const widthProp = entity.width !== undefined ? { width: entity.width } : {};
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       if (hi - lo < 1e-4) {
         // Single-point break on closed polyline opens it into a single open polyline starting/ending at `lo`
         const verts = sliceRangesToVerts(lo > 1e-4 ? [[lo, totalLen], [0, lo]] : [[0, totalLen]]);
@@ -1697,6 +1706,7 @@ export function breakEntityAtPoints(
     if (isFull) {
       const diff = normalizeAngle(t1 - t2);
       if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+      if (closedPointTolerance && dist(pointOnEllipse(entity, t1), pointOnEllipse(entity, t2)) <= closedPointTolerance) return null;
       return [
         {
           ...style,
@@ -1758,6 +1768,7 @@ export function breakEntityAtPoints(
     const out: SplineEntity[] = [];
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       const keepRanges: Array<[number, number]> =
         hi - lo < 1e-4
           ? lo > 1e-4
