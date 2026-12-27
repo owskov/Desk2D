@@ -166,13 +166,16 @@ export default {
         await openPlot();
         await page.getByTestId('plot-edit-viewports').click();
         await page.getByTestId('sheets-overview-grid').waitFor({ state: 'visible', timeout: 4000 });
-        const lock = page.locator('label', { hasText: /^\s*Lock\s*$/ }).first().locator('input[type="checkbox"]');
+        const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('sheets-overview-grid') });
+        const lock = dialog.getByRole('checkbox', { name: 'Lock', exact: true }).first();
         if (await lock.isChecked()) await lock.uncheck();
-        await page.getByLabel('Viewport 1 scale').selectOption('50');
-        const pills = await page.locator('.sheet-overview-card.active [data-testid="sheet-overview-scale"]').allInnerTexts();
-        assert.deepEqual(pills, ['1:50'], `Sheet card scale: ${pills.join(', ')}`);
+        await dialog.getByRole('combobox', { name: 'Viewport 1 scale', exact: true }).selectOption('50');
+        const pills = dialog.locator('.sheet-overview-card.active [data-testid="sheet-overview-scale"]');
+        await pills.filter({ hasText: /^1:50$/ }).waitFor({ state: 'visible', timeout: 4000 });
+        const labels = await pills.allInnerTexts();
+        assert.deepEqual(labels, ['1:50'], `Sheet card scale: ${labels.join(', ')}`);
         await closeModal();
-        return `sheet card shows ${pills.join(', ')}`;
+        return `sheet card shows ${labels.join(', ')}`;
       });
 
       await recordStep('Plot', 'Plot banner at 1280 px in Danish and German', 'Nothing cut off', async () => {
