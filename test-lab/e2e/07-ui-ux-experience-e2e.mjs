@@ -507,6 +507,16 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
         await submitCliAllowPreview(page, cmd);
+        if (cmd === 'MTEXT') {
+          // mtext-placering-01: MTEXT asks for placement point first; Esc cancels with no modal, then a point opens the modal.
+          const earlyModal = await page.locator('.modal-card').count();
+          assert(earlyModal === 0, 'MTEXT must ask for a placement point before opening .modal-card');
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          assert((await page.locator('.modal-card').count()) === 0, 'Escape at MTEXT point prompt must cancel cleanly');
+          await submitCliAllowPreview(page, 'MTEXT');
+          await submitCli(page, '10,10');
+        }
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {

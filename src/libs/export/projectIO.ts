@@ -388,7 +388,8 @@ function isValidConnectionPin(p: unknown): boolean {
     typeof p.name === 'string' &&
     p.name.length > 0 &&
     isValidPoint(p.position) &&
-    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down')
+    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down') &&
+    (p.labelTag === undefined || (typeof p.labelTag === 'string' && p.labelTag.length > 0))
   );
 }
 

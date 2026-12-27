@@ -1762,7 +1762,12 @@ export async function runCadWorkflowsSuite({
       await recordStep('Annotate, Layers & Properties Panels', 'Ribbon Annotate + View', 'Non-Blocking Dock + Modal', async () => {
         await clickRibbonTab(page, 'Annotate');
         await clickRibbonTool(page, /^MText$/i);
+        await waitRaf(page);
+        assert((await page.locator('.modal-card').count()) === 0, 'Ribbon MText must ask for a placement point before opening the modal');
+        const mtextPt = await worldToPagePoint(page, 40, 30);
+        await page.mouse.click(mtextPt.x, mtextPt.y);
         await page.waitForSelector('.modal-card textarea', { timeout: 3000 });
+        assert((await page.locator('.modal-card textarea').inputValue()) === '', 'MText dialog must open with an empty text box');
         await page.locator('.modal-card textarea').fill('UX AUDIT NOTE');
         await page.locator('.modal-card button.btn-primary').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });

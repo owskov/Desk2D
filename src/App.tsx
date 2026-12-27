@@ -2,6 +2,8 @@ import { editConflict, transferJoinedEdges } from './engine/contourTransfer';
 import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
+import { plotRatio } from '@core/plotScale';
+import { plotScalesForLayout } from '@core/dimLegibility';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
@@ -565,7 +567,7 @@ import {
   undoActiveCommand,
 } from './engine/commandRunner';
 import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
-import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
+import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
@@ -1573,6 +1575,19 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return next;
 }
 
+// A scale adjustment changes the next text suggestion in the same history step.
+// Granular undo should still preserve unrelated preferences and the current view.
+function annotationSettingsAfterHistoryStep(current: CadDocument, step: CadDocument): DrawingSettings {
+  const settings = pointStyleAfterHistoryStep(current, step, current.settings);
+  if (settings.textHeight === step.settings.textHeight) return settings;
+  const changedSizes = current.dimStyle.scale !== step.dimStyle.scale ||
+    current.dimStyle.textHeight !== step.dimStyle.textHeight ||
+    (current.entities !== step.entities && current.entities.length === step.entities.length &&
+      current.entities.some((e, i) => e.standardHeight !== undefined && e.id === step.entities[i].id &&
+        e.standardHeight !== step.entities[i].standardHeight));
+  return changedSizes ? { ...settings, textHeight: step.settings.textHeight } : settings;
+}
+
 /**
  * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
  * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
@@ -1664,7 +1679,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           hatchGapTolerance: previous.settings.hatchGapTolerance,
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
-      : pointStyleAfterHistoryStep(tab.doc, previous, tab.doc.settings);
+      : annotationSettingsAfterHistoryStep(tab.doc, previous);
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
   const isolationChanged = previous.layerIsolation !== tab.doc.layerIsolation;
@@ -4239,6 +4254,7 @@ export const App: React.FC = () => {
     if (dialog === 'mtext' || dialog === 'block' || dialog === 'hatch') setDialog(null);
     setBlockCreateDraft(null);
     setMtextDraft(null);
+    clearDialogDraft('MTEXT');
     const plotPick = plotWindowReturnRef.current;
     plotWindowReturnRef.current = null;
     if (plotPick && plotPick.returnSpace !== 'model') {
@@ -4494,7 +4510,7 @@ export const App: React.FC = () => {
               hatchGapTolerance: next.settings.hatchGapTolerance,
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
-          : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
+          : annotationSettingsAfterHistoryStep(tab.doc, next);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
       const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
@@ -6820,8 +6836,11 @@ export const App: React.FC = () => {
         throw err;
       }
       const pdfNotices = summarizePdfExportSimplifications(targetDoc);
+      const fit = layout.scale === 0 && !layout.tiledPrint && !layout.viewports?.length
+        ? plotScalesForLayout(targetDoc, layout, plotArea)[0]?.scale : undefined;
+      const namedLayout = fit && fit < 1 ? { ...layout, scale: fit } : layout;
       // One rule with PUBLISH: the sheet, an area of Model, a fixed scale and black and white are in the name.
-      const fileName = scriptFileName ?? pdfFileName({ drawing: targetDoc.name, sheet: names?.fileSheet, layout, area: plotArea?.kind, lang: uiLang });
+      const fileName = scriptFileName ?? pdfFileName({ drawing: targetDoc.name, sheet: names?.fileSheet, layout: namedLayout, area: plotArea?.kind, lang: uiLang });
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
         fileName,
@@ -6839,7 +6858,7 @@ export const App: React.FC = () => {
         setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update, shown: !waits });
         if (!waits) setFileNotice(notice);
       });
-      const scaleLabel = formatPlotScaleLabel(layout, uiLang);
+      const scaleLabel = namedLayout !== layout ? `${formatPlotScaleLabel(layout, uiLang)} ≈${plotRatio(namedLayout.scale)}` : formatPlotScaleLabel(layout, uiLang);
       appendLogs([
         `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
@@ -10264,6 +10283,15 @@ export const App: React.FC = () => {
       else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
 
       if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
+      if (res.mtextPoint) {
+        const mtextAt = dialogPointFromWorld(res.mtextPoint, doc.ucs);
+        clearDialogDraft('MTEXT');
+        setMtextDraft({
+          text: '',
+          px: Number(mtextAt.x.toFixed(3)),
+          py: Number(mtextAt.y.toFixed(3)),
+        });
+      }
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openDialog(res.openDialog, res.dialogTab);
@@ -10288,8 +10316,13 @@ export const App: React.FC = () => {
           setActiveCommand(clearCommandPointModifier(activeCommandRef.current));
         }
       }
-      if (res.expectText) {
-        setTimeout(() => cliInputRef.current?.focus(), 0);
+      if ((res.expectText || res.focusCli) && !res.openDialog) {
+        cliInputRef.current?.focus({ preventScroll: true });
+        setTimeout(() => {
+          if (!document.querySelector('.modal-card')) {
+            cliInputRef.current?.focus({ preventScroll: true });
+          }
+        }, 0);
       }
       return { blockedByTrace };
     },
@@ -11572,12 +11605,13 @@ export const App: React.FC = () => {
           }
           const mtextAt = onSheet ? worldPt : dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
-            text: prev?.text ?? 'NOTE:',
+            explicitHeight: prev?.explicitHeight,
+            text: prev?.text ?? '',
             px: Number(mtextAt.x.toFixed(3)),
             py: Number(mtextAt.y.toFixed(3)),
-            height: prev?.height ?? (onSheet ? PAPER_TEXT_HEIGHT_MM : (doc.settings.textHeight || 12)),
-            width: prev?.width ?? 180,
-            rot: prev?.rot ?? 0,
+            ...(prev?.height !== undefined ? { height: prev.height } : {}),
+            ...(prev?.width !== undefined ? { width: prev.width } : {}),
+            ...(prev?.rot !== undefined ? { rot: prev.rot } : {}),
           }));
           setActiveCommand(null);
           openModal('mtext');
@@ -11713,6 +11747,11 @@ export const App: React.FC = () => {
     }
     // A docked parametric panel stays open while Escape cancels the command picked beside it.
     if (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand)) {
+      if (dialog === 'block') setBlockCreateDraft(null);
+      if (dialog === 'mtext') {
+        setMtextDraft(null);
+        clearDialogDraft('MTEXT');
+      }
       setDialog(null);
       setDialogTab(undefined);
       setRenameTabId(null);
@@ -14029,7 +14068,10 @@ export const App: React.FC = () => {
             return;
           }
           if (dialog === 'block') setBlockCreateDraft(null);
-          if (dialog === 'mtext') setMtextDraft(null);
+          if (dialog === 'mtext') {
+            setMtextDraft(null);
+            clearDialogDraft('MTEXT');
+          }
           setDialog(null);
           setDialogTab(undefined);
           setRenameTabId(null);
@@ -15990,7 +16032,7 @@ export const App: React.FC = () => {
                 : null
             }
             onRelayTagChange={(relayTag) => setActiveCommand(prev =>
-              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag: relayTag || undefined } : prev
+              prev?.name === 'PLACEBLOCK' ? { ...prev, relayTag } : prev
             )}
             onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
@@ -16813,7 +16855,10 @@ export const App: React.FC = () => {
         }}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
-          if (dialog === 'mtext') setMtextDraft(null);
+          if (dialog === 'mtext') {
+            setMtextDraft(null);
+            clearDialogDraft('MTEXT');
+          }
           if (dialog === 'feedback') setFeedbackPrefill('');
           setDialog(null);
           setDialogTab(undefined);
@@ -17241,9 +17286,16 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
-            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py) ? { basePoint: { x: draft.px, y: draft.py } } : {}),
+            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py)
+              ? { basePoint: dialogPointToWorld({ x: draft.px, y: draft.py }, doc.activeSpace === 'model' ? doc.ucs : undefined) }
+              : {}),
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
+          setTimeout(() => {
+            if (!document.querySelector('.modal-card')) {
+              cliInputRef.current?.focus({ preventScroll: true });
+            }
+          }, 0);
         }}
         plotMemory={plotMemoryHandle}
         onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
@@ -17439,7 +17491,12 @@ export const App: React.FC = () => {
         onUxOverlayChange={setUxOverlay}
         onSelectIds={setSelectedIds}
         onSwitchSpace={switchSpace}
-        onCreateMText={(text, pos, height, width, rotDeg) => {
+        onCreateMText={(text, pos, height, width, rotDeg, standard) => {
+          if (!text.trim()) {
+            clearDialogDraft('MTEXT');
+            setMtextDraft(null);
+            return;
+          }
           // papirrum-skriv: on a sheet the note goes on that sheet, in paper mm; the model is not changed.
           const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
           if (doc.activeSpace !== 'model' && !sheet) {
@@ -17462,6 +17519,7 @@ export const App: React.FC = () => {
             position: dialogPointToWorld(pos, target.ucs),
             text,
             height,
+            ...((standard && !sheet && !activeStyle?.annotative && !activeStyle?.height) ? { standardHeight: height } : {}),
             width,
             rotation: dialogRotationToWorld(rotDeg, target.ucs),
             lineSpacing: 1.35,

@@ -115,6 +115,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       if (step === 2 || step === 3) return 'number-or-point';
       return step === 0 && mode === 'H' ? 'number-only' : 'point';
 
+    case 'MTEXT':
+      return 'point';
+
     case 'ARCTEXT':
       return step === 1 ? 'number-only' : 'point';
 
@@ -186,6 +189,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'number-only';
 
     case 'FINDBLOCKS':
+      return mode === 'TOL' ? 'number-only' : 'point';
+
+    case 'SIMPLIFYCURVES':
       return mode === 'TOL' ? 'number-only' : 'point';
 
     case 'CANNOSCALE':

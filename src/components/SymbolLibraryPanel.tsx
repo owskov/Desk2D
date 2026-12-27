@@ -17,6 +17,7 @@ import {
   readRecentSymbolIds,
   recordRecentSymbolIds,
   searchSymbolLibrary,
+  contactReference,
   isAuxiliaryContact,
   relayReferences,
   schematicRotation,
@@ -943,7 +944,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
           {relays.length > 0 && onRelayTagChange && (
             <label>
               {tr('Relay reference')} {' '}
-              <select data-testid="symbol-reference" value={placing.relayTag ?? ''}
+              <select data-testid="symbol-reference" value={contactReference(doc, symbol ?? '', placing.relayTag) ?? ''}
                 onChange={event => onRelayTagChange(event.target.value)}>
                 <option value="">{tr('Next free number')}</option>
                 {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}
