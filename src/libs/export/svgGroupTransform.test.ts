@@ -89,6 +89,33 @@ describe('SVG group transform', () => {
     expect(measure(plate(`<g transform="scale(2)" style="${style}">${hole}</g>`))).toEqual([60, 30, 12]);
   });
 
+  it.each([
+    ['comment', '', 'font-size:4px; /* old; font-size:9px; */', '1em', 64],
+    ['quoted text', '', "font-size:4px; --note:'old; font-size:9px; end'", '1em', 64],
+    ['important', '', 'font-size:4px !important; font-size:9px', '1em', 64],
+    ['invalid override', '', 'font-size:4px; font-size:-9px !important; font-size:oops', '1em', 64],
+    ['missing unit', 'font-size:4px', 'font-size:9', '1em', 64],
+    ['zero length', 'font-size:4px', 'font-size:0', '1em', 60],
+    ['explicit inheritance', 'font-size:4px', 'font-size:9px; font-size:inherit !important', '1em', 64],
+    ['last important', '', 'font-size:9px!important; font-size:4px !/**/IMPORTANT', '1em', 64],
+    ['inherited', 'font-size:4px; /* ;font-size:9px; */', '', '1em', 64],
+    ['relative child', 'font-size:8px; --note:fn(;font-size:9px;)', 'font-size:50%', '1em', 64],
+    ['relative parent', 'font-size:4px; /* ;font-size:9px; */', 'font-size:2em', '1ex', 64],
+    ['active override', 'font-size:4px', 'font-size:9px; /* font-size:4px; */', '1em', 69],
+    ['absolute translation', 'font-size:9px', 'font-size:6px', '4px', 64],
+  ] as const)('uses the computed font size for group translation: %s', (_, parent, local, dx, x) => {
+    const group = `<g style="${parent}"><g style="transform:translateX(${dx}) scale(2); ${local}">${hole}</g></g>`;
+    expect(measure(plate(group))).toEqual([x, 30, 12]);
+  });
+
+  it('inherits the root font size once at the physical viewBox scale', () => {
+    const svg = `<svg width="200mm" height="100mm" viewBox="0 0 100 50"
+      style="font-size:4px; --note:&quot;old; font-size:9px; end&quot;">
+      <g fill="none" stroke="black" style="transform:translateX(1em) scale(2)">${hole}</g></svg>`;
+    const { doc } = importSvgToCadDocument(svg, 'root', { targetUnits: 'mm' });
+    expect(doc.entities).toMatchObject([{ type: 'circle', center: { x: 128, y: 60 }, radius: 12 }]);
+  });
+
   it('uses CSS angle units for rotation and skew', () => {
     const doc = plate(`<g style="transform:translate(60px,0) rotate(.25turn) skewX(45deg)">${hole}</g>`);
     const ellipse = doc.entities.find(e => e.type === 'ellipse');

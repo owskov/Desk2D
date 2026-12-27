@@ -212,12 +212,30 @@ function parseAttrs(tagContent: string): Record<string, string> {
 function parseInlineStyle(styleStr: string | undefined): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
-  for (const decl of styleStr.split(';')) {
+  let fontImportant = false;
+  for (const decl of inlineDeclarations(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    if (k && v && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
+    if (k === 'font-size') {
+      // Relative translations use the winning size on this element or its
+      // ancestors. Ignore invalid overrides before applying CSS priority.
+      const plain = v.replace(/!\s*important$/i, '').trimEnd();
+      const important = plain !== v;
+      if (fontImportant && !important) continue;
+      const size = plain.toLowerCase();
+      if (size === 'inherit' || size === 'unset') out[k] = 'inherit';
+      else if (size === 'initial') out[k] = INITIAL_EM + 'px';
+      else {
+        const length = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(size);
+        if (!length) continue;
+        const n = Number(length[1]);
+        if (!Number.isFinite(n) || n < 0 || (n !== 0 && !length[2])) continue;
+        out[k] = size;
+      }
+      fontImportant = important;
+    } else if (k && v && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
   }
   return out;
 }
@@ -1171,7 +1189,7 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
 
 // A semicolon ends a declaration only at the top level. Keep strings intact
 // and separate tokens across comments so "trans/**/form" cannot become a key.
-function* groupDeclarations(style: string): Generator<string> {
+function* inlineDeclarations(style: string): Generator<string> {
   const closers: string[] = [];
   let quote = '', prefix = '', start = 0;
   for (let i = 0; i < style.length; i++) {
@@ -1209,7 +1227,7 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
-  for (const decl of groupDeclarations(style)) {
+  for (const decl of inlineDeclarations(style)) {
     const colon = decl.indexOf(':');
     if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
     const value = decl.slice(colon + 1).trim();
