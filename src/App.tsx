@@ -39,7 +39,7 @@ import {
 import { subscribeAppMessagesFeed } from '@core/appUpdater';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
-import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
+import { imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { applyLinetypeToSelection, linetypeChoiceState, linetypeLabel, linetypeSolidReason, withCurrentLinetype } from '@core/linetypeChoice';
 import type { LinetypeName } from '@core/types';
@@ -248,6 +248,7 @@ import {
   listRecoverableAutosaves,
   LIVE_INSTANCES_KEY,
   makeBaseProps,
+  mmPerUnit,
   MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
@@ -570,6 +571,7 @@ import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, ru
 import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
+import { createUnderlayPlacementState, isUnderlayPlacement, queueUnderlayPlacement, type UnderlayCommand, type UnderlayTemplate } from './engine/underlayPlacement';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import {
@@ -6608,6 +6610,12 @@ export const App: React.FC = () => {
     return true;
   }, [doc, commitDocChange, appendLogs, uiLang]);
 
+  // billede-placering-01: a picture or PDF underlay is placed with the mouse like a block (engine/underlayPlacement.ts).
+  // One chosen or dropped while another waits on the cursor is placed after it.
+  const startUnderlayPlacement = useCallback((cmd: UnderlayCommand, template: UnderlayTemplate) => {
+    setActiveCommand((cur) => (cur?.name === cmd && isUnderlayPlacement(cur) ? queueUnderlayPlacement(cur, template) : createUnderlayPlacementState(cmd, template, doc)));
+  }, [doc]);
+
   const handleAttachImageFile = useCallback(
     (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
@@ -6647,11 +6655,10 @@ export const App: React.FC = () => {
           // The height keeps the pixel ratio exactly; a rounded height stretched the picture (billede-underlag-01).
           const worldW = Math.max(50, Math.round(320 / Math.max(doc.camera.zoom, 0.05)));
           const worldH = imageHeightForWidth(worldW, img.naturalWidth, img.naturalHeight);
-          const place = { x: Math.round(doc.camera.x - worldW * 0.5), y: Math.round(doc.camera.y - worldH * 0.5) };
           const ent: ImageEntity = {
             ...makeBaseProps(doc),
             type: 'image',
-            position: place,
+            position: { x: 0, y: 0 },
             width: worldW,
             height: worldH,
             rotation: 0,
@@ -6659,14 +6666,9 @@ export const App: React.FC = () => {
             dataUrl: finalDataUrl,
             name: file.name,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
+          // billede-placering-01: the picture hangs on the cursor; it enters the drawing on the click that sets its size.
+          startUnderlayPlacement('IMAGEATTACH', ent);
           recordUsageFileOpen('image');
-          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
-          // K1: a picture has no size of its own; one click to Calibrate Scale gives it its true size.
-          const notice = trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
-          calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [ent.id] };
-          setFileNotice(notice);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6675,7 +6677,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture, uiLang],
+    [doc, startUnderlayPlacement, appendLogs, fillLinkedPicture],
   );
 
   const handleExportSvg = useCallback(
@@ -7657,6 +7659,16 @@ export const App: React.FC = () => {
   const { askPdfImport, pdfDialog } = usePdfImportDialog();
   /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
   const calibrateNoticeRef = useRef<{ notice: string; tabId: string; ids: string[] | null } | null>(null);
+  // Undo or erasing an attachment also removes its calibration action.
+  useEffect(() => {
+    const shown = calibrateNoticeRef.current;
+    const ids = shown?.ids;
+    if (ids && fileNotice === shown.notice && shown.tabId === currentTab.tabId &&
+        !doc.entities.some((e) => ids.includes(e.id))) {
+      calibrateNoticeRef.current = null;
+      setFileNotice(null);
+    }
+  }, [doc.entities, fileNotice, currentTab.tabId]);
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -8225,45 +8237,17 @@ export const App: React.FC = () => {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
         if (getAppUpdateState().status === 'installing') return;
-        let attachedId = '';
-        commitDocChange((d) => {
-          const mmPerUnit =
-            d.settings.units === 'in'
-              ? 25.4
-              : d.settings.units === 'ft'
-                ? 304.8
-                : d.settings.units === 'cm'
-                  ? 10
-                  : d.settings.units === 'm'
-                    ? 1000
-                    : 1;
-          const res = createPdfUnderlayEntity(d, {
-            fileName: file.name,
-            pages: parsed.pages,
-            pageDimensions: parsed.pageDimensions,
-            width: parsed.widthMm,
-            height: parsed.heightMm,
-            scale: 1 / mmPerUnit,
-            position: { x: d.camera?.x ?? 0, y: d.camera?.y ?? 0 },
-          });
-          attachedId = res.entity.id;
-          return res.doc;
-        }, true, {
-          // The patch runs when React applies the change, so the new underlay's id is known only here.
-          onOutcome: (applied) => {
-            if (!applied || !attachedId) return;
-            setSelectedIds(new Set([attachedId]));
-            // K1 (finde-ux-20261224-2242): say where the calibration is, with one click to it (pdf-import-side-01).
-            const notice = trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
-            calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [attachedId] };
-            setFileNotice(notice);
-          },
+        // billede-placering-01: offered at 1:1 on the cursor; the "Attached" line is logged when it is placed.
+        const { entity } = createPdfUnderlayEntity(doc, {
+          fileName: file.name,
+          pages: parsed.pages,
+          pageDimensions: parsed.pageDimensions,
+          width: parsed.widthMm,
+          height: parsed.heightMm,
+          scale: 1 / mmPerUnit(doc.settings.units),
         });
+        startUnderlayPlacement('PDFATTACH', entity);
         recordUsageFileOpen('pdf');
-        appendLogs([
-          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
-          'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
-        ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
@@ -8272,7 +8256,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [appendLogs, commitDocChange, uiLang],
+    [appendLogs, doc, startUnderlayPlacement, uiLang],
   );
 
   const handleSelectLanguage = useCallback(
@@ -9872,6 +9856,24 @@ export const App: React.FC = () => {
               }
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
+            // The file on the cursor is only a preview. Calibrate the new id assigned by the accepted placement.
+            if (applied && !rejected && isUnderlayPlacement(restoredPrevCmd) && pendingSelection?.size === 1 && finalDoc &&
+                currentTab.tabId === currentTabIdRef.current) {
+              const template = restoredPrevCmd.underlay.queue[0];
+              const placed = finalDoc.entities.find((e) => pendingSelection.has(e.id));
+              if (placed?.type === 'image' || placed?.type === 'pdfunderlay') {
+                const paperSize = placed.type === 'pdfunderlay' && template.type === 'pdfunderlay' &&
+                  Math.abs(placed.scale - template.scale) <= 1e-9 * template.scale;
+                const notice = placed.type === 'image'
+                  ? trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.name }, uiLang)
+                  : paperSize
+                    ? trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.fileName }, uiLang)
+                    : trFmt('Attached {file} as an underlay. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.fileName }, uiLang);
+                calibrateNoticeRef.current = { notice, tabId: currentTab.tabId, ids: [placed.id] };
+                setFileNotice(notice);
+                if (paperSize) appendLogs(['PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.']);
+              }
+            }
             if (applied && !rejected) resumeStudio();
             if (pendingLogs) appendLogs(pendingLogs);
             const dimLayerShown = (() => {
@@ -15108,10 +15110,10 @@ export const App: React.FC = () => {
         ref={imageInputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleAttachImageFile(f);
+          for (const f of Array.from(e.target.files ?? [])) handleAttachImageFile(f);
           e.target.value = '';
         }}
       />

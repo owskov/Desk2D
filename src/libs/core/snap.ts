@@ -30,7 +30,6 @@ import {
   polygonCentroid,
   projectPointOnLine,
   RAD2DEG,
-  rotatePoint,
   samplePolyline,
   tangentPointsFromPointToCircle,
 } from '@geom/index';
@@ -46,12 +45,12 @@ import {
   entityToPrimitives,
   getCachedSplinePoints,
   getDocumentSceneIndex,
-  getPdfUnderlayFrameCorners,
   getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
   mayContainConstructionLine,
   nearUnboundedEntry,
   transformEntityByMatrix,
+  underlayVisibleOutline,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { CompiledInsert, getCachedPolylinePieces } from './spatialIndex';
@@ -1199,22 +1198,14 @@ function collectEntitySnapCandidates(
       break;
     }
     case 'image': {
-      if (m.endpoint) {
-        const corners = [
-          entity.position,
-          { x: entity.position.x + entity.width, y: entity.position.y },
-          { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
-          { x: entity.position.x, y: entity.position.y + entity.height },
-        ].map((p) => rotatePoint(p, entity.position, entity.rotation));
-        for (const c of corners) push(c, 'endpoint', 2);
-      }
+      // The corners of the visible part (billede-placering-01): a clipped picture's old corners are empty space.
+      if (m.endpoint) for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 2);
       break;
     }
     case 'pdfunderlay': {
       if (!entity.snapEnabled) break;
       if (m.endpoint) {
-        const corners = getPdfUnderlayFrameCorners(entity);
-        for (const c of corners) push(c, 'endpoint', 1);
+        for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 1);
       }
       if (m.node) push(entity.position, 'node', 2);
       if (depth < 3) {

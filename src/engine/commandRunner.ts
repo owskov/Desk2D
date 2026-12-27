@@ -370,6 +370,7 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { UnderlayPlacement } from './underlayPlacement';
 import type { PastePlacement } from './pastePlacement';
 import {
   tryComputeBlockXrefPreview,
@@ -512,6 +513,8 @@ export interface ActiveCommandState {
    * the last ones typed), and whether the value box asks for them at each further copy.
    */
   blockValues?: { values: Record<string, string>; ask: boolean };
+  /** IMAGEATTACH / PDFATTACH: the picture or PDF on the cursor and the files still to place (underlayPlacement.ts). */
+  underlay?: UnderlayPlacement;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -4604,6 +4607,11 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
+  if ((state.name === 'IMAGEATTACH' || state.name === 'PDFATTACH') && state.underlay) {
+    if (state.mode === 'ROTATE_INPUT') return 'angle';
+    if (state.mode === 'SCALE_INPUT') return 'factor';
+    if (state.step === 1) return 'width';
+  }
   return null;
 }
 

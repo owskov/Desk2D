@@ -105,6 +105,7 @@
   "app.history::PDFIMPORT: Used page {page} of {count} at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.": "PDFIMPORT: Använde sida {page} av {count} i {scale} ({units}). Kontrollera en känd längd med DIST; Kalibrera skala (CALIBRATE) rättar den.",
   "app.history::PDFIMPORT: Used {count} pages side by side at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.": "PDFIMPORT: Använde {count} sidor bredvid varandra i {scale} ({units}). Kontrollera en känd längd med DIST; Kalibrera skala (CALIBRATE) rättar den.",
   "app.history::PDFIMPORT: {file} was not imported (cancelled).": "PDFIMPORT: {file} importerades inte (avbrutet).",
+  "Attached {file} as an underlay. To give it its true size, click Calibrate Scale and pick two points whose distance you know.": "{file} har infogats som underlag. Klicka på Kalibrera skala och välj två punkter vars avstånd du känner till för att ge underlaget rätt storlek.",
   "Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.": "{file} har infogats som underlag i pappersstorlek (1:1). Klicka på Kalibrera skala och välj två punkter vars avstånd du känner till för att ge underlaget rätt storlek.",
   "Calibrate Scale": "Kalibrera skala",
   "Calibrate Scale…": "Kalibrera skala…",
@@ -12395,5 +12396,18 @@
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Skriv en tolerans större än 0 i ritningens enhet (t.ex. 0.1), eller tryck Enter för att genomföra.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punkter inom {t0} {t1}. Skriv en annan tolerans, eller tryck Enter för att genomföra:",
   "prompt.simplifycurves.nothingWithin": "Inget att ta bort inom {t0} {t1}. Skriv en större tolerans, eller tryck Enter för att avsluta:",
-  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Det finns fortfarande ojämnheter större än {tolerance} {unit}, så linjen är inte slät ännu. En tolerans på {hint} {unit} ger {after} punkter — linjen kan då flytta sig upp till {hint} {unit}."
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Det finns fortfarande ojämnheter större än {tolerance} {unit}, så linjen är inte slät ännu. En tolerans på {hint} {unit} ger {after} punkter — linjen kan då flytta sig upp till {hint} {unit}.",
+  "prompt.underlay.corner": "Klicka där hörnet av \"{t0}\" ska sitta (OSNAP på) eller skriv x,y · Enter = mitt i vyn · Esc avbryter:",
+  "prompt.underlay.width": "Dra eller skriv bredden på \"{t0}\" <{v0}> · Enter behåller den · Esc avbryter:",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" är inte en punkt. Skriv x,y (t.ex. 100,50) eller klicka på hörnet.",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" är inte en bredd. Skriv ett tal (t.ex. 250) eller tryck Enter för att behålla {width}.",
+  "Tab": "Tabb",
+  "Spaces": "Blanksteg",
+  "Other character…": "Annat tecken…",
+  "Other character": "Annat tecken",
+  "Delimiter used: {name}": "Använd avgränsare: {name}",
+  "Delimiter found: {name}": "Hittad avgränsare: {name}",
+  "Points read: {count}": "Lästa punkter: {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Inga punkter kunde läsas. Varje rad behöver ett tal för X och ett för Y. Välj den avgränsare och det koordinatformat som passar filen.",
+  "Point no.": "Punktnr"
 }

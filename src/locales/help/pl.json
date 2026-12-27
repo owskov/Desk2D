@@ -1409,7 +1409,10 @@
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",
         "STDPART / GEAR wstawia parametryczne śruby, nakrętki, podkładki, otwory ISO/DIN oraz ewolwentowe koła zębate walcowe. HEA · HEB · IPE · UPN · SHS · RHS · CHS. W STDPART wybierz profil stalowy i rozmiar. Ostatnia liczba w oznaczeniu profilu zamkniętego oznacza grubość ścianki. Normy EN 10210 i EN 10219 stosują różne promienie naroży. Wskaż środek na rysunku, obróć klawiszem R i kliknij ponownie, aby umieścić kopię. Zakończ klawiszem Esc lub Enter.",
         "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD.",
-        "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach."
+        "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach.",
+        "IMAGEATTACH (Wstaw › Obraz) zawiesza obraz przy kursorze. Kliknij, gdzie ma być narożnik (OSNAP włączony), a potem przeciągnij lub wpisz szerokość; Enter zachowuje proponowany rozmiar. A = kąt, S = skala, R = +90°, Esc anuluje. Obrazy wybrane lub upuszczone razem są umieszczane jeden po drugim. Bez myszy wpisz x,y i szerokość albo naciśnij dwa razy Enter, aby umieścić obraz na środku widoku.",
+        "PDFATTACH umieszcza stronę PDF w ten sam sposób: wisi przy kursorze w rzeczywistym rozmiarze, klikasz narożnik i przeciągasz lub wpisujesz szerokość. Po Image Clip lub PDF Clip uchwyty i niebieska ramka leżą na przyciętej krawędzi.",
+        "IMPORTPOINTS pokazuje pięć pierwszych odczytanych punktów z numerem, X, Y i Z oraz znaleziony separator. Jeśli kolumny wyglądają źle, wybierz inny separator (także kreskę pionową, ukośnik lub inny znak) albo inny format współrzędnych; lista od razu się aktualizuje."
       ]
     },
     "linked-iso-views": {
