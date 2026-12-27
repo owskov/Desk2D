@@ -10796,16 +10796,26 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
   }
 }
 
+export function architecturalReading(inches: number, style: DimStyle): string {
+  const approx = Math.abs(inches * 64 - Math.round(inches * 64)) > 1e-8;
+  return (approx ? '≈ ' : '') + formatNumberWithDimStyle(inches, { ...style, unitFormat: 4, zeroSuppression: 1 }, 6);
+}
+
 export function formatEntityListReport(entity: CadEntity, doc: CadDocument): string[] {
   const m = getEntityMetrics(entity, doc);
   const p = doc.settings.precision;
+  const units = doc.settings.units;
+  const physical = doc.activeSpace === 'model' && (units === 'in' || units === 'ft') &&
+    !(entity.type === 'dimension' && entity.dimType === 'angular');
+  const length = m.length === undefined ? undefined : physical && Number(m.length.toFixed(p)) !== m.length
+    ? String(Number(m.length.toPrecision(12))) : m.length.toFixed(p);
   const lines = [
     `  ${entity.type.toUpperCase()}  id=${entity.id}  Layer="${entity.layer}"  Color=${entity.color}  Linetype=${entity.linetype}`,
   ];
   if (entity.type === 'line') {
     lines.push(
       `    From (${entity.p1.x.toFixed(p)}, ${entity.p1.y.toFixed(p)}) to (${entity.p2.x.toFixed(p)}, ${entity.p2.y.toFixed(p)})`,
-      `    Length=${m.length?.toFixed(p)}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
+      `    Length=${length}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
     );
   } else if (entity.type === 'circle') {
     lines.push(
@@ -10814,23 +10824,23 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     );
   } else if (entity.type === 'arc') {
     lines.push(
-      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${m.length?.toFixed(p)}  Sweep=${m.angleDeg?.toFixed(2)}°`,
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${length}  Sweep=${m.angleDeg?.toFixed(2)}°`,
     );
   } else if (entity.type === 'polyline') {
     lines.push(
-      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'spline') {
     // Same exact length as Properties (gns-maal-tekst-02 d).
     lines.push(
-      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'ellipse') {
     lines.push(
       `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
         (m.perimeter !== undefined
           ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
-          : `ArcLen=${m.length?.toFixed(p)}`),
+          : `ArcLen=${length}`),
     );
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
@@ -10838,10 +10848,14 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
   } else if (entity.type === 'dimension') {
     lines.push(
-      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+      `    DimType=${entity.dimType}  Measured=${length}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
     );
   } else if (m.area !== undefined) {
     lines.push(`    Area=${m.area.toFixed(p)}`);
+  }
+  if (physical && m.length !== undefined) {
+    const inches = m.length * (units === 'ft' ? 12 : 1);
+    lines.push(`    ${length} ${units} · ${architecturalReading(inches, doc.dimStyle)}`);
   }
   return lines;
 }

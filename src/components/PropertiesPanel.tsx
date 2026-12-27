@@ -1,6 +1,6 @@
 import { currentInputUnits, isImperialUnits } from '@core/coords';
 import { formatNumberForInput } from './numberInputModel';
-import { chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
 import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
 import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
@@ -56,7 +56,7 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
-import { dimensionTextMovable, formatNumberWithDimStyle } from '@core/entityOps';
+import { architecturalReading, dimensionTextMovable } from '@core/entityOps';
 import { trFmt } from '@core/i18n';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
@@ -214,7 +214,7 @@ interface PropertiesPanelProps {
    */
   onUpdateDoc?: (
     patch: (d: CadDocument) => CadDocument,
-    opts?: { onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+    opts?: { undoLabel?: string; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   /** Open Block Attributes › add field for the selected copy (block without any field yet). */
   onAddBlockField?: () => void;
@@ -375,7 +375,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const allText = sharedKind === 'text' && !typeCounts.has('mtext');
   const targetsLocked = allLocked;
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
-  const [invalidLength, setInvalidLength] = useState<string | null>(null);
+  const [invalidLength, setInvalidLength] = useState<{ label: string; nonPositive?: boolean } | null>(null);
   const invalidLengthRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (invalidLength) invalidLengthRef.current?.scrollIntoView({ block: 'nearest' });
@@ -399,7 +399,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     trFmt(n === 1 ? one : many, { ...vars, n }, uiLang);
 
   /** Apply one edit to every selected (unlocked) object as one Undo step, and say what happened. */
-  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false) => {
+  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false, undoLabel?: string) => {
     const ids = new Set(selected.map((e) => e.id));
     const radiusOf = sizeEdit ? (e: CadEntity) => (e.type === 'circle' || e.type === 'arc' ? e.radius : undefined) : undefined;
     const run = (d: CadDocument) => applyMultiEdit(d, ids, patch, { isLocked: (e) => isEntityLocked(e, d), radiusOf });
@@ -434,7 +434,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + pre.rulesUpdated + reverted > 0 } : null);
     };
     if (onUpdateDoc) {
-      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report });
+      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report, undoLabel });
     } else {
       onUpdateEntities((e) => (pre.changedIds.has(e.id) ? patch(e) : e));
       report(true, false, pre.doc);
@@ -490,7 +490,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     const varies = val === VARIES;
     const known = varies || options.some((o) => o.value === val);
     return (
-      <div className="prop-row" key={label} data-shared-field={label}>
+      <div className={label === 'Dimension format' ? 'prop-row col' : 'prop-row'} key={label} data-shared-field={label}>
         <label>{shown}</label>
         <select
           aria-label={shown}
@@ -499,7 +499,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           onChange={(e) => {
             const v = e.target.value;
             if (v === VARIES) return;
-            commitShared(shown, (ent) => set(ent, v));
+            const undoLabel = label === 'Dimension format' ? `${shown} · ${e.target.selectedOptions[0].text}` : undefined;
+            commitShared(shown, (ent) => set(ent, v), false, undoLabel);
           }}
         >
           {varies && <option value={VARIES}>{tr('Varies')}</option>}
@@ -586,6 +587,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           if ((style.unitFormat ?? 2) === Number(v)) return e;
           return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v)) } };
         })}
+      {linearOnly && single?.type === 'dimension' && hasLinearOverride(single) && (
+        <div className="prop-row">
+          <strong>{tr('Custom format')}</strong>
+          <button type="button" className="btn-secondary" disabled={targetsLocked} data-testid="follow-dim-format"
+            onClick={() => commitShared(tr('Dimension format'), e => {
+              if (e.type !== 'dimension') return e;
+              const base = resolveDimStyle({ ...e, styleOverrides: undefined }, doc);
+              return followLinearFormat(e, base, doc.settings.units);
+            }, false, tr('Follow style'))}>{tr('Follow style')}</button>
+        </div>
+      )}
       {linearOnly && single?.type === 'dimension' && (
         <DimensionZeros disabled={targetsLocked} format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
           changeZero={zeroSuppression => updateSingle(c => {
@@ -693,14 +705,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <label>{shown}</label>
           <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={length}
             angle={/°|\bDeg$/.test(label)} onCommit={onChange}
-            onFocus={() => setInvalidLength(previous => previous === label ? null : previous)}
-            onNotANumber={length ? () => setInvalidLength(label) : undefined} />
+            onFocus={() => setInvalidLength(previous => previous?.label === label ? null : previous)}
+            onNotANumber={length ? () => setInvalidLength({ label }) : undefined} />
         </div>
-        {invalidLength === label && (
+        {invalidLength?.label === label && (
           <p ref={invalidLengthRef} role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
-            {label === 'Length' ? tr('Enter a length greater than zero. The value is unchanged.')
+            {invalidLength.nonPositive ? tr('Enter a length greater than zero. The value is unchanged.')
+              : label === 'Length' ? tr('Cannot read this length. The value is unchanged.')
               : trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
-            {inInches && <span style={{ display: 'block' }}>16′ · 1′-4 5/16″ · 5/16″</span>}
+            {inInches && !invalidLength.nonPositive && <span style={{ display: 'block' }}>{tr('Examples')} · 16′ · 1′-4 5/16″ · 5/16″</span>}
           </p>
         )}
       </React.Fragment>
@@ -779,7 +792,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             <div className="prop-kv"><span>{tr("Constraints")}</span><strong>{doc.constraints?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Parameters")}</span><strong>{doc.parameters?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Units")}</span><strong>{doc.settings.units}</strong></div>
-            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{inInches ? formatNumberForInput(doc.settings.gridSpacing, 8) : doc.settings.gridSpacing}</strong></div>
+            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{inInches ? formatNumberForInput(doc.settings.gridSpacing, 8) : doc.settings.gridSpacing}
+              {doc.settings.units === 'ft' && doc.activeSpace === 'model' && <small style={{ display: 'block' }}>
+                {architecturalReading(doc.settings.gridSpacing * 12, doc.dimStyle)}
+              </small>}</strong></div>
 
             <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
               <div className="prop-section-title">
@@ -1395,14 +1411,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('End Y', single.p2.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.y = v; }))}
                     {inInches && doc.activeSpace === 'model' && metrics?.length !== undefined && metrics.length > 0 &&
                       numField('Length', metrics.length, (value) => {
-                        if (!lineEndAtLength(single, value)) { setInvalidLength('Length'); return; }
+                        if (!lineEndAtLength(single, value)) { setInvalidLength({ label: 'Length', nonPositive: true }); return; }
                         updateSingle(c => {
                           if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
                         }, `${tr('Length')} ${formatNumberForInput(metrics.length!)} → ${formatNumberForInput(value)} ${doc.settings.units}`);
                       }, 0.125)}
                     {lineInches > 0 && <div className="prop-hint" style={{ textAlign: 'right' }}>
-                      {Math.abs(lineInches * 64 - Math.round(lineInches * 64)) > 1e-8 && '≈ '}
-                      {formatNumberWithDimStyle(lineInches, { ...doc.dimStyle, unitFormat: 4, zeroSuppression: 1 }, 6)}
+                      {architecturalReading(lineInches, doc.dimStyle)}
                     </div>}
                   </>
                 )}

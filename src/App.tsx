@@ -10844,6 +10844,12 @@ export const App: React.FC = () => {
   );
   const appendCommaRefusalLog = useCallback(
     (typed: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      if (reason === 'separator-invalid-coord' && (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+          /['"′″]/.test(typed)) {
+        appendLogs([trFmt('Cannot read {v0}. Try {v1} or {v2}.',
+          { v0: typed, v1: `@16'-0",0`, v2: '@5/16",0' }, uiLang)]);
+        return;
+      }
       const hints = suggestCommaHintExamples(typed);
       if (reason === 'separator-number-only') {
         appendLogs([
@@ -10872,7 +10878,7 @@ export const App: React.FC = () => {
         ]);
       }
     },
-    [appendLogs, uiLang],
+    [appendLogs, uiLang, doc.settings.units],
   );
   const submitTypedInput = useCallback(
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
@@ -14981,7 +14987,7 @@ export const App: React.FC = () => {
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
             onUpdateEntities={(updater, undoLabel) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel })}
-            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
+            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(

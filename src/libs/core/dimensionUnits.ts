@@ -62,6 +62,30 @@ export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: 
   return change;
 }
 
+const formatFields = ['unitFormat', 'fractionFormat', 'precision', 'zeroSuppression'] as const;
+
+export function hasLinearOverride(dim: DimensionEntity): boolean {
+  return dim.dimType !== 'angular' && formatFields.some(key => dim.styleOverrides?.[key] !== undefined);
+}
+
+/** Restore only the numeric format. Keep any independent scale, styling and literal text. */
+export function followLinearFormat(dim: DimensionEntity, base: DimStyle, units: CadUnit): DimensionEntity {
+  if (!hasLinearOverride(dim)) return dim;
+  const overrides = { ...dim.styleOverrides };
+  if (overrides.unitFormat !== undefined && overrides.linearFactor !== undefined) {
+    // Undo the display-unit conversion made by chooseLinearFormat, preserving custom factors.
+    const factor = chooseLinearFormat({ ...base, ...overrides }, units, base.unitFormat ?? 2).linearFactor
+      ?? overrides.linearFactor;
+    if (factor === (base.linearFactor ?? 1)) delete overrides.linearFactor;
+    else overrides.linearFactor = factor;
+  }
+  for (const key of formatFields) delete overrides[key];
+  const next = { ...dim };
+  if (Object.keys(overrides).length) next.styleOverrides = overrides;
+  else delete next.styleOverrides;
+  return next;
+}
+
 function inchDisplayFactor(s: Partial<DimStyle>, to: CadUnit): number {
   const factor = s.linearFactor ?? 1;
   return inchDisplay(s.unitFormat) && factor > 0 ? factor * (to === 'ft' ? 12 : 1 / 12) : factor;

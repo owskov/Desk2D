@@ -1,6 +1,6 @@
-import { convertDimStyleUnits, fitDimDisplay } from '@core/dimensionUnits';
+import { convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
-import { applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
+import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
 import { commitNumberDraft } from '../../components/numberInputModel';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
@@ -239,4 +239,38 @@ it('keeps grid, snap and drawing defaults through physical inch/foot conversion 
   }).doc;
   expect(edited.settings.gridSpacing).toBe(1);
   expect(edited.settings.snapSpacing).toBe(0.5 / 12);
+});
+
+it('reports small physical lengths in LIST even if the default decimals hide the fraction', () => {
+  for (const units of ['in', 'ft', 'mm'] as const) {
+    const d = createBlankDocument('Test', units);
+    const x = units === 'ft' ? 5 / 192 : 5 / 16;
+    const points = { p1: { x: 0, y: 0 }, p2: { x, y: 0 } };
+    const line = formatEntityListReport({ ...makeBaseProps(d), ...points, type: 'line' }, d).join(' ');
+    const text = formatEntityListReport({ ...dim(sample()), ...points }, d).join(' ');
+    for (const report of [line, text]) {
+      if (units === 'mm') expect(report).not.toContain('5/16');
+      else expect.soft(report).toContain('5/16"');
+    }
+    if (units === 'in') expect.soft(line).toContain('Length=0.3125');
+  }
+});
+
+it('can follow the style again without losing local text, sizing or a custom measurement factor', () => {
+  const d = createBlankDocument('Frame', 'ft');
+  const base = { ...d.dimStyle, unitFormat: 4, precision: 4, linearFactor: 12 };
+  const e = { ...dim(sample()), textOverride: '<> MAX', styleOverrides: {
+    unitFormat: 2, precision: 3, fractionFormat: 2 as const, zeroSuppression: 0, linearFactor: 1, textHeight: 5,
+  } };
+  expect(hasLinearOverride(e)).toBe(true);
+  const reset = followLinearFormat(e, base, 'ft');
+  expect(reset.styleOverrides).toEqual({ textHeight: 5 });
+  expect(reset.textOverride).toBe('<> MAX');
+  expect(hasLinearOverride(reset)).toBe(false);
+  expect(followLinearFormat(reset, base, 'ft')).toBe(reset);
+  e.styleOverrides.linearFactor = 2;
+  expect(followLinearFormat(e, base, 'ft').styleOverrides).toEqual({ textHeight: 5, linearFactor: 24 });
+  expect(e.styleOverrides.precision).toBe(3);
+  const plain = { ...e, styleOverrides: { precision: 2 } };
+  expect(followLinearFormat(plain, base, 'ft').styleOverrides).toBeUndefined();
 });

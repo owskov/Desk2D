@@ -1806,6 +1806,7 @@ body {
   font-size: 11px;
   font-family: var(--font-mono);
 }
+.prop-row.col[data-shared-field="Dimension format"] select,
 .prop-row.col textarea,
 .prop-row.col input {
   width: 100%;
