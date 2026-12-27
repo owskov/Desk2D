@@ -3584,6 +3584,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "E.g. dimension from the left edge. Ask about missing tolerances.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges",
   "e.g. HUL": "e.g. HUL",
+  "e.g. {unit}": "e.g. {unit}",
+  "{field} needs a valid length. The value is unchanged.": "{field} needs a valid length. The value is unchanged.",
   "e.g. in": "e.g. in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click",
   "e.g. MARK*, ENGRAVE": "e.g. MARK*, ENGRAVE",

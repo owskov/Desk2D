@@ -73,6 +73,8 @@ export interface NumberInputProps extends NativeInputProps {
   angle?: boolean;
   /** Explicit drawing lengths only. Counts, scales and angles do not take unit marks. */
   drawingLength?: boolean;
+  /** Significant digits for the resting display only. Does not change the stored value. */
+  displayDigits?: number;
 }
 
 const toNum = (v: number | string | undefined): number | undefined => {
@@ -89,11 +91,11 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, drawingLength = false, ...rest },
+  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, drawingLength = false, displayDigits, ...rest },
   ref,
 ) {
   const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''), angle);
-  const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric);
+  const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric, displayDigits);
   const [draft, setDraft] = useState(shown);
   // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
   const [flagged, setFlagged] = useState(false);
@@ -277,6 +279,10 @@ export const CommitNumberInput = React.forwardRef<HTMLInputElement, CommitNumber
         pendingRef.current = undefined;
         const cancelled = cancelRef.current;
         cancelRef.current = false;
+        if (!cancelled && next === undefined && rest.onRejectedInput) {
+          const text = e.currentTarget.value.trim();
+          if (text && commitNumberDraft(text, rest.angle, rest.drawingLength) === null) rest.onRejectedInput(text);
+        }
         if (!cancelled && numberCommitChanged(next, value)) onCommit(next);
         setResetKey((k) => k + 1);
         onBlur?.(e);

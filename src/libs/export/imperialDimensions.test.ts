@@ -159,3 +159,18 @@ it('matches inch display factors at insert and paste boundaries', () => {
   expect.soft(target.unitFormat).toBe(4);
   expect.soft(target.linearFactor).toBe(12);
 });
+
+it.each([4, 5])('keeps half-step rounding through foot conversion and exchange (format %i)', async unitFormat => {
+  const d = apply(sample(), 'DIMLUNIT', '4');
+  dim(d).p2.x = 192 + 5 / 16;
+  dim(d).styleOverrides = { unitFormat, precision: 3 };
+  const expected = unitFormat === 4 ? "16'-0 3/8\"" : '192 3/8';
+  expect(label(d)).toBe(expected);
+  const feet = apply(d, 'UNITSWITCH', 'ft');
+  for (const f of [feet, ...await reopen(feet)]) {
+    expect.soft(label(f)).toBe(expected);
+    expect.soft(label(apply(f, 'UNITSWITCH', 'in'))).toBe(expected);
+  }
+  dim(d).p2.x -= 1e-8;
+  expect(label(apply(d, 'UNITSWITCH', 'ft'))).toBe(unitFormat === 4 ? "16'-0 1/4\"" : '192 1/4');
+});

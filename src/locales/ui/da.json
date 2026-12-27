@@ -2971,6 +2971,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "Fx mål fra venstre kant. Spørg ved ukendte tolerancer.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "fx Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hul i hvert hjørne, 15 fra kanterne",
   "e.g. HUL": "fx HUL",
+  "e.g. {unit}": "fx {unit}",
+  "{field} needs a valid length. The value is unchanged.": "Angiv en gyldig længde i {field}. Værdien er uændret.",
   "e.g. in": "fx in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "fx Lav en kommando HULLER, der tegner 8 huller Ø10 på en cirkel med radius 60",
   "e.g. MARK*, ENGRAVE": "fx MARK*, ENGRAVE",

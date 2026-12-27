@@ -3547,6 +3547,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "例如：从左边缘开始标注。询问缺失的公差。",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "例如：在 0,0 绘制 200 × 100 的矩形，四个角各有一个 Ø20 的孔，距边缘 15",
   "e.g. HUL": "例如 孔",
+  "e.g. {unit}": "例如 {unit}",
+  "{field} needs a valid length. The value is unchanged.": "请在{field}中输入有效长度。原值未变。",
   "e.g. in": "例如 in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "例如：创建命令 HOLES，围绕我点击的点，在半径 60 的圆上绘制 8 个 Ø10 的孔",
   "e.g. MARK*, ENGRAVE": "例如 MARK*, ENGRAVE",

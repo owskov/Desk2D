@@ -3584,6 +3584,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "F.eks. målsett fra venstre kant. Spør om manglende toleranser.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "f.eks. Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hull i hvert hjørne, 15 fra kantene",
   "e.g. HUL": "f.eks. HULL",
+  "e.g. {unit}": "f.eks. {unit}",
+  "{field} needs a valid length. The value is unchanged.": "Angi en gyldig lengde i {field}. Verdien er uendret.",
   "e.g. in": "f.eks. in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "f.eks. Lag en kommando HOLES som tegner 8 hull Ø10 på en sirkel med radius 60 rundt et punkt jeg klikker på",
   "e.g. MARK*, ENGRAVE": "f.eks. MARK*, ENGRAVE",

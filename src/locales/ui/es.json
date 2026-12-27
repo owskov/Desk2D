@@ -3584,6 +3584,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "P. ej., acotar desde el borde izquierdo. Preguntar por tolerancias faltantes.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "p. ej. Dibuja un rectángulo de 200 × 100 en 0,0 con un agujero de Ø20 en cada esquina, a 15 de los bordes",
   "e.g. HUL": "p. ej., ORIFICIO",
+  "e.g. {unit}": "p. ej., {unit}",
+  "{field} needs a valid length. The value is unchanged.": "Introduce una longitud válida en {field}. El valor no ha cambiado.",
   "e.g. in": "p. ej., in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "p. ej. Crea un comando HOLES que dibuje 8 agujeros de Ø10 en un círculo de radio 60 alrededor de un punto en el que hago clic",
   "e.g. MARK*, ENGRAVE": "p. ej., MARK*, ENGRAVE",

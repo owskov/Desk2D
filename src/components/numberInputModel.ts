@@ -121,9 +121,9 @@ export function clampNumber(n: number, min?: number, max?: number): number {
 }
 
 /** Format a stored number for display without float noise (0.1 + 0.2 → "0.3"). */
-export function formatNumberForInput(n: number): string {
+export function formatNumberForInput(n: number, digits = 12): string {
   if (!Number.isFinite(n)) return '';
-  return String(Number(n.toPrecision(12)));
+  return String(Number(n.toPrecision(digits)));
 }
 
 /** Arrow-key stepping that never accumulates float noise. */

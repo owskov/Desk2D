@@ -51,6 +51,7 @@ import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedL
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
+import { formatNumberForInput } from './numberInputModel';
 import { ToolDock, type ToolPanelId } from './ToolDock';
 import { CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
@@ -1871,11 +1872,11 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Text Height")}
-              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
+              <NumberInput min={0.001} step="any" displayDigits={6} value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
             </label>
             <label>
               {__tr("Arrow Size")}
-              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
+              <NumberInput min={0} step="any" displayDigits={6} value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
             <DimensionFormat
               units={doc.settings.units}
@@ -1911,7 +1912,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? tr('e.g. in', 'fx in') : tr('e.g. mm', 'fx mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={trFmt('e.g. {unit}', { unit: doc.settings.units }, uiLang)} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
@@ -1991,7 +1992,7 @@ const StylesPanel: React.FC<{
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadDimStyleIntoForm(ds)}
                     >
-                      <strong>{ds.name}</strong> · H={ds.textHeight} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{ds.precision}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
+                      <strong>{ds.name}</strong> · H={formatNumberForInput(ds.textHeight, 6)} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{fractional(ds.unitFormat) && ds.precision > 0 ? `1/${2 ** ds.precision}` : ds.precision}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
                     </button>
                     <button
                       type="button"

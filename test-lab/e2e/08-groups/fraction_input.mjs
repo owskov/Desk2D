@@ -166,6 +166,7 @@ export default {
           field = await radiusField(100, 100, 16.3125);
           await typeInField(field, '1/0"');
           assert(close(await radius(), 16.3125), 'Invalid inches committed a prefix');
+          assert(await props.locator('[role="alert"], [data-testid="props-shared-notice"]').first().isVisible(), 'Expected an explanation for the rejected length');
           await capture('inch-properties');
           await key('Escape');
         });

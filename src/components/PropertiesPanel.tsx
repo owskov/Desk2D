@@ -61,7 +61,6 @@ import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
-import { commitNumberDraft } from './numberInputModel';
 import { entityTypeLabel } from './entityTypeLabel';
 import {
   applyMultiEdit,
@@ -107,10 +106,6 @@ const DraftNumberInput: React.FC<{
     drawingLength={drawingLength}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
-    onBlur={(e) => {
-      const text = e.currentTarget.value.trim();
-      if (onNotANumber && text !== '' && commitNumberDraft(text, angle, drawingLength) === null) onNotANumber();
-    }}
     value={value === null ? null : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
@@ -377,8 +372,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const allText = sharedKind === 'text' && !typeCounts.has('mtext');
   const targetsLocked = allLocked;
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [invalidLength, setInvalidLength] = useState<string | null>(null);
   // A new selection starts without the last edit's message.
-  useEffect(() => setNotice(null), [selectedIds]);
+  useEffect(() => { setNotice(null); setInvalidLength(null); }, [selectedIds]);
 
   // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown (also after an edit) while the selection
   // is exactly what the filter picked; "All" brings the original selection back. A new pick (one object) ends it.
@@ -682,11 +678,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => {
     const shown = tr(label, 'prop');
+    const length = isDrawingLength(label);
     return (
-      <div className="prop-row" key={label} title={title}>
-        <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
-      </div>
+      <React.Fragment key={label}>
+        <div className="prop-row" title={title}>
+          <label>{shown}</label>
+          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={length}
+            angle={/°|\bDeg$/.test(label)} onCommit={onChange}
+            onFocus={() => setInvalidLength(previous => previous === label ? null : previous)}
+            onNotANumber={length ? () => setInvalidLength(label) : undefined} />
+        </div>
+        {invalidLength === label && (
+          <p role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
+            {trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
+          </p>
+        )}
+      </React.Fragment>
     );
   };
 

@@ -3547,6 +3547,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "Örn. sol kenardan ölçülendir. Eksik toleransları sor.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "örn. 0,0 noktasına 200 × 100 bir dikdörtgen çiz, her köşesinde kenarlardan 15 içeride Ø20 bir delik olsun",
   "e.g. HUL": "örn. DELİK",
+  "e.g. {unit}": "örn. {unit}",
+  "{field} needs a valid length. The value is unchanged.": "{field} alanına geçerli bir uzunluk girin. Değer değişmedi.",
   "e.g. in": "örn. in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "örn. Tıkladığım bir noktanın çevresinde yarıçapı 60 olan bir çember üzerine 8 adet Ø10 delik çizen HOLES komutu oluştur",
   "e.g. MARK*, ENGRAVE": "örn. MARK*, ENGRAVE",

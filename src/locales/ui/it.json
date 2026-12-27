@@ -3584,6 +3584,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "Es. quota dal bordo sinistro. Segnala eventuali tolleranze mancanti.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "es. Disegna un rettangolo 200 × 100 in 0,0 con un foro Ø20 in ogni angolo, a 15 dai bordi",
   "e.g. HUL": "es. FORO",
+  "e.g. {unit}": "es. {unit}",
+  "{field} needs a valid length. The value is unchanged.": "Inserisci una lunghezza valida in {field}. Il valore non è cambiato.",
   "e.g. in": "es. in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "es. Crea un comando HOLES che disegna 8 fori Ø10 su un cerchio di raggio 60 attorno a un punto che clicco",
   "e.g. MARK*, ENGRAVE": "es. MARK*, ENGRAVE",

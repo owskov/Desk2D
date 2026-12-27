@@ -2585,6 +2585,14 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   return path;
 }
 
+// Scaling feet back to inches can put a mathematical half-step just below
+// the tie. Allow only floating point noise at the display boundary.
+function roundInchSteps(steps: number): number {
+  const lower = Math.floor(steps);
+  const gap = 0.5 - (steps - lower);
+  return gap > 0 && gap <= Math.min(1e-7, 2 * Number.EPSILON * steps) ? lower + 1 : Math.round(steps);
+}
+
 export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
   const unitFmt = ds.unitFormat ?? 2;
   const zin = ds.zeroSuppression ?? 0;
@@ -2601,7 +2609,7 @@ export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'
     const absV = Math.abs(val);
     const sign = neg ? '-' : '';
     const denom = 2 ** Math.max(0, Math.min(8, prec));
-    const steps = Math.round(absV * denom);
+    const steps = roundInchSteps(absV * denom);
     const whole = Math.floor(steps / denom);
     const num = steps % denom;
     if (!steps) return '0';
@@ -2625,7 +2633,7 @@ export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'
     if (unitFmt === 3) {
       const p = Math.max(0, Math.min(8, prec));
       const scale = Math.pow(10, p);
-      const totalScaled = Math.round(absIn * scale);
+      const totalScaled = roundInchSteps(absIn * scale);
       if (!totalScaled) sign = '';
       const perFoot = 12 * scale;
       const outFeet = Math.floor(totalScaled / perFoot);
@@ -2644,7 +2652,7 @@ export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'
     }
     // Architectural (4): nearest 1/2^k fraction with inch-to-foot carry
     const denom = 2 ** Math.max(0, Math.min(8, prec));
-    const totalSteps = Math.round(absIn * denom);
+    const totalSteps = roundInchSteps(absIn * denom);
     if (!totalSteps) sign = '';
     const stepsPerFoot = 12 * denom;
     const outFeet = Math.floor(totalSteps / stepsPerFoot);

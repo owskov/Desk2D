@@ -3584,6 +3584,8 @@
   "E.g. dimension from the left edge. Ask about missing tolerances.": "Z. B. von der linken Kante bemaßen. Nach fehlenden Toleranzen fragen.",
   "e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges": "z. B. Zeichnen Sie ein Rechteck 200 × 100 bei 0,0 mit einer Ø20-Bohrung in jeder Ecke, 15 von den Kanten",
   "e.g. HUL": "z. B. BOHRUNG",
+  "e.g. {unit}": "z. B. {unit}",
+  "{field} needs a valid length. The value is unchanged.": "Geben Sie in {field} eine gültige Länge ein. Der Wert bleibt unverändert.",
   "e.g. in": "z. B. in",
   "e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click": "z. B. Erstellen Sie einen Befehl HOLES, der 8 Bohrungen Ø10 auf einem Kreis mit Radius 60 um einen angeklickten Punkt zeichnet",
   "e.g. MARK*, ENGRAVE": "z. B. MARK*, ENGRAVE",
