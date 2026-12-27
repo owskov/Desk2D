@@ -1,0 +1,142 @@
+import { expect, it } from 'vitest';
+import { computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
+import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
+import { commitNumberDraft } from '../../components/numberInputModel';
+import { handleCommandInput, startCommand } from '../../engine/commandRunner';
+import { parseDwg, writeDwgR2000 } from '@dwg/index';
+import { parseDxf } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
+import { deserializeProject, serializeProject } from './projectIO';
+
+function sample() {
+  const d = createBlankDocument('Frame', 'in');
+  d.entities = [{ ...makeBaseProps(d), type: 'dimension', dimType: 'aligned', styleName: d.dimStyle.name,
+    p1: { x: 0, y: 0 }, p2: { x: 192, y: 0 }, textPos: { x: 96, y: 4 } }];
+  return d;
+}
+function apply(d: CadDocument, cmd: string, value: string) {
+  const state = startCommand(cmd, d, new Set()).nextState!;
+  const result = handleCommandInput(state, value, d, null, 1);
+  return result.docPatch!(d);
+}
+const dim = (d: CadDocument) => d.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
+const label = (d: CadDocument) => computeDimensionGeometry(dim(d), d).label;
+async function reopen(d: CadDocument) {
+  return [deserializeProject(serializeProject(d)),
+    ...(['AC1015', 'AC1024', 'AC1032'] as const).map(version => parseDxf(writeDxf(d, { version }))),
+    (await parseDwg(writeDwgR2000(d))).doc];
+}
+
+it('keeps architectural inches through UNITSWITCH and all exchange files', async () => {
+  const d = sample();
+  d.dimStyle = { ...d.dimStyle, unitFormat: 4, precision: 4, zeroSuppression: 1 };
+  d.dimStyles = [d.dimStyle];
+  const feet = apply(d, 'UNITSWITCH', 'ft');
+  for (const f of [feet, ...await reopen(feet)]) {
+    expect(dim(f).p2.x).toBeCloseTo(16, 10);
+    expect.soft(label(f)).toBe("16'-0\"");
+    const back = apply(f, 'UNITSWITCH', 'in');
+    expect(dim(back).p2.x).toBeCloseTo(192, 10);
+    expect.soft(label(back)).toBe("16'-0\"");
+  }
+});
+it('chooses a fractional style in feet without changing coordinates', () => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const styled = apply(feet, 'DIMLUNIT', '4');
+  expect(styled.entities).toEqual(feet.entities);
+  expect(styled.dimStyle).toMatchObject({ precision: 4, linearFactor: 12, fractionFormat: 2 });
+  expect(label(styled)).toBe("16'-0\"");
+  expect(label(apply(styled, 'DIMLUNIT', 'Fractional'))).toBe('192');
+});
+it('reads complete imperial lengths consistently, respecting comma roles', () => {
+  for (const units of ['in', 'ft'] as const) withInputUnits(units, () => {
+    for (const [text, inches] of [["16'-0\"", 192], ['1′-4″', 16], ['5/16"', 5/16], ["-1'-4 5/16\"", -16.3125], ["1.5'", 18], ['2.25"', 2.25]] as const) {
+      expect.soft(commitNumberDraft(text, false, true)).toBe(inches / (units === 'ft' ? 12 : 1));
+      expect(parseNumberExpr(text)).toBe(commitNumberDraft(text, false, true));
+    }
+    for (const text of ['1/0"', "1'\"", "1'--4", '1"xx', '1/0', '2 3/2"']) {
+      expect.soft(parseNumberExpr(text)).toBeNull();
+      expect(commitNumberDraft(text, false, true)).toBeNull();
+    }
+    expect(parseNumberExpr('6-3/4')).toBe(6.75);
+    expect(commitNumberDraft('7/16')).toBe(7/16);
+  });
+  withInputUnits('in', () => {
+    expect(withTypedCommaMode('decimal', () => parseCadInput('1,5";2,25"')).result).toMatchObject({ point: { x: 1.5, y: 2.25 } });
+    expect(withTypedCommaMode('separator', () => parseCadInput('1.5",2.25"')).result).toMatchObject({ point: { x: 1.5, y: 2.25 } });
+    expect(parseCadInput("@16'-0\"<90", { x: 0, y: 0 })).toMatchObject({ point: { y: 192 } });
+  });
+  for (const unit of ['mm','cm','m'] as const) withInputUnits(unit, () => {
+    expect(parseNumberExpr('6-3/4')).toBe(5.25);
+    expect(commitNumberDraft('1"')).toBeNull();
+    expect(parseCadInput('12,5;34,2')).toMatchObject({ point: { x: 12.5, y: 34.2 } });
+  });
+});
+
+const cases = [[2, 0], [3, 0], [4, 0], [4, 1], [4, 2], [5, 0], [5, 1], [5, 2]] as const;
+it.each(cases)('round trips DIMLUNIT %i and DIMFRAC %i in header, named style and overrides', async (unitFormat, fractionFormat) => {
+  const d = sample();
+  d.settings.lengthFormat = 3;
+  const fields = { unitFormat, fractionFormat, precision: 4, zeroSuppression: 1, linearFactor: 2 };
+  d.dimStyle = { ...d.dimStyle, ...fields };
+  const named = { ...d.dimStyle, name: 'Detail', precision: 6, fractionFormat: ((fractionFormat + 1) % 3) as 0 | 1 | 2 };
+  d.dimStyles = [d.dimStyle, named];
+  dim(d).styleName = named.name;
+  dim(d).styleOverrides = { ...fields, linearFactor: 1, zeroSuppression: 3 };
+  dim(d).p2.x = 16.3125;
+  for (const result of await reopen(d)) {
+    expect(result.settings.lengthFormat).toBe(3);
+    expect(result.dimStyle).toMatchObject(fields);
+    expect(result.dimStyles?.find(s => s.name === named.name)).toMatchObject({ ...fields, precision: 6, fractionFormat: named.fractionFormat });
+    expect(dim(result).styleOverrides).toMatchObject(dim(d).styleOverrides!);
+    expect(resolveDimStyle(dim(result), result).unitFormat).toBe(unitFormat);
+    expect(dim(result).p2.x).toBe(16.3125);
+    expect(label(result)).toBe(['16.3125', "1'-4.3125\"", "1'-4 5/16\"", '16 5/16'][unitFormat - 2]);
+  }
+});
+it('keeps new drawings decimal until converting the default inches to feet', () => {
+  const d = sample();
+  expect(label(d)).toBe('192.000');
+  const foot = apply(d, 'UNITSWITCH', 'ft');
+  expect(label(foot)).toBe("16'-0\"");
+  expect(label(apply(foot, 'UNITSWITCH', 'in'))).toBe("16'-0\"");
+});
+
+it('converts an inherited format and a local factor exactly once', async () => {
+  const d = apply(sample(), 'DIMLUNIT', 'Architectural');
+  dim(d).styleOverrides = { linearFactor: 2, precision: 5 };
+  const feet = apply(d, 'UNITSWITCH', 'ft');
+  for (const f of await reopen(feet)) {
+    expect(label(f)).toBe("32'-0\"");
+    expect(dim(f).styleOverrides?.linearFactor).toBe(24);
+    expect(label(apply(f, 'UNITSWITCH', 'in'))).toBe("32'-0\"");
+  }
+  dim(d).styleOverrides = { unitFormat: 2, precision: 2 };
+  expect(label(apply(d, 'UNITSWITCH', 'ft'))).toBe('16.000');
+});
+it('carries inches, reduces fractions, and leaves manual text and geometry intact', () => {
+  const d = sample();
+  dim(d).p2.x = 11.999;
+  const architectural = apply(d, 'DIMLUNIT', '4');
+  expect(label(architectural)).toBe("1'-0\"");
+  expect(dim(architectural).p2.x).toBe(11.999);
+  const frac = apply(architectural, 'DIMLUNIT', '5');
+  for (const [n, text] of [[5, '5/16'], [7, '7/16'], [8, '1/2'], [0, '0']] as const) {
+    dim(frac).p2.x = n / 16;
+    expect(label(frac)).toBe(text);
+  }
+  dim(frac).textOverride = 'REF';
+  expect(label(apply(frac, 'DIMLUNIT', '2'))).toBe('REF');
+});
+it('rejects invalid F2D fields, leaving legacy style and length fields absent', () => {
+  const d = sample();
+  const raw = serializeProject(d);
+  expect(raw).not.toContain('fractionFormat');
+  expect(raw).not.toContain('lengthFormat');
+  const obj = JSON.parse(raw);
+  obj.document.dimStyle.fractionFormat = 3;
+  expect(() => deserializeProject(JSON.stringify(obj))).toThrow();
+  delete obj.document.dimStyle.fractionFormat;
+  obj.document.entities[0].styleOverrides = { fractionFormat: -1 };
+  expect(() => deserializeProject(JSON.stringify(obj))).toThrow();
+});

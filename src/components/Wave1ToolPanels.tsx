@@ -1,3 +1,5 @@
+import { chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { DimensionFormat, fractionOptions } from './DimensionFormat';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
@@ -1552,6 +1554,9 @@ const StylesPanel: React.FC<{
   const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH, followDsTextH] = usePanelState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow, followDsArrow] = usePanelState(doc.dimStyle.arrowSize);
+  const [dsFormat, setDsFormat, followDsFormat] = usePanelState(doc.dimStyle.unitFormat ?? 2);
+  const [dsZero, setDsZero, followDsZero] = usePanelState(doc.dimStyle.zeroSuppression ?? 0);
+  const formatPatch = dsFormat !== (dsBase.unitFormat ?? 2) ? chooseLinearFormat(dsBase, doc.settings.units, dsFormat) : {};
   const [dsPrec, setDsPrec, followDsPrec] = usePanelState(doc.dimStyle.precision);
   const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
   const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
@@ -1568,6 +1573,8 @@ const StylesPanel: React.FC<{
     setDsName(ds.name);
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
+    setDsFormat(ds.unitFormat ?? 2);
+    setDsZero(ds.zeroSuppression ?? 0);
     setDsPrec(ds.precision);
     setDsSep(ds.decimalSeparator ?? '.');
     setDsTick(ds.tickStyle);
@@ -1594,6 +1601,8 @@ const StylesPanel: React.FC<{
     };
     follow(dsTextH, dsBase.textHeight, storedDim.textHeight, followDsTextH);
     follow(dsArrow, dsBase.arrowSize, storedDim.arrowSize, followDsArrow);
+    follow(dsFormat, dsBase.unitFormat ?? 2, storedDim.unitFormat ?? 2, followDsFormat);
+    follow(dsZero, dsBase.zeroSuppression ?? 0, storedDim.zeroSuppression ?? 0, followDsZero);
     follow(dsPrec, dsBase.precision, storedDim.precision, followDsPrec);
     follow(dsSep, dsBase.decimalSeparator ?? '.', storedDim.decimalSeparator ?? '.', followDsSep);
     follow(dsTick, dsBase.tickStyle, storedDim.tickStyle, followDsTick);
@@ -1868,9 +1877,26 @@ const StylesPanel: React.FC<{
               {__tr("Arrow Size")}
               <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
+            <DimensionFormat
+              units={doc.settings.units}
+              style={{ ...dsBase, ...formatPatch, zeroSuppression: dsZero, precision: dsPrec, decimalSeparator: dsSep, unitSuffix: dsSuffix }}
+              changeFormat={format => {
+                const defaults = chooseLinearFormat(dsBase, doc.settings.units, format);
+                setDsFormat(format);
+                if (fractional(format) && !fractional(dsFormat)) setDsPrec(defaults.precision ?? dsBase.precision);
+                if (defaults.zeroSuppression !== undefined && dsZero === 0) setDsZero(defaults.zeroSuppression);
+              }}
+              changeZero={setDsZero}
+            />
             <label>
               {__tr("Precision")}
-              <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
+              {fractional(dsFormat) ? (
+                <select value={dsPrec} onChange={e => setDsPrec(Number(e.target.value))}>
+                  {fractionOptions(dsPrec).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              ) : (
+                <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
+              )}
             </label>
             <label>
               {__tr("Decimal Mark")}
@@ -1936,9 +1962,15 @@ const StylesPanel: React.FC<{
                   textMove: dsTextMove,
                   decimalSeparator: dsSep,
                 };
-                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                const edited = (d: typeof doc) => {
+                  const next = buildEditedDimStyle(d, dsBase, dsName, dsDraft);
+                  if (formatPatch.unitFormat !== undefined) Object.assign(next, formatPatch, { precision: dsPrec });
+                  if (dsZero !== (dsBase.zeroSuppression ?? 0) || formatPatch.zeroSuppression !== undefined) next.zeroSuppression = dsZero;
+                  return next;
+                };
+                const nextStyle = edited(doc);
                 loadDimStyleIntoForm(nextStyle);
-                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+                onCommitDoc((d) => setCurrentDimStyle(d, edited(d)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
                 setApplyMsg(trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang));
               }}

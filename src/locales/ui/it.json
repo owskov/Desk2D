@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Scegli una direzione diversa dalla linea di quota.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Linee di estensione aggiornate.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocerchio creato.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Attiva ISODRAFT e scegli Isocerchio (I) in ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Attiva ISODRAFT e scegli Isocerchio (I) in ELLIPSE.",
+  "Dimension format": "Formato quota",
+  "Decimal": "Decimale",
+  "Engineering": "Piedi e pollici decimali",
+  "Architectural": "Piedi e frazioni di pollice",
+  "Fractional": "Frazioni di pollice",
+  "Show zero feet": "Mostra zero piedi",
+  "Show zero inches": "Mostra zero pollici",
+  "Hide leading zeros": "Nascondi zeri iniziali",
+  "Hide trailing zeros": "Nascondi zeri finali",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Le frazioni sovrapposte appaiono su una riga. Il file conserva la disposizione originale.",
+  "cmdLabel::Dimension format": "Formato quota",
+  "cmdDesc::Set the linear dimension format": "Scegli il formato delle quote lineari"
 }

@@ -10268,7 +10268,7 @@ export const App: React.FC = () => {
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'MEASUREGEOM', 'VIEW', 'REGEN', 'REDRAW',
-        'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
+        'DIMSTYLE', 'DIMLUNIT', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', 'PREEXPORTAUDIT', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
@@ -10439,8 +10439,10 @@ export const App: React.FC = () => {
       });
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
-      if (zoomOption && res.nextState) {
-        res = handleCommandInputInSpace(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+      const inlineOption = (resolved === 'DIMLUNIT' || resolved === 'UNITSWITCH') && strippedTokens.length === 2
+        ? strippedTokens[1] : zoomOption;
+      if (inlineOption && res.nextState) {
+        res = handleCommandInputInSpace(res.nextState, inlineOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
       }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
@@ -10920,7 +10922,9 @@ export const App: React.FC = () => {
         spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name, angle: isAngleInputStep(activeCommand) };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
-      if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
+      const pastedLength = (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+        /['"′″]/.test(rawInput) && !/[\r\n]/.test(rawInput.trim());
+      if (!origin?.pasted || isSinglePastedValue(rawInput) || pastedLength) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
       const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && commandStepCommaRole(activeCommand) !== 'point';
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));

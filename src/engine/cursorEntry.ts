@@ -2,6 +2,7 @@ import { dist, type Point2D } from '@geom/index';
 import {
   isAmbiguousCommaNumber,
   parseNumberExpr,
+  parseAngleExpr,
   withInputUnits,
   type CadUnit,
   type CadDocument,
@@ -283,7 +284,7 @@ export function resolveCursorEntry(
   }
 
   const parsedDistExpr = withInputUnits(units, () => parseNumberExpr(rawDistOrig)).result;
-  const parsedAngExpr = withInputUnits(units, () => parseNumberExpr(rawAngOrig)).result;
+  const parsedAngExpr = parseAngleExpr(rawAngOrig);
   const rawDist = parsedDistExpr !== null ? normalizeCursorNumber(rawDistOrig) : rawDistOrig;
   const rawAng = parsedAngExpr !== null ? normalizeCursorNumber(rawAngOrig) : rawAngOrig;
   const typed = { typedDist: Boolean(rawDist), typedAng: Boolean(rawAng) };

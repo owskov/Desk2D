@@ -290,6 +290,7 @@ type PromptState = { prompt: string; promptDa?: string; name?: string; options?:
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
+  if (command === 'DIMLUNIT') return state.prompt.replace(/Decimal|Engineering|Architectural|Fractional/g, word => trUi(word, lang));
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
   if (shown === state.prompt) return catalogPrompt(state.prompt, lang, buttons) ?? shown;

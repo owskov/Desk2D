@@ -1146,6 +1146,7 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
   ['precision', 271, 1070], // DIMDEC
   ['tolerancePrecision', 272, 1070], // DIMTDEC
   ['angularUnitFormat', 275, 1070], // DIMAUNIT
+  ['fractionFormat', 276, 1070], // DIMFRAC
   ['unitFormat', 277, 1070], // DIMLUNIT
   ['textMove', 279, 1070], // DIMTMOVE
   ['fit', 289, 1070], // DIMATFIT
@@ -3340,6 +3341,10 @@ function* buildDxfSteps(
   b.pair(30, 0);
   b.pair(9, '$CLAYER');
   b.pair(8, names.layer(doc.currentLayer || '0'));
+  if (doc.settings.lengthFormat !== undefined) {
+    b.pair(9, '$LUNITS');
+    b.pair(70, doc.settings.lengthFormat);
+  }
   b.pair(9, '$LUPREC');
   b.pair(70, doc.settings.precision);
   b.pair(9, '$TEXTSIZE');
@@ -3406,6 +3411,8 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.linearFactor ?? 1);
   b.pair(9, '$DIMRND');
   b.pair(40, doc.dimStyle.roundOff ?? 0);
+  b.pair(9, '$DIMFRAC');
+  b.pair(70, doc.dimStyle.fractionFormat ?? 0);
   b.pair(9, '$DIMLUNIT');
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
@@ -3767,7 +3774,7 @@ function* buildDxfSteps(
     b.pair(48, ds.toleranceLower ?? ds.toleranceUpper ?? 0);
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
-    if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
+    b.pair(78, ds.zeroSuppression ?? 0);
     if (ds.angularZeroSuppression) b.pair(79, ds.angularZeroSuppression);
     b.pair(140, ds.textHeight);
     // Without room: DIMTOFL as Desk2D draws it (missing = a line between the extension lines), DIMTIX, DIMTMOVE
@@ -3779,13 +3786,14 @@ function* buildDxfSteps(
     if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);
     b.pair(143, ds.altScale ?? (1 / 25.4));
-    if (ds.linearFactor !== undefined && Math.abs(ds.linearFactor - 1) > 1e-9) b.pair(144, ds.linearFactor);
+    b.pair(144, ds.linearFactor ?? 1);
     b.pair(170, ds.altUnits ? 1 : 0);
     if (ds.altPrecision !== undefined) b.pair(171, ds.altPrecision);
     b.pair(271, ds.precision);
     b.pair(272, ds.tolerancePrecision ?? ds.precision);
     if (ds.angularUnitFormat !== undefined && ds.angularUnitFormat !== 0) b.pair(275, ds.angularUnitFormat);
-    if (ds.unitFormat && ds.unitFormat !== 2) b.pair(277, ds.unitFormat);
+    b.pair(276, ds.fractionFormat ?? 0);
+    b.pair(277, ds.unitFormat ?? 2);
     if (ds.decimalSeparator === ',') b.pair(278, dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP ('.' is the DXF default)
     b.pair(340, standardTextStyleHandle); // DIMTXSTY so non-active styles also regenerate text in other CAD programs
   }

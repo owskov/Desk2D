@@ -1,9 +1,8 @@
 // Suite 08 · 8.G[fraction_input] — broek-indtastning-01. A user who types 6-3/4 in an inch drawing means 6.75, but
 // Desk2D drew 5.25 (6 minus 3/4) without a word, and 6 3/4 typed with a space became two inputs. With the keyboard,
 // as a user types: in an inch drawing 6-3/4, 3/4 and 6 3/4 are lengths on the command line, at the cursor and in
-// Properties, also relative, polar and negative; the history says which number was used. A space after a whole
-// number ends the input, so the fraction typed next is refused with the right way to write it, never used as a
-// second point. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
+// Properties, also relative, polar and negative; the history says which number was used. A space inside an imperial
+// length stays in the field until Enter. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
 // change the value. Clear arithmetic is unchanged.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -114,37 +113,29 @@ export default {
           assert(close(await radius(), 7), `Clear arithmetic 10-3 must stay 7, got ${await radius()}`);
         });
 
-        await recordStep('Inch: space', 'PLINE 100,100 > @6 Space 3/4<0 Enter; LINE 100,100 > 6 Space 3/4 Enter', 'The fraction after the space is refused with the right form, never a second point', async () => {
+        await recordStep('Inch: space', 'Type whole inches, Space, a fraction, then Enter', 'One complete length, never a partial segment', async () => {
           await newDrawing('in');
           await submitCli(page, 'PLINE');
           await typeCli('100,100');
-          await typeCli('@6', 'Space');
-          await typeCli('3/4<0');
-          assert(await logsHave('3/4<0 was not used: a space ends the input like Enter, so @6 was entered on its own. Type @6-3/4<0 without a space.'),
-            `Expected the refusal with @6-3/4<0, got ${(await summary()).lastLogs.slice(-4).join(' | ')}`);
-          await capture('inch-space-refused');
-          await typeCli('@6-3/4<0');
+          await typeCli('@6 3/4<0');
           await typeCli('');
           const pl = (await entities()).find((e) => e.type === 'polyline' || e.type === 'lwpolyline');
-          assert(pl && pl.vertices?.length === 2, `PLINE must have 2 vertices, got ${JSON.stringify(pl?.vertices)}`);
-          assert(close(pl.vertices[1].x, 106.75) && close(pl.vertices[1].y, 100), `PLINE end ${JSON.stringify(pl.vertices[1])}`);
-
+          assert(pl && pl.vertices?.length === 2 && close(pl.vertices[1].x, 106.75), 'Mixed polar distance');
           await submitCli(page, 'LINE');
           await typeCli('100,110');
           await moveTo(120, 110);
-          await typeCli('6', 'Space');
-          await typeCli('3/4');
+          await typeCli("1'-4 5/16\"");
           const ls = await lines();
-          assert(ls.length === 1, `6 Space 3/4 must not draw a second segment, got ${ls.length} lines`);
-          assert(close(len(ls[0]), 6), `The first segment is the 6 that was entered, got ${len(ls[0])}`);
-          assert(await logsHave('Type 6-3/4 without a space.'), 'The refusal must show 6-3/4');
-          assert((await summary()).activeCommand, 'LINE keeps running after the refusal');
+          assert(ls.length === 1 && close(len(ls[0]), 16.3125), 'A space must not finish the segment');
+          await typeCli('1/0"');
+          assert((await lines()).length === 1, 'Invalid inches created a segment');
+          await capture('inch-space');
           await key('Escape');
         });
 
         await recordStep('Inch: cursor', 'LINE, click 100,100, type 6-3/4 (and 6 3/4) at the cursor, Enter', 'Same length as the command line', async () => {
           await newDrawing('in');
-          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1]]) {
+          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1], ['6 3/4"', 2]]) {
             await submitCli(page, 'LINE');
             await moveTo(100, 100 + n * 5, true);
             await moveTo(120, 100 + n * 5);
@@ -169,6 +160,12 @@ export default {
           field = await radiusField(100, 100, 6.75);
           await typeInField(field, '3/4');
           assert(close(await radius(), 0.75), `Properties 3/4 gave ${await radius()}`);
+          field = await radiusField(100, 100, 0.75);
+          await typeInField(field, "1'-4 5/16\"");
+          assert(close(await radius(), 16.3125), 'Properties must read the entire length');
+          field = await radiusField(100, 100, 16.3125);
+          await typeInField(field, '1/0"');
+          assert(close(await radius(), 16.3125), 'Invalid inches committed a prefix');
           await capture('inch-properties');
           await key('Escape');
         });

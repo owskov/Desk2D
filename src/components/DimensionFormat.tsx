@@ -1,0 +1,76 @@
+import React from 'react';
+import { useUiI18n } from './UiLanguageContext';
+import { fractional, linearFormats } from '@core/dimensionUnits';
+import { effectiveLinearFactor, formatNumberWithDimStyle } from '@core/entityOps';
+import type { CadUnit, DimStyle } from '@core/types';
+
+export function formatOptions(tr: (key: string) => string) {
+  return linearFormats.map((name, i) => ({ value: String(i + 2), label: tr(name) }));
+}
+export function fractionOptions(precision: number) {
+  return Array.from({ length: Math.max(6, precision) + 1 }, (_, n) =>
+    ({ value: String(n), label: n ? '1/' + (2 ** n) : '1' }));
+}
+
+export function DimensionFormat({ style, units, changeFormat, changeZero }: {
+  style: DimStyle;
+  units: CadUnit;
+  changeFormat: (value: number) => void;
+  changeZero: (value: number) => void;
+}) {
+  const { tr } = useUiI18n();
+  const format = style.unitFormat ?? 2;
+  const zin = style.zeroSuppression ?? 0;
+  const factor = effectiveLinearFactor(style.linearFactor, false);
+  const sample = (value: number) => {
+    const scaled = value * factor;
+    const step = style.roundOff ?? 0;
+    const shown = step > 1e-9 ? Math.round(scaled / step) * step : scaled;
+    const text = formatNumberWithDimStyle(shown, style, style.precision);
+    return style.dimPost?.replace('<>', text) ?? (style.unitSuffix ? text + ' ' + style.unitSuffix : text);
+  };
+  return <>
+    <label className="span-2">
+      {tr('Dimension format')}
+      <select data-testid="dimstyle-format" value={format} onChange={e => changeFormat(Number(e.target.value))}>
+        {(format < 2 || format > 5) && <option value={format}>DIMLUNIT {format}</option>}
+        {formatOptions(tr).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+    <DimensionZeros format={format} zin={zin} changeZero={changeZero} />
+    <div className="span-2 prop-hint">
+      {tr('Preview')} · <strong data-testid="dimstyle-sample" aria-live="polite">
+        {[16.3125, 192, 0.3125].map(n => sample(units === 'ft' ? n / 12 : n)).join('  ·  ')}
+      </strong>
+      {fractional(format) && style.fractionFormat !== 2 && <div>{tr('Stacked fractions are shown inline. The file keeps the original layout.')}</div>}
+    </div>
+  </>;
+}
+
+
+/** DIMZIN modes 0,1,2,3 show neither, both, feet only and inches only.
+ * XOR 2 toggles the feet choice, XOR 3 the inches choice, preserving all other flags. */
+export function DimensionZeros({ format, zin, changeZero }: {
+  format: number;
+  zin: number;
+  changeZero: (value: number) => void;
+}) {
+  const { tr } = useUiI18n();
+  const feet = format === 3 || format === 4;
+  const zeroBox = (label: string, mask: number, checked: boolean) => (
+    <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      <input style={{ width: 'auto' }} type="checkbox" checked={checked} onChange={() => changeZero(zin ^ mask)} />
+      {label}
+    </label>
+  );
+  return <>
+    {feet && <>
+      {zeroBox(tr('Show zero feet'), 2, (zin & 3) === 1 || (zin & 3) === 2)}
+      {zeroBox(tr('Show zero inches'), 3, (zin & 1) !== 0)}
+    </>}
+    {(format === 2 || format === 3) && <>
+      {zeroBox(tr('Hide leading zeros'), 4, !!(zin & 4))}
+      {zeroBox(tr('Hide trailing zeros'), 8, !!(zin & 8))}
+    </>}
+  </>;
+}

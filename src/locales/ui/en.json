@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Choose a direction different from the dimension line.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Extension lines updated.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocircle created.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.",
+  "Dimension format": "Dimension format",
+  "Decimal": "Decimal",
+  "Engineering": "Engineering",
+  "Architectural": "Architectural",
+  "Fractional": "Fractional",
+  "Show zero feet": "Show zero feet",
+  "Show zero inches": "Show zero inches",
+  "Hide leading zeros": "Hide leading zeros",
+  "Hide trailing zeros": "Hide trailing zeros",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Stacked fractions are shown inline. The file keeps the original layout.",
+  "cmdLabel::Dimension format": "Dimension format",
+  "cmdDesc::Set the linear dimension format": "Set the linear dimension format"
 }

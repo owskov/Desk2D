@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Välj en annan riktning än måttlinjens.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Hjälplinjerna har uppdaterats.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocirkeln har skapats.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Aktivera ISODRAFT och välj Isocirkel (I) i ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Aktivera ISODRAFT och välj Isocirkel (I) i ELLIPSE.",
+  "Dimension format": "Måttformat",
+  "Decimal": "Decimal",
+  "Engineering": "Fot och decimaltum",
+  "Architectural": "Fot och bråktum",
+  "Fractional": "Tum som bråk",
+  "Show zero feet": "Visa noll fot",
+  "Show zero inches": "Visa noll tum",
+  "Hide leading zeros": "Dölj inledande nollor",
+  "Hide trailing zeros": "Dölj avslutande nollor",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Staplade bråk visas på en rad. Filen behåller den ursprungliga uppställningen.",
+  "cmdLabel::Dimension format": "Måttformat",
+  "cmdDesc::Set the linear dimension format": "Välj format för längdmått"
 }

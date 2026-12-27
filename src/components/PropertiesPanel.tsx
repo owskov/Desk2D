@@ -1,3 +1,5 @@
+import { chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
 import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -76,6 +78,9 @@ import {
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
+const isDrawingLength = (label: string) =>
+  /^(?:(?:Start|End|Center|Pos|Radius) [XY]|Radius|Diameter|(?:Inner|Outer) R|(?:Global |Wall )?Width|(?:Text )?Height|Offset|Size in the drawing|Length)$/.test(label);
+
 const DraftNumberInput: React.FC<{
   /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
   value: number | null;
@@ -85,24 +90,26 @@ const DraftNumberInput: React.FC<{
   disabled?: boolean;
   /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
   angle?: boolean;
+  drawingLength?: boolean;
   onCommit: (v: number) => void;
   onFocus?: () => void;
   /** A letter was refused, or the field was left holding text that is not a number ("12 mm"); nothing was committed. */
   onNotANumber?: () => void;
   /** The field was emptied and left; nothing was committed. */
   onEmpty?: () => void;
-}> = ({ value, step, label, placeholder, disabled, angle, onCommit, onFocus, onNotANumber, onEmpty }) => (
+}> = ({ value, step, label, placeholder, disabled, angle, drawingLength, onCommit, onFocus, onNotANumber, onEmpty }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
     placeholder={placeholder}
     angle={angle}
+    drawingLength={drawingLength}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
     onBlur={(e) => {
       const text = e.currentTarget.value.trim();
-      if (onNotANumber && text !== '' && commitNumberDraft(text, angle) === null) onNotANumber();
+      if (onNotANumber && text !== '' && commitNumberDraft(text, angle, drawingLength) === null) onNotANumber();
     }}
     value={value === null ? null : Number(value.toFixed(4))}
     cancelOnEscape
@@ -452,7 +459,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
-          angle={/°|\bDeg$/.test(label)}
+          drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
@@ -560,12 +567,30 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
   const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
     e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
+  const linearOnly = sharedFrom.every(e => e.type === 'dimension' && e.dimType !== 'angular');
+  const fractionOnly = linearOnly && sharedFrom.every(e => e.type === 'dimension' && fractional(resolveDimStyle(e, doc).unitFormat));
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
         (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
-      {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
+      {linearOnly && sharedSelect('Dimension format',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr),
+        (e, v) => {
+          if (e.type !== 'dimension') return e;
+          const style = resolveDimStyle(e, doc);
+          if ((style.unitFormat ?? 2) === Number(v)) return e;
+          return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v)) } };
+        })}
+      {linearOnly && single?.type === 'dimension' && (
+        <DimensionZeros format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
+          changeZero={zeroSuppression => updateSingle(c => {
+            if (c.type === 'dimension') c.styleOverrides = { ...c.styleOverrides, zeroSuppression };
+          })} />
+      )}
+      {fractionOnly ? sharedSelect('Precision',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).precision) : '', fractionOptions(6),
+        (e, v) => dimOverride('precision', Number(v))(e)) : sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
   );
   /** Scale and rotation about each copy's own insertion point; imported attribute text keeps its place (#176). */
@@ -660,7 +685,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     return (
       <div className="prop-row" key={label} title={title}>
         <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
+        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
       </div>
     );
   };

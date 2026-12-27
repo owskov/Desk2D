@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Escolha uma direção diferente da linha de cota.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Linhas de extensão atualizadas.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocírculo criado.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Ative ISODRAFT e escolha Isocírculo (I) em ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Ative ISODRAFT e escolha Isocírculo (I) em ELLIPSE.",
+  "Dimension format": "Formato de cota",
+  "Decimal": "Decimal",
+  "Engineering": "Pés e polegadas decimais",
+  "Architectural": "Pés e frações de polegada",
+  "Fractional": "Frações de polegada",
+  "Show zero feet": "Mostrar zero pés",
+  "Show zero inches": "Mostrar zero polegadas",
+  "Hide leading zeros": "Ocultar zeros iniciais",
+  "Hide trailing zeros": "Ocultar zeros finais",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "As frações empilhadas aparecem numa linha. O ficheiro mantém a disposição original.",
+  "cmdLabel::Dimension format": "Formato de cota",
+  "cmdDesc::Set the linear dimension format": "Escolher o formato das cotas lineares"
 }

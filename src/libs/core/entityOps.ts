@@ -2585,7 +2585,7 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   return path;
 }
 
-function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
+export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
   const unitFmt = ds.unitFormat ?? 2;
   const zin = ds.zeroSuppression ?? 0;
   // Scientific (1): AutoCAD-style padded 2-digit exponent (e.g., 1.25E+03)
@@ -2600,13 +2600,11 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
     const neg = val < 0;
     const absV = Math.abs(val);
     const sign = neg ? '-' : '';
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
-    let whole = Math.floor(absV);
-    let num = Math.round((absV - whole) * denom);
-    if (num >= denom) {
-      whole += 1;
-      num = 0;
-    }
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
+    const steps = Math.round(absV * denom);
+    const whole = Math.floor(steps / denom);
+    const num = steps % denom;
+    if (!steps) return '0';
     if (num === 0) return `${sign}${whole}`;
     let g = num;
     let d = denom;
@@ -2620,7 +2618,7 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   if (unitFmt === 3 || unitFmt === 4) {
     const neg = val < 0;
     const absIn = Math.abs(val);
-    const sign = neg ? '-' : '';
+    let sign = neg ? '-' : '';
     const fiMode = zin & 3; // 0=suppress 0ft&0in, 1=keep both, 2=keep 0ft suppress 0in, 3=suppress 0ft keep 0in
     const suppressZeroFeet = fiMode === 0 || fiMode === 3;
     const suppressZeroInches = fiMode === 0 || fiMode === 2;
@@ -2628,6 +2626,7 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
       const p = Math.max(0, Math.min(8, prec));
       const scale = Math.pow(10, p);
       const totalScaled = Math.round(absIn * scale);
+      if (!totalScaled) sign = '';
       const perFoot = 12 * scale;
       const outFeet = Math.floor(totalScaled / perFoot);
       const remScaled = totalScaled - outFeet * perFoot;
@@ -2644,8 +2643,9 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
       return `${sign}${outFeet}'-${inStr}"`;
     }
     // Architectural (4): nearest 1/2^k fraction with inch-to-foot carry
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
     const totalSteps = Math.round(absIn * denom);
+    if (!totalSteps) sign = '';
     const stepsPerFoot = 12 * denom;
     const outFeet = Math.floor(totalSteps / stepsPerFoot);
     const remSteps = totalSteps - outFeet * stepsPerFoot;

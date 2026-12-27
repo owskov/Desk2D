@@ -11971,5 +11971,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: 请选择与尺寸线不同的方向。",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: 已更新尺寸界线。",
   "ELLIPSE: Isocircle created.": "ELLIPSE: 已创建等轴测圆。",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "启用 ISODRAFT，然后在 ELLIPSE 中选择等轴测圆 (I)。"
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "启用 ISODRAFT，然后在 ELLIPSE 中选择等轴测圆 (I)。",
+  "Dimension format": "标注格式",
+  "Decimal": "十进制",
+  "Engineering": "英尺和小数英寸",
+  "Architectural": "英尺和分数英寸",
+  "Fractional": "分数英寸",
+  "Show zero feet": "显示零英尺",
+  "Show zero inches": "显示零英寸",
+  "Hide leading zeros": "隐藏前导零",
+  "Hide trailing zeros": "隐藏末尾零",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "堆叠分数以单行显示。文件保留原始排列方式。",
+  "cmdLabel::Dimension format": "标注格式",
+  "cmdDesc::Set the linear dimension format": "选择线性标注格式"
 }

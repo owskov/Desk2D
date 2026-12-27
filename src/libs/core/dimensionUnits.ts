@@ -42,10 +42,41 @@ const clamp = (n: number) => Math.min(8, Math.max(0, n));
 // inches in the native drawing, without affecting styles opened and saved as-is.
 type SwitchStyle = Partial<DimStyle> & { inchFormat?: number; autoToleranceDigits?: number };
 
+export const linearFormats = ['Decimal', 'Engineering', 'Architectural', 'Fractional'] as const;
+export const fractional = (fmt?: number) => fmt === 4 || fmt === 5;
+const inchDisplay = (fmt?: number) => fmt === 3 || fractional(fmt);
+
+/** Only a user change chooses defaults. Imported styles already contain their effective DIMLFAC. */
+export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: number): Partial<DimStyle> {
+  const change: Partial<DimStyle> = { unitFormat };
+  if (style.unitFormat === unitFormat) return change;
+  if (units === 'ft' && inchDisplay(unitFormat) !== inchDisplay(style.unitFormat)) {
+    const factor = style.linearFactor ?? 1;
+    if (factor > 0) change.linearFactor = factor * (inchDisplay(unitFormat) ? 12 : 1 / 12);
+  }
+  if (fractional(unitFormat) && !fractional(style.unitFormat)) {
+    change.precision = 4;
+    change.fractionFormat = 2;
+  }
+  if ((unitFormat === 3 || unitFormat === 4) && style.zeroSuppression === undefined) change.zeroSuppression = 1;
+  return change;
+}
+
 export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit, to: CadUnit): T {
   const factor = docUnitToMm(from) / docUnitToMm(to);
   const out: SwitchStyle = scaleDimLengths(s, factor);
   if (s.altScale || s.altUnits) out.altScale = (s.altScale || 1 / 25.4) / factor;
+  // A new ANSI inch drawing uses feet/inches on switching to feet. An explicitly
+  // chosen decimal style remains decimal. Never infer a factor while reading files.
+  const ansi = from === 'in' && to === 'ft' && s.name === 'ANSI-IN' && s.unitFormat === undefined
+    && !s.unitSuffix && !s.dimPost && (s.linearFactor ?? 1) === 1 && !s.altUnits && !s.roundOff && !s.toleranceMode;
+  if (ansi) Object.assign(out, { unitFormat: 4, precision: 4, fractionFormat: 2, zeroSuppression: 1 });
+  if ((from === 'in' || from === 'ft') && (to === 'ft' || to === 'in') && inchDisplay(out.unitFormat)) {
+    // Paper-only negative factors retain their special CAD meaning.
+    if ((s.linearFactor ?? 1) > 0) out.linearFactor = (s.linearFactor ?? 1) * (to === 'ft' ? 12 : 1 / 12);
+    for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key];
+    return out as T;
+  }
   if (out.unitFormat === 3 || out.unitFormat === 4) {
     if (from === 'in') out.inchFormat = out.unitFormat;
     out.unitFormat = 2;
@@ -204,7 +235,7 @@ export function snapshotDimension(e: DimensionEntity, style: DimStyle): Dimensio
   const take = <K extends keyof DimStyleOverrides>(key: K) => {
     if (style[key] !== undefined) overrides[key] = style[key];
   };
-  for (const key of ['precision', 'unitFormat', 'textHeight', 'arrowSize', 'extOffset', 'extExtend', 'roundOff', 'linearFactor',
+  for (const key of ['precision', 'unitFormat', 'fractionFormat', 'zeroSuppression', 'textHeight', 'arrowSize', 'extOffset', 'extExtend', 'roundOff', 'linearFactor',
     'angularPrecision', 'angularUnitFormat', 'angularZeroSuppression', 'toleranceMode', 'toleranceUpper',
     'toleranceLower', 'tolerancePrecision', 'altUnits', 'altScale', 'altPrecision', 'altPost', 'dimPost'] as const) take(key);
   if (e.dimType !== 'angular' && style.unitSuffix && style.dimPost === undefined) overrides.dimPost = '<> ' + style.unitSuffix.trimStart();
@@ -249,7 +280,23 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
     return preserveAngle(e, scaleDimLengths(e.styleOverrides ?? {}, docUnitToMm(doc.settings.units) / docUnitToMm(to)), base);
   }
   if (!e.styleOverrides) return e;
-  const overrides: SwitchStyle = switchDimStyle(e.styleOverrides, doc.settings.units, to);
+  const from = doc.settings.units;
+  if ((from === 'in' && to === 'ft') || (from === 'ft' && to === 'in')) {
+    // Convert the effective style, then store only the differences. A local
+    // decimal override on an architectural style must not inherit its ×12.
+    const parent = switchDimStyle(base, from, to);
+    const effective = switchDimStyle({ ...base, ...e.styleOverrides }, from, to);
+    const own: DimStyleOverrides = { ...e.styleOverrides };
+    const copy = <K extends keyof DimStyleOverrides>(key: K) => {
+      if (effective[key] !== undefined) own[key] = effective[key];
+    };
+    for (const key of Object.keys(own) as (keyof DimStyleOverrides)[]) copy(key);
+    if ((effective.linearFactor ?? 1) !== (parent.linearFactor ?? 1)) own.linearFactor = effective.linearFactor ?? 1;
+    if ((effective.unitFormat ?? 2) !== (parent.unitFormat ?? 2)) own.unitFormat = effective.unitFormat ?? 2;
+    if (effective.precision !== parent.precision) own.precision = effective.precision;
+    return { ...e, styleOverrides: own };
+  }
+  const overrides: SwitchStyle = switchDimStyle(e.styleOverrides, from, to);
   if (overrides.autoToleranceDigits !== undefined) {
     const style = switchDimStyle(base, doc.settings.units, to);
     overrides.autoToleranceDigits = overrides.tolerancePrecision = toleranceDigits({ ...style, ...overrides });

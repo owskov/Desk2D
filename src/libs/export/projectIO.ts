@@ -910,6 +910,7 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.angularZeroSuppression !== undefined && (typeof ds.angularZeroSuppression !== 'number' || !Number.isInteger(ds.angularZeroSuppression) || ds.angularZeroSuppression < 0 || ds.angularZeroSuppression > 3)) return false;
   if (ds.linearFactor !== undefined && !isFiniteNum(ds.linearFactor)) return false;
   if (ds.roundOff !== undefined && (!isFiniteNum(ds.roundOff) || ds.roundOff < 0)) return false;
+  if (ds.fractionFormat !== undefined && ![0, 1, 2].includes(ds.fractionFormat as number)) return false;
   if (ds.unitFormat !== undefined && (typeof ds.unitFormat !== 'number' || !Number.isInteger(ds.unitFormat) || ds.unitFormat < 1 || ds.unitFormat > 6)) return false;
   if (ds.zeroSuppression !== undefined && (typeof ds.zeroSuppression !== 'number' || !Number.isInteger(ds.zeroSuppression) || ds.zeroSuppression < 0 || ds.zeroSuppression > 31)) return false;
   if (ds.decimalSeparator !== undefined && ds.decimalSeparator !== '.' && ds.decimalSeparator !== ',') return false;
@@ -924,6 +925,7 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
 function isValidDrawingSettings(s: unknown): boolean {
   if (!isPlainObject(s)) return false;
   if (s.units !== undefined && (typeof s.units !== 'string' || !VALID_UNITS.has(s.units))) return false;
+  if (s.lengthFormat !== undefined && ![1, 2, 3, 4, 5].includes(s.lengthFormat as number)) return false;
   if (s.precision !== undefined && (typeof s.precision !== 'number' || !Number.isInteger(s.precision) || s.precision < 0 || s.precision > 10)) return false;
   const boolKeys = [
     'gridVisible',

@@ -91,3 +91,21 @@ describe('scripts (SCR)', () => {
     expect((r.doc.entities[0] as never as { radius: number }).radius).toBeCloseTo(0.75, 9);
   });
 });
+
+describe.each(['in', 'ft'] as const)('marked lengths in %s', unit => {
+  const scale = unit === 'in' ? 1 : 1 / 12;
+  it('uses the entire expression for relative points, radius, diameter and offset', () => {
+    const origin = { pt: { x: 0, y: 0 } };
+    const line = runCmd('LINE', unit, [origin, { text: "@16'-0\",5/16\"" }]);
+    expect(line.added[0].p2.x).toBeCloseTo(192 * scale, 10);
+    expect(line.added[0].p2.y).toBeCloseTo(5 / 16 * scale, 10);
+    expect(runCmd('CIRCLE', unit, [origin, { text: '1′-4 5/16″' }]).added[0].radius).toBeCloseTo(16.3125 * scale, 10);
+    expect(runCmd('CIRCLE', unit, [origin, { text: 'D' }, { text: '5/16"' }]).added[0].radius).toBeCloseTo(5 / 32 * scale, 10);
+    expect(runCmd('OFFSET', unit, [{ text: '5/16"' }]).doc.settings.offsetDist).toBeCloseTo(5 / 16 * scale, 10);
+    for (const text of ['1/0"', "1'\"", "1'--4", '1"xx']) {
+      expect(runCmd('CIRCLE', unit, [origin, { text }]).added).toHaveLength(0);
+    }
+    const original = createBlankDocument('Part', unit).settings.offsetDist;
+    for (const text of ['0"', '-1"', '5/0"']) expect(runCmd('OFFSET', unit, [{ text }]).doc.settings.offsetDist).toBe(original);
+  });
+});

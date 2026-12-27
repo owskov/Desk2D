@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Wybierz kierunek inny niż kierunek linii wymiarowej.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Zaktualizowano linie pomocnicze.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Utworzono izookrąg.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Włącz ISODRAFT i wybierz Izookrąg (I) w ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Włącz ISODRAFT i wybierz Izookrąg (I) w ELLIPSE.",
+  "Dimension format": "Format wymiaru",
+  "Decimal": "Dziesiętny",
+  "Engineering": "Stopy i cale dziesiętne",
+  "Architectural": "Stopy i ułamki cala",
+  "Fractional": "Ułamki cala",
+  "Show zero feet": "Pokaż zero stóp",
+  "Show zero inches": "Pokaż zero cali",
+  "Hide leading zeros": "Ukryj zera początkowe",
+  "Hide trailing zeros": "Ukryj zera końcowe",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Ułamki piętrowe są wyświetlane w jednym wierszu. Plik zachowuje oryginalny układ.",
+  "cmdLabel::Dimension format": "Format wymiaru",
+  "cmdDesc::Set the linear dimension format": "Wybierz format wymiarów liniowych"
 }

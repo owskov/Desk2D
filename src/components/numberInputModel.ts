@@ -7,7 +7,7 @@
  * "0.1" as "01" (= 1). These helpers keep the user's draft text and only report complete numbers.
  */
 
-import { currentInputUnits, isImperialUnits } from '@core/coords';
+import { currentInputUnits, isImperialUnits, readFeetInches, parseNumberExpr } from '@core/coords';
 
 /** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
 export function isNumberishDraft(text: string): boolean {
@@ -22,17 +22,9 @@ export function isNumberishDraft(text: string): boolean {
 function parseFractionDraft(raw: string): number | null | undefined {
   if (!isImperialUnits(currentInputUnits())) return undefined;
   const s = raw.trim().replace(/−/g, '-');
-  const mixed = /^([-+]?)(\d+)(?:-| +)(\d+)\/(\d+)$/.exec(s);
-  if (mixed) {
-    const [whole, num, den] = [Number(mixed[2]), Number(mixed[3]), Number(mixed[4])];
-    if (den === 0 || num >= den) return null;
-    return (mixed[1] === '-' ? -1 : 1) * (whole + num / den);
-  }
-  const simple = /^([-+]?)(\d+)\/(\d+)$/.exec(s);
-  if (simple) {
-    const [num, den] = [Number(simple[2]), Number(simple[3])];
-    return den === 0 ? null : (simple[1] === '-' ? -1 : 1) * (num / den);
-  }
+  const mixed = /^[-+]?\d+(?:-| +)(\d+)\/(\d+)$/.exec(s);
+  if (mixed && Number(mixed[1]) >= Number(mixed[2])) return null;
+  if (mixed || /^[-+]?\d+\/\d+$/.test(s)) return parseNumberExpr(s);
   return undefined;
 }
 
@@ -85,7 +77,11 @@ export function normalizeNumberDraft(raw: string): string {
  * `angle`: the field holds degrees, which never read 45-1/2 as a fraction (vinkel-broek-og-valg-01): such text is not
  * a number there, as in beta.38 and in millimetre length fields, so the field keeps its value.
  */
-export function parseNumberDraft(raw: string, angle = false): number | null {
+export function parseNumberDraft(raw: string, angle = false, length = false): number | null {
+  if (length && !angle) {
+    const marked = readFeetInches(raw);
+    if (marked !== undefined) return marked;
+  }
   const fraction = angle ? undefined : parseFractionDraft(raw);
   if (fraction !== undefined) return fraction !== null && Number.isFinite(fraction) ? fraction : null;
   const s = normalizeNumberDraft(raw);
@@ -99,14 +95,15 @@ export function parseNumberDraft(raw: string, angle = false): number | null {
  * Value of a draft when the user leaves the field or presses Enter: like `parseNumberDraft`, but a trailing
  * decimal mark is finished as typed ("12." / "12," → 12). Still null for "-", "1e" or malformed text.
  */
-export function commitNumberDraft(raw: string, angle = false): number | null {
-  const direct = parseNumberDraft(raw, angle);
-  if (direct !== null) return direct;
+export function commitNumberDraft(raw: string, angle = false, length = false): number | null {
+  const direct = parseNumberDraft(raw, angle, length);
+  if (direct !== null || /['"′″]/.test(raw)) return direct;
   const t = raw.trim();
   return /\d[.,]$/.test(t) ? parseNumberDraft(t.slice(0, -1), angle) : null;
 }
 
-export function isPartialNumberDraft(raw: string, angle = false): boolean {
+export function isPartialNumberDraft(raw: string, angle = false, length = false): boolean {
+  if (length && !angle && isImperialUnits(currentInputUnits()) && /^[-+]?\d+(?:[.,]\d+)?['′]\s*-?\s*(?:\d+[- ]?\d*\/?)?$/.test(raw.trim())) return true;
   if (!angle && isPartialFractionDraft(raw)) return true;
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.
@@ -140,10 +137,10 @@ export function stepNumber(current: number, step: number, dir: 1 | -1, min?: num
  * Decide what one keystroke does in `NumberInput`: keep the new draft (`accept`) and, when it is a complete
  * number, report it to the parent (`emit`). Unfinished drafts ("-", "0.", "0,") are kept but not reported.
  */
-export function acceptNumberKeystroke(nextDraft: string, angle = false): { accept: boolean; emit: number | null } {
-  const parsed = parseNumberDraft(nextDraft, angle);
+export function acceptNumberKeystroke(nextDraft: string, angle = false, length = false): { accept: boolean; emit: number | null } {
+  const parsed = parseNumberDraft(nextDraft, angle, length);
   if (parsed !== null) return { accept: true, emit: parsed };
-  return { accept: isPartialNumberDraft(nextDraft, angle), emit: null };
+  return { accept: isPartialNumberDraft(nextDraft, angle, length), emit: null };
 }
 
 /** Test helper: type `text` character by character and return the final draft and the last value reported. */

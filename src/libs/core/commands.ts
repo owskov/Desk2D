@@ -189,6 +189,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   // ANNOTATE v3
   { name: 'STYLE', aliases: ['ST'], label: 'Text Styles', category: 'annotate', description: 'Manage named CAD Text Styles (font, width factor, oblique)' },
   { name: 'DIMSTYLE', aliases: ['D', 'DDIM', 'DST', 'DIMSTY'], label: 'Dimension Styles', category: 'annotate', description: 'Manage named Dimension Styles, tolerances & alt units' },
+  { name: 'DIMLUNIT', aliases: [], label: 'Dimension format', category: 'annotate', description: 'Set the linear dimension format' },
   { name: 'DIMSCALE', aliases: [], label: 'Dimension Scale', category: 'annotate', description: 'Set overall scale factor for dimensions (DIMSCALE)' },
   { name: 'SPELL', aliases: ['SP'], label: 'Spell Check', category: 'annotate', description: 'Check spelling across drawing texts, mtexts, leaders & tables' },
   { name: 'DIMJOGGED', aliases: ['DJO', 'JOG'], label: 'Jogged Radius Dim', category: 'annotate', description: 'Create jogged radius dimension on circle or arc' },
@@ -434,6 +435,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
       return 'UNDO';
     }
     if (parts.length === 2) {
+      if (first === 'DIMLUNIT' || first === 'UNITSWITCH') return first;
       if (first === 'ZOOM') {
         if (parts[1] === 'E' || parts[1] === 'EXTENTS') return 'ZE';
         if (parts[1] === 'A' || parts[1] === 'ALL') return 'ZA';

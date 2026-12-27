@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Eine andere Richtung als die der Maßlinie wählen.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Hilfslinien aktualisiert.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isokreis erstellt.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "ISODRAFT einschalten und in ELLIPSE Isokreis (I) wählen."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "ISODRAFT einschalten und in ELLIPSE Isokreis (I) wählen.",
+  "Dimension format": "Maßformat",
+  "Decimal": "Dezimal",
+  "Engineering": "Fuß und Dezimalzoll",
+  "Architectural": "Fuß und Zollbrüche",
+  "Fractional": "Zollbrüche",
+  "Show zero feet": "Null Fuß anzeigen",
+  "Show zero inches": "Null Zoll anzeigen",
+  "Hide leading zeros": "Führende Nullen ausblenden",
+  "Hide trailing zeros": "Nachgestellte Nullen ausblenden",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Gestapelte Brüche erscheinen einzeilig. Die Datei behält die ursprüngliche Anordnung.",
+  "cmdLabel::Dimension format": "Maßformat",
+  "cmdDesc::Set the linear dimension format": "Format für Längenmaße wählen"
 }

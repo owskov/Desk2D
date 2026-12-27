@@ -11903,5 +11903,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Kies een andere richting dan die van de maatlijn.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Hulplijnen bijgewerkt.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocirkel gemaakt.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Schakel ISODRAFT in en kies Isocirkel (I) in ELLIPSE."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Schakel ISODRAFT in en kies Isocirkel (I) in ELLIPSE.",
+  "Dimension format": "Maatnotatie",
+  "Decimal": "Decimaal",
+  "Engineering": "Voet en decimale inches",
+  "Architectural": "Voet en inchbreuken",
+  "Fractional": "Inchbreuken",
+  "Show zero feet": "Nul voet tonen",
+  "Show zero inches": "Nul inch tonen",
+  "Hide leading zeros": "Voorloopnullen verbergen",
+  "Hide trailing zeros": "Eindnullen verbergen",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Gestapelde breuken staan op één regel. Het bestand behoudt de oorspronkelijke opmaak.",
+  "cmdLabel::Dimension format": "Maatnotatie",
+  "cmdDesc::Set the linear dimension format": "Notatie voor lengtematen kiezen"
 }

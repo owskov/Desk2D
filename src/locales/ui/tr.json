@@ -11970,5 +11970,17 @@
   "DIMEDIT: Choose a direction different from the dimension line.": "DIMEDIT: Ölçü çizgisinden farklı bir yön seçin.",
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Uzatma çizgileri güncellendi.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: İzoçember oluşturuldu.",
-  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "ISODRAFT modunu açıp ELLIPSE içinde İzoçember (I) seçin."
+  "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "ISODRAFT modunu açıp ELLIPSE içinde İzoçember (I) seçin.",
+  "Dimension format": "Ölçü biçimi",
+  "Decimal": "Ondalık",
+  "Engineering": "Fit ve ondalık inç",
+  "Architectural": "Fit ve kesirli inç",
+  "Fractional": "Kesirli inç",
+  "Show zero feet": "Sıfır fiti göster",
+  "Show zero inches": "Sıfır inçi göster",
+  "Hide leading zeros": "Baştaki sıfırları gizle",
+  "Hide trailing zeros": "Sondaki sıfırları gizle",
+  "Stacked fractions are shown inline. The file keeps the original layout.": "Üst üste kesirler tek satırda gösterilir. Dosya özgün düzeni korur.",
+  "cmdLabel::Dimension format": "Ölçü biçimi",
+  "cmdDesc::Set the linear dimension format": "Doğrusal ölçü biçimini seçin"
 }
