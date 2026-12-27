@@ -12222,5 +12222,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} gekoppeld, {ambiguous} overgeslagen (meerdere objecten kwamen overeen).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kon 1 maatvoering niet koppelen: meerdere objecten lagen op hetzelfde punt.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kon {count} maatvoeringen niet koppelen: meerdere objecten lagen op hetzelfde punt.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Geen maatvoeringen hoefden gekoppeld te worden."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Geen maatvoeringen hoefden gekoppeld te worden.",
+  "Print sizes adjusted for {scale}.": "Afdrukformaten aangepast aan {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Tekst op papier bij {scale} — te klein: {small}, te groot: {large}.",
+  "Custom heights kept: {count}.": "Behouden aangepaste hoogten: {count}.",
+  "Check the paper height or annotation scale.": "Controleer de papierhoogte of annotatieschaal.",
+  "Adjust dimensions and standard text": "Maten en standaardtekst aanpassen",
+  "Adjust including custom heights": "Ook aangepaste hoogten wijzigen"
 }

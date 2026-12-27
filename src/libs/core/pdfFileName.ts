@@ -8,6 +8,7 @@
  * Pure functions only (no DOM, no React).
  */
 import type { AppLanguage } from './i18n';
+import { plotRatio } from './plotScale';
 import { drawingBaseName } from './paperSheet';
 import type { LayoutConfig, PlotAreaChoice } from './types';
 
@@ -61,10 +62,10 @@ export function safeFileBase(text: string, ext = '.pdf', fallback = 'Drawing'): 
 export function pdfScalePart(layout: Pick<LayoutConfig, 'scale' | 'viewports' | 'tiledPrint' | 'tileScale'>): string {
   if (layout.tiledPrint) {
     const s = layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1;
-    return `1-${Number(s.toFixed(2))}`;
+    return plotRatio(s).replace(':', '-');
   }
   if ((layout.viewports?.length ?? 0) > 0 || !(layout.scale > 0)) return '';
-  return `1-${Number(layout.scale.toFixed(2))}`;
+  return plotRatio(layout.scale).replace(':', '-');
 }
 
 export interface PdfFileNameInput {

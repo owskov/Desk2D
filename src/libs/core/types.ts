@@ -497,6 +497,8 @@ export interface BaseEntity {
   paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
   /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */

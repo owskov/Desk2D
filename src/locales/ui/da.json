@@ -12281,5 +12281,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Koblede {linked}, sprang {ambiguous} over (flere objekter passede).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kunne ikke koble 1 mål: flere objekter lå på samme punkt.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kunne ikke koble {count} mål: flere objekter lå på samme punkt.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ingen mål manglede kobling."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ingen mål manglede kobling.",
+  "Print sizes adjusted for {scale}.": "Størrelserne er tilpasset til {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Tekst på papir ved {scale} — for små: {small}, for store: {large}.",
+  "Custom heights kept: {count}.": "Bevarede særskilte højder: {count}.",
+  "Check the paper height or annotation scale.": "Kontrollér papirhøjden eller annotationsskalaen.",
+  "Adjust dimensions and standard text": "Tilpas mål og standardtekst",
+  "Adjust including custom heights": "Tilpas også særskilte højder"
 }

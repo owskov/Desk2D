@@ -545,7 +545,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const numSet = <K extends string>(types: readonly string[], key: K, v: number) => (e: CadEntity): CadEntity => {
     if (!types.includes(e.type)) return e;
     const cur = (e as unknown as Record<K, number | undefined>)[key];
-    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v } as CadEntity);
+    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v, ...(key === 'height' ? { standardHeight: undefined } : {}) } as CadEntity);
   };
   const ROUND = ['circle', 'arc'] as const;
   const TEXTS = ['text', 'mtext'] as const;
@@ -710,7 +710,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
@@ -1602,7 +1602,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0 && c.textHeight !== v) { c.textHeight = v; delete c.standardHeight; } }))}
                     {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
@@ -1692,6 +1692,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
                       if (c.type === 'table' && v > 0) {
                         const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        if (c.textHeight !== resized.textHeight) delete c.standardHeight;
                         c.textHeight = resized.textHeight;
                         c.colWidths = resized.colWidths;
                         c.rowHeights = resized.rowHeights;
@@ -1953,7 +1954,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <option value="concave">{tr("Concave (Inside)")}</option>
                       </select>
                     </div>
-                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5 && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
                     {numField('Offset', single.offsetFromArc ?? 0, (v) => updateSingle((c) => { if (c.type === 'arctext') c.offsetFromArc = v; }))}
                   </>
                 )}

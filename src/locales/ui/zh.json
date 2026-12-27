@@ -12290,5 +12290,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}：已关联 {linked} 个，跳过 {ambiguous} 个（有多个对象匹配）。",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}：无法关联 1 个标注：同一点匹配到多个对象。",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}：无法关联 {count} 个标注：同一点匹配到多个对象。",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}：没有需要关联的标注。"
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}：没有需要关联的标注。",
+  "Print sizes adjusted for {scale}.": "已按 {scale} 调整打印尺寸。",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "纸上文字比例为 {scale}，过小：{small}，过大：{large}。",
+  "Custom heights kept: {count}.": "保留的自定义高度：{count}。",
+  "Check the paper height or annotation scale.": "请检查纸上高度或注释比例。",
+  "Adjust dimensions and standard text": "调整标注和标准文字",
+  "Adjust including custom heights": "同时调整自定义高度"
 }

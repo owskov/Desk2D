@@ -12222,5 +12222,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd} : {linked} liée(s), {ambiguous} ignorée(s) (plusieurs objets correspondaient).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd} : Impossible de lier 1 cote : plusieurs objets correspondaient au même point.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd} : Impossible de lier {count} cotes : plusieurs objets correspondaient au même point.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd} : Aucune cote n’avait besoin d’être liée."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd} : Aucune cote n’avait besoin d’être liée.",
+  "Print sizes adjusted for {scale}.": "Tailles d’impression ajustées à {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Texte sur papier à {scale} — trop petit : {small}, trop grand : {large}.",
+  "Custom heights kept: {count}.": "Hauteurs personnalisées conservées : {count}.",
+  "Check the paper height or annotation scale.": "Vérifiez la hauteur sur papier ou l’échelle d’annotation.",
+  "Adjust dimensions and standard text": "Ajuster les cotes et le texte standard",
+  "Adjust including custom heights": "Inclure les hauteurs personnalisées"
 }

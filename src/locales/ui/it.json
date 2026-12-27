@@ -12222,5 +12222,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} collegate, {ambiguous} ignorate (più oggetti corrispondevano).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Impossibile collegare 1 quota: più oggetti corrispondevano allo stesso punto.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Impossibile collegare {count} quote: più oggetti corrispondevano allo stesso punto.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Nessuna quota richiedeva il collegamento."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Nessuna quota richiedeva il collegamento.",
+  "Print sizes adjusted for {scale}.": "Dimensioni di stampa adattate a {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Testo su carta a {scale} — troppo piccolo: {small}, troppo grande: {large}.",
+  "Custom heights kept: {count}.": "Altezze personalizzate mantenute: {count}.",
+  "Check the paper height or annotation scale.": "Controlla l’altezza su carta o la scala annotativa.",
+  "Adjust dimensions and standard text": "Adatta quote e testo standard",
+  "Adjust including custom heights": "Includi altezze personalizzate"
 }

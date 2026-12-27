@@ -12289,5 +12289,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: {linked} bağlandı, {ambiguous} atlandı (birden fazla nesne eşleşti).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: 1 ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: {count} ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Bağlanması gereken ölçü yok."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Bağlanması gereken ölçü yok.",
+  "Print sizes adjusted for {scale}.": "Baskı boyutları {scale} ölçeğine uyarlandı.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "{scale} ölçeğinde kâğıttaki metin — çok küçük: {small}, çok büyük: {large}.",
+  "Custom heights kept: {count}.": "Korunan özel yükseklikler: {count}.",
+  "Check the paper height or annotation scale.": "Kâğıt yüksekliğini veya açıklama ölçeğini kontrol edin.",
+  "Adjust dimensions and standard text": "Ölçüleri ve standart metni ayarla",
+  "Adjust including custom heights": "Özel yükseklikleri de ayarla"
 }

@@ -12222,5 +12222,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Kopplade {linked}, hoppade över {ambiguous} (fler än ett objekt matchade).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kunde inte koppla 1 mått: fler än ett objekt låg på samma punkt.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kunde inte koppla {count} mått: fler än ett objekt låg på samma punkt.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Inga mått behövde kopplas."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Inga mått behövde kopplas.",
+  "Print sizes adjusted for {scale}.": "Utskriftsstorlekar anpassade till {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Text på papper vid {scale} — för små: {small}, för stora: {large}.",
+  "Custom heights kept: {count}.": "Egna höjder som behålls: {count}.",
+  "Check the paper height or annotation scale.": "Kontrollera pappershöjden eller annoteringsskalan.",
+  "Adjust dimensions and standard text": "Anpassa mått och standardtext",
+  "Adjust including custom heights": "Anpassa även egna höjder"
 }

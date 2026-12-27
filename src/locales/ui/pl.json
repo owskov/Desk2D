@@ -12222,5 +12222,11 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Powiązano {linked}, pominięto {ambiguous} (pasowało więcej niż jeden obiekt).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Nie można powiązać 1 wymiaru: więcej niż jeden obiekt pasował do tego samego punktu.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Nie można powiązać {count} wymiarów: więcej niż jeden obiekt pasował do tego samego punktu.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Żaden wymiar nie wymagał powiązania."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Żaden wymiar nie wymagał powiązania.",
+  "Print sizes adjusted for {scale}.": "Dostosowano rozmiary wydruku do skali {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Tekst na papierze w skali {scale} — za mały: {small}, za duży: {large}.",
+  "Custom heights kept: {count}.": "Zachowane wysokości niestandardowe: {count}.",
+  "Check the paper height or annotation scale.": "Sprawdź wysokość na papierze lub skalę opisów.",
+  "Adjust dimensions and standard text": "Dostosuj wymiary i tekst standardowy",
+  "Adjust including custom heights": "Uwzględnij wysokości niestandardowe"
 }
