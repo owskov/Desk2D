@@ -5225,7 +5225,6 @@
   "Select Dimensions on Canvas →": "Vælg målsætninger på tegningen →",
   "Select Objects on Canvas": "Vælg objekter på tegningen",
   "Select Objects on Canvas →": "Vælg objekter på tegningen →",
-  "Select one field to edit its position, height and rotation.": "Vælg ét felt for at redigere dets placering, højde og rotation.",
   "Select the drawing to compare": "Vælg tegningen der skal sammenlignes",
   "Select the extra copies (": "Markér de ekstra kopier (",
   "selected": "markeret",
@@ -12180,5 +12179,11 @@
   "cmd.history::Cabinet": "Kabinetprojektion",
   "cmd.history::Cavalier": "Kavalérprojektion",
   "cmd.history::Dimetric": "Dimetrisk",
-  "cmd.history::Cylinder": "Cylinder"
+  "cmd.history::Cylinder": "Cylinder",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Placér feltet, og gem blokken (BSAVE) for at tilføje det på alle kopier.",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: Feltet \"{tag}\" er tilføjet. Gem blokken med BSAVE.",
+  "Use the block’s field positions and formatting": "Brug felternes placering og formatering fra blokken",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Vælg ét felt for at rette standardværdi, ledetekst, placering, højde og rotation.",
+  "Drag a field grip": "Træk i feltets greb",
+  "This field already exists. Select it in Properties or use another name.": "Feltet findes allerede. Ret det i Egenskaber, eller brug et andet navn."
 }

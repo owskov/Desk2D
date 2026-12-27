@@ -5838,7 +5838,6 @@
   "Select Dimensions on Canvas →": "Wskaż wymiary na rysunku →",
   "Select Objects on Canvas": "Wskaż obiekty na rysunku",
   "Select Objects on Canvas →": "Wskaż obiekty na rysunku →",
-  "Select one field to edit its position, height and rotation.": "Wybierz jedno pole, aby edytować jego położenie, wysokość i obrót.",
   "Select the drawing to compare": "Wybierz rysunek do porównania",
   "Select the extra copies (": "Zaznacz nadmiarowe kopie (",
   "selected": "zaznaczono",
@@ -12121,5 +12120,11 @@
   "cmd.history::Cabinet": "Rzut gabinetowy",
   "cmd.history::Cavalier": "Rzut kawalerski",
   "cmd.history::Dimetric": "Dimetria",
-  "cmd.history::Cylinder": "Walec"
+  "cmd.history::Cylinder": "Walec",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Umieść pole i zapisz blok (BSAVE), aby dodać je do wszystkich kopii.",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: dodano „{tag}”. Zapisz blok poleceniem BSAVE.",
+  "Use the block’s field positions and formatting": "Użyj położenia i formatowania pól z bloku",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Wybierz jedno pole, aby edytować wartość domyślną, monit, położenie, wysokość i obrót.",
+  "Drag a field grip": "Przeciągnij uchwyt pola",
+  "This field already exists. Select it in Properties or use another name.": "To pole już istnieje. Edytuj je we Właściwościach lub użyj innej nazwy."
 }

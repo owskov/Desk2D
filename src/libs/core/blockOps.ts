@@ -25,6 +25,7 @@ import {
   TextEntity,
   XrefEntity,
 } from './types';
+import { freeFieldDef, isFreeField } from './blockFieldEntry';
 import { isEntityVisible } from './colors';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -38,6 +39,7 @@ import {
   insertAttributeSlots,
   makeBaseProps,
   resolveDimStyle,
+  resolveBlockAttributeTexts,
   resolveInsertEntities,
   ResolveInsertOptions,
   stretchParamAxis,
@@ -194,11 +196,14 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
     return next;
   };
 
-  const syncInsert = (entity: CadEntity): CadEntity => {
-    if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
-    if (removalOnly && entity.exactAttributes) return dropRemovedOnOpenedCopy(entity);
-    return syncInsertAttributes(entity, blk, removedTags);
-  };
+  return mapBlockCopies(doc, blockName, entity => removalOnly && entity.exactAttributes
+    ? dropRemovedOnOpenedCopy(entity)
+    : syncInsertAttributes(entity, blk, removedTags));
+}
+
+function mapBlockCopies(doc: CadDocument, blockName: string, update: (copy: InsertEntity) => InsertEntity): CadDocument {
+  const syncInsert = (entity: CadEntity): CadEntity =>
+    entity.type === 'insert' && entity.blockName === blockName ? update(entity) : entity;
 
   const nextEntities = doc.entities.map(syncInsert);
   const nextLayouts = doc.layouts.map((layout) =>
@@ -231,9 +236,29 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
     ...doc,
     entities: nextEntities,
     layouts: nextLayouts,
+    ...(doc.traces ? { traces: doc.traces.map(t => ({ ...t, entities: t.entities.map(syncInsert) })) } : {}),
     ...(blocksChanged ? { blocks: nextBlocks } : {}),
     modifiedAt: new Date().toISOString(),
   };
+}
+
+/** Compare in the insert's coordinate system. Imported ATTRIB positions are absolute, ATTDEFs are relative.
+ * Keep equivalent overrides, including those on rotated or scaled inserts, and never touch extra attributes. */
+function hasAttributeFormatChanges(ins: InsertEntity, blk: BlockDefinition): boolean {
+  if (!ins.attributeOverrides || !blk.attDefs?.length) return false;
+  const inherited = resolveBlockAttributeTexts({ ...ins, attributeOverrides: undefined }, blk);
+  const current = resolveBlockAttributeTexts(ins, blk);
+  const keys = new Set(attributeDefKeys(blk.attDefs).filter(({ def }) => !def.constant).map(({ key }) => `${ins.id}_att_${key}`));
+  const differs = (a: number, b: number) => Math.abs(a - b) > 1e-8;
+  return current.some((t, i) => {
+    if (!keys.has(t.id)) return false;
+    const ref = inherited[i];
+    return t.align !== ref.align || t.layer !== ref.layer || t.color !== ref.color ||
+      (t.styleName || 'STANDARD').toUpperCase() !== (ref.styleName || 'STANDARD').toUpperCase() ||
+      differs(t.position.x, ref.position.x) || differs(t.position.y, ref.position.y) ||
+      differs(t.height, ref.height) || differs(t.rotation, ref.rotation) ||
+      differs(t.widthFactor ?? 1, ref.widthFactor ?? 1) || differs(t.obliqueDeg ?? 0, ref.obliqueDeg ?? 0);
+  });
 }
 
 /**
@@ -244,14 +269,14 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
  */
 export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition, removedTags?: readonly string[]): InsertEntity {
   const prevAttrs = entity.attributes ?? {};
-  const nextAttrs: Record<string, string> = {};
+  const nextAttrs: Record<string, string> = Object.create(null);
   const defKeys = attributeDefKeys(blk.attDefs);
   for (const { key, def } of defKeys) {
     if (def.constant) continue;
     nextAttrs[key] = Object.prototype.hasOwnProperty.call(prevAttrs, key) ? prevAttrs[key] : def.defaultValue;
   }
   // An opened copy's own attributes without a field (shown on the drawing) are kept, never removed silently.
-  if (entity.exactAttributes) {
+  if (entity.exactAttributes || removedTags?.length === 0) {
     for (const [key, value] of Object.entries(prevAttrs)) {
       const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
       const removed = removedTags?.some(
@@ -262,6 +287,18 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
+  if (removedTags === undefined && next.attributeOverrides && hasAttributeFormatChanges(entity, blk)) {
+    const overrides = { ...next.attributeOverrides };
+    for (const { key, def } of defKeys) {
+      if (def.constant) continue;
+      const ov = overrides[key];
+      if (!ov) continue;
+      if (ov.invisible !== undefined) overrides[key] = { invisible: ov.invisible };
+      else delete overrides[key];
+    }
+    if (Object.keys(overrides).length) next.attributeOverrides = overrides;
+    else delete next.attributeOverrides;
+  }
   if (next.attributeTags) {
     const tags = Object.fromEntries(Object.entries(next.attributeTags).filter(([k]) => Object.prototype.hasOwnProperty.call(nextAttrs, k)));
     if (Object.keys(tags).length > 0) next.attributeTags = tags;
@@ -417,10 +454,12 @@ export interface AttributeSyncPlanItem {
   missingTags: string[];
   /** Stored tags no longer defined on the block (will be removed). */
   obsoleteTags: string[];
+  formatChanged?: boolean;
 }
 
 function forEachInsertOfDoc(doc: CadDocument, fn: (ins: InsertEntity) => void): void {
   for (const e of doc.entities) if (e.type === 'insert') fn(e);
+  for (const trace of doc.traces ?? []) for (const e of trace.entities) if (e.type === 'insert') fn(e);
   for (const layout of doc.layouts) {
     for (const e of layout.paperEntities ?? []) if (e.type === 'insert') fn(e);
   }
@@ -461,6 +500,10 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
         outdated = true;
       }
     }
+    if (hasAttributeFormatChanges(ins, blk)) {
+      item.formatChanged = true;
+      outdated = true;
+    }
     if (outdated) item.outdatedInsertIds.push(ins.id);
   });
   const out: AttributeSyncPlanItem[] = [];
@@ -472,6 +515,7 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
       outdatedInsertIds: item.outdatedInsertIds,
       missingTags: [...item.missing].sort(),
       obsoleteTags: [...item.obsolete].sort(),
+      ...(item.formatChanged ? { formatChanged: true } : {}),
     });
   }
   return out.sort((a, b) => a.blockName.localeCompare(b.blockName));
@@ -822,20 +866,25 @@ export function getBlockEditorFieldWarning(
   fields: ReadonlyMap<string, BlockAttributeDef>,
   allowRemoval: boolean,
 ): string | undefined {
-  if (!fields.size || original === edited) return;
+  if (original === edited) return;
   const remaining = new Set<string>();
   for (const entity of edited) {
     if (entity.type === 'text' && entity.blockEditorFieldSourceId && entity.blockEditorFieldSourceId !== entity.id) {
       return 'Block fields have unique names. Use Add Field to create another field.';
     }
+    if (isFreeField(entity) && entity.blockEditorFieldSourceId && entity.text !== entity.attDef.tag) {
+      return 'Use Add Field to define block fields. Use the field grip or Properties to change its placement.';
+    }
     const def = fields.get(entity.id);
+    if (!def && isFreeField(entity) && entity.blockEditorFieldSourceId) remaining.add(entity.id);
     if (!def) continue;
     if (entity.type !== 'text' || entity.text !== def.tag) {
       return 'Use Add Field to define block fields. Use the field grip or Properties to change its placement.';
     }
     remaining.add(entity.id);
   }
-  if (!allowRemoval && original.some((entity) => fields.has(entity.id) && !remaining.has(entity.id))) {
+  if (!allowRemoval && original.some(entity =>
+    (fields.has(entity.id) || (isFreeField(entity) && entity.blockEditorFieldSourceId)) && !remaining.has(entity.id))) {
     return 'Block fields cannot be converted to other objects. To remove a field from every copy, select it and press Delete.';
   }
 }
@@ -883,6 +932,8 @@ export function wouldCreateBlockCycle(
   return entityListReferencesTarget(blocks, candidateEntities, blockName, new Set<string>());
 }
 
+const fieldAppearance = ['layer', 'color', 'styleName', 'widthFactor', 'obliqueDeg', 'align'] as const;
+
 /** `BSAVE`: Commit edited entities, basePoint, and any nested blocks/layers created during BEDIT back into `doc`. */
 export function saveBlockEditorSession(
   doc: CadDocument,
@@ -906,13 +957,15 @@ export function saveBlockEditorSession(
   }
   const clonedEntities: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
+  const additions: BlockAttributeDef[] = [];
   const survivingOldKeys: string[] = [];
   const survivingDefs = new Set<BlockAttributeDef>();
   const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
   for (const entity of editedEntities) {
     const def = editingFields?.get(entity.id);
     if (!def) {
-      clonedEntities.push(cloneEntity(entity, false));
+      if (isFreeField(entity)) additions.push(freeFieldDef(entity, basePoint));
+      else clonedEntities.push(cloneEntity(entity, false));
     } else if (entity.type === 'text') {
       const oldKey = oldKeyByDef.get(def) ?? def.tag;
       // Avoid subtracting the base point from an unchanged projection, which can introduce rounding drift.
@@ -923,13 +976,21 @@ export function saveBlockEditorSession(
         position: samePosition ? def.position : pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
         height: entity.height,
         rotation: entity.rotation,
-        align: entity.align,
+        align: entity.align === (def.align ?? 'left') ? def.align : entity.align,
+        prompt: entity.attDef?.prompt ?? def.prompt,
+        defaultValue: entity.attDef?.defaultValue ?? def.defaultValue,
+        layer: entity.layer === (def.layer ?? '0') ? def.layer : entity.layer,
+        color: entity.color === (def.color ?? 'BYLAYER') ? def.color : entity.color,
+        styleName: entity.styleName,
+        widthFactor: entity.widthFactor,
+        obliqueDeg: entity.obliqueDeg,
       };
       attDefs.push(after);
       survivingOldKeys.push(oldKey);
       survivingDefs.add(def);
       if (!def.constant && (def.position.x !== after.position.x || def.position.y !== after.position.y ||
-          def.height !== after.height || (def.rotation ?? 0) !== after.rotation)) {
+          def.height !== after.height || (def.rotation ?? 0) !== after.rotation ||
+          fieldAppearance.some(k => def[k] !== after[k]))) {
         fieldEdits.set(oldKey, { before: def, after });
       }
     }
@@ -943,7 +1004,7 @@ export function saveBlockEditorSession(
     name: blockName,
     basePoint: { x: basePoint.x, y: basePoint.y },
     entities: clonedEntities,
-    ...(editingFields?.size ? { attDefs } : {}),
+    ...(editingFields?.size || additions.length ? { attDefs: [...(editingFields ? attDefs : existing?.attDefs ?? []), ...additions] } : {}),
     ...(remappedDynParams ? { dynamicParams: remappedDynParams } : {}),
   };
 
@@ -1006,8 +1067,8 @@ export function saveBlockEditorSession(
     modifiedAt: new Date().toISOString(),
   };
   const movedDoc = moveStoredAttributes(savedDoc, blockName, fieldEdits);
-  if (!editingFields?.size) return movedDoc;
-  const editingDefSet = new Set(editingFields.values());
+  if (!editingFields?.size && !additions.length) return movedDoc;
+  const editingDefSet = new Set(editingFields?.values());
   const sourceEntries = oldEntries.some(({ def }) => editingDefSet.has(def)) ? oldEntries : editingDefEntries;
   const removedKeys = new Set<string>();
   for (const { key, def } of sourceEntries) {
@@ -1020,7 +1081,17 @@ export function saveBlockEditorSession(
       keyRemap.set(survivingOldKeys[i], newEntries[i].key);
     }
   }
-  return remapBlockInsertAttributes(movedDoc, blockName, removedKeys, keyRemap);
+  const remapped = remapBlockInsertAttributes(movedDoc, blockName, removedKeys, keyRemap);
+  if (!additions.length) return remapped;
+  // BSAVE adds only the new defaults. An explicit ATTSYNC can also reset imported placement and formatting.
+  const added = attributeDefKeys(updatedBlock.attDefs).slice(-additions.length).filter(({ def }) => !def.constant);
+  return mapBlockCopies(remapped, blockName, copy => {
+    const attributes = { ...copy.attributes };
+    for (const { key, def } of added) {
+      if (!Object.hasOwn(attributes, key)) attributes[key] = def.defaultValue;
+    }
+    return { ...copy, attributes };
+  });
 }
 
 /**
@@ -1162,8 +1233,11 @@ function moveStoredAttributes(
       if (old.rotation !== undefined && angleAfter !== angleBefore) {
         patch.rotation = normalizeAngle(old.rotation + transformedAngle(angleAfter) - transformedAngle(angleBefore));
       }
-      if (Object.keys(patch).length > 0) {
-        (updated ??= { ...entity.attributeOverrides })[tag] = { ...old, ...patch };
+      const changed = fieldAppearance.filter(k => before[k] !== after[k] && old[k] !== undefined);
+      if (changed.length || Object.keys(patch).length > 0) {
+        const next = { ...old, ...patch };
+        for (const k of changed) delete next[k];
+        (updated ??= { ...entity.attributeOverrides })[tag] = next;
       }
     }
     return updated ? { ...entity, attributeOverrides: updated } : entity;

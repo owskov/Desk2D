@@ -5838,7 +5838,6 @@
   "Select Dimensions on Canvas →": "Maatvoeringen op canvas selecteren →",
   "Select Objects on Canvas": "Objecten op canvas selecteren",
   "Select Objects on Canvas →": "Objecten op canvas selecteren →",
-  "Select one field to edit its position, height and rotation.": "Selecteer één veld om de positie, hoogte en rotatie te bewerken.",
   "Select the drawing to compare": "Selecteer de te vergelijken tekening",
   "Select the extra copies (": "Selecteer de extra kopieën (",
   "selected": "geselecteerd",
@@ -12121,5 +12120,11 @@
   "cmd.history::Cabinet": "Kabinetprojectie",
   "cmd.history::Cavalier": "Cavalièreprojectie",
   "cmd.history::Dimetric": "Dimetrisch",
-  "cmd.history::Cylinder": "Cilinder"
+  "cmd.history::Cylinder": "Cilinder",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Plaats het veld en sla het blok op (BSAVE) om het aan alle kopieën toe te voegen.",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: ‘{tag}’ toegevoegd. Sla het blok op met BSAVE.",
+  "Use the block’s field positions and formatting": "Veldposities en opmaak van het blok gebruiken",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Selecteer één veld om de standaardwaarde, vraag, positie, hoogte en rotatie te wijzigen.",
+  "Drag a field grip": "Sleep een handgreep van het veld",
+  "This field already exists. Select it in Properties or use another name.": "Dit veld bestaat al. Bewerk het in Eigenschappen of kies een andere naam."
 }

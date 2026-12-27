@@ -5838,7 +5838,6 @@
   "Select Dimensions on Canvas →": "Sélectionner des cotes sur le canevas →",
   "Select Objects on Canvas": "Sélectionner des objets sur le canevas",
   "Select Objects on Canvas →": "Sélectionner des objets sur le canevas →",
-  "Select one field to edit its position, height and rotation.": "Sélectionnez un champ pour modifier sa position, sa hauteur et sa rotation.",
   "Select the drawing to compare": "Sélectionner le dessin à comparer",
   "Select the extra copies (": "Sélectionner les copies supplémentaires (",
   "selected": "sélectionné(s)",
@@ -12121,5 +12120,11 @@
   "cmd.history::Cabinet": "Cabinet",
   "cmd.history::Cavalier": "Cavalière",
   "cmd.history::Dimetric": "Dimétrique",
-  "cmd.history::Cylinder": "Cylindre"
+  "cmd.history::Cylinder": "Cylindre",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Placez le champ puis enregistrez le bloc (BSAVE) pour l’ajouter à toutes les copies.",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF : « {tag} » ajouté. Enregistrez le bloc avec BSAVE.",
+  "Use the block’s field positions and formatting": "Utiliser les positions et la mise en forme des champs du bloc",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Sélectionnez un seul champ pour modifier sa valeur par défaut, son invite, sa position, sa hauteur et sa rotation.",
+  "Drag a field grip": "Faites glisser une poignée du champ",
+  "This field already exists. Select it in Properties or use another name.": "Ce champ existe déjà. Modifiez-le dans Propriétés ou choisissez un autre nom."
 }

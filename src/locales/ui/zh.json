@@ -5829,7 +5829,6 @@
   "Select Dimensions on Canvas →": "在画布上选择标注 →",
   "Select Objects on Canvas": "在画布上选择对象",
   "Select Objects on Canvas →": "在画布上选择对象 →",
-  "Select one field to edit its position, height and rotation.": "选择一个字段以编辑其位置、高度和旋转角度。",
   "Select the drawing to compare": "选择要比较的图纸",
   "Select the extra copies (": "选择多余的副本 (",
   "selected": "已选择",
@@ -12189,5 +12188,11 @@
   "cmd.history::Cabinet": "斜二测",
   "cmd.history::Cavalier": "斜等测",
   "cmd.history::Dimetric": "二等轴测",
-  "cmd.history::Cylinder": "圆柱"
+  "cmd.history::Cylinder": "圆柱",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "放置字段后保存块 (BSAVE)，即可将其添加到所有副本。",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF：已添加“{tag}”。请使用 BSAVE 保存块。",
+  "Use the block’s field positions and formatting": "使用块中字段的位置和格式",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "选择一个字段以编辑其默认值、提示、位置、高度和旋转角度。",
+  "Drag a field grip": "拖动字段夹点",
+  "This field already exists. Select it in Properties or use another name.": "此字段已存在。请在“特性”中编辑它或使用其他名称。"
 }

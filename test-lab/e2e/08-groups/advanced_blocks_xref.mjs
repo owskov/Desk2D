@@ -510,7 +510,15 @@ export default {
         assert(field?.type === 'text' && field.text === 'PLADS', 'Clicking the label must select the field');
         const inspector = page.getByTestId('bedit-field-properties');
         assert(await inspector.getByText('PLADS', { exact: true }).isVisible(), 'The field name must appear in Properties');
-        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
+        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 2, 'Only the default and prompt are editable, never the tag');
+        const setField = async (id, value) => {
+          const box = inspector.locator('#bedit-' + id);
+          await box.fill(value);
+          await box.press('Enter');
+          await waitRaf(page);
+        };
+        await setField('defaultValue', 'Reserved');
+        await setField('prompt', 'Seat number');
         assert(await inspector.locator('input[data-number-input]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
         const undoBeforeFieldCommands = (await summary()).undoDepth;
@@ -602,7 +610,7 @@ export default {
         let doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
         const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');
-        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === '?', 'BSAVE must save the pasted position on the field definition and keep the default');
+        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === 'Reserved' && savedField.prompt === 'Seat number', 'BSAVE must save the pasted position, default and prompt');
         for (const [index, x] of [0, 2000, 4000].entries()) {
           const copy = tableAt(doc, x);
           const position = copy?.attributeOverrides?.PLADS?.position;
@@ -624,6 +632,37 @@ export default {
           'One Undo must restore the field position before BEDIT');
         await page.keyboard.press('Control+y');
         await waitRaf(page);
+        // Add a new field in the editor, change the draft before BSAVE, then undo the whole edit.
+        await escAll();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.getByTestId('bedit-edit-geometry-btn').click();
+        await waitNoModal();
+        await clickRibbonTool(page, /^Add Field$/i);
+        assert(await page.getByTestId('attdef-free-option').count() === 0, 'No loose field in BEDIT');
+        await page.getByTestId('attdef-tag').fill('PLADS');
+        assert(await page.getByTestId('attdef-place-btn').isDisabled(), 'A duplicate tag cannot replace an existing field');
+        await page.getByTestId('attdef-tag').fill('PN');
+        await page.getByTestId('attdef-default').fill('16');
+        await page.getByTestId('attdef-place-btn').click();
+        await waitNoModal();
+        await clickWorld(200, 200);
+        await submitCli(page, '');
+        await waitRaf(page);
+        await setField('defaultValue', '25');
+        await page.locator('.bedit-banner button', { hasText: /BSAVE/ }).first().click();
+        await waitRaf(page);
+        const withField = await getActiveDoc(page);
+        assert(withField.blocks.SKRIVEBORD.attDefs.some(a => a.tag === 'PN' && a.defaultValue === '25'), 'New definition');
+        assert(!withField.blocks.SKRIVEBORD.entities.some(e => e.type === 'text' && e.text === 'PN'), 'No static label');
+        for (const x of [0, 2000, 4000, 6000]) {
+          assert(tableAt(withField, x).attributes?.PN === '25', 'Every copy must receive the new default');
+          assert(tableAt(withField, x).attributes?.PLADS === tableAt(doc, x).attributes?.PLADS, 'Old values must survive');
+        }
+        await undo();
+        const restored = await getActiveDoc(page);
+        assert(!restored.blocks.SKRIVEBORD.attDefs.some(a => a.tag === 'PN') &&
+          restored.entities.every(e => e.attributes?.PN === undefined), 'One Undo removes the field and all values');
         // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
         await escAll();
         await clickWorld(800, 0);
@@ -991,15 +1030,15 @@ export default {
         assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
         const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
         assert(
-          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === '?' && Math.abs(a.height - 120) < 1e-6),
-          `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
+          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === 'Reserved' && a.prompt === 'Seat number' && Math.abs(a.height - 120) < 1e-6),
+          `The reopened WBLOCK file must keep the edited PLADS field, got ${JSON.stringify(fieldDefs)}`,
         );
         const label = doc.entities.find((e) => e.type === 'text' && e.text === 'PLADS');
-        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === '?'), 'The model space field must display PLADS instead of its default');
+        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === 'Reserved'), 'The model space field must display PLADS instead of its default');
         assert(doc.blocks.SKRIVEBORD?.dynamicParams?.some((p) => p.name === 'Width'), 'The named block must keep the Width grip');
         assert(await canvasPatch(label.position.x, label.position.y - 5, label.position.x + 390, label.position.y + 130) > 25,
           'The reopened file must draw the field name on the canvas');
-        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, default value and Width grip preserved`;
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, edited default, prompt and Width grip preserved`;
       });
 
       // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).

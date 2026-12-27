@@ -136,6 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Block fields.** Add a field in the Block Editor and edit its default and prompt in Properties. You can also place a field beside a copy of a named block. Save Block keeps formatting and the values on existing copies. Sync Fields updates imported field positions and formatting. Length fields linked to stretch grips now convert with the drawing units.
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

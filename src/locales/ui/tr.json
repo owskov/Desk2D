@@ -5829,7 +5829,6 @@
   "Select Dimensions on Canvas →": "Çizim alanında ölçüleri seçin →",
   "Select Objects on Canvas": "Çizim alanında nesneleri seçin",
   "Select Objects on Canvas →": "Çizim alanında nesneleri seçin →",
-  "Select one field to edit its position, height and rotation.": "Konumunu, yüksekliğini ve dönüşünü düzenlemek için bir alan seçin.",
   "Select the drawing to compare": "Karşılaştırılacak çizimi seçin",
   "Select the extra copies (": "Fazla kopyaları seçin (",
   "selected": "seçili",
@@ -12188,5 +12187,11 @@
   "cmd.history::Cabinet": "Kabine",
   "cmd.history::Cavalier": "Kavalyer",
   "cmd.history::Dimetric": "Dimetrik",
-  "cmd.history::Cylinder": "Silindir"
+  "cmd.history::Cylinder": "Silindir",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Alanı yerleştirin ve tüm kopyalara eklemek için bloğu kaydedin (BSAVE).",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: “{tag}” eklendi. Bloğu BSAVE ile kaydedin.",
+  "Use the block’s field positions and formatting": "Bloğun alan konumlarını ve biçimlendirmesini kullan",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Varsayılan değeri, istemi, konumu, yüksekliği ve dönüşü düzenlemek için tek bir alan seçin.",
+  "Drag a field grip": "Bir alan tutamacını sürükleyin",
+  "This field already exists. Select it in Properties or use another name.": "Bu alan zaten var. Özellikler bölümünde düzenleyin veya başka bir ad kullanın."
 }

@@ -5838,7 +5838,6 @@
   "Select Dimensions on Canvas →": "Markera måttsättningar på ritytan →",
   "Select Objects on Canvas": "Markera objekt på ritytan",
   "Select Objects on Canvas →": "Markera objekt på ritytan →",
-  "Select one field to edit its position, height and rotation.": "Välj ett fält för att redigera dess position, höjd och rotation.",
   "Select the drawing to compare": "Välj ritning att jämföra med",
   "Select the extra copies (": "Markera de extra kopiorna (",
   "selected": "markerade",
@@ -12121,5 +12120,11 @@
   "cmd.history::Cabinet": "Kabinettprojektion",
   "cmd.history::Cavalier": "Kavaljersprojektion",
   "cmd.history::Dimetric": "Dimetrisk",
-  "cmd.history::Cylinder": "Cylinder"
+  "cmd.history::Cylinder": "Cylinder",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Placera fältet och spara blocket (BSAVE) för att lägga till det på alla kopior.",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: ”{tag}” har lagts till. Spara blocket med BSAVE.",
+  "Use the block’s field positions and formatting": "Använd blockets fältplacering och formatering",
+  "Select one field to edit its default value, prompt, position, height and rotation.": "Välj ett fält för att ändra standardvärde, ledtext, placering, höjd och rotation.",
+  "Drag a field grip": "Dra i fältets handtag",
+  "This field already exists. Select it in Properties or use another name.": "Fältet finns redan. Ändra det i Egenskaper eller välj ett annat namn."
 }

@@ -7889,7 +7889,10 @@ export const App: React.FC = () => {
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth || 900 : 900;
       const h = canvas ? canvas.clientHeight || 600 : 600;
-      editingDoc.camera = fitCameraForDoc(editingDoc, w, h);
+      // Keep the top label clear of both the editor and placement banners when opening a block.
+      const topInset = Math.min(84, h / 4);
+      editingDoc.camera = fitCameraForDoc(editingDoc, w, h - topInset);
+      editingDoc.camera.y += topInset / (2 * editingDoc.camera.zoom);
 
       const focus = focusId && editingDoc.entities.some((e) => e.id === focusId) ? focusId : null;
       mutateTab((tab) => ({
@@ -8342,7 +8345,7 @@ export const App: React.FC = () => {
       return;
     }
     const fields = currentTab.beditSession?.fields;
-    const includesField = fields && ents.some((e) => fields.has(e.id));
+    const includesField = fields && ents.some(e => fields.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId));
     if (includesField && !cutSelection) {
       appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
@@ -8406,7 +8409,7 @@ export const App: React.FC = () => {
       if (currentTab.beditSession?.fields !== cutFromBedit) {
         return { refused: 'PASTE: Paste cut block fields back into the Block Editor session they came from.' };
       }
-      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      const cutFieldIds = new Set(clipboard.entities.filter(e => cutFromBedit.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId)).map((e) => e.id));
       if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
         return { refused: 'PASTE: A field from this clipboard is already in the block. Each field name can appear once.' };
       }
@@ -16506,7 +16509,7 @@ export const App: React.FC = () => {
             return;
           }
           const fields = currentTab.beditSession?.fields;
-          if (fields && src.some((entity) => fields.has(entity.id))) {
+          if (fields && src.some(e => fields.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId))) {
             appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);
             return;
           }
