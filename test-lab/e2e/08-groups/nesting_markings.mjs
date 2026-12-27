@@ -188,12 +188,13 @@ export default {
         return `${name}: ${JSON.stringify(by)}; CUT_OUTER/CUT_INNER/SKYLT colours kept, BEND DASHED`;
       });
 
-      await recordStep('Marking text as lines', 'Marking text › as lines › Export Sheet DXF', 'No text in the file, strokes off the cutting layer', async () => {
+      await recordStep('Marking text as lines', 'Marking text › as lines › Export Sheet DXF', 'No marking text in the file, strokes off the cutting layer', async () => {
         await page.getByTestId('nest-mark-text-as').selectOption('strokes');
         await page.waitForTimeout(100);
         const { dxf } = await exportDxf();
         const by = perLayer(dxf.entities);
-        assert(!dxf.entities.some(isText), `no text left: ${JSON.stringify(by)}`);
+        const texts = dxf.entities.filter(isText);
+        assert(texts.length === 1 && texts[0].layer === 'NEST_LABELS', `only the sheet number remains: ${JSON.stringify(by)}`);
         const cutCount = (by['0'] ?? 0) + (by.CUT_OUTER ?? 0) + (by.CUT_INNER ?? 0);
         assert(cutCount === 16, `still 16 cut objects on original layers: ${JSON.stringify(by)}`);
         assert((by.SKYLT ?? 0) > 3 && (by.ENGRAVE ?? 0) > 3, `texts became strokes on their own layer: ${JSON.stringify(by)}`);
