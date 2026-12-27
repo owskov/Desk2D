@@ -854,7 +854,7 @@
     "tag": "Cookie- & privatlivspolitik",
     "title": "Cookie- & privatlivspolitik.",
     "lede": "Vi holder målingen på hjemmesiden desk2d.com enkel og gennemsigtig: daglige totaler uden cookies på serveren og mere detaljeret statistik kun med dit samtykke. Desk2D-appen har sine egne anonyme brugstal, som er beskrevet nedenfor. Dine CAD-tegninger i Desk2D forbliver altid 100% lokalt på din egen computer.",
-    "updatedLabel": "Sidst opdateret: 2026-12-26",
+    "updatedLabel": "Sidst opdateret: 2026-12-27",
     "backHome": "← Tilbage til forsiden",
     "statusHeading": "Dit aktuelle cookie-valg",
     "statusPending": "Ikke valgt endnu — valgfri statistik er i øjeblikket SLÅET FRA.",
@@ -907,7 +907,7 @@
         "provider": "desk2d.com/app/",
         "category": "Nødvendig (app)",
         "duration": "Indtil ryddet",
-        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave, lokale app-indstillinger (herunder til-/fravalg af anonym daglig brugs-/funktionstæller og valgfri opdateringsstatistik) samt lokale UTC-datomarkører (dag/uge/måned) og samlede lokale funktions-/kommando-/format-/F1-tællere (slettes straks ved fravalg). Tegninger forlader aldrig din enhed."
+        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave, lokale app-indstillinger (herunder til-/fravalg af anonym daglig brugs-/funktionstæller og valgfri opdateringsstatistik), lokale UTC-datomarkører (dag/uge/måned) og samlede lokale funktions-/kommando-/format-/F1-tællere (slettes straks ved fravalg) samt hurtigbåndets lokale liste over dine senest og mest brugte kommandoer (forlader aldrig enheden; ryd den under Indstillinger). Tegninger forlader aldrig din enhed."
       }
     ],
     "neverHeading": "Hvad vi aldrig indsamler",
