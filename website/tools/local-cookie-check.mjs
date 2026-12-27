@@ -51,11 +51,9 @@ export async function watchLocalCookies(base, send) {
   await send('Network.enable');
   return {
     async watchWorker(workerSend) {
-      const [, , result] = await Promise.all([
-        workerSend('Runtime.enable'),
-        workerSend('Runtime.addBinding', { name: '__testCookieWrite' }),
-        workerSend('Runtime.evaluate', { expression: source }),
-      ]);
+      await workerSend('Runtime.enable');
+      await workerSend('Runtime.addBinding', { name: '__testCookieWrite' });
+      const result = await workerSend('Runtime.evaluate', { expression: source });
       if (result.result?.value !== true) violation = true;
     },
     onEvent(method, params) {

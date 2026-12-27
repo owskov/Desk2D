@@ -154,19 +154,24 @@ async function checkPrivacy() {
     if (m.method === 'Target.attachedToTarget') {
       const { sessionId: child, targetInfo } = m.params;
       const workerSend = (method, params) => send(method, params, child);
-      const setup = [];
-      if (ours.has(m.sessionId) || (targetInfo.browserContextId === browserContextId && isOurs(targetInfo.url))) {
-        ours.add(child);
-        setup.push(workerSend('Network.enable'));
-        if (targetInfo.type === 'service_worker') setup.push(cookieCheck.watchWorker(workerSend));
-      }
-      // A paused worker may defer protocol replies until resumed. Queue all
-      // observers before resuming, without waiting for those replies first.
-      setup.push(workerSend('Runtime.runIfWaitingForDebugger'));
+      const worker = targetInfo.type === 'service_worker';
+      const own = ours.has(m.sessionId) ||
+        (targetInfo.browserContextId === browserContextId && isOurs(targetInfo.url));
       try {
-        await Promise.all(setup);
+        if (own) {
+          ours.add(child);
+          // Enable wire observation first, including install-time fetches.
+          // Evaluating script on a worker paused at startup can stall the
+          // entire renderer. Send the resume before evaluating in that realm.
+          const network = workerSend('Network.enable');
+          const resume = workerSend('Runtime.runIfWaitingForDebugger');
+          await Promise.all([network, resume]);
+          if (worker) await cookieCheck.watchWorker(workerSend);
+        } else {
+          await workerSend('Runtime.runIfWaitingForDebugger');
+        }
       } catch {
-        report('Worker observation', false);
+        report(worker ? 'Service worker observation' : 'Dedicated worker observation', false);
       }
       return;
     }
@@ -183,7 +188,7 @@ async function checkPrivacy() {
   // Pause new workers before their first script, including install-time fetches.
   const attach = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
   await send('Target.setAutoAttach', { ...attach, filter: [{ type: 'service_worker' }] });
-  await s('Target.setAutoAttach', { ...attach, filter: [{ type: 'service_worker', exclude: true }, {}] });
+  await s('Target.setAutoAttach', { ...attach, filter: [{ type: 'worker' }, { type: 'shared_worker' }] });
   await s('Network.setCacheDisabled', { cacheDisabled: true });
   await s('Page.addScriptToEvaluateOnNewDocument', {
     source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'inline')));",
