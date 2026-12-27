@@ -53,9 +53,11 @@ import {
   isStartupBlankDrawing,
   isStartupSampleDrawing,
   readStartupPreferences,
+  startupTemplateId,
   saveStartupPreferences,
   type StartupPreferences,
 } from '@core/startupPreferences';
+import { isTrimmedUndoStack, markTrimmedUndoStack, undoExhaustedLine, undoStepsToKeep, undoTrimmedLine } from '@core/undoBudget';
 import { isUntouchedStartTab, placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
@@ -483,6 +485,7 @@ import {
   summarizePdfExportSimplifications,
   writeArtifactsToDirectory,
 } from '@export/index';
+import { DrawingZipError, MAX_DRAWING_ZIP_BYTES, readDrawingZip } from '@export/drawingZip';
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires, type StandardPartKind } from '@niche/index';
 import {
   type ConstraintKind,
@@ -899,7 +902,11 @@ interface DocTabState {
   savedCopy?: SavedDrawingCopy | null;
 }
 
-const MAX_UNDO_HISTORY = 80;
+/** Redo keeps as many steps as Undo may (memory-based, at least 80; see undoBudget.ts). */
+function capRedoStack(redo: CadDocument[]): CadDocument[] {
+  const keep = undoStepsToKeep(redo);
+  return redo.length > keep ? redo.slice(-keep) : redo;
+}
 const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
 interface PlacementView {
   camera?: CameraState;
@@ -1016,9 +1023,11 @@ function capUndoStackState(
     }
     return { undoStack: nextStack, undoGroupStarts: nextGroups, undoMarks: nextMarks };
   }
-  const maxLen = control === 'ONE' ? 1 : MAX_UNDO_HISTORY;
+  // fortryd-graense: as many steps as fit in the memory budget, never fewer than 80 (undoBudget.ts).
+  const maxLen = control === 'ONE' ? 1 : undoStepsToKeep(stack);
   const dropped = Math.max(0, stack.length - maxLen);
   const nextStack = dropped > 0 ? stack.slice(dropped) : stack;
+  if (dropped > 0 && control !== 'ONE') markTrimmedUndoStack(nextStack);
   return {
     undoStack: nextStack,
     undoGroupStarts: shiftAndPruneUndoIndices(groupStarts, dropped, nextStack.length),
@@ -1026,7 +1035,7 @@ function capUndoStackState(
   };
 }
 
-/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the 80-entry cap, and mark/group index alignment. */
+/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the memory-based cap (at least 80), and mark/group index alignment. */
 function pushUndoToStack(
   stack: CadDocument[],
   snapshot: CadDocument,
@@ -1236,6 +1245,34 @@ async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | un
   const loaded = await readBatchPicturesForDocs([doc], batch);
   for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl, item.targetLinkKey).doc;
   return doc;
+}
+
+/**
+ * The bytes of the file a tab was opened from while the drawing has not changed since and keeps that file's
+ * name: Save All copies them instead of writing the drawing again (skabelon-indgange-01).
+ */
+function unchangedOpenedBytes(t: DocTabState): Uint8Array | null {
+  const f = t.openedSourceFile;
+  if (!f?.bytes || f.relation === 'split-from' || t.dirty || t.beditSession || t.editRevision !== 0) return null;
+  return f.name === t.sourceFileName ? f.bytes : null;
+}
+
+/** Why a ZIP of drawings did not open, in the user's language. Nothing in it was opened. */
+function drawingZipRefusal(fileName: string, err: unknown, lang: AppLanguage): string {
+  const problem = err instanceof DrawingZipError ? err.problem : 'corrupt';
+  const vars = { file: fileName, size: Math.round(MAX_DRAWING_ZIP_BYTES / (1024 * 1024)), path: err instanceof DrawingZipError ? err.detail : '' };
+  switch (problem) {
+    case 'encrypted':
+      return trFmt('Could not open "{file}": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.', vars, lang);
+    case 'too-large':
+      return trFmt('Could not open "{file}": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.', vars, lang);
+    case 'unsafe-path':
+      return trFmt('Could not open "{file}": it contains a file path outside its folder ({path}). Nothing was opened.', vars, lang);
+    case 'no-drawings':
+      return trFmt('Could not open "{file}": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.', vars, lang);
+    default:
+      return trFmt('Could not open "{file}": the ZIP file is damaged or incomplete. Nothing was opened.', vars, lang);
+  }
 }
 
 function makeFreshTab(
@@ -2559,6 +2596,8 @@ export const App: React.FC = () => {
     dialog, activeTabId: currentTab.tabId, tabIds: tabs.map((t) => t.tabId), fileInputRef, setActiveTabIdx,
     openFiles: (onCancel) => openFilesDialogRef.current(onCancel),
   });
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
   useEffect(() => {
     plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
   }, [plotMemory, tabs]);
@@ -2696,6 +2735,28 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     writeLogs(lines, false, 'passive');
   }, [writeLogs]);
+  // fortryd-graense: the first time a drawing's Undo history drops its oldest step, one quiet line in the command
+  // window says so (nothing covers the drawing). Undo with nothing left then explains why (nothingToUndoLine).
+  // Keyed by tab id (and its block editor session); the value is how many steps the history kept.
+  const undoTrimmedTabsRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const told = undoTrimmedTabsRef.current;
+    const lines: string[] = [];
+    for (const t of tabs) {
+      for (const [key, stack] of [[t.tabId, t.undoStack], [`${t.tabId}:bedit`, t.beditSession?.undoStack]] as const) {
+        if (!stack || !isTrimmedUndoStack(stack)) continue;
+        if (!told.has(key)) lines.push(undoTrimmedLine(stack.length));
+        told.set(key, stack.length);
+      }
+    }
+    if (lines.length) appendPassiveLogs(lines);
+  }, [tabs, appendPassiveLogs]);
+  /** The line for Undo with an empty history: explains it when this drawing's oldest steps were dropped. */
+  const nothingToUndoLine = useCallback((): string => {
+    const tab = currentTabRef.current;
+    const kept = tab ? undoTrimmedTabsRef.current.get(tab.beditSession ? `${tab.tabId}:bedit` : tab.tabId) : undefined;
+    return kept ? undoExhaustedLine(kept) : 'Nothing to undo.';
+  }, []);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
   const prevScriptingEnabled = useRef(scriptingEnabled);
@@ -4242,7 +4303,7 @@ export const App: React.FC = () => {
       }
       const activeStack = currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack;
       if (activeStack.length === 0) {
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
         onOutcome?.('empty');
         return;
       }
@@ -4273,7 +4334,7 @@ export const App: React.FC = () => {
             appendLogs(['Command step undone.']);
           }
         } else {
-          appendLogs(['Nothing to undo.']);
+          appendLogs([nothingToUndoLine()]);
         }
         onOutcome?.(stepOutcome);
       });
@@ -4362,7 +4423,7 @@ export const App: React.FC = () => {
       } else {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
       }
       onOutcome?.(undoOutcome);
     });
@@ -4868,12 +4929,7 @@ export const App: React.FC = () => {
           const rawGroups = undoMeta?.undoGroupStarts ?? tab.beditSession.undoGroupStarts;
           const rawMarks = undoMeta?.undoMarks ?? tab.beditSession.undoMarks;
           const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-          const trimmedRedo =
-            nextControl === 'NONE'
-              ? []
-              : nextRedo.length > MAX_UNDO_HISTORY
-                ? nextRedo.slice(-MAX_UNDO_HISTORY)
-                : nextRedo;
+          const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
           return {
             ...tab,
             doc: rawNextDoc,
@@ -4902,12 +4958,7 @@ export const App: React.FC = () => {
         const rawGroups = undoMeta?.undoGroupStarts ?? tab.undoGroupStarts;
         const rawMarks = undoMeta?.undoMarks ?? tab.undoMarks;
         const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-        const trimmedRedo =
-          nextControl === 'NONE'
-            ? []
-            : nextRedo.length > MAX_UNDO_HISTORY
-              ? nextRedo.slice(-MAX_UNDO_HISTORY)
-              : nextRedo;
+        const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
         return {
           ...tab,
           doc: nextDoc,
@@ -4965,7 +5016,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${count}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${count}`, 'Nothing to undo.']);
+            appendLogs([`> UNDO ${count}`, nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}.`]);
           }
@@ -5112,7 +5163,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${opt}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : 'Nothing to undo.']);
+            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
           }
@@ -7120,6 +7171,7 @@ export const App: React.FC = () => {
     const sources = snapshots.map(t => ({
       tabId: t.tabId, doc: t.beditSession?.savedDoc ?? t.doc,
       sourceFileName: t.sourceFileName, dirty: Boolean(t.dirty || t.beditSession?.dirty),
+      unchangedBytes: unchangedOpenedBytes(t),
     }));
     try {
       const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, { ...options, lang: uiLang });
@@ -7236,7 +7288,11 @@ export const App: React.FC = () => {
       progress(confirmed?'export_ok':'download_start');
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
       const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
+      // The message names the files (skabelon-indgange-01), and which of them were copied unchanged.
+      const unchangedNames = artifacts.filter(a => a.unchanged).map(a => a.fileName);
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
+        ...(zip || options?.folder ? [`SAVEALL: Files: ${written.map(a => a.fileName).join(', ')}.`] : []),
+        ...(unchangedNames.length ? [`SAVEALL: Unchanged, copied as opened: ${unchangedNames.join(', ')}.`] : []),
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
         ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : []),
         // Save All keeps every drawing whole; a DXF/DWG of a nested drawing says that it holds the originals too.
@@ -12084,6 +12140,8 @@ export const App: React.FC = () => {
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
+  // A ZIP of drawings opens each drawing through this same path (see `openKind === 'zip'`).
+  const loadImportedFileSelfRef = useRef<((file: File, origin?: SaveOrigin, openCopy?: boolean) => Promise<void>) | null>(null);
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
     async (file: File | DesktopDxf, origin = 'token' in file ? undefined : fileSaveOrigin(file), openCopy = false, pictures?: BatchPictures) => {
@@ -12100,6 +12158,35 @@ export const App: React.FC = () => {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
         const openKind = nativeDxf ? 'supported' : classifyOpenFile(lower);
+        if (openKind === 'zip' && !nativeDxf) {
+          // A ZIP of drawings (the one Save All makes): each drawing in it opens in its own tab, nothing else
+          // in it is opened, and a ZIP that is damaged, locked, too large or unsafe opens nothing at all.
+          let contents: ReturnType<typeof readDrawingZip>;
+          try {
+            if (file.size > MAX_DRAWING_ZIP_BYTES) throw new DrawingZipError('too-large');
+            contents = readDrawingZip(new Uint8Array(await file.arrayBuffer()));
+          } catch (err) {
+            const refusal = drawingZipRefusal(file.name, err, uiLang);
+            recordUsageFriction('import_failed_other');
+            setFileNotice(refusal);
+            appendLogs([refusal]);
+            return;
+          }
+          const names = contents.drawings.map(d => d.name).join(', ');
+          const skippedLine = contents.skipped.length
+            ? trFmt('Left out of "{file}" because they are not drawings: {files}.', { file: file.name, files: contents.skipped.join(', ') }, uiLang)
+            : '';
+          appendLogs([
+            trFmt('"{file}" holds {count} drawings; each opens in its own tab: {files}.', { file: file.name, count: contents.drawings.length, files: names }, uiLang),
+            ...(skippedLine ? [skippedLine] : []),
+          ]);
+          for (const d of contents.drawings) {
+            const inner = new File([d.bytes as unknown as BlobPart], d.name, { lastModified: file.lastModified });
+            await loadImportedFileSelfRef.current?.(inner, undefined, false);
+          }
+          if (skippedLine) setFileNotice(skippedLine);
+          return;
+        }
         if (openKind !== 'supported') {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
@@ -12597,6 +12684,7 @@ export const App: React.FC = () => {
   // 2) Zero-dependency Windows RDS Edge `--app` launcher (`?openToken=...` one-time loopback endpoint)
   const desktopOpenFileRef = useRef(loadImportedFile);
   desktopOpenFileRef.current = loadImportedFile;
+  loadImportedFileSelfRef.current = loadImportedFile;
   const openFilesTogetherRef = useRef(openFilesTogether);
   openFilesTogetherRef.current = openFilesTogether;
   const desktopBootOpenRanRef = useRef(false);
@@ -14502,6 +14590,9 @@ export const App: React.FC = () => {
     !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
+  // fortryd-graense: the disabled Undo button says why there is nothing left when old steps were dropped.
+  const undoTrimmedKept = undoTrimmedTabsRef.current.get(currentTab.beditSession ? `${currentTab.tabId}:bedit` : currentTab.tabId);
+  const undoExhaustedHint = !canUndo && undoTrimmedKept ? commandHistoryLine(undoExhaustedLine(undoTrimmedKept), uiLang) : undefined;
   const canRedo = panelUndo
     ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
     : redoStack.length > 0;
@@ -14850,7 +14941,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json,.zip,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -15062,6 +15153,7 @@ export const App: React.FC = () => {
         lispCommands={currentTab.lispCommands}
         customAliases={effectiveAliases}
         canUndo={canUndo}
+        undoExhaustedHint={undoExhaustedHint}
         canRedo={canRedo}
         theme={theme}
         uiLang={uiLang}
@@ -15087,6 +15179,7 @@ export const App: React.FC = () => {
         onNewBlank={handleNewBlankDrawing}
         onNewFromTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
         onLoadSample={(which) => handleNewFromTemplate(which)}
         onOpenFile={() => openFilesDialogRef.current()}
         fileMenuRecent={recentDrawingsOnly.length ? (close) => (
@@ -17735,6 +17828,12 @@ export const App: React.FC = () => {
         onClose={() => setTemplateMenuState({ open: false, anchorRect: null, position: null })}
         onSelectTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
+        renderMyTemplates={recentTemplates.length ? (close) => (
+          <MyTemplatesList entries={recentTemplates} lang={uiLang}
+            onOpen={(entry) => { close(); void openRecent(entry); }}
+            onRemove={(entry) => void removeRecentDrawing(entry.id)} />
+        ) : undefined}
       />
       <TabActionMenu
         open={tabMenuState.open}
