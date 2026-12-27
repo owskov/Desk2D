@@ -400,12 +400,18 @@
         "bylayer",
         "özellikler",
         "temizle",
-        "layerstate"
+        "layerstate",
+        "noktalı",
+        "gizli kenar",
+        "eksen çizgisi"
       ],
       "steps": [
         "Katman oluşturmak, etkin katmanı ayarlamak ve varsayılan renk, çizgi tipi, çizgi kalınlığı ile yazdırma görünürlüğü atamak için Katman Özellikleri Yöneticisi'ni (LA veya Katmanlar düğmesi) açın. + Ekle geçerli katmanı korur; geçerli katman panelin üstünde gösterilir. Başka bir katmana çizmek için yanındaki ○ simgesine tıklayın, adına çift tıklayın veya bildirimdeki Etkin yap düğmesine tıklayın.",
         "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidi açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman düğmelerini kullanın. Yalıtılmış katmanları LAYUNISO (veya durum çubuğundaki Katmanları geri yükle düğmesi) ile geri yükleyin — önceden kapalı olan katmanlar kapalı kalır ve bu arada katman değiştirmediyseniz önceki etkin katman geri yüklenir. Önceki katman silindiyse komut satırında yeni geçerli katman gösterilir. Yalıtım dışında katman sayısının yanındaki “Tümünü göster” tüm katmanları açar ve çözer. Her iki işlemi tek adımda geri alabilirsiniz. Ayrı olarak gizlenen nesneler gizli kalır.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
+        "Açtığınız bir DXF veya DWG kendi çizgi tiplerini korur: her biri, Desk2D adını bilmese bile dosyanın kendi deseniyle çizilir ve kaydederken kendi adıyla geri yazılır. Özellikler veya Katmanlar'da başka bir çizgi tipi seçerseniz sizin seçiminiz kaydedilir.",
+        "İçinde metin veya şekil olan bir çizgi tipi (örneğin GAS_LINE veya ZIGZAG) burada onlar olmadan gösterilir ve dosya açılırken bu söylenir. DXF olarak kaydedilirse dosyadaki gibi kalır; DWG olarak kaydedilirse metin veya şekiller olmadan eskisi gibi yazılır.",
+        "Ana › Katmanlar ve bloklar › Çizgi tipi çizgileri kesikli, noktalı, gizli kenar veya eksen çizgisi yapar; liste her çizgi tipini çizer. Değiştirmek için önce çizgileri seçin ya da çizeceğiniz sonraki çizgiler için seçim yapmadan seçin. Katmandan, olağan seçim, katmanı izler. Kesikli bir çizgi hâlâ düz görünüyorsa bir çizgi parçasından kısadır ya da desen bu yakınlaştırmada çok küçüktür: yakınlaştırın veya Özellikler’de Çizgi tipi ölçeğini değiştirin.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",
         "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın.",
         "Ekle › Yeniden adlandır (RENAME) bir bloğa, katmana, metin stiline veya ölçü stiline yeni bir ad verir ve onu kullanan her şey tek bir geri alma adımında güncellenir. Adlar yazdığınız harfleri korur: Duvarlar, Duvarlar olarak kalır; Duvarlar ve DUVARLAR aynı ad sayılır.",

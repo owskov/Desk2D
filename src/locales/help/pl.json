@@ -403,12 +403,18 @@
         "bylayer",
         "właściwości",
         "oczyść",
-        "stany warstw"
+        "stany warstw",
+        "kreskowa",
+        "kropkowa",
+        "linia osiowa"
       ],
       "steps": [
         "Otwórz Menedżer właściwości warstw (LA lub przycisk Warstwy), aby tworzyć warstwy, ustawiać warstwę bieżącą oraz przypisywać domyślny kolor, rodzaj linii, szerokość linii i widoczność wydruku. + Dodaj zachowuje bieżącą warstwę, widoczną u góry panelu. Aby rysować na innej warstwie, kliknij ○ obok niej, kliknij dwukrotnie jej nazwę lub kliknij Ustaw jako bieżącą w komunikacie.",
         "Użyj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywróć izolowane warstwy poleceniem LAYUNISO (lub przyciskiem Przywróć warstwy na pasku stanu) — wcześniej wyłączone warstwy pozostają wyłączone, a poprzednia warstwa aktywna zostaje przywrócona, chyba że użytkownik zmienił ją w międzyczasie. Jeśli poprzednia warstwa została usunięta, wiersz poleceń wskazuje nową warstwę bieżącą. Poza trybem izolacji przycisk „Pokaż wszystko” obok liczby warstw włącza i rozmraża wszystkie warstwy. Obie czynności można cofnąć jednym krokiem. Osobno ukryte obiekty pozostają ukryte.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
+        "Otwarty plik DXF lub DWG zachowuje własne rodzaje linii: każdy jest rysowany wzorem z pliku, nawet gdy Desk2D nie zna jego nazwy, a przy zapisie wraca do pliku pod własną nazwą. Jeśli wybierzesz inny rodzaj linii we Właściwościach lub Warstwach, zapisany zostanie Twój wybór.",
+        "Rodzaj linii z tekstem lub kształtami (na przykład GAS_LINE lub ZIGZAG) jest tu pokazany bez nich, a otwarcie pliku o tym informuje. Zapisany jako DXF pozostaje jak w pliku; zapisany jako DWG jest zapisywany jak dotąd, bez tekstu i kształtów.",
+        "Start › Warstwy i bloki › Rodzaj linii zmienia linie na kreskowe, kropkowe, krawędzie niewidoczne lub osiowe; lista rysuje każdy rodzaj linii. Najpierw zaznacz linie, aby je zmienić, albo wybierz bez zaznaczenia dla kolejnych rysowanych linii. JakWarstwa, zwykły wybór, przyjmuje rodzaj linii warstwy. Jeśli linia kreskowa nadal wygląda na ciągłą, jest krótsza niż jedna kreska albo wzór jest za mały przy tym powiększeniu: powiększ widok lub zmień Skalę rodzaju linii we Właściwościach.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
         "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",

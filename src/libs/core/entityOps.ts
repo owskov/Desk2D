@@ -113,6 +113,7 @@ import {
   CadEntity,
   DimensionEntity,
   DimStyle,
+  DrawingSettings,
   EllipseEntity,
   GradientEntity,
   HatchEntity,
@@ -120,6 +121,7 @@ import {
   Layer,
   LeaderEntity,
   LineEntity,
+  LinetypeName,
   MLineEntity,
   MTextEntity,
   PdfUnderlayEntity,
@@ -135,7 +137,7 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINETYPE_DASHES, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
@@ -357,12 +359,18 @@ export function cloneEntity<T extends CadEntity>(entity: T, newId = false): T {
   return copy;
 }
 
+/** The linetype new objects get: the one chosen on the Ribbon, else ByLayer (stregtype-indgang-01). */
+export function currentLinetypeOf(settings: Pick<DrawingSettings, 'currentLinetype'>): LinetypeName {
+  const lt = settings.currentLinetype;
+  return lt !== undefined && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? lt : 'BYLAYER';
+}
+
 export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
   return {
     id: createId(),
     layer: doc.currentLayer || '0',
     color: 'BYLAYER',
-    linetype: 'BYLAYER',
+    linetype: currentLinetypeOf(doc.settings),
     lineweight: -1,
     ltscale: 1,
     visible: true,

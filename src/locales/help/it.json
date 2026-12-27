@@ -398,12 +398,19 @@
         "proprietà",
         "elimina inutilizzati",
         "purge",
-        "stato layer"
+        "stato layer",
+        "tratteggiata",
+        "punteggiata",
+        "spigolo nascosto",
+        "linea d'asse"
       ],
       "steps": [
         "Apri Gestore proprietà layer (LA o pulsante Layer) per creare layer, impostare il layer corrente e assegnare colore, tipo di linea, spessore linea e visibilità di stampa predefiniti. + Aggiungi mantiene il layer corrente, mostrato in alto nel pannello. Per disegnare su un altro layer, fai clic su ○ accanto, fai doppio clic sul nome o fai clic su Rendi corrente nel messaggio.",
         "Usa i pulsanti dei layer per accendere/spegnere i layer (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO (o il pulsante Ripristina layer nella barra di stato): i layer già spenti restano spenti e il layer attivo precedente viene ripristinato, a meno che tu non abbia cambiato layer nel frattempo. Se il layer precedente è stato eliminato, la riga di comando indica il nuovo layer corrente. Fuori dall’isolamento, «Mostra tutto» accanto al conteggio dei layer accende e scongela tutti i layer. Puoi annullare entrambe le operazioni in un solo passaggio. Gli oggetti nascosti singolarmente restano nascosti.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
+        "Un DXF o DWG che apri mantiene i propri tipi di linea: ognuno viene disegnato con il motivo del file, anche quando Desk2D non ne conosce il nome, e il salvataggio lo riscrive con il suo nome. Se scegli un altro tipo di linea in Proprietà o Layer, viene salvata la tua scelta.",
+        "Un tipo di linea con testo o forme (per esempio GAS_LINE o ZIGZAG) è mostrato qui senza di essi, e l’apertura del file lo segnala. Salvato come DXF resta come nel file; salvato come DWG viene scritto come prima, senza testo né forme.",
+        "Inizio › Layer e blocchi › Tipo di linea rende le linee tratteggiate, punteggiate, spigoli nascosti o linee d'asse; l'elenco disegna ogni tipo di linea. Seleziona prima le linee per cambiarle, oppure scegli senza selezione per le prossime linee che disegni. DaLayer, la scelta abituale, segue il layer. Se una linea tratteggiata sembra ancora continua, è più corta di un tratto o il motivo è troppo piccolo con questo zoom: ingrandisci oppure cambia Scala tipo linea in Proprietà.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
         "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",
