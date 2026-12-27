@@ -77,6 +77,22 @@ function makeNextBuild(src, tag) {
   return { dir: out, entry };
 }
 
+// Ask the server directly. A Playwright request shares the browser's cookie
+// store, and a page fetch could be answered by the installed service worker.
+export async function checkWorkerCache(base) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base) || new URL(base).origin !== base) {
+    throw new Error('Expected the local test server');
+  }
+  const response = await fetch(base + '/sw.js', {
+    credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  await response.body?.cancel();
+  const directives = (response.headers.get('cache-control') || '').toLowerCase().split(',').map((v) => v.trim());
+  if (response.status !== 200 || !directives.includes('no-store') || !directives.includes('no-cache')) {
+    throw new Error('sw.js must be served successfully with no-store and no-cache');
+  }
+}
+
 export default {
   id: 'language_on_demand',
   title: 'Only the chosen language is fetched; offline after one visit, offline language switch, update with two tabs and a dropped connection',
@@ -100,7 +116,9 @@ export default {
       const context = await browser.newContext({ locale, viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' });
       // Exercise the manual update button in both tabs. With empty start drawings the default
       // automatic mode can already have reloaded both pages before applyUpdate sees the button.
-      await context.addInitScript(() => localStorage.setItem('desk2d_app_update_mode_v2', 'notify'));
+      await context.addInitScript((origin) => {
+        if (location.origin === origin) localStorage.setItem('desk2d_app_update_mode_v2', 'notify');
+      }, base);
       await context.addInitScript(firstScreenProbe);
       contexts.push(context);
       return context;
@@ -287,9 +305,7 @@ export default {
         const before = (await screen(tab1.page)).entry;
         const next = makeNextBuild(DIST, 'n1');
         temps.push(next.dir);
-        const sw = await (await tab1.page.request.get(`${base}/sw.js`)).headersArray();
-        const cc = sw.find((h) => h.name.toLowerCase() === 'cache-control')?.value || '';
-        assert(/no-store/.test(cc) && /no-cache/.test(cc), `sw.js must be served uncached, got "${cc}"`);
+        await checkWorkerCache(base);
         const deLocale = fs.readdirSync(path.join(next.dir, 'assets')).find((f) => /^locale-ui-de-/.test(f));
         srv.setDistDir(next.dir);
         srv.failPaths.add(`/assets/${deLocale}`);

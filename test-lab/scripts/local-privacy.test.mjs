@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { runInNewContext } from 'node:vm';
+import { watchLocalCookies } from '../../website/tools/local-cookie-check.mjs';
+import { checkWorkerCache } from '../e2e/08-groups/language_on_demand.mjs';
+import { crashAfterHeartbeat } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+
+const origin = 'http://127.0.0.1:12345';
+const other = 'http://127.0.0.1:12346';
+
+test('reject non-test bases before issuing a command', async () => {
+  let called = false;
+  for (const base of ['', 'https://example.invalid', origin + '/path', origin + '@example.invalid', origin + '?x', 'http://127.0.0.1:0']) {
+    await assert.rejects(watchLocalCookies(base, () => { called = true; }));
+    await assert.rejects(checkWorkerCache(base));
+  }
+  assert.equal(called, false);
+});
+
+test('first and subsequent protocol reads contain only explicit local paths', async () => {
+  const reads = [];
+  const check = await watchLocalCookies(origin, async (method, params) => {
+    if (method === 'Network.getCookies') {
+      reads.push(params.urls);
+      return { cookies: reads.length === 1 ? [] : [{}] };
+    }
+    assert.ok(['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.enable', 'Network.enable'].includes(method));
+  });
+  assert.equal(await check.clean(), true);
+  for (const url of [origin + '/app/other/?query', other + '/skip', 'blob:' + other + '/skip', 'https://example.invalid/']) {
+    check.onEvent('Network.requestWillBeSent', { request: { url } });
+  }
+  assert.equal(await check.clean(), false);
+  assert.deepEqual(reads, [[origin + '/'], [origin + '/', origin + '/app/other/']]);
+});
+
+test('Set-Cookie blocks even without a stored cookie and without reading header values', async () => {
+  const headers = { get 'sEt-CoOkIe'() { throw new Error('Value accessed'); } };
+  for (const [event, data] of [
+    ['Network.responseReceivedExtraInfo', { headers }],
+    ['Network.responseReceived', { response: { headers } }],
+    ['Network.requestWillBeSent', { request: { url: origin }, redirectResponse: { headers } }],
+  ]) {
+    const check = await watchLocalCookies(origin, async () => ({ cookies: [] }));
+    assert.equal(await check.clean(), true);
+    check.onEvent(event, data);
+    assert.equal(await check.clean(), false);
+  }
+});
+
+test('document and worker writes on unvisited paths signal only a flag', async () => {
+  for (const worker of [false, true]) {
+    let source;
+    const check = await watchLocalCookies(origin, async (method, params) => {
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') source = params.source;
+      return { cookies: [] };
+    });
+    let calls = 0;
+    class Document { set cookie(_) { calls++; } }
+    class CookieStore { set() { calls++; } }
+    const sandbox = { CookieStore, location: { origin }, __testCookieWrite(payload) {
+      assert.ok(payload === '');
+      check.onEvent('Runtime.bindingCalled', { name: '__testCookieWrite' });
+    } };
+    if (worker) {
+      await check.watchWorker(async (method, params) => {
+        if (method === 'Runtime.evaluate') return { result: { value: runInNewContext(params.expression, sandbox) } };
+      });
+    } else {
+      runInNewContext(source, { ...sandbox, Document });
+    }
+    assert.equal(await check.clean(), true);
+    if (worker) new CookieStore().set({ path: '/unvisited/' });
+    else new Document().cookie = 'fixture=; Path=/unvisited/';
+    assert.equal(calls, 1);
+    assert.equal(await check.clean(), false);
+  }
+});
+
+test('sw.js must come directly from this server, uncached and without credentials', async () => {
+  let hits = 0;
+  let status = 200;
+  let cache = 'no-store, no-cache, must-revalidate';
+  const server = createServer((req, res) => {
+    hits++;
+    assert.equal(req.url, '/sw.js');
+    assert.ok(!req.headers.cookie);
+    res.writeHead(status, { 'cache-control': cache, location: '/elsewhere' }).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    await checkWorkerCache(base);
+    for (cache of ['no-store', 'no-cache', 'x-no-store, no-cache']) await assert.rejects(checkWorkerCache(base));
+    cache = 'no-store, no-cache';
+    for (status of [404, 302]) await assert.rejects(checkWorkerCache(base));
+    assert.equal(hits, 6);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('heartbeat requires same-origin readback and an actual crash for both backends', async () => {
+  for (const offset of [120000, -185000]) {
+    let crashed = 0;
+    let visible = true;
+    let event = true;
+    const localStorage = new Map();
+    localStorage.getItem = (key) => visible && localStorage.get(key);
+    localStorage.setItem = localStorage.set;
+    const evaluate = (fn, arg) => runInNewContext('(' + fn + ')(arg)', { location: { origin }, localStorage, arg });
+    const observer = {
+      route() {}, goto() {}, close() {},
+      waitForFunction(fn, arg) { if (!evaluate(fn, arg)) throw new Error('Missing heartbeat'); },
+    };
+    const context = {
+      newPage: () => observer,
+      newCDPSession: () => ({ async send(method) { if (method === 'Page.crash') crashed++; } }),
+    };
+    const page = {
+      url: () => origin, context: () => context, evaluate,
+      async waitForEvent(name) { assert.equal(name, 'crash'); if (!event) throw new Error('No crash'); },
+    };
+    const run = (base) => crashAfterHeartbeat(page, base, 'fixture', offset);
+    await assert.rejects(run(other), /local recovery/);
+    visible = false;
+    await assert.rejects(run(origin), /Missing heartbeat/);
+    assert.equal(crashed, 0);
+    visible = true;
+    event = false;
+    await assert.rejects(run(origin), /No crash/);
+    event = true;
+    await run(origin);
+    assert.equal(crashed, 2);
+    assert.equal(Math.sign(JSON.parse(localStorage.get('free2dcad_autosave_live_v3')).fixture - Date.now()), Math.sign(offset));
+  }
+});
+
+test('these checks never use browser-wide or context-backed request APIs', () => {
+  for (const file of [
+    '../e2e/01-release-hygiene-and-csp.mjs', '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs',
+    '../e2e/08-groups/language_on_demand.mjs', '../../website/tools/check-privacy.mjs',
+    '../../website/tools/local-cookie-check.mjs',
+  ]) {
+    const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.ok(!/Storage\.getCookies|getAllCookies|\.(?:cookies|storageState)\s*\(|\.request\.(?:get|fetch|post)\s*\(/.test(code), file);
+  }
+});

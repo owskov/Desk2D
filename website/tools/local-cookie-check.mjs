@@ -1,0 +1,70 @@
+// Only use in a fresh test context. Cookies are scoped by host and path,
+// not port. Never ask Playwright for cookies, even with a URL filter.
+export function localTestOrigin(base) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base) || new URL(base).origin !== base) {
+    throw new Error('Expected an IPv4 loopback test origin with an explicit port');
+  }
+  return base;
+}
+
+// Observe writes even if the cookie is deleted immediately or scoped to a
+// path that no page visits. Never pass the setter arguments to the binding.
+function observeWrites(origin) {
+  if (location.origin !== origin) return;
+  const signal = globalThis.__testCookieWrite;
+  if (typeof signal !== 'function') throw new Error('Cookie observer missing');
+  if (typeof Document !== 'undefined') {
+    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    Object.defineProperty(Document.prototype, 'cookie', {
+      ...cookie,
+      set(value) {
+        signal('');
+        return cookie.set.call(this, value);
+      },
+    });
+  }
+  if (typeof CookieStore !== 'undefined') {
+    const set = CookieStore.prototype.set;
+    CookieStore.prototype.set = function (...args) {
+      signal('');
+      return set.apply(this, args);
+    };
+  }
+  return true;
+}
+
+export async function watchLocalCookies(base, send) {
+  const origin = localTestOrigin(base);
+  const urls = new Set([origin + '/']);
+  let violation = false;
+  const source = `(${observeWrites})(${JSON.stringify(origin)})`;
+  await send('Runtime.addBinding', { name: '__testCookieWrite' });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source });
+  await send('Runtime.enable');
+  await send('Network.enable');
+  return {
+    async watchWorker(workerSend) {
+      await workerSend('Runtime.enable');
+      await workerSend('Runtime.addBinding', { name: '__testCookieWrite' });
+      const result = await workerSend('Runtime.evaluate', { expression: source });
+      if (result.result?.value !== true) violation = true;
+    },
+    onEvent(method, params) {
+      if (method === 'Runtime.bindingCalled' && params.name === '__testCookieWrite') violation = true;
+      if (method === 'Network.requestWillBeSent') {
+        const url = new URL(params.request.url);
+        if (url.protocol === 'http:' && url.origin === origin) urls.add(origin + url.pathname);
+      }
+      // ExtraInfo includes blocked and redirect cookies. Keep only a flag.
+      const headers = method === 'Network.responseReceivedExtraInfo' ? params.headers :
+        method === 'Network.responseReceived' ? params.response.headers : params.redirectResponse?.headers;
+      if (headers && Object.keys(headers).some((k) => k.toLowerCase() === 'set-cookie')) violation = true;
+    },
+    async clean() {
+      // Explicit nonempty URL list in the *page session*, including every
+      // observed local request path. This also sees HttpOnly cookies.
+      const { cookies } = await send('Network.getCookies', { urls: [...urls] });
+      return cookies.length === 0 && !violation;
+    },
+  };
+}
