@@ -65,7 +65,7 @@ function blockedShelf() {
 
 it('keeps bends, drawing notes and linked views out of laser blocks even when dimensions are kept', () => {
   const { doc } = blockedShelf();
-  const line = { ...base, type: 'line' as const, p1: { x: 0, y: 1 }, p2: { x: 10, y: 1 } };
+  const line = { ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 1 }, p2: { x: 10, y: 1 } };
   doc.blocks.SHELF.entities.push(
     { ...line, id: 'fold', layer: 'bend' },
     { ...line, id: 'note', layer: 'CUTLIST-NOTES' },
