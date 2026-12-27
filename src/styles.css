@@ -14250,7 +14250,7 @@ div.ribbon-smart-wide {
   }
 }
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
-   (measured, never below HOME_MIN_FIT = 0.8) when the groups are slightly wider than the strip. */
+   (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
   .ribbon-row[data-home-fit] {
     & .ribbon-group {

@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[engrave_laser_layer] — graveringsramme-konflikt-01: Engrave Name on a drawing prepared for laser
 // (finde-ux-20261225-1855 K7, finde-ux-20261225-0501 K3). Mouse-first, in mm and in inches, on a synthetic plate:
-// File > Open > Tools > AI -> Laser > Apply (frame on ENGRAVE) > Output > Engrave Name: no layer clash, the pen is the
+// File > Open > Tools > Laser Studio > Cut PLADE > Apply (frame on ENGRAVE) > Output > Engrave Name: no layer clash, the pen is the
 // layer's, the H field shows the height the text gets (with the reason), the studio says text or lines before Save,
 // Apply, then Output > Export DXF: the saved file is measured (layer, colour, height, number of lines, cut layer
 // unchanged) and one short line points to the laser file.
@@ -64,6 +64,11 @@ export default {
       await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
       await studio.waitFor({ state: 'visible', timeout: 5000 });
       await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 10000 });
+      const plate = page.locator('[data-testid="laser-plan-unknown"][data-layer="PLADE"]');
+      await plate.waitFor({ state: 'visible' });
+      assert(await page.getByTestId('ailaser-heal-apply').isDisabled(), 'The plate needs an explicit layer role before Apply');
+      await plate.getByTestId('laser-plan-role-cut').click();
+      await plate.waitFor({ state: 'detached' });
       const footer = page.getByTestId('bfs-apply-drawing');
       await ((await footer.count()) > 0 ? footer : page.getByTestId('ailaser-heal-apply')).click();
       await studio.waitFor({ state: 'detached', timeout: 5000 });
@@ -77,7 +82,7 @@ export default {
         let cutBefore = '';
         let lines = 0;
         let shownH = 0;
-        await recordStep(`Laser-ready plate (${units})`, 'File > Open > Tools > AI -> Laser > Apply', 'AILASER', async () => {
+        await recordStep(`Laser-ready plate (${units})`, 'File > Open > Tools > Laser Studio > Cut PLADE > Apply', 'AILASER', async () => {
           await ctx.startBlankViaRibbon(page);
           await openDxf(name, makeEngraveFramePlateDxf(units), 3);
           await laserApply();

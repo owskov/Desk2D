@@ -103,7 +103,7 @@ export default {
           assert(where.label === 'Laser Studio', `Output button label: "${where.label}"`);
           // »Parts, Laser & Nesting« in Core, »CNC, Laser & Nesting« with the Preview CNC tools on.
           assert(/^(Parts|CNC), Laser & Nesting$/.test(where.group), `Output button group: "${where.group}"`);
-          assert(where.col.includes('NESTREMNANT') && where.col.includes('FINGERBOX'), `Laser Studio shares the Nest on Remnant / Box Maker column: ${where.col}`);
+          assert(where.col.join(',') === 'UNFOLD,AILASER', `Laser Studio belongs below Unfold: ${where.col}`);
           await outBtn.first().click();
           await studio.waitFor({ state: 'visible', timeout: 5000 });
           const title = (await studio.locator('.bfs-header h3').innerText()).trim();

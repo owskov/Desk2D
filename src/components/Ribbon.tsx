@@ -449,6 +449,8 @@ interface RibbonProps {
 /** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
  *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
 const HOME_MIN_FIT = 0.78;
+// With the full Illustrator name, Insert needs up to 24% narrowing at 1280 px (French, Italian, Dutch).
+const ILLUSTRATOR_MIN_FIT = 0.76;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -582,13 +584,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       failedAt = -1;
       if (spare() >= 0) return;
       const groups = Array.from(strip.children).filter(el => el.classList.contains('ribbon-group'));
+      const minFit = activeTab === 'insert' && strip.querySelector('[data-ribbon-cmd="AIIMPORT"]')
+        ? ILLUSTRATOR_MIN_FIT : HOME_MIN_FIT;
       let scale = parseFloat(getComputedStyle(row).getPropertyValue('--home-width')) || 1;
       for (let pass = 0; pass < 3; pass++) {
         const missing = -spare();
         if (missing <= 0) break;
         const total = groups.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
         scale = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
-        if (scale < HOME_MIN_FIT) break;
+        if (scale < minFit) break;
         row.setAttribute('data-home-fit', '');
         row.style.setProperty('--home-width', String(scale));
       }

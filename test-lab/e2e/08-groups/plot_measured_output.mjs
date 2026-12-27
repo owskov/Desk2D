@@ -215,7 +215,7 @@ export default {
       // A machine drawing: ISO-25 at 2.5 mm, not the 1:50 plan text the tab before left behind.
       const iso25 = [{ name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5, extOffset: 0.625, extExtend: 1.25, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' }];
       await openDrawing('Pin detail', { entities: pin, viewports: [], titleBlock: true, dimStyles: iso25 });
-      await recordStep('MVIEW at 5:1 from the scale list on the sheet: the viewport is 5:1 and is named VP 5:1, the title block says 5:1', 'Output › + Viewport › Scale 5:1 › two corners', 'Canvas placement', async () => {
+      await recordStep('MVIEW at 5:1 from the scale list on the sheet: the viewport is 5:1 and is named Viewport 1 · 5:1, the title block says 5:1', 'Output › + Viewport › Scale 5:1 › two corners', 'Canvas placement', async () => {
         await page.evaluate(() => {
           const own = CanvasRenderingContext2D.prototype.fillText;
           window.scaleTextsOwn = own;
@@ -243,10 +243,10 @@ export default {
           CanvasRenderingContext2D.prototype.fillText = window.scaleTextsOwn;
           return window.scaleTexts;
         });
-        assert.ok(shown.includes('VP 5:1'), `The viewport is not named VP 5:1 on the sheet: ${shown.filter((t) => /VP/.test(t)).slice(0, 4).join(', ')}`);
+        assert.ok(shown.includes('Viewport 1 · 5:1'), `The viewport is not named Viewport 1 · 5:1 on the sheet: ${shown.filter((t) => /Viewport/.test(t)).slice(0, 4).join(', ')}`);
         assert.ok(shown.includes('5:1'), 'The title block on the sheet does not say 5:1');
         assert.ok(!shown.some((t) => /1:0\.2/.test(t)), 'The sheet still shows 1:0.2');
-        return `Viewport ${vps[0].width}×${vps[0].height} mm at scale ${vps[0].scale}; shown: VP 5:1 and 5:1`;
+        return `Viewport ${vps[0].width}×${vps[0].height} mm at scale ${vps[0].scale}; shown: Viewport 1 · 5:1 and 5:1`;
       });
       await recordStep('PDF of the 5:1 sheet: the 10 mm pin is 50 mm on paper, the dimension says 10.00 and the title block 5:1', 'Layout 1 › Output › Plot PDF', 'Dialog → file', async () => {
         const pdf = await plot({});
