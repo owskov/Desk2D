@@ -5168,6 +5168,7 @@
   "param::the object": "nesne",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "Nesne gizli veya dondurulmuş bir katmanda (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "Nesne kilitli \"{layer}\" katmanında. Önce katmanın kilidini açın.",
+  "param::Objects kept in place by Fix: {n}.": "Sabitle kısıtlamasıyla yerinde kalan nesne sayısı: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "Nesne yerinde tutuldu: Sabitle ile kilitli.",
   "param::the objects that can still move (light blue)": "hâlâ hareket edebilen nesneler (açık mavi)",
   "param::the over-defined objects (red)": "aşırı tanımlı nesneler (kırmızı)",

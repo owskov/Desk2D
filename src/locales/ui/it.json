@@ -5177,6 +5177,7 @@
   "param::the object": "l'oggetto",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "L'oggetto si trova su un layer nascosto o congelato (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "L'oggetto si trova sul layer bloccato \"{layer}\". Sblocca prima il layer.",
+  "param::Objects kept in place by Fix: {n}.": "Oggetti mantenuti in posizione dal vincolo Fissa: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "L'oggetto è rimasto in posizione: è bloccato con Fisso.",
   "param::the objects that can still move (light blue)": "gli oggetti ancora mobili (azzurro)",
   "param::the over-defined objects (red)": "gli oggetti sovravincolati (rosso)",

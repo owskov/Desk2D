@@ -5177,6 +5177,7 @@
   "param::the object": "the object",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "The object is on a hidden or frozen layer (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "The object is on locked layer \"{layer}\". Unlock the layer first.",
+  "param::Objects kept in place by Fix: {n}.": "Objects kept in place by Fix: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "The object was kept in place: it is locked with Fix.",
   "param::the objects that can still move (light blue)": "the objects that can still move (light blue)",
   "param::the over-defined objects (red)": "the over-defined objects (red)",

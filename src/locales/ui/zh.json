@@ -5168,6 +5168,7 @@
   "param::the object": "该对象",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "该对象位于隐藏或冻结的图层（“{layer}”）上。",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "该对象位于锁定的图层“{layer}”上。请先解锁该图层。",
+  "param::Objects kept in place by Fix: {n}.": "因固定约束而保留在原位的对象数：{n}。",
   "param::The object was kept in place: it is locked with Fix.": "该对象保持原位：它已用固定约束锁定。",
   "param::the objects that can still move (light blue)": "仍可移动的对象（浅蓝色）",
   "param::the over-defined objects (red)": "过约束对象（红色）",

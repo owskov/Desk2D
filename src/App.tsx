@@ -482,6 +482,7 @@ import {
   isWholeEntityFix,
   joinedAngleReference,
   movesPinnedPoint,
+  restoreFixedEntityGeometry,
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
@@ -652,7 +653,8 @@ import { layerDeleteResultLine, layerMoveResultLines, unchangedXrefLines } from 
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { useCompareOpen } from './hooks/useCompareOpen';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
+import { wblockLossCount, wblockRules } from '@core/wblockRules';
+import { parametricLossNote, batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { newPartBounds, partNeedsWholeView, takeWholePartHint, wholePartTarget, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
@@ -1321,24 +1323,6 @@ function isCadDoc(v: unknown): v is CadDocument {
       Array.isArray((v as CadDocument).entities) &&
       Array.isArray((v as CadDocument).layers),
   );
-}
-
-/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
-function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
-  if (prev.type !== next.type) return prev;
-  return {
-    ...prev,
-    layer: next.layer,
-    color: next.color,
-    linetype: next.linetype,
-    lineweight: next.lineweight,
-    ltscale: next.ltscale,
-    visible: next.visible,
-    transparency: next.transparency,
-    annotative: next.annotative,
-    url: next.url,
-    groupId: next.groupId,
-  };
 }
 
 /** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
@@ -3933,7 +3917,7 @@ export const App: React.FC = () => {
             const pointFixList = (nextDoc.constraints ?? []).filter((c) => isPointFix(c));
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
-              let blockedFix = false;
+              let blockedFix = 0;
               let blockedPinRemap = false;
               const pinTolerance = opts?.skipConstraintSolve ? CONSTRAINT_SOLVE_TOLERANCE : undefined;
               const pinnedEntities = nextDoc.entities.map((e) => {
@@ -3942,19 +3926,19 @@ export const App: React.FC = () => {
                 if (!prevE || prevE === e) return e;
                 if (!wholeFixIds.has(e.id)) {
                   if (!movesPinnedPoint(pointFixList, e, pinTolerance, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
-                  blockedFix = true;
+                  blockedFix++;
                   blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
                   return prevE;
                 }
                 const restored = restoreFixedEntityGeometry(prevE, e);
                 if (JSON.stringify(restored) !== JSON.stringify(e)) {
-                  blockedFix = true;
+                  blockedFix++;
                   return restored;
                 }
                 return e;
               });
               if (blockedFix) {
-                warningSet.add(paramMsg('fixKept'));
+                warningSet.add(paramMsg('fixedCount', { n: blockedFix }));
                 // A failed topology edit must leave both the old geometry and the old endpoint references in place.
                 if (blockedPinRemap) {
                   recordOutcome(false, Array.from(warningSet), true);
@@ -7784,6 +7768,7 @@ export const App: React.FC = () => {
         wdoc = {
           ...srcDoc,
           entities: srcDoc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          constraints: wblockRules(srcDoc, new Set(srcDoc.entities.map(e => e.id)), base).constraints,
           layouts: (srcDoc.layouts ?? []).map((l) =>
             l.viewports?.length
               ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
@@ -7800,11 +7785,22 @@ export const App: React.FC = () => {
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBaseOf = (finalWdoc: CadDocument) =>
         (requestedName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
-      const writeWBlock = (finalWdoc: CadDocument): string | false => {
+      const writeWBlock = async (finalWdoc: CadDocument): Promise<string | false> => {
         try {
           const fileBase = fileBaseOf(finalWdoc);
           // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
+          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped, wblockRulesKept } =
+            writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs, wblock: request.source !== 'block' });
+          // Ask for each file, even if a normal Save has already been confirmed for this tab.
+          // A whole-drawing backup here could disclose objects outside the selection.
+          if (request.source !== 'block' && srcDoc.constraints?.length) {
+            const lost = wblockLossCount(srcDoc, finalWdoc, wblockRulesKept);
+            const q = lost > 0 && dwgLossQuestion([parametricLossNote(lost, 0)], uiLang);
+            if (q && !await new Promise<boolean>(resolve => setDownloadQuestion({
+              title: q.title, message: q.message, confirmLabel: q.saveDwg, cancelLabel: q.cancel,
+              defaultFocus: 'cancel', onConfirm: () => resolve(true), onCancel: () => resolve(false),
+            }))) return false;
+          }
           void downloadBlobWithUsage(
             new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             `${fileBase}.dwg`,
@@ -7845,7 +7841,7 @@ export const App: React.FC = () => {
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
       return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice]);
+  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice, uiLang, downloadBlobWithUsage]);
   const wblockRef = useRef(handleExportWBlock);
   wblockRef.current = handleExportWBlock;
 
@@ -15414,7 +15410,7 @@ export const App: React.FC = () => {
                   constraints,
                 }));
             if (hasFix) {
-              appendLogs([paramMsg('fixKept', undefined, uiLang)]);
+              appendLogs([paramMsg('fixedCount', { n: 1 }, uiLang)]);
               return;
             }
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));

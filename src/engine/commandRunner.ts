@@ -2379,22 +2379,6 @@ function framedSheetsInDoc(d: CadDocument): Set<string> {
   return out;
 }
 
-// Transformed axis and size rules cannot be applied to only part of a fixed figure.
-// Keep independent selections editable. Copies have no rules and never move the source.
-function holdFixedFigures(doc: CadDocument, ids: Set<string>, copy = false): string[] {
-  if (copy || !doc.constraints?.length) return [];
-  const anchors = doc.constraints.filter(isWholeEntityFix).flatMap(c => c.entityIds);
-  if (!anchors.length) return [];
-  const held = extractConstraintComponent(doc, anchors).entityIds;
-  const before = ids.size;
-  for (const id of held) ids.delete(id);
-  for (const e of doc.entities) {
-    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
-    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
-  }
-  return before === ids.size ? [] : [paramMsg('fixKept') + ' (' + (before - ids.size) + ')'];
-}
-
 /**
  * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
  * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
@@ -2445,6 +2429,44 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     default:
       return false;
   }
+}
+
+/**
+ * Filter before changing dimension frames, arc ends, axis/size rules or connected wires. The final Fix
+ * guard cannot undo those side effects by restoring the source geometry alone. A pin allows a turn about
+ * the pinned point. With mixed anchors keep the frame and let associative sync update the free end.
+ */
+function movableSelection(
+  doc: CadDocument, selected: Set<string>, transform: (e: CadEntity) => CadEntity,
+  partialEdit = false,
+): { ids: Set<string>; logs: string[] } {
+  const fixes = doc.constraints?.filter(c => c.kind === 'fix');
+  if (!fixes?.length) return { ids: selected, logs: [] };
+  const stationary = new Set<string>();
+  const pinned = new Set<string>();
+  for (const c of fixes) {
+    for (const id of c.entityIds) (isWholeEntityFix(c) || !selected.has(id) ? stationary : pinned).add(id);
+  }
+  if (pinned.size) {
+    for (const e of doc.entities) {
+      if (pinned.has(e.id) && movesPinnedPoint(fixes, transform(e), undefined, { entity: e, constraints: fixes })) {
+        stationary.add(e.id);
+      }
+    }
+  }
+  // A fixed edge holds its connected outline. Moving or stretching a free edge on its own
+  // is a local edit: the solver can still adjust the figure around the unselected anchor.
+  const seeds = [...stationary].filter(id => !partialEdit || selected.has(id));
+  const held = extractConstraintComponent(doc, seeds).entityIds;
+  for (const id of stationary) held.add(id);
+  const ids = new Set(selected);
+  for (const id of held) ids.delete(id);
+  for (const e of doc.entities) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
+  }
+  const n = selected.size - ids.size;
+  return { ids, logs: n ? [paramMsg('fixedCount', { n })] : [] };
 }
 
 /** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
@@ -2544,18 +2566,18 @@ function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: numbe
   const center = state.points[0];
   const ids = new Set(state.entityIds ?? []);
   const isCopy = state.pendingText === 'COPY';
-  const held = holdFixedFigures(doc, ids, isCopy);
-  if (held.length && !ids.size) return { nextState: null, logs: held };
-  const logs = rotateResultLogs(doc, ids, isCopy, degrees);
+  const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => rotateEntity(e, center, angle));
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  const logs = rotateResultLogs(doc, move.ids, isCopy, degrees);
   const copy = isCopy
     ? prepareSelectionCopy(doc, doc.entities.filter((e) => ids.has(e.id)), { action: 'rotate', center, radians: angle })
     : null;
   if (copy) logs[0] = copyResultLine('ROTATE', doc, copy.copies, logs[0]);
-  else logs.push(...rotateSelection(doc, ids, center, angle).logs);
-  logs.push(...held);
+  else logs.push(...rotateSelection(doc, move.ids, center, angle).logs);
+  logs.push(...move.logs);
   return {
     nextState: null,
-    docPatch: copy ? copy.apply : (d) => rotateSelection(d, ids, center, angle).doc,
+    docPatch: copy ? copy.apply : (d) => rotateSelection(d, move.ids, center, angle).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
     logs,
@@ -7103,20 +7125,22 @@ function handleCommandPointInner(
       const dx = worldPt.x - state.points[0].x;
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
+      const move = movableSelection(doc, ids, e => translateEntity(e, dx, dy), true);
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
-          const move = sheetTranslation(d, ids, dx, dy, false);
+          const translate = sheetTranslation(d, move.ids, dx, dy, false);
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? move(e) : e)),
+            entities: d.entities.map((e) => (move.ids.has(e.id) ? translate(e) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
-          return rerouteConnectedWires(healed, ids).doc;
+          return rerouteConnectedWires(healed, move.ids).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`MOVE: Displaced ${ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`],
+        logs: [`MOVE: Displaced ${move.ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -7190,8 +7214,8 @@ function handleCommandPointInner(
           : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
-      const held = holdFixedFigures(doc, ids, isCopy);
-      if (held.length && !ids.size) return { nextState: null, logs: held };
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -7199,11 +7223,11 @@ function handleCommandPointInner(
             const src = d.entities.filter((e) => ids.has(e.id));
             return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
-          return scaleSelection(d, ids, center, factor).doc;
+          return scaleSelection(d, move.ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
       };
     }
 
@@ -8093,20 +8117,22 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const move = movableSelection(doc, new Set(affectedIds), e => stretchEntity(e, box, delta), true);
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
         };
         return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
       };
       const rawStretched = stretchDoc(doc);
-      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      const boundStretch = adaptBoundStretch(doc, rawStretched, move.ids, 'STRETCH');
       if (boundStretch.kind === 'blocked') {
         return {
           nextState: null,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-          logs: [boundStretch.message],
+          logs: [boundStretch.message, ...move.logs],
         };
       }
       if (boundStretch.kind === 'applied') {
@@ -8118,7 +8144,8 @@ function handleCommandPointInner(
           pushUndo: true,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
           logs: [
-            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            `STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...move.logs,
             ...(boundStretch.message ? [boundStretch.message] : []),
           ],
         };
@@ -8128,7 +8155,7 @@ function handleCommandPointInner(
         docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-        logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
+        logs: [`STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -11520,8 +11547,8 @@ function handleCommandInputInner(
       }
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
-      const held = holdFixedFigures(doc, ids, isCopy);
-      if (held.length && !ids.size) return { nextState: null, logs: held };
+      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -11529,11 +11556,11 @@ function handleCommandInputInner(
             const src = d.entities.filter((e) => ids.has(e.id));
             return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
-          return scaleSelection(d, ids, center, factor).doc;
+          return scaleSelection(d, move.ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
       };
     }
   }
@@ -11989,13 +12016,15 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   if (eraseSource) {
-    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    const move = movableSelection(doc, ids, e => mirrorEntity(e, p1, p2));
+    const count = doc.entities.reduce((n, e) => n + (move.ids.has(e.id) ? 1 : 0), 0);
+    if (!count && move.logs.length) return { nextState: null, logs: move.logs };
     return {
       nextState: null,
-      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      docPatch: (d) => mirrorSelection(d, move.ids, p1, p2).doc,
       pushUndo: true,
       selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, move.ids, p1, p2).logs, ...move.logs],
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
@@ -12012,19 +12041,20 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
 function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: boolean): CommandActionResult {
   const [s1, d1, s2, d2] = state.points;
   const ids = new Set(state.entityIds ?? []);
-  const held = holdFixedFigures(doc, ids);
-  if (held.length && !ids.size) return { nextState: null, logs: held };
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
+  const move = movableSelection(doc, ids, e => byId.get(e.id) ?? e);
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  for (const id of byId.keys()) if (!move.ids.has(id)) byId.delete(id);
   const srcLen = Math.hypot(s2.x - s1.x, s2.y - s1.y);
   const alignFactor = doScale && srcLen > 1e-9 ? Math.hypot(d2.x - d1.x, d2.y - d1.y) / srcLen : 1;
   return {
     nextState: null,
-    docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
+    docPatch: (d) => alignSelection(d, byId, move.ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs, ...held],
+    logs: [`ALIGN: Aligned ${byId.size} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, move.ids, alignFactor).logs, ...move.logs],
   };
 }
 

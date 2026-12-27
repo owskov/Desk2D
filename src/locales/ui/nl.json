@@ -5177,6 +5177,7 @@
   "param::the object": "het object",
   "param::The object is on a hidden or frozen layer (\"{layer}\").": "Het object staat op een verborgen of bevroren laag (\"{layer}\").",
   "param::The object is on locked layer \"{layer}\". Unlock the layer first.": "Het object staat op de vergrendelde laag \"{layer}\". Ontgrendel eerst de laag.",
+  "param::Objects kept in place by Fix: {n}.": "Objecten op hun plaats gehouden door Vastzetten: {n}.",
   "param::The object was kept in place: it is locked with Fix.": "Het object is op zijn plaats gehouden: het is vergrendeld met Vast.",
   "param::the objects that can still move (light blue)": "de objecten die nog kunnen bewegen (lichtblauw)",
   "param::the over-defined objects (red)": "de overgedefinieerde objecten (rood)",

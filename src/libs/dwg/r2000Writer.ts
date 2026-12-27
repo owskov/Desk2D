@@ -106,6 +106,7 @@ import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, x
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
 import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
+import { wblockData } from './wblockConstraints';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -119,6 +120,8 @@ export interface WriteDwgR2000Options {
    * block's attributes into the new drawing). Positions are absolute model-space coordinates.
    */
   modelSpaceAttDefs?: BlockAttributeDef[];
+  /** Save complete model-space Fix and distance rules for WBLOCK. */
+  wblock?: boolean;
 }
 
 /** XDATA application name used for Desk2D block metadata. */
@@ -914,6 +917,7 @@ export interface DwgR2000WriteReport {
    * programs show blocks without the link to the source file.
    */
   xrefs: number;
+  wblockRulesKept: number;
   /**
    * Associative arrays kept as Desk2D XDATA on their own objects (Desk2D opens them as arrays again, other programs see
    * the objects), and arrays written as separate objects only (dwg-moenster-advarsel-01).
@@ -956,6 +960,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
     xrefs: builder.xrefs,
     productionLost: builder.productionLost,
+    wblockRulesKept: builder.wblockRulesKept,
     arrays: { kept: builder.arraysKept, lost: builder.arraysLost },
   };
 }
@@ -1104,6 +1109,7 @@ class R2000Builder {
   private clipFilterUsed = false;
   private dictVarUsed = false;
   dimensionLinksLost = 0;
+  wblockRulesKept = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
   arraysLost = 0;
@@ -1149,6 +1155,22 @@ class R2000Builder {
       for (let i = 0; i < b.prims.length; i++) {
         const prim = b.prims[i];
         if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
+      }
+    }
+    if (this.opts.wblock && this.doc.constraints?.length) {
+      const handles = new Map<string, string>();
+      this.modelSpace.prims.forEach((prim, i) => {
+        if (prim.src) handles.set(prim.src, this.modelSpace.handles[i].toString(16).toUpperCase());
+      });
+      const wblock = wblockData(this.doc, handles);
+      const chunks = wblock.rules.length && jsonEedChunks({ v: 1, wblock });
+      if (chunks) {
+        const data = eedStrings(this.H_APPID_DESK2D, chunks);
+        // Share the model-space XDATA budget with exact layer colours.
+        if (this.modelSpace.eed.reduce((n, b) => n + b.data.length, data.data.length) <= 16000) {
+          this.modelSpace.eed.push(data);
+          this.wblockRulesKept = wblock.rules.length;
+        }
       }
     }
     // R2000 infers the overall viewport (ID 1) from the first entity in each paper block.
