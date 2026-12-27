@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zoom around the pointer with the wheel in the Nesting sheet preview.
 - Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
 - Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.
+- In Properties, give dimensions, text, leaders and tables one height on paper across different viewport scales. Older drawings keep their sizes until you turn this on.
 
 ### Added
 
@@ -109,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scripts answer the dash commands.** In a .scr script, -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line. -PLOT writes a PDF of Model and -WBLOCK a drawing file: in the browser they go to Downloads, on the desktop the save dialog asks where. -HATCH P also takes the scale and the angle of the pattern. If an answer is missing, the script stops with the line, the command and the question it waits for. The same commands without a dash still open their windows.
 
 ### Fixed
+
+- When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
 
 - The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
 

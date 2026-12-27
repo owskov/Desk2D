@@ -11,6 +11,10 @@ it('matches duplicate tab labels to their Batch positions without renaming eithe
   expect(drawingTabLabels(tabs)).toEqual(['First.dwg', '2. Part.dxf', '3. part.dxf']);
   expect(drawingTabLabels([tabs[2], tabs[1]])).toEqual(['1. part.dxf', '2. Part.dxf']);
   expect(drawingTabLabels(tabs.slice(1, 2))).toEqual(['Part.dxf']);
+  const withNumber = ['Part.dxf', 'part.dxf', '1. Part.dxf'].map(displayFileName => ({ displayFileName }));
+  const labels = drawingTabLabels(withNumber);
+  expect(new Set(labels.map(n => n.toLowerCase())).size).toBe(3);
+  expect(labels[2]).toBe('1. Part.dxf');
   expect(tabs.map(t => t.tabId)).toEqual(['0', '1', '2']);
 });
 

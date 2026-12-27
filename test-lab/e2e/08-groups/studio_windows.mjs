@@ -31,6 +31,14 @@ export default {
         const meta = page.getByTestId('plot-preview-meta');
         const settings = await meta.innerText();
         const pixels = () => preview.evaluate(c => c.toDataURL());
+        // PlotPreview paints from ResizeObserver. A visible canvas can still be its blank
+        // 300 x 150 backing store, which would make Fit compare a real sheet with empty pixels.
+        await page.waitForFunction(() => {
+          const c = document.querySelector('.plot-preview-canvas');
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          return c && c.width === Math.round(c.parentElement.clientWidth * dpr)
+            && c.height === Math.round(c.parentElement.clientHeight * dpr);
+        });
         const initial = await pixels();
         await preview.hover();
         await page.mouse.wheel(0, -120);
