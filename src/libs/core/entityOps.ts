@@ -1,3 +1,4 @@
+import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -1704,7 +1705,7 @@ export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
-  options?: { includeExtraAttributes?: boolean },
+  options?: { includeExtraAttributes?: boolean; decimalSeparator?: DimDecimalSeparator },
 ): TextEntity[] {
   const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
   if (slots.length === 0) return [];
@@ -1721,15 +1722,18 @@ export function resolveBlockAttributeTexts(
   const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
+  const surface = isSurfaceFinish(blockDef);
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal, constant } of slots) {
+    // Writers also need empty ATTRIB slots. A blank drawing field has no glyphs or pick box.
+    if (surface && !options?.includeExtraAttributes && !rawVal.trim()) continue;
     const ov =
       !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
-    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
     const localRot = ov?.rotation ?? def.rotation ?? 0;
     // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
@@ -1764,6 +1768,17 @@ export function resolveBlockAttributeTexts(
       effObl = textFrame.obliqueDeg;
     }
     const finalHeight = Math.max(1e-4, effHeight);
+    if (surface) {
+      // Read from below or the right. Keep the text on its side of the shelf, including on an underside
+      // or a flipped stamp. File ATTRIB positions are already baselines in the containing frame.
+      if (textRot > Math.PI / 2 + 1e-9 && textRot <= 3 * Math.PI / 2 + 1e-9) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+      if (!ov?.position && m.d * Math.cos(textRot) - m.c * Math.sin(textRot) < 0) {
+        worldPos = polarPoint(worldPos, finalHeight, textRot - Math.PI / 2);
+      }
+    }
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
@@ -1782,7 +1797,8 @@ export function resolveBlockAttributeTexts(
         ltscale: insert.ltscale,
         visible: !isInvisible && (insert.visible ?? true),
         position: linePos,
-        text: lines[li],
+        text: surface && key === 'ROUGHNESS' && !options?.includeExtraAttributes
+          ? roughnessText(lines[li], options?.decimalSeparator) : lines[li],
         height: finalHeight,
         rotation: textRot,
         align,
@@ -2362,7 +2378,7 @@ function resolveInsertLevel(
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
-  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix, { decimalSeparator: doc.dimStyle.decimalSeparator });
   for (const at of attTexts) {
     if (at.layer === '0') {
       at.layer = effParentLayer;

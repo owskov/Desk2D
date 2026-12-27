@@ -2,6 +2,8 @@ import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, 
 import { isMaterial } from '@geom/index';
 import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
 import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
+import { surfacePlacement } from './surfacePlacement';
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { prepareExplosion } from './explodeTransfer';
@@ -970,6 +972,7 @@ function buildCenterBasedArcFromPoint(
 }
 
 export interface CommandPointMeta {
+  pointer?: Point2D;
   startSnap?: SnapResult | null;
   endSnap?: SnapResult | null;
   centerSnap?: SnapResult | null;
@@ -5983,19 +5986,23 @@ function handleCommandPointInner(
     const sx = state.numbers?.[0] ?? 1;
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
+    const finish = isSurfaceFinish(blockDef) && !pointMeta?.typedPoint
+      ? surfacePlacement(doc, worldPt, pickTol, pointMeta?.pointer) : undefined;
+    if (finish) worldPt = finish.position;
+    const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
+    const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
     // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
     // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
     // different symbol, rotation or scale, and unsnapped clicks, stay possible.
-    if (pointMeta?.endSnap?.kind) {
+    if (finish || pointMeta?.endSnap?.kind) {
       const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const rotRad = rotDeg * DEG2RAD + ucsRotation(doc.ucs);
       const same = (e: CadEntity) =>
         e.type === 'insert' &&
         e.blockName === blockName &&
         Math.abs(e.position.x - worldPt.x) < dupTol &&
         Math.abs(e.position.y - worldPt.y) < dupTol &&
         // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotRad), Math.cos((e.rotation ?? 0) - rotRad))) < 1e-9 &&
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
         e.scaleX === sx &&
         e.scaleY === sy;
       if (doc.entities.some(same)) {
@@ -6019,15 +6026,16 @@ function handleCommandPointInner(
       position: { x: worldPt.x, y: worldPt.y },
       scaleX: sx,
       scaleY: sy,
-      // The rotation shown and typed is from the UCS X axis (tekst-i-drejet-ucs-01).
-      rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
+      rotation,
       ...(attributes ? { attributes } : {}),
     };
     if (state.fromSymbolLibrary && designator) orientLibraryTag(ins, blockDef);
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
-    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
+    const surface = state.fromSymbolLibrary && isSurfaceFinish(blockDef);
+    const blockValues = state.blockValues ?? (surface ? { ask: true, values: {} } : undefined);
+    const askNow = blockValues?.ask && (surface || placedCount > 1) && perCopyBlockFields(blockDef).length > 0;
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
@@ -6053,6 +6061,7 @@ function handleCommandPointInner(
       nextState: {
         ...state,
         step: placedCount,
+        blockValues,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,
@@ -6066,7 +6075,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -12375,6 +12384,7 @@ export function computeCommandPreview(
   viewZoom?: number,
   /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
   typed?: {
+    pointer?: Point2D;
     scaleFactor?: number;
     newLength?: number;
     deltaRad?: number;
@@ -12983,6 +12993,10 @@ export function computeCommandPreview(
           ...(attributes ? { attributes } : {}),
         };
         if (state.fromSymbolLibrary && blockDef) orientLibraryTag(ghost, blockDef);
+        if (isSurfaceFinish(blockDef)) {
+          const finish = surfacePlacement(doc, cursor, 10 / (viewZoom ?? doc.camera.zoom), typed?.pointer);
+          if (finish) Object.assign(ghost, finish);
+        }
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;

@@ -496,6 +496,9 @@
       "title": "Biblioteca de símbolos, huecos en muros, etiquetas de estancia y cableado eléctrico",
       "summary": "Estampa rápidamente puertas, ventanas, mobiliario y símbolos eléctricos desde la Biblioteca de símbolos acoplada, abre huecos en muros, etiqueta estancias y traza cables numerados con lista de cables.",
       "keywords": [
+        "Ra",
+        "rugosidad",
+        "soldadura",
         "símbolo",
         "símbolos",
         "biblioteca",
@@ -520,6 +523,7 @@
         "Busque calefacción o soldadura. Antes de colocar la soldadura, indique a (ángulo) o s y la longitud. Puede elegir ambos lados o todo el contorno.",
         "Pestaña Insertar -> Biblioteca de símbolos (TOOLPALETTES) abre una paleta acoplada que permanece abierta: elige una categoría o busca, y haz clic en un símbolo. Seguirá al cursor con vista previa en vivo y OSNAP; haz clic para estampar y sigue haciendo clic para colocar más. Inicio -> Planta -> Puerta / ventana la abre directamente en Puertas y ventanas; Muro (MLINE) en el mismo grupo dibuja muros como línea doble (escribe W para el grosor).",
         "Plano de situación (SCALEBAR, NORTHARROW) — Elija la escala de impresión en el modelo. En la hoja, seleccione una ventana con escala fija. La escala gráfica se ajusta a ella. Indique el norte con dos clics o introduzca un ángulo. Elija el número de plazas antes de colocar la fila.",
+        "Busque Ra, elija un símbolo de superficie y haga clic en una arista o un arco. Elija un valor o escriba Ra, Rz o una clase N. Intro conserva el valor para la siguiente copia. Haga doble clic en el símbolo para editarlo.",
         "Durante la colocación, pulsa R para girar 90° (Shift+R en sentido contrario) y F para voltear. Haz clic en otro símbolo de la paleta para cambiar sin detenerte. Enter o Esc finaliza; un segundo Esc cierra la paleta.",
         "Los símbolos están dibujados a tamaño real y se convierten automáticamente a las unidades de tu dibujo (una puerta de 90 cm pasa a 900 en un dibujo en mm). Cada ficha muestra el tamaño; usa Tamaño % para otros tamaños. Recientes y ★ Favoritos mantienen tus símbolos habituales a un clic. Cambie el grosor con Ancho (W). Inicie o termine un tabique en un muro para unirlos. Haga clic en el muro para centrar la puerta o ventana y abrir el hueco. Ctrl+Z deshace ambas acciones. Edite uno de los anchos en la paleta. Una puerta de 900 mm necesita un hueco de 980 mm con el marco. F invierte el símbolo sin desplazarlo. Cada nuevo símbolo usa su propia escala y ángulo.",
         "Inicio -> Planta -> Hueco en muro (WALLOPENING): haz clic en una puerta o ventana situada sobre un muro; el muro se detecta automáticamente, la puerta se centra en él y se recorta un hueco recto. En muros MLINE el hueco sigue a la puerta al usar MOVE y se cierra al borrarla. Los muros dibujados con LINE/PLINE reciben un corte único en ambas caras; cuando hay varias líneas paralelas junto a la puerta, haz clic en una cara del muro y luego en la opuesta (las líneas paralelas o cámaras intermedias también se recortan). Etiqueta de estancia mide hasta las caras del muro: cualquier línea de muro a muro (un tabique o una encimera) divide la estancia.",

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Search the Symbol Library for roughness or Ra. Choose a surface mark, point at an edge and enter the value and optional process. Double-click to edit. Fillet welds are easier to find too.
 - Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
 
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
