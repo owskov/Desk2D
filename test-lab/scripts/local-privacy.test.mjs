@@ -1,4 +1,3 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -6,7 +5,10 @@ import { once } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { watchLocalCookies } from '../../website/tools/local-cookie-check.mjs';
 import { checkWorkerCache, languageChecks } from '../e2e/08-groups/language_on_demand.mjs';
-import { crashAfterHeartbeat, tier1StorageChecks } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+import { crashAfterHeartbeat, tier1StorageChecks } from '../harness/crashRecovery.mjs';
+
+// Register the same cases with the active runner (npm test or node --test).
+const { test } = process.env.VITEST ? await import('vitest') : await import('node:test');
 
 const origin = 'http://127.0.0.1:12345';
 const other = 'http://127.0.0.1:12346';
@@ -184,7 +186,7 @@ test('heartbeat requires same-origin readback and an actual crash for both backe
 test('these checks never use browser-wide or context-backed request APIs', () => {
   for (const file of [
     '../e2e/01-release-hygiene-and-csp.mjs', '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs',
-    '../e2e/08-groups/language_on_demand.mjs', '../../website/tools/check-privacy.mjs',
+    '../harness/crashRecovery.mjs', '../e2e/08-groups/language_on_demand.mjs', '../../website/tools/check-privacy.mjs',
     '../../website/tools/local-cookie-check.mjs',
   ]) {
     const code = readFileSync(new URL(file, import.meta.url), 'utf8');
