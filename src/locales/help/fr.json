@@ -195,6 +195,7 @@
         "pouce"
       ],
       "steps": [
+        "Avant de valider avec Entrée, un cercle doré indique le point saisi. Si le point est hors de la vue, une flèche au bord indique sa direction. Effacez la saisie pour suivre à nouveau la souris.",
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",

@@ -189,6 +189,7 @@
         "pulgada"
       ],
       "steps": [
+        "Antes de pulsar Intro, un anillo dorado marca el punto introducido. Si queda fuera de la vista, una flecha en el borde indica la dirección. Borre la entrada para volver a seguir el ratón.",
         "Coordenadas absolutas: escribe X,Y (por ejemplo, 100,50) para situar un punto respecto al origen (0,0).",
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",

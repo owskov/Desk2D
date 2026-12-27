@@ -191,6 +191,7 @@
         "cal"
       ],
       "steps": [
+        "Złoty pierścień wskazuje wpisany punkt przed naciśnięciem Enter. Jeśli punkt jest poza widokiem, strzałka na krawędzi wskazuje jego kierunek. Usuń tekst, aby podgląd znów podążał za myszą.",
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",

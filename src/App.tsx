@@ -231,7 +231,6 @@ import {
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
-  decideTypedComma,
   isSinglePastedValue,
   formatCommaPoint,
   formatDecimalDistanceNote,
@@ -604,7 +603,7 @@ import {
 } from '@core/commandOutcomePolicy';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
-import { commandStepCommaRole } from './engine/commandStepComma';
+import { commandStepCommaRole, resolveCommandComma } from './engine/commandStepComma';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { useCompareOpen } from './hooks/useCompareOpen';
@@ -2322,7 +2321,9 @@ export const App: React.FC = () => {
 
   const cliInputRef = useRef<HTMLInputElement>(null);
   const cliActions = useRef<CommandBarActions>(null);
-  const [rotationDraft, setRotationDraft] = useState('');
+  // A keystroke invalidates the overlay only. Avoid re-rendering the app and large selection panels.
+  const draftSink = useRef<((text: string) => void) | null>(null);
+  const forwardDraft = useCallback((text: string) => draftSink.current?.(text), []);
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -10131,7 +10132,6 @@ export const App: React.FC = () => {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
-      const mode: TypedCommaMode = saved ?? 'separator';
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
       const dryRun = (m: TypedCommaMode) => {
         try {
@@ -10144,14 +10144,8 @@ export const App: React.FC = () => {
           return { readings: [] as CommaReading[], refused: false };
         }
       };
-      const { readings: dry, refused: dryRefused } = dryRun(mode);
-      const role = commandStepCommaRole(activeCommand);
+      const { trial: { readings: dry }, role, decision } = resolveCommandComma(activeCommand, saved, dryRun);
       const expectsNumber = role !== 'point';
-      const separatorValidPoint =
-        mode === 'decimal' && dry.some((r) => r.as === 'rejected')
-          ? dryRun('separator').readings.some((r) => r.as === 'point')
-          : true;
-      const decision = decideTypedComma(dry, saved, role, dryRefused, separatorValidPoint);
       if (decision.kind === 'ask') {
         setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: inputMeta, fromCursorField });
         return;
@@ -10166,7 +10160,7 @@ export const App: React.FC = () => {
       }
       if (decision.asPoint) {
         // 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
-        const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
+        const points = dry.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
         if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
         withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
         return;
@@ -14217,9 +14211,10 @@ export const App: React.FC = () => {
         <CanvasErrorBoundary resetKey={currentTab.tabId}>
         <CadCanvas
           drawingTabId={currentTab.tabId}
-          rotationDraft={rotationDraft}
-          submitRotationDraft={() => cliActions.current?.submit()}
-          clearRotationDraft={() => cliActions.current?.clear()}
+          draftSink={draftSink}
+          commandCursor={cursorWorldRef}
+          submitCommandDraft={() => cliActions.current?.submit()}
+          clearCommandDraft={() => cliActions.current?.clear()}
           onLeaveReferenceAngle={(value, backwards) => cliActions.current?.leaveReferenceAngle(value, backwards)}
           doc={doc}
           selectedIds={selectedIds}
@@ -14940,7 +14935,7 @@ export const App: React.FC = () => {
       <CommandBar
         units={doc.settings.units}
         actionsRef={cliActions}
-        onRotationDraft={setRotationDraft}
+        onDraft={forwardDraft}
         logs={logs}
         logIds={logIds}
         logReset={logReset}

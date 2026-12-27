@@ -191,6 +191,7 @@
         "Zoll"
       ],
       "steps": [
+        "Ein goldener Ring zeigt den eingegebenen Punkt, bevor Sie die Eingabetaste drücken. Liegt er außerhalb der Ansicht, zeigt ein Pfeil am Rand in seine Richtung. Löschen Sie die Eingabe, um wieder der Maus zu folgen.",
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
