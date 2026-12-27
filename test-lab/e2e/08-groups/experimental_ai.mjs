@@ -49,6 +49,17 @@ async function runAiScriptWorkflow(ctx) {
           await page.locator('[data-ribbon-cmd="AISCRIPT"]').click();
           await id('script-console').waitFor();
           await id('script-ai-setup').waitFor();
+          const checkLayout = async () => {
+            for (const control of ['script-lang-lisp', 'script-ai-request', 'script-ai-test', 'script-editor', 'script-run']) {
+              assert(await id(control).evaluate(el => {
+                const panel = el.closest('.script-dock-body').getBoundingClientRect();
+                const r = el.getBoundingClientRect();
+                return r.top >= panel.top - 1 && r.bottom <= panel.bottom + 1 &&
+                  el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+              }), 'Control outside the visible script panel: ' + control);
+            }
+          };
+          await checkLayout();
           const guide = await id('script-ai-setup').innerText();
           assert(/Install Ollama/.test(guide) && /Test connection/.test(guide), 'No setup guidance without a provider');
           assert(await id('script-ai-request').isVisible(), 'Description hidden before setup');
@@ -77,6 +88,7 @@ async function runAiScriptWorkflow(ctx) {
             const r = el.getBoundingClientRect();
             return r.top >= panel.top && r.bottom <= panel.bottom + 1;
           }), 'Connection feedback outside the visible panel');
+          await checkLayout();
           await id('script-ai-preset').selectOption('custom');
           await id('script-ai-url').fill(server.baseUrl + '/v1');
           await id('script-ai-model').fill('workshop-coder');

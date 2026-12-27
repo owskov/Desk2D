@@ -119,3 +119,23 @@
 .script-ai-fix {
   border-color: var(--red);
 }
+
+/* In short desktop windows keep setup next to the manual editor. Both remain
+   usable while connection feedback scrolls inside the setup column. */
+@media (min-width: 1120px) and (max-height: 1000px) {
+  .script-dock:has(.script-ai-setup) {
+    width: min(736px, 62vw);
+  }
+  .script-dock-body:has(.script-ai-setup) {
+    position: relative;
+    padding-inline-start: calc(50% + 4px);
+  }
+  .script-dock-body > .script-ai:has(.script-ai-setup) {
+    position: absolute;
+    inset: 8px calc(50% + 4px) 8px 8px;
+    overflow: auto;
+  }
+  .script-ai-setup > .prop-hint:first-child {
+    margin: 0 0 6px;
+  }
+}
