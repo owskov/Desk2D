@@ -1388,7 +1388,7 @@
         "PLOTSTYLE importiert und exportiert Standard-.ctb- und benannte .stb-Plotstildateien.",
         "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
-        "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
+        "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Wählen Sie in STDPART Stahlprofil und Größe. Bei Rohren steht die letzte Zahl für die Wanddicke. EN 10210 und EN 10219 verwenden unterschiedliche Eckradien. Setzen Sie den Mittelpunkt in die Zeichnung, drehen Sie mit R und klicken Sie erneut für eine Kopie. Esc oder Enter beendet den Vorgang.",
         "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben.",
         "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften."
       ]

@@ -17,7 +17,7 @@ const ptNear = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);
 export default {
   id: 'symbol_library',
   title: 'Symbol Library & Smart Domain Tools: palette, wall openings, room tags, wires & wire list',
-  commands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
+  commands: ['STDPART', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -180,6 +180,59 @@ export default {
     };
 
     try {
+      await recordStep('Steel sections (STDPART)', 'Insert -> Parts & Steel', 'Snap, rotate, stamp, undo and redo', async () => {
+        await startBlankViaRibbon(page);
+        for (const input of ['LINE', '-250,0', '0,0', '']) await submitCli(page, input);
+        await zoomWindow(-450, -300, 650, 300);
+        await esc();
+        const choose = async (family, size) => {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, /^Parts & Steel$/);
+          const dialog = page.locator('[role="dialog"]').filter({ has: page.getByTestId('stdpart-place-canvas-btn') });
+          await dialog.getByLabel('Part Type').selectOption(family);
+          await dialog.getByLabel('Section size (mm)').selectOption(size);
+          await waitRaf(page);
+          assert((await dialog.innerText()).includes(family + ' ' + size), 'Missing steel designation');
+          assert(await dialog.locator('svg path[d*=" A "]').count() > 0, 'No curved section preview');
+          await dialog.getByTestId('stdpart-place-canvas-btn').click();
+          await waitRaf(page);
+          assert(await activeName() === 'PLACEBLOCK', 'Placement did not start');
+        };
+        await choose('HEA', '200');
+        await moveWorld(50, 50);
+        assert(await ghostPixels() > 25, 'Missing section ghost');
+        const before = await sceneSnapshot();
+        const end = await worldToPagePoint(page, 0, 0);
+        await page.mouse.move(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        await page.mouse.click(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        assert(await changedScenePixels(before, { x: 0, y: 95 }) > 10, 'Missing top flange');
+        await moveWorld(300, 0);
+        await page.keyboard.press('r');
+        await waitRaf(page);
+        await clickWorld(300, 0);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        const parts = inserts(await getActiveDoc(page));
+        assert(parts.length === 2 && parts[0].blockName === 'HEA_200_EN10365' && parts[0].blockName === parts[1].blockName, 'Wrong blocks');
+        assert(ptNear(parts[0].position, { x: 0, y: 0 }) && near(parts[1].rotation, Math.PI / 2), 'Snap or rotation failed');
+        assert(!await activeName(), 'Enter did not finish stamping');
+        await undo();
+        assert(inserts(await getActiveDoc(page)).length === 1, 'Undo must remove one stamp');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(inserts(await getActiveDoc(page)).length === 2, 'Redo must restore the second stamp');
+        await clickWorld(-175, 0);
+        assert((await summary()).selectionIds.length === 1, 'Select the original line first');
+        await choose('RHS', '100x50x5');
+        await clickWorld(150, 150);
+        await esc();
+        const doc = await getActiveDoc(page);
+        assert(!await activeName() && inserts(doc).length === 3 && doc.entities.some(e => e.type === 'line'), 'Noun-first placement lost geometry');
+        assert(doc.blocks[inserts(doc)[2].blockName].entities.length === 2, 'Missing hollow bore');
+      });
+
       // ------------------------------------------------------------------------------------------
       // 1. TOOLPALETTES: search, verb/noun-first, ghost + OSNAP, R/F, multi-stamp, Esc, Undo, units
       // ------------------------------------------------------------------------------------------
