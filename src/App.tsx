@@ -14002,7 +14002,7 @@ export const App: React.FC = () => {
               let back: ActiveCommandState = activeCommand;
               const lines: string[] = [];
               for (const u of [...lastInstant.undos].reverse()) {
-                const r = handleCommandInput(back, u, doc, null, 0);
+                const r = handleCommandInputInSpace(back, u, doc, null, 0);
                 if (r.nextState) back = r.nextState;
                 if (r.logs) lines.push(...r.logs);
               }
