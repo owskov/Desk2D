@@ -57,7 +57,7 @@ export default {
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-pdf-import-'));
     const write = (name, bytes) => { const f = path.join(tmp, name); fs.writeFileSync(f, bytes); return f; };
-    const plan = write('plan-2pages.pdf', buildPdf([planPage(['SCALE 1:50', 'DRAWN 2026-12-26 11:50']), detailPage()]));
+    const plan = write('plan-2pages.pdf', buildPdf([planPage(['SCALE 1:50 100% PRINT SIZE', 'DRAWN 2026-12-26 11:50']), detailPage()]));
     const mixed = write('plan-mixed.pdf', buildPdf([planPage(['SCALE 1:50', 'SCALE 1:20'])]));
     const bare = write('plan-bare.pdf', buildPdf([planPage(['1:50'])]));
     const clock = write('plan-clock.pdf', buildPdf([planPage(['PRINTED 11:50', 'kl. 1:50'])]));
