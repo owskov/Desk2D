@@ -1424,7 +1424,7 @@
         "Passen Sie die Dateinamenvorlage (z. B. {part}_{material}_{thickness}_{qty}x) sowie die Ursprungsausrichtung (0,0) an und exportieren Sie als ZIP-Archiv samt Excel-Stückliste (CSV), speichern Sie direkt in einen lokalen Ordner oder öffnen Sie getrennte Teile als Desk2D-Registerkarten."
       ],
       "tips": [
-        "Wählen Sie vor dem Aufteilen ganze Teile mit Bohrungen aus. Nur deren Texte erscheinen. Jede Registerkarte trägt den Exportdateinamen. Bei einer Teilauswahl entfernt die Bestätigung die angehakten Teile und ihre Texte aus dem Original. Speichern Sie zuerst Kopien. Strg+Z stellt alles auf einmal wieder her.",
+        "Wählen Sie vor dem Aufteilen ganze Teile mit Bohrungen aus. Nur deren Texte erscheinen. Jede Registerkarte trägt den Exportdateinamen. Bei einer Teilauswahl entfernt die Bestätigung die angehakten Teile und ihre Texte aus dem Original. Speichern Sie zuerst Kopien. Ctrl+Z stellt alles auf einmal wieder her.",
         "Wenn Sie eine getrennte DXF- oder F2D-Datei ohne ausgewählte Objekte wieder in Desk2D öffnen, erscheinen die freien benutzerdefinierten Eigenschaftsfelder im Eigenschaften-Inspektor unter „Benutzerdefinierte Eigenschaften“.",
         "Verwenden Sie „Als Kundenprofil speichern“ sowie JSON-Export/-Import, um Trennregeln für verschiedene Kunden zu standardisieren.",
         "Ziehen Sie den Trennbalken zwischen Übersichtskarte und Teileliste (oder fokussieren Sie ihn und nutzen Sie ←/→), um der Karte mehr Platz zu geben; ein Doppelklick setzt zurück. Deaktivieren Sie „Detailansicht“, um das Detailfenster auszublenden.",
