@@ -12,6 +12,8 @@ import {
   type CadEntity,
 } from '@core/index';
 import { placeClampedMarkerLabel } from '@renderer/index';
+import { commandPrompt, commandChoiceLabel } from '@core/commandDisplay';
+import { loadAppLanguage, type AppLanguage } from '@core/i18n';
 import { handleCommandPoint, startCommand } from './commandRunner';
 import { gapMarksStale, withoutGapMarks } from './hatchGapMarks';
 
@@ -279,6 +281,36 @@ describe('skraver-gab-01: HATCHLEAKS, room-scoped HATCH gaps & single-room close
     const elapsedMs = performance.now() - t0;
     expect(gaps).toHaveLength(60);
     expect(elapsedMs).toBeLessThan(2000);
+  });
+
+  it('retains the open room after hatching its neighbour, then clears it when that room is filled', () => {
+    const doc = makeK3Drawing();
+    const pick = startCommand('HATCH', doc, new Set()).nextState!;
+    const open = handleCommandPoint(pick, { x: 195, y: 115 }, doc, 5);
+    const neighbour = handleCommandPoint(open.nextState!, { x: 25, y: 20 }, doc, 5);
+    expect(neighbour.docPatch).toBeDefined();
+    expect(neighbour.nextState?.pendingHatchGap).toEqual(open.outcome?.hatchGapRepair);
+    const next = neighbour.docPatch!(doc);
+    next.settings = { ...next.settings, hatchGapTolerance: 3 };
+    const filled = handleCommandPoint(neighbour.nextState!, { x: 180, y: 125 }, next, 5);
+    expect(filled.docPatch).toBeDefined();
+    expect(filled.nextState?.pendingHatchGap).toBeUndefined();
+    expect(startCommand('HATCH', doc, new Set()).nextState?.pendingHatchGap).toBeUndefined();
+  });
+
+  it('translates real HPGAPTOL numeric defaults and the strict option', async () => {
+    const doc = createBlankDocument();
+    for (const lang of ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as AppLanguage[]) {
+      await loadAppLanguage(lang);
+      for (const value of [0, 0.5, 12]) {
+        doc.settings.hatchGapTolerance = value;
+        const state = startCommand('HPGAPTOL', doc, new Set()).nextState!;
+        const prompt = commandPrompt(state, lang);
+        expect(prompt, lang).not.toContain('Enter hatch');
+        expect(prompt, lang).toContain('<' + value + '>');
+        expect(commandChoiceLabel(state.options[0], state.name, lang), lang).not.toContain('Strict');
+      }
+    }
   });
 
   it('B: HATCH reports the clicked room gap size (2.2 mm, NOT neighbor 0.9 mm) and a tight suggested tolerance', () => {

@@ -479,7 +479,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.arrayedit.enterCountFill", "({v0}): Enter count,fill angle — e.g. {v1},{v2} (current):"],
   ["prompt.arrayedit.pickAnyMember", "Pick any member of an associative array to edit:"],
   // HPGAPTOL
-  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{d0}>:"],
+  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{v0}>:"],
   // UNITSWITCH
   ["prompt.unitswitch.currentChooseTarget", "(current: {t0}): Choose target unit {o0}:"],
   // VPLAYER

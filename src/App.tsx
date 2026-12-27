@@ -521,6 +521,7 @@ import {
   commandEscapeSummary,
   escapeFirstPick,
   handleCommandStroke,
+  type HatchGapRepairOffer,
   type JoinGapRepairOffer,
   startCommand,
   recordRepeatingCommandStep,
@@ -8975,6 +8976,72 @@ export const App: React.FC = () => {
     }, after);
   }, [currentTab.tabId, uiLang, publishOutcome, handleZoomWindow]);
 
+  // Rebuild the action against the current drawing so intervening hatches and settings are respected.
+  const hatchGapAction = useCallback((hatchOffer: HatchGapRepairOffer): CommandOutcomeAction | undefined => {
+    if (!hatchOffer.canAutoBridge || hatchOffer.suggestedTol == null) return undefined;
+    const tol = hatchOffer.suggestedTol;
+    const unit = doc.settings.units || 'mm';
+    const tolStr = formatGapNumber(tol, unit);
+
+    return {
+      label: hatchOffer.command === 'HATCH'
+        ? `${trUi('Close gap and hatch', uiLang)} (${formatGapDistance(hatchOffer.measuredGap ?? tol, unit)})`
+        : trFmt("Close gap (tol. {v0} {v1}) & {v2}", { v0: tolStr, v1: unit, v2: trBi("fill gradient", "fyld gradient", uiLang) }, uiLang),
+      tone: 'primary' as const,
+      testId: 'outcome-hatch-bridge-btn',
+      onClick: () => {
+        const built = buildOneShotGapFill(doc, {
+          command: hatchOffer.command,
+          point: hatchOffer.point,
+          gapTolerance: tol,
+          gaps: hatchOffer.gaps,
+          customPatternName: hatchOffer.command === 'HATCH' ? activeCommandRef.current?.pendingText : hatchOffer.customPatternName,
+          gradientStyle: hatchOffer.gradientStyle,
+        });
+        if (!built) {
+          appendLogs([`${hatchOffer.command}: Could not bridge gap — close the outline manually.`]);
+          return;
+        }
+        const ent = built.entity;
+        const closingIds = built.closingEntities.map((c) => c.id);
+        commitDocChange(
+          (d) => {
+            const withClosers =
+              built.closingEntities.length > 0
+                ? { ...d, entities: [...d.entities, ...built.closingEntities] }
+                : d;
+            return { ...withClosers, entities: insertFillInDrawOrder(withClosers, ent) };
+          },
+          true,
+          {
+            undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
+            onOutcome: (applied, rejected, finalDoc) => {
+              if (!applied || rejected) return;
+              if (hatchOffer.command === 'HATCH') {
+                setActiveCommand((cur) => cur?.pendingHatchGap === hatchOffer
+                  ? { ...cur, pendingHatchGap: undefined, lastHatchId: ent.id } : cur);
+              }
+              setUxOverlay(null);
+              appendLogs([
+                `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+              ]);
+              publishOutcome(
+                {
+                  cmd: hatchOffer.command,
+                  summary:
+                    trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
+                  tone: 'success',
+                  changedIds: [...closingIds, ent.id],
+                },
+                finalDoc ?? doc,
+              );
+            },
+          },
+        );
+      },
+    };
+  }, [doc, uiLang, appendLogs, commitDocChange, publishOutcome]);
+
   const applyActionResult = useCallback(
     (
       res: CommandActionResult,
@@ -9397,6 +9464,9 @@ export const App: React.FC = () => {
                 finalDoc ?? doc,
               );
             } else if (applied && !rejected && !res.outcome) {
+              if (restoredPrevCmd?.pendingHatchGap && !res.nextState?.pendingHatchGap) {
+                setUxOverlay(withoutGapMarks);
+              }
               setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
               if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
             }
@@ -9509,70 +9579,7 @@ export const App: React.FC = () => {
             // A later click of the same command (filled, or another message): the old gap marks are stale.
             setUxOverlay(withoutGapMarks);
           }
-          const hatchExtraAction =
-            hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
-              ? (() => {
-                  const tol = hatchOffer.suggestedTol;
-                  const unit = doc.settings.units || 'mm';
-                  const tolStr = formatGapNumber(tol, unit);
-                  const verb =
-                    hatchOffer.command === 'GRADIENT'
-                      ? trBi("fill gradient", "fyld gradient", uiLang)
-                      : trBi("hatch", "skravér", uiLang);
-                  return {
-                    label:
-                      trFmt("Close gap (tol. {v0} {v1}) & {v2}", { v0: tolStr, v1: unit, v2: verb }, uiLang),
-                    tone: 'primary' as const,
-                    testId: 'outcome-hatch-bridge-btn',
-                    onClick: () => {
-                      const built = buildOneShotGapFill(doc, {
-                        command: hatchOffer.command,
-                        point: hatchOffer.point,
-                        gapTolerance: tol,
-                        gaps: hatchOffer.gaps,
-                        customPatternName: hatchOffer.customPatternName,
-                        gradientStyle: hatchOffer.gradientStyle,
-                      });
-                      if (!built) {
-                        appendLogs([`${hatchOffer.command}: Could not bridge gap — close the outline manually.`]);
-                        return;
-                      }
-                      const ent = built.entity;
-                      const closingIds = built.closingEntities.map((c) => c.id);
-                      commitDocChange(
-                        (d) => {
-                          const withClosers =
-                            built.closingEntities.length > 0
-                              ? { ...d, entities: [...d.entities, ...built.closingEntities] }
-                              : d;
-                          return { ...withClosers, entities: insertFillInDrawOrder(withClosers, ent) };
-                        },
-                        true,
-                        {
-                          undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
-                          onOutcome: (applied, rejected, finalDoc) => {
-                            if (!applied || rejected) return;
-                            setUxOverlay(null);
-                            appendLogs([
-                              `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
-                            ]);
-                            publishOutcome(
-                              {
-                                cmd: hatchOffer.command,
-                                summary:
-                                  trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
-                                tone: 'success',
-                                changedIds: [...closingIds, ent.id],
-                              },
-                              finalDoc ?? doc,
-                            );
-                          },
-                        },
-                      );
-                    },
-                  };
-                })()
-              : undefined;
+          const hatchExtraAction = hatchOffer?.command === 'GRADIENT' ? hatchGapAction(hatchOffer) : undefined;
 
           const joinOffer = res.outcome.joinGapRepair;
           const joinExtraActions = joinOffer ? buildJoinGapActions(joinOffer, res.outcome.gapPoints) : undefined;
@@ -9839,6 +9846,7 @@ export const App: React.FC = () => {
       exportWithNestChoice,
       commandOutcome?.dimLayerNotice,
       unlockLayersAction,
+      hatchGapAction,
       offerWholePart,
       currentTab.undoStack,
       currentTab.beditSession,
@@ -15716,6 +15724,8 @@ export const App: React.FC = () => {
       <CommandBar
         units={doc.settings.units}
         actionsRef={cliActions}
+        hatchRepair={activeCommand?.name === 'HATCH' && activeCommand.pendingHatchGap
+          ? hatchGapAction(activeCommand.pendingHatchGap) : undefined}
         onDraft={forwardDraft}
         logs={logs}
         logIds={logIds}
@@ -16721,7 +16731,8 @@ export const App: React.FC = () => {
             const pattern = patch.hatchPattern;
             setActiveCommand(cur => cur?.name === 'HATCH' ? {
               ...cur, pendingText: undefined,
-              prompt: cur.prompt.replace(/Pattern=[^,)]+/, `Pattern=${pattern}`),
+              prompt: cur.prompt.replace(/Pattern=[^,)]+/, `Pattern=${pattern}`)
+                .replace(/GapTol=[^,)]+/, `GapTol=${patch.hatchGapTolerance ?? doc.settings.hatchGapTolerance ?? 0}`),
             } : cur);
           }
           if (patch.units && patch.units !== doc.settings.units) {
