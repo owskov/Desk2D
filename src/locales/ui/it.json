@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 apertura di contorno trovata ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} aperture di contorno trovate ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} aperture di contorno trovate ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Il contorno è aperto ({count} aperture, max {gap} {unit}) — aperture segnate sul disegno."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Il contorno è aperto ({count} aperture, max {gap} {unit}) — aperture segnate sul disegno.",
+  "prompt.hatch.enterPatternName": "Inserisci il nome del tratteggio (SOLID, CROSS, NET, ... o .PAT caricato):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Tratteggio attivo impostato su \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Tratteggio .PAT personalizzato attivo impostato su \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Tratteggio sconosciuto \"{name}\". Tratteggi disponibili: {list}."
 }

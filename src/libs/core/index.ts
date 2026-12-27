@@ -2,6 +2,7 @@ export * from './types';
 export * from './unitStyleDefaults';
 export * from './dimDecimalSeparator';
 export * from './colors';
+export * from './plotFillStyle';
 export * from './linetypeScale';
 export * from './linetypePatterns';
 export * from './pointMarker';

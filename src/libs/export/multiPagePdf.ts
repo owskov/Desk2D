@@ -54,7 +54,9 @@ import {
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
   resolvePlotInlineTextColor,
-  resolvePlotGradientColor,
+  resolvePlotGradientPaint,
+  resolvePlotSectionFillPaint,
+  resolvePlotEntityAlpha,
   SheetPlotColorContext,
   type InlineTextColor,
   getPdfUnderlayWorldEntities,
@@ -237,14 +239,12 @@ export function resolveCtbStyle(
 
 interface PlotContext extends SheetPlotColorContext {
   doc: CadDocument;
-  pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
   return {
     doc,
     ...buildSheetPlotColorContext(doc, layout),
-    pdfA: Boolean(layout.pdfA),
   };
 }
 
@@ -1911,11 +1911,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const layerName = entity.layer.toLowerCase();
 
   const layerObj = getLayer(doc, entity.layer);
-  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
-  const alphaGs =
-    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
-      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
-      : undefined;
+  const entityAlpha = resolvePlotEntityAlpha(entity, layerObj?.transparency, ctx.pdfA);
+  const alphaGs = entityAlpha < 1 && t.imageRegistry ? t.imageRegistry.registerAlpha(entityAlpha) : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
   if (alphaGs) ops.push('q', `/${alphaGs} gs`);
@@ -1954,19 +1951,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const solid = () => ops.push('[] 0 d');
 
   const fillSectionClosed = (pts: readonly Point2D[]) => {
-    if (!secStyle?.fillColor || ctx.monochrome || pts.length < 3) return;
-    const op = Math.max(0, Math.min(1, secStyle.fillOpacity ?? 1));
-    if (op <= 1e-4) return;
-    let fillCol = normalizeHex(secStyle.fillColor);
-    if (ctx.grayscale) {
-      const l = luma(fillCol);
-      fillCol = rgbToHex(l, l, l);
-    }
-    if (op < 0.999 && t.imageRegistry) {
-      const gsName = t.imageRegistry.registerAlpha(op);
-      ops.push('q', `/${gsName} gs`, colorOps(fillCol), `${pathOps(pts.map(tx))} h f`, 'Q');
+    if (pts.length < 3) return;
+    const paint = resolvePlotSectionFillPaint(secStyle, ctx);
+    if (!paint) return;
+    if (paint.alpha < 0.999 && t.imageRegistry) {
+      const gsName = t.imageRegistry.registerAlpha(paint.alpha);
+      ops.push('q', `/${gsName} gs`, colorOps(paint.color), `${pathOps(pts.map(tx))} h f`, 'Q');
     } else {
-      ops.push(colorOps(fillCol), `${pathOps(pts.map(tx))} h f`);
+      ops.push(colorOps(paint.color), `${pathOps(pts.map(tx))} h f`);
     }
     pen();
   };
@@ -2260,11 +2252,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'gradient': {
-      // Flat mid-tone approximation of the gradient fill (preserves lightness in color; grayscale in monochrome)
-      const a = hexToRgb(entity.color1);
-      const b = hexToRgb(entity.color2);
-      const mid = rgbToHex((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      ops.push(colorOps(resolvePlotGradientColor(entity, doc, ctx, mid)));
+      // Shared with Plot Preview & Paper Space (plotFillStyle.ts): opaque flat mid-tone
+      const gradPaint = resolvePlotGradientPaint(entity, doc, ctx);
+      ops.push(colorOps(gradPaint.color));
       if (loopsPath(entity.loops)) ops.push('f*');
       break;
     }

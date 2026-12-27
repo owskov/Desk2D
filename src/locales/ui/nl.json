@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 opening in de begrenzing gevonden ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} openingen in de begrenzing gevonden ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} openingen in de begrenzing gevonden ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Begrenzing is open ({count} openingen, max. {gap} {unit}) — openingen gemarkeerd op de tekening."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Begrenzing is open ({count} openingen, max. {gap} {unit}) — openingen gemarkeerd op de tekening.",
+  "prompt.hatch.enterPatternName": "Voer een patroonnaam in (SOLID, CROSS, NET, ... of geladen .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Actief patroon ingesteld op \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Actief aangepast .PAT-patroon ingesteld op \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Onbekend patroon \"{name}\". Beschikbare patronen: {list}."
 }

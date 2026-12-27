@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 Umgrenzungslücke gefunden ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap} {unit}) — Lücken in der Zeichnung markiert."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap} {unit}) — Lücken in der Zeichnung markiert.",
+  "prompt.hatch.enterPatternName": "Geben Sie einen Musternamen ein (SOLID, CROSS, NET, ... oder geladenes .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktives Muster auf \"{pattern}\" gesetzt.",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktives eigenes .PAT-Muster auf \"{pattern}\" gesetzt.",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Unbekanntes Muster \"{name}\". Verfügbare Muster: {list}."
 }

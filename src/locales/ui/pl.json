@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: Znaleziono 1 przerwę obwiedni ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: Znaleziono {count} przerw obwiedni ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: Znaleziono {count} przerw obwiedni ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Obwiednia jest otwarta ({count} przerw, maks. {gap} {unit}) — przerwy oznaczone na rysunku."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Obwiednia jest otwarta ({count} przerw, maks. {gap} {unit}) — przerwy oznaczone na rysunku.",
+  "prompt.hatch.enterPatternName": "Wpisz nazwę wzoru (SOLID, CROSS, NET, ... lub wczytany .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktywny wzór ustawiono na „{pattern}”.",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktywny własny wzór .PAT ustawiono na „{pattern}”.",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Nieznany wzór „{name}”. Dostępne wzory: {list}."
 }

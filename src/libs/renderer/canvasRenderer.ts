@@ -56,10 +56,13 @@ import {
   getLayerMap,
   HatchEntity,
   isAdaptiveColor7,
+  isEntityPlotted,
+  resolvePlotEntityAlpha,
   resolvePlotEntityColorAndWeight,
   resolvePlotInlineTextColor,
   inlineRunObject,
-  resolvePlotGradientColor,
+  resolvePlotGradientPaint,
+  resolvePlotSectionFillPaint,
   SheetPlotColorContext,
   type InlineTextColor,
   SplineEntity,
@@ -748,9 +751,12 @@ class StrokeBatcher {
     const lineWidth = baseWidth + widthBoost;
     const exactLayer = this.layerExactMap.get(entity.layer);
     const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
-    const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
-    let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
-    if (layerObj?.locked) alpha *= 0.52;
+    let alpha = this.plotCtx ? resolvePlotEntityAlpha(entity, layerObj?.transparency, this.plotCtx.pdfA) : 1;
+    if (!this.plotCtx) {
+      const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+      alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
+      if (layerObj?.locked) alpha *= 0.52;
+    }
 
     // linjetype-skala-02: the pattern in drawing units (as printed), on screen. The dash array is only built for a
     // new bucket; the key carries the linetype and its quantised pixel scale.
@@ -1337,8 +1343,8 @@ function drawDocumentEntitiesFast(
   }
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
-  // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
-  const dofEntities = dcBase.monochrome ? undefined : getCachedDof(doc)?.entities;
+  // The batched fast path must honour DOF colours on screen (never in monochrome or Plot Preview / Paper Space).
+  const dofEntities = dcBase.monochrome || dcBase.plotCtx ? undefined : getCachedDof(doc)?.entities;
   const bulkSelection = selectedIds.size >= BULK_SELECTION_DRAW_THRESHOLD;
 
   const drawOneTopEntity = (idx: number) => {
@@ -2793,12 +2799,16 @@ function drawEntity(
   const dashes = entityLinetypeDashes(entity, doc, lt);
   ctx.save();
   const layerObj = getLayerMap(doc).get(entity.layer.toLowerCase());
-  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
-  if (!dc.ghost && !dc.selected && effTransparency > 0) {
-    ctx.globalAlpha *= Math.max(0.08, 1 - effTransparency);
-  }
-  if (!dc.ghost && !dc.selected && isEntityLocked(entity, doc)) {
-    ctx.globalAlpha *= 0.52; // AutoCAD locked-layer visual fade!
+  if (dc.plotCtx) {
+    ctx.globalAlpha *= resolvePlotEntityAlpha(entity, layerObj?.transparency, dc.plotCtx.pdfA);
+  } else {
+    const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+    if (!dc.ghost && !dc.selected && effTransparency > 0) {
+      ctx.globalAlpha *= Math.max(0.08, 1 - effTransparency);
+    }
+    if (!dc.ghost && !dc.selected && isEntityLocked(entity, doc)) {
+      ctx.globalAlpha *= 0.52; // AutoCAD locked-layer visual fade!
+    }
   }
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -2838,9 +2848,19 @@ function drawEntity(
     ctx.setLineDash([]);
   }
 
-  const sectionFill = secStyle?.fillColor && !dc.ghost && !dc.monochrome ? () => fillSectionPathIfConfigured() : null;
+  const plotSecFill = dc.plotCtx ? resolvePlotSectionFillPaint(secStyle, dc.plotCtx) : null;
   const fillSectionPathIfConfigured = () => {
-    if (!secStyle?.fillColor || dc.ghost || dc.monochrome) return;
+    if (dc.ghost || dc.monochrome) return;
+    if (dc.plotCtx) {
+      if (!plotSecFill) return;
+      ctx.save();
+      ctx.fillStyle = plotSecFill.color;
+      if (plotSecFill.alpha < 0.999) ctx.globalAlpha = plotSecFill.alpha;
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    if (!secStyle?.fillColor) return;
     const op = secStyle.fillOpacity ?? 1;
     if (op <= 1e-4) return;
     ctx.save();
@@ -2849,6 +2869,9 @@ function drawEntity(
     ctx.fill();
     ctx.restore();
   };
+  const sectionFill = !dc.ghost && !dc.monochrome && (dc.plotCtx ? Boolean(plotSecFill) : Boolean(secStyle?.fillColor))
+    ? () => fillSectionPathIfConfigured()
+    : null;
 
   switch (entity.type) {
     case 'line': {
@@ -3243,10 +3266,18 @@ function drawEntity(
     }
     case 'hatch': {
       ctx.setLineDash([]);
-      const densePatternFallback = entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
+      // Plot Preview / Paper Space always renders real pattern strokes (never a 0.22 solid box)
+      // and keeps the PDF entity opacity while Model Space keeps its soft fill.
+      const densePatternFallback = !dc.plotCtx && entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
       if (entity.pattern === 'SOLID' || densePatternFallback) {
         ctx.save();
-        ctx.globalAlpha = dc.ghost ? 0.25 : densePatternFallback ? 0.22 : entity.solidOpacity ?? 0.3;
+        ctx.globalAlpha = dc.ghost
+          ? 0.25
+          : dc.plotCtx
+            ? ctx.globalAlpha
+            : densePatternFallback
+              ? 0.22
+              : entity.solidOpacity ?? 0.3;
         ctx.beginPath();
         for (const loop of entity.loops) {
           if (loop.length < 3) continue;
@@ -3571,7 +3602,7 @@ function drawEntity(
       }
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
-        if (!isEntityVisible(ch, doc)) continue;
+        if (dc.plotCtx ? !isEntityPlotted(ch, doc) : !isEntityVisible(ch, doc)) continue;
         drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
       if (hasClip) ctx.restore();
@@ -3579,13 +3610,28 @@ function drawEntity(
     }
 
     case 'gradient': {
-      const gradColors: readonly [string, string] | undefined = dc.plotCtx
-        ? [
-            resolvePlotGradientColor(entity, doc, dc.plotCtx, entity.color1),
-            resolvePlotGradientColor(entity, doc, dc.plotCtx, entity.color2),
-          ]
-        : undefined;
-      drawGradientEntity(ctx, entity, toScreen, zoom, dc.selected, dc.hovered, gradColors);
+      if (dc.plotCtx) {
+        // Shared with vector PDF export (plotFillStyle.ts): flat mid-tone matching `multiPagePdf.ts`.
+        const gradPaint = resolvePlotGradientPaint(entity, doc, dc.plotCtx);
+        ctx.save();
+        ctx.fillStyle = gradPaint.color;
+        ctx.globalAlpha *= gradPaint.alpha;
+        ctx.beginPath();
+        for (const loop of entity.loops) {
+          if (loop.length < 3) continue;
+          const p0 = toScreen(loop[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < loop.length; i++) {
+            const sp = toScreen(loop[i]);
+            ctx.lineTo(sp.x, sp.y);
+          }
+          ctx.closePath();
+        }
+        ctx.fill('evenodd');
+        ctx.restore();
+      } else {
+        drawGradientEntity(ctx, entity, toScreen, zoom, dc.selected, dc.hovered);
+      }
       break;
     }
 
@@ -3606,7 +3652,7 @@ function drawEntity(
 
     case 'xref': {
       ctx.save();
-      ctx.globalAlpha *= Math.max(0.15, entity.opacity ?? 0.65);
+      if (!dc.plotCtx) ctx.globalAlpha *= Math.max(0.15, entity.opacity ?? 0.65);
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         applyClipPolygon(ctx, entity.clipPolygon, toScreen);
       }
@@ -3615,13 +3661,21 @@ function drawEntity(
         const xrefDoc = xrefChildDoc(doc, entity);
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         for (const ch of entity.entities) {
-          if (!isEntityVisible(ch, xrefDoc)) continue;
+          if (dc.plotCtx ? !isEntityPlotted(ch, xrefDoc) : !isEntityVisible(ch, xrefDoc)) continue;
           const t = transformEntityByMatrix(ch, m);
-          drawEntity(ctx, t, xrefDoc, { ...dc, selected: false, hovered: false }, depth + 1);
+          drawEntity(
+            ctx,
+            t,
+            xrefDoc,
+            { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7, selected: false, hovered: false },
+            depth + 1,
+          );
         }
       }
       ctx.restore();
-      drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
+      if (!dc.plotCtx) {
+        drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
+      }
       break;
     }
 
@@ -4622,6 +4676,7 @@ export function renderPaperSpaceLayout(
   if (layout.paperEntities && layout.paperEntities.length > 0) {
     const paperToScreen = (p: Point2D) => ({ x: sx + p.x * pxPerMm, y: sy + sheetH - p.y * pxPerMm });
     for (const pe of layout.paperEntities) {
+      if (!isEntityPlotted(pe, doc)) continue;
       drawEntity(ctx, pe, doc, {
         toScreen: paperToScreen,
         zoom: pxPerMm,

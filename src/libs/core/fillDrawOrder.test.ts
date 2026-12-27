@@ -770,6 +770,9 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     expect(dxfDoc.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
 
     // Custom .PAT name still routes to customPatternName
+    doc.customHatchPatterns = [
+      { name: 'MY_CUSTOM_STONE', description: 'Stone', lines: [{ angleDeg: 0, originX: 0, originY: 0, deltaX: 0, deltaY: 5, dashes: [] }] },
+    ];
     let stC = startCommand('HATCH', doc, new Set()).nextState!;
     stC = handleCommandInput(stC, 'P', doc, null, 2).nextState!;
     const customRes = handleCommandInput(stC, 'MY_CUSTOM_STONE', doc, null, 2);

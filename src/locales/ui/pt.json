@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 lacuna de contorno encontrada ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} lacunas de contorno encontradas ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} lacunas de contorno encontradas ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "O contorno está aberto ({count} lacunas, máx. {gap} {unit}) — lacunas marcadas no desenho."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "O contorno está aberto ({count} lacunas, máx. {gap} {unit}) — lacunas marcadas no desenho.",
+  "prompt.hatch.enterPatternName": "Digite o nome do padrão (SOLID, CROSS, NET, ... ou .PAT carregado):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Padrão ativo definido como \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Padrão .PAT personalizado ativo definido como \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Padrão desconhecido \"{name}\". Padrões disponíveis: {list}."
 }

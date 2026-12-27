@@ -1253,7 +1253,7 @@ export function buildOneShotGapFill(
     id: createId(),
     type: 'hatch',
     loops,
-    pattern: builtInPat ?? doc.settings.hatchPattern,
+    pattern: customPatName && doc.settings.hatchPattern === 'SOLID' ? 'ANSI31' : builtInPat ?? doc.settings.hatchPattern,
     scale: doc.settings.hatchScale,
     // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
     angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),

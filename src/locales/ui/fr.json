@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS : 1 écart de contour trouvé ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS : {count} écarts de contour trouvés ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS : {count} écarts de contour trouvés ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Le contour est ouvert ({count} écarts, max {gap} {unit}) — écarts marqués sur le dessin."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Le contour est ouvert ({count} écarts, max {gap} {unit}) — écarts marqués sur le dessin.",
+  "prompt.hatch.enterPatternName": "Saisissez le nom du motif (SOLID, CROSS, NET, ... ou .PAT chargé) :",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH : Motif actif défini sur « {pattern} ».",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH : Motif .PAT personnalisé actif défini sur « {pattern} ».",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH : Motif inconnu « {name} ». Motifs disponibles : {list}."
 }

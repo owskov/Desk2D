@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 konturgap funnet ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} konturgap funnet ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} konturgap funnet ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Konturen er åpen ({count} gap, maks. {gap} {unit}) — gap merket på tegningen."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Konturen er åpen ({count} gap, maks. {gap} {unit}) — gap merket på tegningen.",
+  "prompt.hatch.enterPatternName": "Skriv inn mønsternavn (SOLID, CROSS, NET, ... eller innlastet .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktivt mønster satt til \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktivt egendefinert .PAT-mønster satt til \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Ukjent mønster \"{name}\". Tilgjengelige mønstre: {list}."
 }

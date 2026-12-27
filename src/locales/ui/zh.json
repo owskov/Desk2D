@@ -11602,5 +11602,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS：发现 1 处边界缺口（{size}）。",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS：发现 {count} 处边界缺口（{size}）。",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS：发现 {count} 处边界缺口（{min}–{max} {unit}）。",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "边界未闭合（{count} 处缺口，最大 {gap} {unit}）——已在画布上标出缺口。"
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "边界未闭合（{count} 处缺口，最大 {gap} {unit}）——已在画布上标出缺口。",
+  "prompt.hatch.enterPatternName": "输入填充图案名称（SOLID、CROSS、NET 等，或已加载的 .PAT）：",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH：当前图案已设为“{pattern}”。",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH：当前自定义 .PAT 图案已设为“{pattern}”。",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH：未知图案“{name}”。可用图案：{list}。"
 }

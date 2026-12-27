@@ -11601,5 +11601,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 sınır boşluğu bulundu ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap} {unit}) — boşluklar çizimde işaretlendi."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap} {unit}) — boşluklar çizimde işaretlendi.",
+  "prompt.hatch.enterPatternName": "Desen adını girin (SOLID, CROSS, NET, ... veya yüklü .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Etkin desen \"{pattern}\" olarak ayarlandı.",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Etkin özel .PAT deseni \"{pattern}\" olarak ayarlandı.",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Bilinmeyen desen \"{name}\". Kullanılabilir desenler: {list}."
 }

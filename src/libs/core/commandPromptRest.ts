@@ -287,6 +287,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // HATCH
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
+  ["prompt.hatch.enterPatternName", "Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
   // -HATCH P <pattern> in a script or on the command line: the scale and the angle (script-svar-01).
   ["prompt.hatch.patternScale", "Specify a scale for the pattern <{v0}>:"],

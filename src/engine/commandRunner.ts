@@ -49,6 +49,8 @@ import {
   dist,
   distPointToSegment,
   generateRevCloudVertices,
+  HATCH_DEFINITIONS,
+  type HatchPatternName,
   intersectInfiniteLines,
   intersectSegments,
   isBBoxValid,
@@ -6735,7 +6737,7 @@ function handleCommandPointInner(
         ...base(),
         type: 'hatch',
         loops,
-        pattern: activePattern,
+        pattern: customPatName && activePattern === 'SOLID' ? 'ANSI31' : activePattern,
         scale: doc.settings.hatchScale,
         angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
@@ -10946,8 +10948,53 @@ function handleCommandInputInner(
     }
   }
 
-  // HATCH settings, island mode (Normal/Outer/Ignore), and custom .PAT pattern name
+  // HATCH settings, island mode (Normal/Outer/Ignore), and pattern name (built-in or loaded custom .PAT)
   if (state.name === 'HATCH') {
+    if (state.mode === 'WAIT_PAT') {
+      const builtinPatterns: readonly HatchPatternName[] = [
+        'SOLID',
+        ...(Object.keys(HATCH_DEFINITIONS) as Exclude<HatchPatternName, 'SOLID'>[]),
+      ];
+      const builtinMatch = builtinPatterns.find((p) => p === upper);
+      if (builtinMatch) {
+        const pick = {
+          ...state,
+          mode: undefined,
+          pendingText: undefined,
+          prompt: `HATCH (Pattern=${builtinMatch}) Pick internal point:`,
+        };
+        return {
+          nextState: builtinMatch === 'SOLID' ? pick : hatchScaleState(pick, doc),
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtinMatch } }),
+          logs: [historyLine('HATCH: Active pattern set to "{pattern}".', { pattern: builtinMatch })],
+        };
+      }
+      const customMatch = trimmed
+        ? doc.customHatchPatterns?.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
+        : undefined;
+      if (customMatch) {
+        return {
+          nextState: hatchScaleState({
+            ...state,
+            pendingText: customMatch.name,
+            prompt: `HATCH (Pattern=${customMatch.name}) Pick internal point:`,
+          }, doc),
+          logs: [historyLine('HATCH: Active custom .PAT pattern set to "{pattern}".', { pattern: customMatch.name })],
+        };
+      }
+      const customNames = doc.customHatchPatterns?.map((p) => p.name) ?? [];
+      const available = [...builtinPatterns, ...customNames].join(', ');
+      return {
+        nextState: { ...state, mode: 'WAIT_PAT' },
+        expectText: true,
+        logs: [
+          historyLine('HATCH: Unknown pattern "{name}". Available patterns: {list}.', {
+            name: trimmed,
+            list: available,
+          }),
+        ],
+      };
+    }
     if (upper === 'S') return { nextState: state, openDialog: 'hatch' };
     if (upper === 'NORMAL' || upper === 'OUTER' || upper === 'IGNORE') {
       const nextIsland = upper.toLowerCase() as 'normal' | 'outer' | 'ignore';
@@ -10959,24 +11006,15 @@ function handleCommandInputInner(
     }
     if (upper === 'P' || upper === 'PATTERN') {
       return {
-        nextState: { ...state, mode: 'WAIT_PAT', prompt: 'HATCH Enter custom .PAT pattern name:' },
+        nextState: {
+          ...state,
+          mode: 'WAIT_PAT',
+          prompt: 'HATCH Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):',
+        },
         expectText: true,
       };
     }
-    if (state.mode === 'WAIT_PAT') {
-      const builtIn = resolveBuiltInHatchPattern(trimmed);
-      if (builtIn) {
-        return {
-          nextState: hatchScaleState({ ...state, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` }, doc),
-          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn } }),
-          logs: [`HATCH: Active pattern set to "${builtIn}".`],
-        };
-      }
-      return {
-        nextState: hatchScaleState({ ...state, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` }, doc),
-        logs: [`HATCH: Active custom .PAT pattern set to "${trimmed}".`],
-      };
-    }
+
   }
 
   // ELLIPSE typed semi-minor axis distance at step 2

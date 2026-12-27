@@ -11534,5 +11534,9 @@
   "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 boundary gap found ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} boundary gaps found ({size}).",
   "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).",
-  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas."
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.",
+  "prompt.hatch.enterPatternName": "Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Active pattern set to \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Active custom .PAT pattern set to \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Unknown pattern \"{name}\". Available patterns: {list}."
 }
