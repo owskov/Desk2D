@@ -7359,6 +7359,7 @@ function handleCommandPointInner(
       const next = offsetStep0State({ ...state, offsetPreselection: undefined }, distance, layerMode, 'next');
       const copies: CadEntity[] = [];
       let hiddenLayer: string | null = null;
+      let splitParts = 0;
       for (const id of ids) {
         const target = getEntityById(doc, id);
         if (!target) return { nextState: next };
@@ -7373,10 +7374,15 @@ function handleCommandPointInner(
               : 'OFFSET: Cannot offset this entity or distance too large.';
           return { nextState: next, logs: [msg], outcome: { cmd: 'OFFSET', summary: msg, tone: 'warn', zero: true } };
         }
+        if (res.entities.length > 1) splitParts += res.entities.length;
         hiddenLayer ??= hiddenOffsetLayerName(doc, resolveOffsetTargetLayerName(target, layerMode, doc));
         for (const part of res.entities) copies.push(part);
       }
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
+      const splitWarning = splitParts > 1
+        ? historyLine('OFFSET: The offset split into {count} parts at {distance}.', { count: splitParts, distance })
+        : null;
+      const warning = hiddenWarning ?? splitWarning;
       const createdLog = copies.length === 1
         ? `OFFSET: Created offset copy at distance ${distance}.`
         : `OFFSET: Created ${copies.length} offset parts at distance ${distance}.`;
@@ -7389,7 +7395,7 @@ function handleCommandPointInner(
         }),
         pushUndo: true,
         logs: [createdLog, ...(hiddenWarning ? [hiddenWarning] : [])],
-        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
+        ...(warning ? { outcome: { cmd: 'OFFSET', summary: warning, tone: 'warn' as const } } : {}),
       };
     }
 

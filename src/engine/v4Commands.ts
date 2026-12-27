@@ -756,12 +756,14 @@ export function tryHandleV4CommandPoint(
         return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
       }
       if (res.status === 'no-room') {
-        return { nextState: state, logs: ['SYMOFFSET: No room left on either side at this distance.'] };
+        const summary = 'SYMOFFSET: No room left on either side at this distance.';
+        return { nextState: state, logs: [summary], outcome: { cmd: 'SYMOFFSET', summary, tone: 'warn' } };
       }
       const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      let warning: string | undefined;
       if (res.status === 'partial') {
-        const partialLog =
+        warning =
           res.omittedSide === 'inward'
             ? historyLineCount(
                 created.length,
@@ -775,19 +777,21 @@ export function tryHandleV4CommandPoint(
                 'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
                 { distance: distVal },
               );
-        return {
-          nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
-          pushUndo: true,
-          logs: [partialLog],
-          outcome: { cmd: 'SYMOFFSET', summary: partialLog, tone: 'warn' as const },
-        };
+      } else if (res.split) {
+        const values = { count: res.split.parts, distance: distVal };
+        switch (res.split.side) {
+          case 'inward': warning = historyLine('SYMOFFSET: The inward offset split into {count} parts at {distance}.', values); break;
+          case 'outward': warning = historyLine('SYMOFFSET: The outward offset split into {count} parts at {distance}.', values); break;
+          case 'one': warning = historyLine('SYMOFFSET: One side split into {count} parts at {distance}.', values); break;
+          case 'both': warning = historyLine('SYMOFFSET: Both sides split at {distance} ({count} parts in total).', values); break;
+        }
       }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
         pushUndo: true,
-        logs: [historyLineCount(created.length,
+        ...(warning ? { outcome: { cmd: 'SYMOFFSET', summary: warning, tone: 'warn' as const } } : {}),
+        logs: [warning ?? historyLineCount(created.length,
           'SYMOFFSET: Created 1 object at ±{distance}. Click another line, or press Enter / Esc to finish.',
           'SYMOFFSET: Created {count} objects at ±{distance}. Click another line, or press Enter / Esc to finish.', { distance: distVal })],
       };

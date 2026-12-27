@@ -2365,6 +2365,27 @@ body {
   min-width: min(120px, 100%);
 }
 
+/* Let a long prompt use the vertical padding instead of pushing the controls
+   and canvas onto another row. Keep the existing wrapping for small windows
+   and for commands with their own placement or layer lists. */
+@media (min-width: 1200px) {
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) {
+    padding-block: 0;
+    flex-wrap: nowrap;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-history-toggle {
+    margin-block: 5px;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-options {
+    flex-shrink: 0;
+    max-width: 50%;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-prompt {
+    font-family: var(--font-sans);
+    line-height: 14px;
+  }
+}
+
 /* Passive Ribbon -> Command Line learning hint pill (zero layout shift on prompt/input) */
 .cli-cmd-hint {
   flex-shrink: 0;
