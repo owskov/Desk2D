@@ -1361,6 +1361,7 @@
         "Dostosuj szablon nazwy pliku (np. {part}_{material}_{thickness}_{qty}x), wyrównanie początku układu (0,0) i wyeksportuj jako archiwum ZIP z plikiem BOM CSV dla Excela, zapisz bezpośrednio do lokalnego folderu lub otwórz wydzielone części jako karty Desk2D."
       ],
       "tips": [
+        "Przed podziałem zaznacz całe części wraz z otworami. Pojawią się tylko ich opisy. Każda karta ma nazwę eksportowanego pliku. Przy częściowym wyborze potwierdzenie usuwa z oryginału zaznaczone części i ich opisy. Najpierw zapisz kopie. Ctrl+Z przywraca wszystko w jednym kroku.",
         "Gdy otworzysz wydzielony plik DXF lub F2D z powrotem w Desk2D bez zaznaczenia, jego pola właściwości niestandardowych pojawią się w Inspektorze właściwości w sekcji Właściwości niestandardowe.",
         "Użyj Zapisz jako profil klienta oraz Eksportuj/Importuj JSON, aby ustandaryzować reguły podziału dla różnych klientów.",
         "Przeciągnij rozdzielacz między mapą a listą części (lub zaznacz go i użyj ←/→), aby dać mapie więcej miejsca; kliknij go dwukrotnie, aby zresetować. Odznacz Zbliżenie, aby ukryć panel podglądu detalu.",

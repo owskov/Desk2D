@@ -1,4 +1,11 @@
 {
+  "text matched": "texte associé",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Onglets ouverts : {v0} sur {v1}. L’original est inchangé.",
+  "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Retirer les pièces ({v0}) · Géométrie : {v1} · Textes : {v2}",
+  "Texts only · Delete: {v0} · Move: {v1}": "Textes seuls · Supprimer : {v0} · Déplacer : {v1}",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Retirer du dessin actif les pièces sélectionnées avec leurs trous et textes ? Aucun fichier ne sera enregistré. Ctrl+Z rétablit le tout.",
+  "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Seuls les textes indiqués changent dans le dessin actif. Toute la géométrie reste en place. Ctrl+Z rétablit les textes.",
+  "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Retrait impossible. Sélectionnez des pièces entières et déverrouillées avec tous leurs trous et textes ou exportez des copies.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Essayez LINE sur une feuille vierge. Cliquez sur deux points et appuyez sur Enter pour terminer.",
   "You are offline. Videos need internet. You can still draw and use F1 Help.": "Vous êtes hors ligne. Les vidéos nécessitent Internet. Vous pouvez continuer à dessiner et utiliser l’aide F1.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Le doigt dépasse le bord le plus court. Essayez {max} {unit} ou moins pour placer trois doigts.",

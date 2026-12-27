@@ -10,6 +10,7 @@ import {
 import {
   analyzeSplitParts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   buildSplitBomAndManifest,
   buildSplitPartDocument,
   buildSplitPartsExportBatch,
@@ -73,7 +74,7 @@ import {
 } from './splitPartsView';
 import { useUiI18n } from './UiLanguageContext';
 import {
-  splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice,
+  splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice, splitTextActionSummary,
 } from './splitPartsSaveText';
 import { NumberInput } from './NumberInput';
 import { formatUi, trFmt, tUi } from '@core/i18n';
@@ -363,7 +364,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [overrides, setOverrides] = usePanelState<SplitManualOverrides>({});
   const [partEdits, setPartEdits] = usePanelState<Record<string, SplitPartUserEdit>>({});
   const [resolvedAmbiguityKeys, setResolvedAmbiguityKeys] = usePanelState<Set<string>>(() => new Set());
-  const [autoFrozenOnly, setAutoFrozenOnly] = useState(false);
   const [selectedPartIds, setSelectedPartIds] = usePanelState<Set<string>>(new Set());
   const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
   const [reassigningTextId, setReassigningTextId] = useState<string | null>(null);
@@ -468,16 +468,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   }, [profile, selectedPreset]);
 
   const hasUnsavedOverrides = useMemo(() => {
-    if (autoFrozenOnly) return false;
     const hasMerges = (overrides.mergedGroups?.length ?? 0) > 0;
     const hasTextAssigns = Object.keys(overrides.textAssignments ?? {}).length > 0;
     const hasFrameOv = Object.keys(overrides.frameIgnoreOverrides ?? {}).length > 0;
     const hasEdits = Object.keys(partEdits).length > 0;
     return hasMerges || hasTextAssigns || hasFrameOv || hasEdits;
-  }, [autoFrozenOnly, overrides, partEdits]);
+  }, [overrides, partEdits]);
 
   const requestClose = useCallback(
     () => {
+      setConfirmCleanPending(false);
       if (hasUnsavedOverrides || isProfileModified) {
         setConfirmClosePending(true);
         return;
@@ -497,7 +497,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setOverrides({});
     setPartEdits({});
     setResolvedAmbiguityKeys(new Set());
-    setAutoFrozenOnly(false);
     setSelectedPartIds(new Set());
     selectionFollowsFocusRef.current = true;
     setExpandedPartId(null);
@@ -589,7 +588,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   );
 
   const toggleFrameIgnored = useCallback((frameId: string, nextIgnored: boolean) => {
-    setAutoFrozenOnly(false);
     setOverrides((prev) => ({
       ...prev,
       frameIgnoreOverrides: {
@@ -601,7 +599,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const applyAmbiguityChoice = useCallback(
     (partId: string, ambKey: string, opt: SplitMetadataAmbiguityOption) => {
-      setAutoFrozenOnly(false);
       setPartEdits((prev) => ({
         ...prev,
         [partId]: {
@@ -687,12 +684,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           setConfirmClosePending(false);
           return;
         }
-        // Step back one level at a time: leave a text field first, then the zoomed/part view, then close
+        // Editing a part focuses its close-up. Leave both together without closing the dialog.
         const active = document.activeElement as HTMLElement | null;
         if (active && cardRef.current?.contains(active) && isTextEntryElement(active)) {
           const row = active.closest<HTMLElement>('.split-part-card');
           active.blur();
           (row ?? cardRef.current)?.focus({ preventScroll: true });
+          if (row) escapeStepRef.current();
           return;
         }
         if (escapeStepRef.current()) return;
@@ -1275,7 +1273,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const updatePartEdit = useCallback((partId: string, patch: Partial<SplitPartUserEdit>) => {
     setConfirmClosePending(false);
-    setAutoFrozenOnly(false);
     setPartEdits((prev) => ({
       ...prev,
       [partId]: { ...(prev[partId] ?? {}), ...patch },
@@ -1504,7 +1501,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const newMergedId = `merged-${dedup.join('+')}`;
     const keptGroups = existingGroups.filter((_, idx) => !consumedGroups.has(idx));
 
-    setAutoFrozenOnly(false);
     setOverrides((prev) => {
       const remapped = remapOverridesAfterMerge(prev, [...ids, ...dedup], newMergedId);
       return {
@@ -1562,7 +1558,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       }
     }
     if (toRemove.size === 0) return;
-    setAutoFrozenOnly(false);
     setOverrides((prev) => {
       // Remove orphaned text assignments pointing to dissolved merged IDs so texts re-associate cleanly to their parts
       const nextTextAssigns: Record<string, string | null> = {};
@@ -1588,7 +1583,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const handleAssignText = (textId: string, targetPartId: string | null) => {
     setConfirmClosePending(false);
-    setAutoFrozenOnly(false);
     setOverrides((prev) => ({
       ...prev,
       textAssignments: {
@@ -1602,7 +1596,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Apply sheet-wide unassigned note (e.g. "ALL PARTS: S355 8mm") to all parts in 1 click!
   const handleApplySheetNoteToAll = (textItem: DetectedTextItem) => {
     const parsed = parsePartMetadataFromTexts([textItem], profile, 1);
-    setAutoFrozenOnly(false);
     setPartEdits((prev) => {
       const next: Record<string, SplitPartUserEdit> = { ...prev };
       for (const r of resolvedParts) {
@@ -1638,16 +1631,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   };
 
   // Export actions
+  const textActionSummary = splitTextActionSummary(profile, uiLang);
   const handleExportZip = () => {
     if (enabledParts.length === 0) return;
     try {
       const batch = buildSplitPartsExportBatch(workingDoc, analysis, profile, partEdits);
       if (!batch.zip) return;
       onDownloadBinary(batch.zip.fileName, batch.zip.bytes, batch.zip.mimeType);
-      const freeName = profile.freeFieldName.trim() || 'PartInfo';
       onLog([
         splitExportedLog(batch.artifacts.length, profile.exportFormat, batch.zip.fileName, batch.zip.bytes.length),
-        `Text action: ${profile.textAction}${profile.textAction !== 'delete-only' ? ` (free property: "${freeName}")` : ''}.`,
+        textActionSummary,
         ...batch.zip.notices.slice(0, 3).map((n) => `Split export notice: ${n}`),
       ]);
       setStatusNotice({
@@ -1833,108 +1826,62 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }));
     onOpenDocsAsTabs(docs, { fromActiveDrawing: !activeExtDoc });
     onLog([
-      `SPLITPARTS: Opened ${docs.length} split part(s) as Desk2D tabs${enabledParts.length > maxTabs ? ` (capped at ${maxTabs}; use Export ZIP for all ${enabledParts.length})` : ''}.`,
+      'SPLITPARTS: ' + trFmt("Tabs opened: {v0} of {v1}. The original is unchanged.", {
+        v0: docs.length, v1: enabledParts.length,
+      }, uiLang) + (enabledParts.length > maxTabs ? ' ' + tr("Export ZIP") : ''),
     ]);
     onClose();
   };
 
-  // Lightweight O(N) preview of active drawing cleanup targets before applying
-  const cleanupPreview = useMemo(() => {
-    if (activeExtDoc || enabledParts.length === 0) {
-      return {
-        affectedTextCount: 0,
-        skippedLockedCount: 0,
-        blockedByPropertyLimit: false,
-        propertyLimitReason: undefined as 'count' | 'length' | undefined,
-      };
-    }
-    return countSplitCleanupTargets(workingDoc, resolvedParts, Boolean(analysis.scopedSelection));
-  }, [activeExtDoc, analysis.scopedSelection, enabledParts.length, resolvedParts, workingDoc]);
+  // Check a partial selection against the complete sheet. A hole missed by the selection window
+  // must block removal, never become a loose circle or silently extend the selection.
+  const sourceSheet = useMemo(() => {
+    if (activeExtDoc || nestScoped) return null;
+    if (!analysis.hasUnselectedGeometry) return analysis;
+    return analyzeSplitParts(workingDoc, analysisProfileRef.current, {
+      overrides: { frameIgnoreOverrides: overrides.frameIgnoreOverrides },
+    });
+  }, [activeExtDoc, analysis, nestScoped, overrides.frameIgnoreOverrides, workingDoc]);
+  const hasSourceChoice = externalDocs.length > 0 || selectedIds.size > 0;
+  const removal = useMemo(() => sourceSheet && (analysis.hasUnselectedGeometry || enabledParts.length < resolvedParts.length)
+    ? planSplitPartRemoval(workingDoc, resolvedParts, sourceSheet)
+    : null, [analysis.hasUnselectedGeometry, enabledParts, resolvedParts, sourceSheet, workingDoc]);
 
-  const cleanupTexts = useMemo(() => confirmCleanPending && !activeExtDoc
-    ? previewSplitCleanupTexts(workingDoc, resolvedParts, Boolean(analysis.scopedSelection))
-    : [], [activeExtDoc, analysis.scopedSelection, confirmCleanPending, resolvedParts, workingDoc]);
+  const showRemovalWarning = removal?.blocked && enabledParts.length > 0;
+  // A drawing-wide text cleanup still respects the export profile and its property limits.
+  const cleanupPreview = useMemo(() => countSplitCleanupTargets(
+    workingDoc, removal || activeExtDoc ? [] : resolvedParts, Boolean(analysis.scopedSelection),
+  ), [activeExtDoc, analysis.scopedSelection, removal, resolvedParts, workingDoc]);
+  const cleanupTexts = useMemo(() => !confirmCleanPending || activeExtDoc || removal ? [] :
+    previewSplitCleanupTexts(workingDoc, resolvedParts, Boolean(analysis.scopedSelection)),
+    [activeExtDoc, analysis.scopedSelection, confirmCleanPending, removal, resolvedParts, workingDoc]);
   const cleanupTargetLayer = profile.targetTextLayer.trim() || 'ETCH';
+  const { affectedTextCount, deletedTextCount } = cleanupPreview;
+  const cleanupLabel = removal
+    ? trFmt("Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}", {
+        v0: enabledParts.length, v1: removal.geometryCount, v2: removal.textCount,
+      }, uiLang)
+    : trFmt("Texts only · Delete: {v0} · Move: {v1}", { v0: deletedTextCount, v1: affectedTextCount - deletedTextCount }, uiLang);
+  const cleanupBlocked = removal
+    ? removal.blocked
+    : cleanupPreview.blockedByPropertyLimit || affectedTextCount === 0;
+  // Changing a checkbox or profile must never turn a pending text edit into permission to erase parts.
+  useEffect(() => setConfirmCleanPending(false), [resolvedParts]);
 
   const handleConfirmCleanActiveDoc = () => {
-    if (activeExtDoc) return;
-    const res = applySplitTextCleanupToDocument(workingDoc, analysis, profile, partEdits);
+    if (activeExtDoc || cleanupBlocked) return;
     setConfirmCleanPending(false);
-    if (res.blockedByPropertyLimit) {
-      setStatusNotice({
-        level: 'error',
-        text:
-          res.propertyLimitReason === 'length'
-            ? tr("Cleanup blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value) — shorten the key, text, or template first.")
-            : tr("Cleanup blocked: Drawing would exceed the 256 custom property limit — remove unused properties first so no text metadata is lost."),
-      });
-      return;
-    }
-    if (res.affectedTextCount === 0) {
-      setStatusNotice({
-        level: 'warn',
-        text:
-          res.skippedLockedCount > 0
-            ? trFmt("No texts modified ({v0} are on locked layers).", { v0: res.skippedLockedCount }, uiLang)
-            : tr("No matched text entities to delete or move under the current text action."),
-      });
-      return;
-    }
-
-    // Freeze current resolved metadata (including raw/remainder) AND frame classifications BEFORE source texts are removed,
-    // so exporting a ZIP immediately after cleaning NEVER loses parsed metadata or flips border-frame classification!
-    const frozenEdits: Record<string, SplitPartUserEdit> = { ...partEdits };
-    for (const r of resolvedParts) {
-      frozenEdits[r.part.id] = {
-        ...(frozenEdits[r.part.id] ?? {}),
-        enabled: r.enabled,
-        partName: r.partName,
-        material: r.material,
-        thickness: r.thickness,
-        quantity: r.quantity,
-        rawCombinedOverride: frozenEdits[r.part.id]?.rawCombinedOverride ?? r.part.parsed.rawCombined,
-        remainderOverride: frozenEdits[r.part.id]?.remainderOverride ?? r.part.parsed.remainder,
-      };
-    }
-    const frozenFrameOverrides: Record<string, boolean> = { ...(overrides.frameIgnoreOverrides ?? {}) };
-    for (const fr of analysis.frames) {
-      frozenFrameOverrides[fr.id] = fr.ignored;
-    }
-
-    const wasCleanBeforeFreeze = !hasUnsavedOverrides;
-
     onApplyCleanupToActiveDoc(
-      () => res.doc,
-      `SPLITPARTS: Cleaned ${res.affectedTextCount} matched text object(s) (${profile.textAction})${res.skippedLockedCount > 0 ? `, skipped ${res.skippedLockedCount} on locked layers` : ''}.`,
+      removal ? removal.apply : current => current === workingDoc
+        ? applySplitTextCleanupToDocument(current, analysis, profile, partEdits).doc
+        : current,
+      'SPLITPARTS: ' + cleanupLabel + ' · Ctrl+Z',
       (applied) => {
-        if (applied) {
-          if (wasCleanBeforeFreeze) setAutoFrozenOnly(true);
-          setPartEdits(frozenEdits);
-          // The cleaned texts now live only in the frozen part edits: an Undo of an earlier Close gaps would put older
-          // edits back and lose them, so it ends here (the closing lines stay; Ctrl+Z in the drawing still undoes them)
-          setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith('active-'))));
-          forgetGapUndoEnded((key) => !key.startsWith('active-'));
-          if (analysis.frames.length > 0) {
-            setOverrides((prev) => ({
-              ...prev,
-              frameIgnoreOverrides: {
-                ...frozenFrameOverrides,
-                ...(prev.frameIgnoreOverrides ?? {}),
-              },
-            }));
-          }
-          setStatusNotice({
-            level: res.skippedLockedCount > 0 ? 'warn' : 'info',
-            text: da
-              ? `Rensede ${res.affectedTextCount} tekstobjekter i den aktive tegning${res.skippedLockedCount > 0 ? ` (${res.skippedLockedCount} sprunget over på låste lag)` : ''} — metadata bevaret (Ctrl+Z fortryder).`
-              : `Cleaned ${res.affectedTextCount} text object(s) in active drawing${res.skippedLockedCount > 0 ? ` (${res.skippedLockedCount} skipped on locked layers)` : ''} — metadata preserved (Ctrl+Z to undo).`,
-          });
-        } else {
-          setStatusNotice({
-            level: 'error',
-            text: tr("Cleanup blocked: Switch to Model Space with no active Trace overlay first."),
-          });
-        }
+        if (applied) onClose();
+        else setStatusNotice({
+          level: 'error',
+          text: tr("Cleanup blocked: Switch to Model Space with no active Trace overlay first."),
+        });
       },
     );
   };
@@ -2012,7 +1959,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const partsTabGateDeps = [
     doc, selectedIds, uiLang, onDownloadBinary, onDownloadText, onOpenDocsAsTabs, onApplyCleanupToActiveDoc, onLog, onClose,
     externalDocs, activeSourceId, statusNotice, isDragOver, customProfiles, profile, selectedProfileId, saveProfileName,
-    showSaveProfileRow, activeTab, overrides, partEdits, resolvedAmbiguityKeys, autoFrozenOnly, selectedPartIds, expandedPartId, reassigningTextId,
+    showSaveProfileRow, activeTab, overrides, partEdits, resolvedAmbiguityKeys, selectedPartIds, expandedPartId, reassigningTextId,
     showUnassignedDrawer, confirmClosePending, confirmCleanPending, pendingFolderSave, showTextLinks, focusedPartId, showCloseUp,
     analysis, resolvedParts, enabledParts, totalPieces, unresolvedAmbiguitiesByPartId, ambiguousParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected, gapUndo,
   ];
@@ -2142,7 +2089,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </span>
               )}
               <span className="split-pill">
-                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {tr("texts matched")}
+                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {analysis.texts.length === 1 ? tr("text matched") : tr("texts matched")}
               </span>
               {analysis.frames.length > 0 && (
                 <span className="split-pill warn">
@@ -2222,7 +2169,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {/* Active Drawing Cleanup Confirmation Banner */}
         {confirmCleanPending && (
           <div className="split-confirm-bar" role="alert" data-testid="split-clean-preview">
-            <span>{tr("These texts will change in the drawing. Ctrl+Z undoes the cleanup.")}</span>
+            <span>{removal
+              ? tr("Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.")
+              : tr("Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.")}</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmCleanPending(false)}>
                 {tr("Cancel")}
@@ -2231,13 +2180,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 type="button"
                 className="btn-primary"
                 data-testid="split-confirm-clean-btn"
-                disabled={cleanupTexts.length === 0}
+                disabled={cleanupBlocked}
                 onClick={handleConfirmCleanActiveDoc}
               >
-                {tr("Confirm Cleanup")}
+                {cleanupLabel}
               </button>
             </div>
-            <ul className="split-clean-targets" tabIndex={0} aria-label={tr("Texts to clean")}>
+            <ul className="split-clean-targets" tabIndex={0} aria-label={cleanupLabel}>
+              {removal && enabledParts.map(({ part, partName, matchedTexts }) => (
+                <li key={part.id}>
+                  <strong>{tr("Delete")} · {partName}</strong>
+                  {matchedTexts.map(t => <span key={t.id}> · {t.layer} · {t.cleanText}</span>)}
+                </li>
+              ))}
               {cleanupTexts.map(({ id, text, layer, action }) => (
                 <li key={id}>
                   <strong>{action === 'delete' ? (tr("Delete")) : (trFmt("Move to {v0}", { v0: cleanupTargetLayer }, uiLang))}</strong>
@@ -2299,9 +2254,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(hasSourceChoice || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || showRemovalWarning || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
-            <div className="split-source-chips">
+            {hasSourceChoice && <div className="split-source-chips">
               <button
                 type="button"
                 className={`mini-btn split-active-source${activeSourceId === 'active-all' ? ' accent' : ''}`}
@@ -2313,7 +2268,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               {selectedIds.size > 0 && (
                 <button
                   type="button"
-                  className={`mini-btn${activeSourceId === 'active-selection' ? ' accent' : ''}`}
+                  className={`mini-btn split-active-source${activeSourceId === 'active-selection' ? ' accent' : ''}`}
                   onClick={() => switchSource('active-selection')}
                 >
                   {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
@@ -2341,7 +2296,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   </button>
                 </span>
               ))}
-            </div>
+            </div>}
             {nestScoped && (
               <div className="split-notice" role="note" data-testid="split-nest-scope">
                 <span>{nestSplitPartsNotice(uiLang)}</span>
@@ -2525,6 +2480,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 >
                   ×
                 </button>
+              </div>
+            )}
+            {showRemovalWarning && (
+              <div className="split-notice warn" role="alert">
+                {tr("Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.")}
               </div>
             )}
             {cleanupPreview.blockedByPropertyLimit && (
@@ -3196,7 +3156,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         type="checkbox"
                         checked={fr.ignored}
                         onChange={(e) => {
-                          setAutoFrozenOnly(false);
                           setOverrides((prev) => ({
                             ...prev,
                             frameIgnoreOverrides: {
@@ -3333,7 +3292,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             type="button"
                             className="mini-btn"
                             onClick={() => {
-                              setAutoFrozenOnly(false);
                               const next: Record<string, SplitPartUserEdit> = { ...partEdits };
                               for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: true };
                               setPartEdits(next);
@@ -3345,7 +3303,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             type="button"
                             className="mini-btn"
                             onClick={() => {
-                              setAutoFrozenOnly(false);
                               const next: Record<string, SplitPartUserEdit> = { ...partEdits };
                               for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: false };
                               setPartEdits(next);
@@ -3358,7 +3315,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               type="button"
                               className="mini-btn"
                               onClick={() => {
-                                setAutoFrozenOnly(false);
                                 setOverrides({});
                                 setPartEdits({});
                                 setResolvedAmbiguityKeys(new Set());
@@ -4448,15 +4404,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <span>·</span>
             <span>{profile.exportFormat.toUpperCase()}</span>
             <span>·</span>
-            <span>
-              {profile.textAction === 'move-to-property'
-                ? `${tr("Text → ")}${profile.freeFieldName || 'PartInfo'}`
-                : profile.textAction === 'delete-only'
-                  ? tr("Delete text")
-                  : profile.textAction === 'move-to-layer'
-                    ? `${tr("Layer: ")}${profile.targetTextLayer}`
-                    : tr("Keep text")}
-            </span>
+            <span>{textActionSummary}</span>
           </div>
 
           <div className="split-footer-buttons">
@@ -4491,21 +4439,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     type="button"
                     className="btn-secondary"
                     data-testid="split-clean-active-btn"
-                    disabled={
-                      enabledParts.length === 0 ||
-                      cleanupPreview.blockedByPropertyLimit ||
-                      cleanupPreview.affectedTextCount === 0
-                    }
-                    onClick={() => setConfirmCleanPending(true)}
-                    title={
-                      cleanupPreview.blockedByPropertyLimit
-                        ? cleanupPreview.propertyLimitReason === 'length'
-                          ? tr("Blocked: A custom property exceeds the length limit (256-char key / 16 KB value).")
-                          : tr("Blocked: Drawing would exceed the 256 custom property limit.")
-                        : tr("Delete or move matched texts directly in the active drawing (preserves export metadata)")
-                    }
+                    disabled={enabledParts.length === 0 || cleanupBlocked}
+                    onClick={() => {
+                      setConfirmClosePending(false);
+                      setConfirmCleanPending(true);
+                    }}
                   >
-                    {trFmt("Clean Active Drawing ({v0})", { v0: cleanupPreview.affectedTextCount }, uiLang)}
+                    {cleanupLabel}…
                   </button>
                 )}
                 <button

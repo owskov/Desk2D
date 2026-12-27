@@ -1368,6 +1368,7 @@
         "Personaliza la plantilla de nombre de archivo (p. ej., {part}_{material}_{thickness}_{qty}x), la alineación al origen (0,0), y exporta como archivo ZIP con BOM CSV para Excel, guarda directamente en una carpeta local o abre las piezas divididas como pestañas de Desk2D."
       ],
       "tips": [
+        "Selecciona piezas completas con sus orificios antes de separarlas. Solo aparecen sus textos. Cada pestaña lleva el nombre del archivo exportado. En una selección parcial, al confirmar se quitan las piezas marcadas y sus textos del original. Guarda copias primero. Ctrl+Z lo restaura todo en un paso.",
         "Cuando vuelves a abrir en Desk2D un DXF o F2D dividido sin nada seleccionado, sus campos libres de propiedades personalizadas aparecen en el Inspector de propiedades bajo Propiedades personalizadas.",
         "Usa Guardar como perfil de cliente y Exportar/Importar JSON para estandarizar reglas de división entre distintos clientes.",
         "Arrastra el divisor entre el mapa y la lista de piezas (o enfócalo y usa ←/→) para dar más espacio al mapa; haz doble clic para restablecerlo. Desmarca Vista de detalle para ocultar ese panel.",

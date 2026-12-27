@@ -13,7 +13,7 @@ import { createVerbFirstPickState } from '../engine/annotatePlacement';
 import {
   ENGRAVE_KEYS, ENGRAVE_TITLE, engraveFitLabel, engraveHistoryLine, engraveWarning,
 } from '../libs/cam/engraveStudioText';
-import { SPLIT_KEYS, splitFolderSavedLog, splitFolderSavedNotice, splitPartsHistoryLine } from './splitPartsSaveText';
+import { SPLIT_KEYS, splitFolderSavedLog, splitFolderSavedNotice, splitPartsHistoryLine, splitTextActionSummary } from './splitPartsSaveText';
 import { EngraveDialog } from './EngraveDialog';
 import { SymbolLibraryBrowser } from './SymbolLibraryPanel';
 import { UiLanguageProvider } from './UiLanguageContext';
@@ -75,6 +75,17 @@ describe('tekstfejl-samlekort (#327)', () => {
     }
     expect(engraveFitLabel('scaled', 'en')).toBe('Shrunk');
     expect(engraveHistoryLine('ENGRAVETEXT: Studio opened (1 file).', 'en')).toBeNull();
+  });
+
+  it('describes the ZIP text action in the same language as the split dialog', () => {
+    const profile = { textAction: 'move-to-property', freeFieldName: ' PartInfo ', targetTextLayer: 'ETCH' } as const;
+    expect(splitTextActionSummary(profile, 'da')).toBe('Tekst → PartInfo');
+    for (const lang of ['en', ...OTHER_LANGS] as const) {
+      expect(splitTextActionSummary(profile, lang)).toBe(trUi('Text → ', lang) + 'PartInfo');
+      expect(splitTextActionSummary({ ...profile, textAction: 'move-to-layer' }, lang)).toContain('ETCH');
+      expect(splitTextActionSummary({ ...profile, textAction: 'keep' }, lang)).toBe(trUi('Keep text', lang));
+      expect(splitTextActionSummary({ ...profile, textAction: 'delete-only' }, lang)).toBe(trUi('Delete text', lang));
+    }
   });
 
   it('(2) Split Parts names 1 file and N files instead of "file(s)", in every language and in the history', () => {

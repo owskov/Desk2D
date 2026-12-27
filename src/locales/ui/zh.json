@@ -1,4 +1,11 @@
 {
+  "text matched": "段文字已匹配",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "已打开 {v0} 个标签页，共 {v1} 个。原图未改动。",
+  "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "移除零件（{v0}）· 几何对象：{v1} · 文字：{v2}",
+  "Texts only · Delete: {v0} · Move: {v1}": "仅文字 · 删除：{v0} · 移动：{v1}",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "从当前图纸中移除选中的零件及其孔和标注文字吗？不会保存任何文件。按 Ctrl+Z 可全部恢复。",
+  "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "仅更改当前图纸中列出的文字。所有几何对象都会保留。按 Ctrl+Z 可恢复文字。",
+  "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "无法移除零件。请选择未锁定的完整零件，包括所有孔和标注文字，或导出副本。",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "在空白图纸上试用 LINE。单击两个点，然后按 Enter 结束。",
   "You are offline. Videos need internet. You can still draw and use F1 Help.": "当前处于离线状态。视频需要联网。您仍可绘图并使用 F1 帮助。",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "指榫宽度超过最短边。请尝试设为 {max} {unit} 或更小，以便容纳三个指榫。",

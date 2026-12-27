@@ -1398,6 +1398,7 @@
         "Tilpass filnavnmalen (f.eks. {part}_{material}_{thickness}_{qty}x) og origojustering (0,0), og eksporter som et ZIP-arkiv med Excel BOM CSV, lagre direkte til en lokal mappe, eller åpne de oppdelte delene som faner i Desk2D."
       ],
       "tips": [
+        "Merk hele deler med hull før du deler opp tegningen. Bare tekstene deres vises. Hver fane får navnet til eksportfilen. Ved delvalg fjernes de avmerkede delene og tekstene deres fra originalen når du bekrefter. Lagre kopier først. Ctrl+Z gjenoppretter alt på én gang.",
         "Når du åpner en oppdelt DXF- eller F2D-fil tilbake i Desk2D uten valgte objekter, vises de egendefinerte egenskapsfeltene i Egenskaper-panelet under Egendefinerte egenskaper.",
         "Bruk Lagre som kundeprofil og Eksporter/Importer JSON for å standardisere oppdelingsregler for ulike kunder.",
         "Dra skillelinjen mellom kartet og delelisten (eller fokuser den og bruk ←/→) for å gi kartet mer plass; dobbeltklikk for å tilbakestille. Fjern avmerkingen for Nærbilde for å skjule nærbildepanelet.",

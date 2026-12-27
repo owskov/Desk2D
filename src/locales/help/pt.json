@@ -1395,6 +1395,7 @@
         "Personalize o modelo de nome de arquivo (por exemplo, {part}_{material}_{thickness}_{qty}x), o alinhamento na origem (0,0) e exporte como arquivo ZIP com CSV de lista de materiais para Excel, salve diretamente em uma pasta local ou abra as peças divididas como abas no Desk2D."
       ],
       "tips": [
+        "Antes de dividir, selecione as peças inteiras com todos os furos. Só aparecem os textos dessas peças. Cada aba recebe o nome do arquivo exportado. Em uma seleção parcial, a confirmação remove do desenho original as peças marcadas e seus textos. Salve cópias primeiro. Ctrl+Z restaura tudo de uma vez.",
         "Ao abrir novamente um arquivo DXF ou F2D dividido no Desk2D sem nada selecionado, seus campos livres de propriedades personalizadas aparecem no Inspetor de Propriedades em Propriedades personalizadas.",
         "Use Salvar como perfil de cliente e Exportar/Importar JSON para padronizar regras de divisão entre diferentes clientes.",
         "Arraste a divisória entre o mapa e a lista de peças (ou focalize-a e use ←/→) para dar mais espaço ao mapa; clique duas vezes para redefinir. Desmarque Vista ampliada para ocultar o painel de detalhe.",

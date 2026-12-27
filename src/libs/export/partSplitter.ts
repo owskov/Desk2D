@@ -321,6 +321,8 @@ export interface SplitAnalysisResult {
   skippedLooseGeoCount: number;
   /** True when analysis was scoped to a subset of entities (selection mode). */
   scopedSelection?: boolean;
+  /** A drawing-wide property cannot identify one of several parts of the same size. */
+  hasUnselectedGeometry?: boolean;
 }
 
 export interface ResolvedSplitPartForExport {
@@ -2796,7 +2798,8 @@ export function analyzeSplitParts(
   let workingClusters: WorkingPartCluster[] = [];
   const hiddenSheetTextBounds: BBox[] = [];
   const splitArchives = readSplitArchives(doc);
-  const storedFreeField = doc.customProperties?.[profile.freeFieldName.trim()];
+  const hasUnselectedGeometry = outOfScopeGeoEntities.length > 0;
+  const storedFreeField = hasUnselectedGeometry ? undefined : doc.customProperties?.[profile.freeFieldName.trim()];
   const freeFieldCaption = storedFreeField?.split('\n').some((line) => {
     const trimmed = line.trim();
     return PLATE_POSITION_RE.test(trimmed) && PART_NAME_PATTERNS[0].test(trimmed);
@@ -2986,7 +2989,7 @@ export function analyzeSplitParts(
       const { width, height } = bboxSize(node.bbox);
       const parent = loops[node.parentIdx];
       if (isFrameLayer && (findContourArchive(node) ||
-        (!parent && hasStoredPartSize(doc, width, height)))) {
+        (!parent && !hasUnselectedGeometry && hasStoredPartSize(doc, width, height)))) {
         return { isFrame: false, reasonCode: 'border-layer', reason: '' };
       }
 
@@ -3335,7 +3338,7 @@ export function analyzeSplitParts(
       if (atPosition && (!atPosition.shape || atPosition.shape === shape)) return atPosition;
       // Reuse a translated contour only when both the archived shape and its current
       // occurrence are unique. Identical copies must not inherit another part's data.
-      if (shape && currentShapeCounts.get(shape) === 1) return archivedByShape.get(shape) ?? undefined;
+      if (!hasUnselectedGeometry && shape && currentShapeCounts.get(shape) === 1) return archivedByShape.get(shape) ?? undefined;
       return undefined;
     }
     const productionCaptions = titleEvidence.filter((text) =>
@@ -4266,13 +4269,8 @@ export function analyzeSplitParts(
     distToTarget: number,
   ): boolean => {
     if (!scopeIds || outOfScopeGeoShapes.length === 0) return false;
-    // Texts explicitly in the selection (or exploded from a selected INSERT block) are never rejected as unselected
-    if (
-      scopeIds.has(textItem.sourceEntityId) ||
-      Boolean(textItem.sourceInsertId && scopeIds.has(textItem.sourceInsertId))
-    ) {
-      return false;
-    }
+    // A window can catch a neighbour's label without its part. Only an INSERT owns its text directly.
+    if (textItem.sourceInsertId && scopeIds.has(textItem.sourceInsertId)) return false;
     const targetCenter = bboxCenter(targetCluster.bbox);
     const targetSamplePt = targetCluster.outerPolygon?.[0];
     const originPt = textItem.origin ?? textItem.anchor;
@@ -4564,11 +4562,9 @@ export function analyzeSplitParts(
     // an outer plate across a cutout barrier, OR an unselected nested blank sitting inside a selected plate's cutout!
     if (bestPartId) {
       const bestCl = partClusterById.get(bestPartId);
-      const isExplicitlySelectedText =
-        Boolean(scopeIds?.has(textItem.sourceEntityId)) ||
-        Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
+      const fromSelectedInsert = Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
       let stolenFromNestedBlankInHole = false;
-      if (bestContainingHolePoly && scopeIds && !isExplicitlySelectedText && outOfScopeGeoShapes.length > 0) {
+      if (bestContainingHolePoly && scopeIds && !fromSelectedInsert && outOfScopeGeoShapes.length > 0) {
         const holeBBox = bboxFromPoints(bestContainingHolePoly);
         stolenFromNestedBlankInHole = outOfScopeGeoShapes.some((shape) => {
           if (!bboxContainsBBox(holeBBox, shape.bbox, 1e-3)) return false;
@@ -4821,6 +4817,12 @@ export function analyzeSplitParts(
     }
   }
 
+  // Look outside the selection for nearby labels, but never turn rejected candidates into
+  // sheet notes, material defaults or map bounds. A label detached by hand stays available.
+  if (scopeIds) {
+    texts = texts.filter(t => t.assignedPartId !== null || overrides.textAssignments?.[t.id] === null);
+  }
+
   // Pre-compile custom regexes ONCE before parsing all parts
   const precompiledRegex =
     profile.parseMode === 'custom-regex' ? compileProfileCustomRegexes(profile.customRegex) : undefined;
@@ -4839,7 +4841,7 @@ export function analyzeSplitParts(
       cl.contourKey && freeFieldCaption;
     const parsed = parsePartMetadataFromTexts(standaloneCaption
       ? [{ rawText: standaloneCaption, cleanText: standaloneCaption }] : associated, profile, idx + 1, 'Part', precompiledRegex);
-    const stored = doc.customProperties;
+    const stored = hasUnselectedGeometry ? undefined : doc.customProperties;
     const archive = cl.restoredContourKey ? splitArchives.get(cl.restoredContourKey) : undefined;
     if (associated.length === 0 && archive) {
       parsed.partName = archive.name;
@@ -4996,6 +4998,7 @@ export function analyzeSplitParts(
     effectiveProximityGap: effectiveGap,
     skippedLooseGeoCount,
     scopedSelection: Boolean(scopeIds),
+    hasUnselectedGeometry,
   };
 }
 
@@ -5062,7 +5065,7 @@ export function resolveSplitPartsForExport(
       const archive = part.restoredContourKey ? splitArchives.get(part.restoredContourKey) : undefined;
       const freeField = profile.freeFieldName.trim();
       if (archive?.freeField === freeField) storedFree = archive.info;
-      else if (analysis.parts.length === 1 && hasStoredPartSize(doc, part.width, part.height)) {
+      else if (!analysis.hasUnselectedGeometry && analysis.parts.length === 1 && hasStoredPartSize(doc, part.width, part.height)) {
         storedFree = doc.customProperties?.[freeField];
       }
     }
@@ -5353,7 +5356,9 @@ export function buildSplitPartDocument(
 
   return {
     ...blank,
-    name: resolved.partName,
+    name: resolved.fileName.replace(/\.[^.]+$/, ''),
+    // A cut part contains model geometry only. Blank drawing templates add two paper viewports.
+    layouts: [],
     entities: outEntities,
     layers,
     currentLayer: layers[0]?.name ?? '0',
@@ -5546,6 +5551,7 @@ function buildCleanupPlan(
   deleteIds: Set<string>;
   moveIds: Set<string>;
   affectedTextCount: number;
+  deletedTextCount: number;
   skippedLockedCount: number;
   movedAny: boolean;
   blockedByPropertyLimit: boolean;
@@ -5621,6 +5627,7 @@ function buildCleanupPlan(
         deleteIds,
         moveIds,
         affectedTextCount: 0,
+        deletedTextCount: 0,
         skippedLockedCount,
         movedAny: false,
         blockedByPropertyLimit: true,
@@ -5727,6 +5734,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount: 0,
+      deletedTextCount: 0,
       skippedLockedCount,
       movedAny: false,
       blockedByPropertyLimit: true,
@@ -5740,6 +5748,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount,
+      deletedTextCount: actuallyDeletedIds.size,
       skippedLockedCount,
       movedAny,
       blockedByPropertyLimit: false,
@@ -5755,6 +5764,7 @@ function buildCleanupPlan(
       deleteIds,
       moveIds,
       affectedTextCount: 0,
+      deletedTextCount: 0,
       skippedLockedCount,
       movedAny: false,
       blockedByPropertyLimit: true,
@@ -5771,10 +5781,59 @@ function buildCleanupPlan(
     deleteIds,
     moveIds,
     affectedTextCount,
+    deletedTextCount: actuallyDeletedIds.size,
     skippedLockedCount,
     movedAny,
     blockedByPropertyLimit: false,
     mergedProps: Object.keys(mergedProps).length > 0 ? mergedProps : sourceDoc.customProperties,
+  };
+}
+
+/** Only remove whole parts. A scoped analysis alone cannot tell whether a hole or caption was left out.
+ * Compare both directions against the original sheet, and reject the entire operation on a mismatch. */
+export function planSplitPartRemoval(
+  source: CadDocument,
+  parts: readonly ResolvedSplitPartForExport[],
+  sheet: SplitAnalysisResult,
+) {
+  const enabled = parts.filter(item => item.enabled);
+  const geometry = new Set(enabled.flatMap(item => item.part.entityIds));
+  const labels = new Set(enabled.flatMap(item => item.matchedTexts.map(t => t.sourceEntityId)));
+  const ids = new Set([...geometry, ...labels]);
+  const covered = new Set<string>();
+  const labelOwners = new Set<string>();
+  let blocked = geometry.size === 0;
+  for (const part of sheet.parts) {
+    if (!part.entityIds.some(id => geometry.has(id))) continue;
+    for (const id of part.entityIds) {
+      if (!geometry.has(id)) blocked = true;
+      covered.add(id);
+    }
+    for (const id of part.textIds) labelOwners.add(id);
+  }
+  if (covered.size !== geometry.size || labelOwners.size !== labels.size ||
+      [...labelOwners].some(id => !labels.has(id))) blocked = true;
+  for (const item of parts) {
+    if (!item.enabled && (item.part.entityIds.some(id => ids.has(id)) ||
+        item.matchedTexts.some(t => ids.has(t.sourceEntityId)))) blocked = true;
+  }
+  // Exploded block members are not individually editable in the source. Never erase the parent INSERT instead.
+  let found = 0;
+  for (const entity of source.entities) {
+    if (!ids.has(entity.id)) continue;
+    found++;
+    if (isEntityLocked(entity, source) || entity.type === 'dimension' || entity.type === 'insert') blocked = true;
+  }
+  if (found !== ids.size || source.constraints?.some(rule => rule.entityIds.some(id => ids.has(id)))) blocked = true;
+  return {
+    blocked,
+    geometryCount: geometry.size,
+    textCount: labels.size,
+    apply: (current: CadDocument): CadDocument => {
+      if (blocked || current.entities !== source.entities || current.layers !== source.layers ||
+          current.constraints !== source.constraints) return current;
+      return { ...current, entities: current.entities.filter(e => !ids.has(e.id)), modifiedAt: new Date().toISOString() };
+    },
   };
 }
 
@@ -5785,6 +5844,7 @@ export function countSplitCleanupTargets(
   isScopedSelection = false,
 ): {
   affectedTextCount: number;
+  deletedTextCount: number;
   skippedLockedCount: number;
   blockedByPropertyLimit: boolean;
   propertyLimitReason?: 'count' | 'length';
@@ -5793,6 +5853,7 @@ export function countSplitCleanupTargets(
   const plan = buildCleanupPlan(sourceDoc, enabled, resolvedParts.length, isScopedSelection);
   return {
     affectedTextCount: plan.affectedTextCount,
+    deletedTextCount: plan.deletedTextCount,
     skippedLockedCount: plan.skippedLockedCount,
     blockedByPropertyLimit: plan.blockedByPropertyLimit,
     propertyLimitReason: plan.propertyLimitReason,

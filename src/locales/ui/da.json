@@ -1,4 +1,11 @@
 {
+  "text matched": "tekst matchet",
+  "Tabs opened: {v0} of {v1}. The original is unchanged.": "Åbnede faner: {v0} af {v1}. Originalen er uændret.",
+  "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Fjern emner ({v0}) · Geometri: {v1} · Tekster: {v2}",
+  "Texts only · Delete: {v0} · Move: {v1}": "Kun tekst · Slet: {v0} · Flyt: {v1}",
+  "Remove the selected parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Fjern de valgte emner, huller og tekster fra den aktive tegning? Der gemmes ingen filer. Ctrl+Z gendanner det hele.",
+  "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Kun de viste tekster ændres i den aktive tegning. Al geometri bliver stående. Ctrl+Z gendanner teksterne.",
+  "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Kan ikke fjerne emnerne. Vælg hele, ulåste emner med alle huller og tekster, eller eksportér kopier.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Prøv LINE på et tomt ark. Klik på to punkter, og tryk Enter for at afslutte.",
   "You are offline. Videos need internet. You can still draw and use F1 Help.": "Du er offline. Film kræver internet. Du kan stadig tegne og bruge F1-hjælp.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Fingeren er bredere end den korteste kant. Prøv {max} {unit} eller mindre for at få plads til tre fingre.",

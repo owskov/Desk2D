@@ -1408,6 +1408,7 @@
         "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."
       ],
       "tips": [
+        "Markera hela delar med hål innan du delar upp ritningen. Bara deras texter visas. Varje flik får exportfilens namn. Vid ett delurval tar bekräftelsen bort de förbockade delarna och deras texter från originalet. Spara kopior först. Ctrl+Z återställer allt på en gång.",
         "När du öppnar en uppdelad DXF- eller F2D-fil i Desk2D utan markering visas dess fria egna egenskapsfält i Egenskaper under Egna egenskaper.",
         "Använd Spara som kundprofil och Exportera/Importera JSON för att standardisera uppdelningsregler för olika kunder.",
         "Dra avdelaren mellan kartan och detaljlistan (eller fokusera den och använd ←/→) för att ge kartan mer utrymme; dubbelklicka för att återställa. Avmarkera Närbild för att dölja närbildspanelen.",

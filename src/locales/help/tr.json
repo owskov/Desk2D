@@ -1365,6 +1365,7 @@
         "Dosya adı şablonunu (ör. {part}_{material}_{thickness}_{qty}x) ve orijin hizalamasını (0,0) özelleştirin; Excel BOM CSV ile birlikte ZIP arşivi olarak dışa aktarın, doğrudan yerel bir klasöre kaydedin veya ayrılan parçaları Desk2D sekmeleri olarak açın."
       ],
       "tips": [
+        "Ayırmadan önce parçaları delikleriyle birlikte seçin. Yalnızca bu parçaların etiketleri görünür. Her sekme dışa aktarılan dosyanın adını alır. Kısmi seçimde onay verdiğinizde işaretli parçalar ve etiketleri asıl çizimden kaldırılır. Önce kopyaları kaydedin. Ctrl+Z tümünü tek adımda geri getirir.",
         "Ayrılmış bir DXF veya F2D dosyasını Desk2D'de yeniden açtığınızda ve hiçbir şey seçili değilken, serbest özel özellik alanları Özellikler denetçisinde Özel özellikler altında görünür.",
         "Bölme kurallarını farklı müşteriler arasında standartlaştırmak için Müşteri profili olarak kaydet ve JSON dışa/içe aktar seçeneklerini kullanın.",
         "Haritaya daha fazla yer açmak için harita ile parça listesi arasındaki ayırıcıyı sürükleyin (veya ona odaklanıp ←/→ tuşlarını kullanın); sıfırlamak için çift tıklayın. Yakın görünüm panelini gizlemek için Yakın görünüm işaretini kaldırın.",
