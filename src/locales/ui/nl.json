@@ -11717,7 +11717,7 @@
   "Click the Model tab or a layout tab, or type MSPACE (viewport) or PSPACE (layout).": "Klik op het tabblad Model of een lay-outtabblad, of typ MSPACE (Viewport) of PSPACE (lay-out).",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default. In the browser, open a file here.": "Alleen in de desktopversie kun je Desk2D als standaardprogramma voor CAD-bestanden instellen. In de browser kun je hier een bestand openen.",
   "pure2d.opened": "PURE2D: Z-waarden zijn bij het openen verwijderd. Kies Ongedaan maken om ze te herstellen.",
-  "pure2d.sessionOnly": "PURE2D: Uw keuze geldt alleen voor deze sessie.",
+  "pure2d.sessionOnly": "PURE2D: Je keuze geldt alleen voor deze sessie.",
   "prompt.pure2d.choose": "Alleen deze tekening vlak maken (Enter) of ook toekomstige DXF/DWG-importen?",
   "option:PURE2D::This drawing only": "Alleen deze tekening",
   "option:PURE2D::Also enable pure 2D": "Ook pure 2D inschakelen",
