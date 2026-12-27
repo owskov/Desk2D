@@ -3983,7 +3983,7 @@ export function peditAdvanced(
     | { kind: 'fit' }
     | { kind: 'spline'; subdivisions?: number }
     | { kind: 'editVertex'; index: number; action: 'move' | 'delete' | 'insert'; point?: Point2D }
-    | { kind: 'join'; candidateIds: string[] },
+    | { kind: 'join'; candidateIds: string[]; paths?: import('./entityOps').JoinPaths },
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
 ): { doc: CadDocument; entity: PolylineEntity | null } {
   const pruneWorsenedPolyBulgeConstraints = (baseDoc: CadDocument, beforePoly: PolylineEntity, afterPoly: PolylineEntity): CadDocument => {
@@ -4268,7 +4268,7 @@ export function peditAdvanced(
     }
   }
   if (reachable.length < 2) return { doc, entity: pl };
-  const joined = joinEntities(reachable, joinTol);
+  const joined = joinEntities(reachable, joinTol, false, op.paths);
   const plChainIdx = joined.consumedIdsByChain.findIndex((ids) => ids.has(pl.id));
   if (plChainIdx === -1) return { doc, entity: pl };
   const removed = joined.consumedIdsByChain[plChainIdx];

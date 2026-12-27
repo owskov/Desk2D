@@ -1,3 +1,4 @@
+import { commandHistoryLine } from '@core/commandDisplay';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
@@ -12,7 +13,7 @@ import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFi
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
-  applyLaserCleanupToDocument,
+  prepareLaserApply,
   cleanDocumentForLaser,
   collectLaserSourceLayers,
   cloneLaserProfile,
@@ -584,6 +585,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
+  const [applyError, setApplyError] = useState('');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
   const [removedLayers, setRemovedLayers] = usePanelState<ReadonlySet<string>>(() => new Set());
   // The user's role for a layer, for every file in the batch (Leave out is a removal above).
@@ -1046,8 +1048,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];
+          const next = prepareLaserApply(unitCorrection ? withCorrectedUnits(doc) : doc, r, plan.childIds);
+          if (typeof next === 'string') {
+            setApplyError(next);
+            return false;
+          }
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r, plan.childIds),
+            () => next,
             laserCleanApplySummary({
               removed: r.removedTotal,
               joined: r.joinedSources.length,
@@ -1065,6 +1072,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       },
       settingsPanel: (
         <div className="laser-settings" data-testid="laser-settings">
+          {applyError && <div role="alert">{commandHistoryLine(applyError, lang)}</div>}
           <div className="laser-settings-row">
             <label>
               {tr("Profile")}{' '}

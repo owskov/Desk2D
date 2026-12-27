@@ -3,6 +3,8 @@ import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize
 import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
+import { prepareExplosion } from './explodeTransfer';
+import { editConflict, referencedEdges, transferJoinedEdges } from './contourTransfer';
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
@@ -266,7 +268,7 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
-  rebindAssociativeRefsAfterJoin,
+  movesPinnedPoint,
   countRulesUsing,
   rulesRemovedLogs,
   resolveCoincidentPointIndices,
@@ -1845,6 +1847,61 @@ export function escapeFirstPick(state: ActiveCommandState | null, doc: CadDocume
  * put on the next step as `notice`, which the on-canvas instruction shows until the next input (bank-f-049 #3).
  * The history keeps every line as before.
  */
+function editRefusal(cmd: string, summary: string, state: ActiveCommandState | null = null): CommandActionResult {
+  return { nextState: state && { ...state, notice: summary }, logs: [summary],
+    outcome: { cmd, summary, persistent: true, tone: 'warn', zero: true } };
+}
+
+function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: CommandActionResult): CommandActionResult {
+  const cmd = state.name;
+  if (!['BREAK', 'TRIM', 'FILLET', 'CHAMFER', 'LENGTHEN'].includes(cmd)) return res;
+  if (!res.docPatch) {
+    if (res.logs?.[0]?.includes('Parametric FIX')) return { ...res,
+      outcome: { cmd, tone: 'warn', persistent: true, summary: editConflict.lock } };
+    return res;
+  }
+  const corner = cmd === 'FILLET' || cmd === 'CHAMFER';
+  const next = res.docPatch(doc);
+  const old = new Map(doc.entities.map(e => [e.id, e]));
+  const retained = new Map(next.constraints?.map(c => [c.id, c]));
+  const byId = new Map(next.entities.map(e => [e.id, e]));
+  let message: string | undefined;
+  for (const c of doc.constraints ?? []) {
+    const rule = retained.get(c.id);
+    if (c.kind === 'fix') {
+      const after = rule && byId.get(rule.entityIds[0]);
+      if (!rule || !after || (old.get(after.id) !== after && movesPinnedPoint([rule], after))) return editRefusal(cmd, editConflict.lock, state);
+    } else if (!rule) message = editConflict.removed;
+  }
+  const changed = corner ? next.entities.filter(e => old.has(e.id) && old.get(e.id) !== e &&
+    (e.type === 'arc' || e.type === 'line')) : [];
+  const added = corner && next.entities.find(e => !old.has(e.id) && (e.type === 'line' || e.type === 'arc'));
+  if (added && changed.length === 2) {
+    const [a, b] = changed;
+    next.entities = next.entities.map(e => {
+      if (e === added) return { ...e, groupId: a.groupId === b.groupId ? a.groupId : undefined,
+        url: a.url === b.url ? a.url : undefined,
+        cutListMeta: JSON.stringify(a.cutListMeta) === JSON.stringify(b.cutListMeta) ? a.cutListMeta : undefined };
+      if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeLoopGroups) {
+        return { ...e, associativeLoopGroups: e.associativeLoopGroups.map(g =>
+          g?.includes(a.id) && g.includes(b.id) ? [...g.filter(id => byId.has(id)), added.id] : g) };
+      }
+      return e;
+    });
+  }
+  for (const e of next.entities) {
+    const prev = old.get(e.id);
+    if (!prev || e === prev) continue;
+    if (e.type === 'dimension' && prev.type === 'dimension' && (prev.assocRef1 && !e.assocRef1 ||
+        prev.assocRef2 && !e.assocRef2 || prev.assocRef3 && !e.assocRef3)) message = editConflict.dimension;
+    if ((e.type === 'hatch' || e.type === 'gradient') && (prev.type === 'hatch' || prev.type === 'gradient') &&
+      (prev.associativeIds?.some((id, i) => id && !e.associativeIds?.[i]) ||
+       prev.associativeLoopGroups?.some((g, i) => g && !e.associativeLoopGroups?.[i]))) message = splitWarnings(0, 1)[0];
+  }
+  return { ...res, docPatch: d => d === doc ? next : res.docPatch!(d),
+    ...(message ? { outcome: { cmd, summary: message, tone: 'warn' as const, persistent: true } } : {}) };
+}
+
 function withCornerNotice(state: ActiveCommandState, res: CommandActionResult): CommandActionResult {
   if ((state.name !== 'FILLET' && state.name !== 'CHAMFER') || !res.nextState) return res;
   const line = res.logs?.find(Boolean);
@@ -2988,29 +3045,23 @@ function startCommandInner(
           },
         };
       }
-      const removeIds = new Set<string>();
-      const added: CadEntity[] = [];
+      const replacements = new Map<string, CadEntity[]>();
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       for (const e of selEntities) {
         const res = explodeOneLevel(e, doc, nested);
-        if (res && res.length > 0) {
-          removeIds.add(e.id);
-          added.push(...res);
-        }
+        if (res?.length) replacements.set(e.id, res);
       }
-      if (removeIds.size === 0) {
-        return explodeRefusal(null, selEntities, lockedCount);
-      }
+      if (!replacements.size) return explodeRefusal(null, selEntities, lockedCount);
+      const result = prepareExplosion(doc, replacements);
+      if (typeof result === 'string') return editRefusal('EXPLODE', result);
+      const { added, next, width } = result;
       return {
         nextState: null,
-        docPatch: (d) =>
-          pruneOrphanedConstraints({
-            ...d,
-            entities: [...d.entities.filter((e) => !removeIds.has(e.id)), ...added],
-          }),
+        docPatch: () => next,
+        outcome: width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
+        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -3185,7 +3236,8 @@ function startCommandInner(
         };
       }
 
-      const { joined, consumedIds, consumedIdsByChain } = joinEntitiesForCommand(joinable);
+      const paths = new Map();
+      const { joined, consumedIds, consumedIdsByChain } = joinEntitiesForCommand(joinable, 1e-3, paths, referencedEdges(doc));
       if (joined.length === 0) {
         const nearestGap = measureNearestOpenGap(joinable);
         if (nearestGap) {
@@ -3313,15 +3365,13 @@ function startCommandInner(
 
       const baseText = describeMerged(consumedIds.size, joined);
       const summary = detailParts.length > 0 ? `${baseText} (${detailParts.join('; ')}).` : `${baseText}.`;
+      const next = transferJoinedEdges(doc, {
+        ...doc, entities: [...doc.entities.filter(e => !consumedIds.has(e.id)), ...joined],
+      }, joined, paths, consumedIdsByChain);
+      if (typeof next === 'string') return editRefusal('JOIN', next);
       return {
         nextState: null,
-        docPatch: (d) => {
-          const pruned = pruneOrphanedConstraints({
-            ...d,
-            entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-          });
-          return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain);
-        },
+        docPatch: () => next,
         pushUndo: true,
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
@@ -5476,7 +5526,7 @@ export function handleCommandPoint(
   if (state.name === 'HATCH' && isHatchPatternSizeMode(state.mode)) state = { ...state, mode: undefined, prompt: hatchPickPrompt(state) };
   return withCommandUndoTracking(
     state,
-    withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta))),
+    withEraseSession(state, checkEditedEdges(state, doc, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)))),
   );
 }
 
@@ -6822,13 +6872,12 @@ function handleCommandPointInner(
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
       if (!res?.length) return explodeRefusal(state, [hit]);
+      const result = prepareExplosion(doc, new Map([[hit.id, res]]));
+      if (typeof result === 'string') return editRefusal('EXPLODE', result, state);
       return {
         nextState: null,
-        docPatch: (d) =>
-          pruneOrphanedConstraints({
-            ...d,
-            entities: [...d.entities.filter((e) => e.id !== hit.id), ...res],
-          }),
+        docPatch: () => result.next,
+        outcome: result.width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
         logs: [`Exploded into ${res.length} objects.`, ...nestedBlockNotes(nested)],
       };
@@ -11480,42 +11529,32 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'J' || upper === 'JOIN') {
-      if (isFixed) {
-        return {
-          nextState: null,
-          logs: ['PEDIT: Parametric FIX constraint prevents joining anchored polyline.'],
-        };
-      }
+      if (isFixed) return editRefusal('PEDIT', editConflict.lock);
       const candidateIds = doc.entities
         .filter(
           (e) =>
             e.id !== id &&
             isEntityVisible(e, doc) &&
             !isEntityLocked(e, doc) &&
-            !fixedEntityIds.has(e.id) &&
             (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
         )
         .map((e) => e.id);
-      const previewRes = peditAdvanced(doc, pl, { kind: 'join', candidateIds }, resolvePairFast);
-      if (previewRes.entity === pl) {
+      const paths = new Map();
+      const previewRes = peditAdvanced(doc, pl, { kind: 'join', candidateIds, paths }, resolvePairFast);
+      if (!previewRes.entity || previewRes.entity === pl) {
         return {
           nextState: null,
           logs: ['PEDIT: No touching segments found to join.'],
         };
       }
-      const removedCount = (doc.constraints?.length ?? 0) - (previewRes.doc.constraints?.length ?? 0);
+      const remaining = new Set(previewRes.doc.entities.map(e => e.id));
+      const consumed = new Set(doc.entities.filter(e => !remaining.has(e.id)).map(e => e.id));
+      if ([...consumed].some(id => fixedEntityIds.has(id))) return editRefusal('PEDIT', editConflict.lock);
+      const next = transferJoinedEdges(doc, previewRes.doc, [previewRes.entity], paths, [consumed]);
+      if (typeof next === 'string') return editRefusal('PEDIT', next);
       return {
-        nextState: null,
-        docPatch: (d) => {
-          const cur = d.entities.find((e) => e.id === id);
-          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'join', candidateIds }, resolvePairFast).doc : d;
-        },
-        pushUndo: true,
-        logs: [
-          removedCount > 0
-            ? `PEDIT: Joined touching segments into polyline (removed ${removedCount} constraint(s) on joined entities).`
-            : 'PEDIT: Joined touching segments into polyline.',
-        ],
+        nextState: null, docPatch: () => next, pushUndo: true,
+        logs: ['PEDIT: Joined touching segments into polyline.'],
       };
     }
     if (upper === 'R' || upper === 'REVERSE') {
