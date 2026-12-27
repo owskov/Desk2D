@@ -4066,7 +4066,9 @@ export const App: React.FC = () => {
                   const n = rerouted.removedWithComponentCount;
                   const lostRail = tab.doc.entities.some(isRail) && tab.doc.entities.some(e =>
                     isRail(e) && !nextDoc.entities.some(x => isRail(x) && x.rail.key === e.rail.key));
-                  const text = lostRail ? n + ' · ' + trUi('Removed wires after deleting the rail', editLangRef.current)
+                  const text = lostRail
+                    ? n === 1 ? trUi('One wire removed with the rail', editLangRef.current)
+                      : n + ' · ' + trUi('Removed wires after deleting the rail', editLangRef.current)
                     : formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
                   screenWarningsRef.current.add(text);
                   warningSet.add(text);
@@ -4313,7 +4315,8 @@ export const App: React.FC = () => {
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
         const removedRail = trUi('Removed wires after deleting the rail', editLangRef.current);
-        setFileNotice(message => message?.endsWith(' · ' + removedRail) ? null : message);
+        const removedOne = trUi('One wire removed with the rail', editLangRef.current);
+        setFileNotice(message => message === removedOne || message?.endsWith(' · ' + removedRail) ? null : message);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();

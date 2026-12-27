@@ -21,6 +21,7 @@
   "Click a symbol pin. Esc cancels.": "Simgenin pimine tıklayın. Esc iptal eder.",
   "Click another pin or a rail. Esc cancels.": "Başka bir pime veya baraya tıklayın. Esc iptal eder.",
   "No clear route. Pick another point on the rail or press Esc.": "Açık yol yok. Barada başka bir nokta seçin veya Esc tuşuna basın.",
+  "One wire removed with the rail": "Barayla birlikte bir tel kaldırıldı",
   "Removed wires after deleting the rail": "Bara silindiğinde kaldırılan kablolar",
   "cmdDesc::Name a horizontal or vertical line as an electrical rail": "Yatay veya dikey bir çizgiye elektrik barası adı verin",
   "text matched": "metin eşleşti",

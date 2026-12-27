@@ -21,6 +21,7 @@
   "Click a symbol pin. Esc cancels.": "Pulse un borne del símbolo. Esc cancela.",
   "Click another pin or a rail. Esc cancels.": "Pulse otro borne o una barra. Esc cancela.",
   "No clear route. Pick another point on the rail or press Esc.": "No hay ruta libre. Elija otro punto de la barra o pulse Esc.",
+  "One wire removed with the rail": "Se eliminó un cable con la barra",
   "Removed wires after deleting the rail": "Cables retirados al eliminar la barra",
   "cmdDesc::Name a horizontal or vertical line as an electrical rail": "Nombrar una línea horizontal o vertical como barra eléctrica",
   "text matched": "texto asociado",

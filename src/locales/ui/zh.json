@@ -21,6 +21,7 @@
   "Click a symbol pin. Esc cancels.": "单击符号引脚。按 Esc 取消。",
   "Click another pin or a rail. Esc cancels.": "单击另一个引脚或母线。按 Esc 取消。",
   "No clear route. Pick another point on the rail or press Esc.": "没有可用路径。请选择母线上的其他点或按 Esc。",
+  "One wire removed with the rail": "随母线删除了 1 根导线",
   "Removed wires after deleting the rail": "删除母线时移除的导线",
   "cmdDesc::Name a horizontal or vertical line as an electrical rail": "将水平或垂直直线命名为电气母线",
   "text matched": "段文字已匹配",

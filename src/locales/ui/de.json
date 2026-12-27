@@ -21,6 +21,7 @@
   "Click a symbol pin. Esc cancels.": "Symbolanschluss anklicken. Esc bricht ab.",
   "Click another pin or a rail. Esc cancels.": "Anderen Anschluss oder Schiene anklicken. Esc bricht ab.",
   "No clear route. Pick another point on the rail or press Esc.": "Kein freier Weg. Anderen Punkt auf der Schiene wählen oder Esc drücken.",
+  "One wire removed with the rail": "1 Leitung mit der Schiene entfernt",
   "Removed wires after deleting the rail": "Beim Löschen der Schiene entfernte Leiter",
   "cmdDesc::Name a horizontal or vertical line as an electrical rail": "Eine waagerechte oder senkrechte Linie als Stromschiene benennen",
   "text matched": "Text zugeordnet",

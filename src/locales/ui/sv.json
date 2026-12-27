@@ -21,6 +21,7 @@
   "Click a symbol pin. Esc cancels.": "Klicka på ett symbolstift. Esc avbryter.",
   "Click another pin or a rail. Esc cancels.": "Klicka på ett annat stift eller en skena. Esc avbryter.",
   "No clear route. Pick another point on the rail or press Esc.": "Ingen fri väg. Välj en annan punkt på skenan eller tryck Esc.",
+  "One wire removed with the rail": "1 ledning togs bort med skenan",
   "Removed wires after deleting the rail": "Ledningar som togs bort när skenan raderades",
   "cmdDesc::Name a horizontal or vertical line as an electrical rail": "Namnge en vågrät eller lodrät linje som strömskena",
   "text matched": "text matchad",
