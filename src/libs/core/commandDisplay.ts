@@ -403,6 +403,7 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   return prompt
     .replace(/^OFFSET Specify distance <([^>]+)> or click object/, 'OFFSET Angiv afstand <$1> eller klik på objektet')
     .replace(/^OFFSET \(Dist=([^)]+)\) (Select object or enter distance|Select object to offset|Select next object to offset or type new distance) ·/, 'OFFSET ($1) Vælg objekt eller angiv afstand ·')
+    .replace(/^OFFSET Specify distance <([^>]+)> ·/, 'OFFSET Angiv afstand <$1> ·')
     .replace('Layer: Current', 'Lag: Aktivt lag')
     .replace('Layer: Source', 'Lag: Kildelag')
     .replace(/^OFFSET Specify offset distance <([^>]+)> or click object to offset:$/, 'OFFSET Angiv afstand <$1> eller klik på objektet:')

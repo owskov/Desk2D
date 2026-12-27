@@ -105,6 +105,7 @@ import {
   ActiveCommandState,
   CommandPointMeta,
   computeCommandPreview,
+  curveEditPreview,
   isObjectPickStep,
   isPickingRotationReference,
   isRectSizeStep,
@@ -432,6 +433,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   sizeRef.current = size;
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const curvePicker = useMemo(() =>
+    hoveredId && activeCommand && doc.activeSpace === 'model'
+      ? curveEditPreview(doc, activeCommand, hoveredId) : null,
+    [doc, activeCommand, hoveredId]);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
@@ -1606,9 +1611,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
+    const edit = curvePicker && cursorWorld && !powerTrimRef.current ? curvePicker(cursorWorld) : null;
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
-      hoveredId,
+      hoveredId: edit ? null : hoveredId,
+      curveEdit: edit,
       hoveredGrip,
       activeGrip,
       previewEntities,
@@ -2327,7 +2334,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
-      setHoveredId(draggingStretchBox ? null : findEntityAtWorld(wp, paneCam.zoom));
+      const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
+      setHoveredId(draggingStretchBox ? null : curvePick
+        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+        : findEntityAtWorld(wp, paneCam.zoom));
       return;
     }
 
