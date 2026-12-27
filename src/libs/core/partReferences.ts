@@ -335,6 +335,7 @@ export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBo
   }
   const disconnected = !roundBlank && !outer && contours>0;
   const open = !roundBlank && !outer && loose.length>0;
+  const multipleParts = disconnected && contours > 1 && !open;
   const details = (roundBlank || outer) && (loose.length>0 || unsupported.length>0);
   const unsafeDetail = (h: CircleEntity) => unsupported.some(b =>
     h.center.x+h.radius >= b.minX-tol && h.center.x-h.radius <= b.maxX+tol &&
@@ -342,7 +343,7 @@ export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBo
     loose.some(({a,b,arc}) => (arc ? closestPointOnArc(h.center,arc).dist : distPointToSegment(h.center,a,b)) <= h.radius+tol);
   const unverified = holes.length>0 && ((!roundBlank && !outer) || ambiguous ||
     (boundary.length+loose.length+unsupported.length)*holes.length>5_000_000 || holes.some(unsafeDetail));
-  return {disconnected,open,unverified,duplicates,details,steps,supported,
+  return {disconnected,multipleParts,open,unverified,duplicates,details,steps,supported,
     outside: !unverified && holes.some(h=>!containsHole(boundary,h,tol,roundBlank)),
     inner: contours-(outer ? 1 : 0)};
 }

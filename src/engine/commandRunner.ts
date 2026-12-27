@@ -336,6 +336,7 @@ import {
   tryStartSketchDim,
   type SketchDimPayload,
 } from './sketchDimCommands';
+import { SMARTDIM_ONE_PART_PROMPT } from './smartDim';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
@@ -9855,6 +9856,9 @@ function handleCommandInputInner(
       }, state.name, lockedInBox.length);
     }
     if (upper === 'ALL') {
+      if (state.name === 'SMARTDIM' && !state.options.some(o => o.keyword === 'ALL')) {
+        return { nextState: { ...state, prompt: SMARTDIM_ONE_PART_PROMPT }, logs: [SMARTDIM_ONE_PART_PROMPT] };
+      }
       const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
       const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
@@ -10006,7 +10010,9 @@ function handleCommandInputInner(
       }
       if (chosen.size < minNeeded) {
         if (state.name === 'SMARTDIM') {
-          const prompt = 'Select the part outline and holes, or choose All. Then choose Done.';
+          const prompt = state.options.some(o => o.keyword === 'ALL')
+            ? 'Select the part outline and holes, or choose All. Then choose Done.'
+            : SMARTDIM_ONE_PART_PROMPT;
           return { nextState: { ...state, prompt }, logs: [prompt] };
         }
         return {

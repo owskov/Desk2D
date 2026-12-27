@@ -46,6 +46,74 @@ function addClosedRect(doc: CadDocument, x: number, y: number, w: number, h: num
 
 describe('smartdim-join-02: SMARTDIM & JOIN behavior and guidance', () => {
   describe('1. SMARTDIM without selection never warns before the user picks', () => {
+    it('guides a single window pick on separate closed parts, including after All or a multi-part preselection', async () => {
+      const doc = createBlankDocument('Plates', 'mm');
+      for (const x of [0, 155, 310]) {
+        addClosedRect(doc, x, 0, 100, 70);
+        addCircle(doc, x + 23, 35, 8);
+        if (x === 310) addClosedRect(doc, x + 54, 29, 30, 12);
+        else addCircle(doc, x + 77, 35, 8);
+      }
+      const all = new Set(doc.entities.map(e => e.id));
+      const pick = startCommand('SMARTDIM', doc, new Set()).nextState!;
+      expect(pick.mode).toBe('SELECT');
+      expect(pick.options.map(o => o.keyword)).toEqual(['W', 'DONE']);
+      expect(pick.prompt).toMatch(/one part.*holes.*preview/i);
+      for (const lang of SUPPORTED_APP_LANGUAGES) {
+        await loadAppLanguage(lang);
+        if (lang !== 'en') expect(commandPrompt(pick, lang), lang).not.toBe(pick.prompt);
+      }
+      const input = (state: typeof pick, text: string) => handleCommandInput(state, text, doc, null, 0.1);
+      const multiple = input(input(input(pick, 'W').nextState!, '-10,-10').nextState!, '420,80').nextState!;
+      expect(multiple.entityIds).toHaveLength(9);
+      for (const reset of [
+        startCommand('SMARTDIM', doc, new Set([...all].slice(0, 6))),
+        startCommand('SMARTDIM', doc, all),
+        input(multiple, 'DONE'),
+      ]) {
+        expect(reset.selection?.size).toBe(0);
+        const state = reset.nextState!;
+        expect(state.entityIds).toEqual([]);
+        expect(state.options).toEqual(pick.options);
+        expect(state.prompt).toMatch(/multiple parts.*cleared.*one part/i);
+        expect(reset.logs).toHaveLength(1);
+        for (const lang of SUPPORTED_APP_LANGUAGES) {
+          const reason = commandHistoryLine(reset.logs![0], lang);
+          if (lang !== 'en') expect(reason, lang).not.toBe(reset.logs![0]);
+          expect(commandPrompt(state, lang), lang).toContain(reason);
+        }
+      }
+      const hole = startSmartDim(doc, new Set([doc.entities[1].id])).nextState!;
+      expect(hole.prompt).toMatch(/only holes/i);
+      expect(hole.options).toEqual(pick.options);
+      for (const state of [input(pick, 'ALL').nextState!, input(pick, 'DONE').nextState!]) {
+        expect(state.prompt).toBe(pick.prompt);
+        expect(state.entityIds).toEqual([]);
+        expect(state.options).toEqual(pick.options);
+      }
+      const first = input(input(pick, 'W').nextState!, '140,-10').nextState!;
+      const box = input(first, '265,80').nextState!;
+      expect(box.entityIds).toEqual([...all].slice(3, 6));
+      const preview = input(box, 'DONE').nextState!;
+      expect(preview.prompt).toMatch(/^Preview · 3 selected/);
+      expect(preview.pendingEntities?.length).toBeGreaterThan(2);
+      expect(input(preview, 'PICK').nextState!.options).toEqual(pick.options);
+      const apply = input(preview, 'APPLY');
+      expect(apply.pushUndo).toBe(true);
+      expect(apply.docPatch!(doc).entities).toHaveLength(9 + preview.pendingEntities!.length);
+    });
+
+    it('retains the gap warning when a second profile has loose ends', () => {
+      const doc = createBlankDocument('Gap', 'mm');
+      addClosedRect(doc, 0, 0, 100, 70);
+      const open = addClosedRect(doc, 155, 0, 100, 70);
+      open.closed = false;
+      open.vertices.push({ x: 155, y: 0.4 });
+      const pick = startSmartDim(doc, new Set(doc.entities.map(e => e.id))).nextState!;
+      expect(pick.prompt).toMatch(/gaps/i);
+      expect(pick.entityIds).toHaveLength(2);
+    });
+
     it('starts in clean pick mode without hole/contour warnings on multi-part or messy drawings', () => {
       // Multi-part drawing with nested/overlapping circles and separate outlines (like K1 DA/DE/SV)
       const doc = createBlankDocument('MultiPart', 'mm');

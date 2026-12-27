@@ -9219,6 +9219,8 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Niepełny obrys lub okrąg poza częścią. Wskaż jeden zamknięty obrys i jego otwory.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Nakładające się lub zagnieżdżone otwory. Sprawdź okręgi i wskaż tylko otwory w materiale.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Zduplikowane lub prawie pokrywające się okręgi policzono raz. Sprawdź nakładanie się za pomocą OVERKILL.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Obejmij ramką jedną część wraz z otworami. Wybierz Gotowe, aby zobaczyć podgląd.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Wybrano kilka części. Wyczyszczono zaznaczenie. Obejmij ramką jedną część wraz z otworami.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Oddzielne obrysy lub przerwy. Wskaż jedną część albo wydłuż krawędzie, aby spotkały się w narożnikach.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Nie można sprawdzić otworów. Wskaż tylko zamknięty obrys i jego otwory. Przy przerwach wydłuż krawędzie lub zamknij polilinię.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Okrąg przecina obrys lub leży poza materiałem. Wskaż część i jej otwory bez ramek i dodatkowej geometrii.",

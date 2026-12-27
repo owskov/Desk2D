@@ -47,6 +47,8 @@ export interface AutoDimensionOptions {
 export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
+  /** Separate closed profiles cannot share a single dimension layout. */
+  multipleParts?: boolean;
   /** True when the user passed a selection containing no measurable geometry while the drawing has measurable parts. */
   noMeasurableSelection?: boolean;
   /** True when running on the whole drawing (no selection) encountered extra/inner/open contours or loose details. */
@@ -354,6 +356,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   let ambiguousWholeDrawing = false;
   if (smart && profile && (circles.length || options.overall !== false || options.holePositions !== false)) {
     const shape = inspectProfile(doc, geometry, bbox, tol, circles, !!circularBlank);
+    if (shape.multipleParts) {
+      return { ...empty('Select the part outline and its holes.', true), multipleParts: true };
+    }
     if (shape.disconnected) return empty('Separate outlines or gaps. Select one part or extend the edges to meet at the corners.', true);
     if (shape.unverified) return empty('Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.', true);
     if (shape.outside) return empty('A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.', true);
