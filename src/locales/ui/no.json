@@ -12159,5 +12159,10 @@
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ugyldig inndata {input}: et mellomrom kobler bare et heltall og en ekte brøk (f.eks. 14-1/2). Skriv {sum} for en sum.",
   "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ugyldig inndata {input}: skriv 14-1/2 med bindestrek for en brøk, eller trykk Enter etter hvert tall.",
   "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Mente du {whole} {fraction}? Trykk U, og skriv {suggestion}.",
-  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Mente du {whole} {fraction}? Trykk Ctrl+Z, og skriv {suggestion}."
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Mente du {whole} {fraction}? Trykk Ctrl+Z, og skriv {suggestion}.",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D husker valget ditt, så du svarer bare én gang. Du kan endre det senere i Innstillinger under Komma på kommandolinjen.",
+  "{raw} becomes the number {dot}.": "{raw} blir tallet {dot}.",
+  "A point is typed as:": "Et punkt skrives slik:",
+  "semicolon (;) between x and y": "semikolon (;) mellom x og y",
+  "Esc goes back to the command line.": "Esc går tilbake til kommandolinjen."
 }

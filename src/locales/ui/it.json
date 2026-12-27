@@ -12159,5 +12159,10 @@
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Input non valido {input}: uno spazio unisce solo un numero intero e una frazione propria (ad es. 14-1/2). Inserisci {sum} per una somma.",
   "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Input non valido {input}: per una frazione inserisci 14-1/2 con un trattino, oppure premi Enter dopo ogni numero.",
   "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Intendevi {whole} {fraction}? Premi U e inserisci {suggestion}.",
-  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Intendevi {whole} {fraction}? Premi Ctrl+Z e inserisci {suggestion}."
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Intendevi {whole} {fraction}? Premi Ctrl+Z e inserisci {suggestion}.",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D ricorda la tua scelta, quindi rispondi una sola volta. Puoi cambiarla in seguito in Impostazioni, alla voce Virgola nella riga di comando.",
+  "{raw} becomes the number {dot}.": "{raw} diventa il numero {dot}.",
+  "A point is typed as:": "Un punto si digita così:",
+  "semicolon (;) between x and y": "punto e virgola (;) tra x e y",
+  "Esc goes back to the command line.": "Esc torna alla riga di comando."
 }

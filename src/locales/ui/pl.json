@@ -12159,5 +12159,10 @@
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Nieprawidłowe dane wejściowe {input}: spacja łączy tylko liczbę całkowitą z ułamkiem właściwym (np. 14-1/2). Wpisz {sum}, aby uzyskać sumę.",
   "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Nieprawidłowe dane wejściowe {input}: dla ułamka wpisz 14-1/2 z łącznikiem albo naciśnij Enter po każdej liczbie.",
   "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Czy chodziło o {whole} {fraction}? Naciśnij U i wpisz {suggestion}.",
-  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Czy chodziło o {whole} {fraction}? Naciśnij Ctrl+Z i wpisz {suggestion}."
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Czy chodziło o {whole} {fraction}? Naciśnij Ctrl+Z i wpisz {suggestion}.",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D zapamięta Twój wybór, więc odpowiadasz tylko raz. Możesz go później zmienić w Ustawieniach w sekcji Przecinek w wierszu poleceń.",
+  "{raw} becomes the number {dot}.": "{raw} stanie się liczbą {dot}.",
+  "A point is typed as:": "Punkt wpisuje się tak:",
+  "semicolon (;) between x and y": "średnik (;) między x i y",
+  "Esc goes back to the command line.": "Esc wraca do wiersza poleceń."
 }

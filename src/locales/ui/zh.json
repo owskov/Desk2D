@@ -12227,5 +12227,10 @@
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "输入无效 {input}：空格只能连接整数和真分数（例如 14-1/2）。若要相加，请输入 {sum}。",
   "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "输入无效 {input}：输入分数请用连字符写 14-1/2，或在每个数字后按 Enter。",
   "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "您是指 {whole} {fraction} 吗？请按 U，然后输入 {suggestion}。",
-  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "您是指 {whole} {fraction} 吗？请按 Ctrl+Z，然后输入 {suggestion}。"
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "您是指 {whole} {fraction} 吗？请按 Ctrl+Z，然后输入 {suggestion}。",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D 会记住您的选择，因此只需回答一次。之后可在“设置”中的“命令行中的逗号”更改。",
+  "{raw} becomes the number {dot}.": "{raw} 将成为数 {dot}。",
+  "A point is typed as:": "点的输入方式：",
+  "semicolon (;) between x and y": "x 和 y 之间用分号（;）",
+  "Esc goes back to the command line.": "按 Esc 返回命令行。"
 }
