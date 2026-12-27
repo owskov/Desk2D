@@ -88,6 +88,46 @@ export default {
         },
       );
 
+      await recordStep(
+        'SMARTDIM on three closed parts',
+        'Open Smart Dimension from Annotate, window one plate and preview',
+        'Guide a single pick without offering All or reporting a gap',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          for (const x of [0, 155, 310]) {
+            for (const input of ['RECTANG', `${x},0`, `${x + 100},70`, 'CIRCLE', `${x + 23},35`, '8']) {
+              await ctx.submitCli(page, input);
+            }
+          }
+          await ctx.submitCli(page, 'ZE');
+          await page.locator('[data-ribbon-tab="annotate"]').click();
+          await page.locator('[data-ribbon-cmd="SMARTDIM"]').first().click();
+          const prompt = await page.getByTestId('cli-prompt').innerText();
+          assert(/one part.*holes/i.test(prompt) && !/gaps/i.test(prompt), prompt);
+          const chip = text => page.locator('.cli-opt-chip').filter({ hasText: text });
+          assert(await chip(/^All$/).count() === 0, 'All cannot produce a single-part layout');
+          const box = await page.getByTestId('cad-viewport').boundingBox();
+          const move = async (x, y) => {
+            const pos = await page.evaluate(([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0), [x, y]);
+            await page.mouse.move(box.x + pos.x, box.y + pos.y, { steps: 6 });
+          };
+          await move(142, 82);
+          await page.mouse.down();
+          await move(268, -12);
+          await page.mouse.up();
+          await chip(/^Done$/).click();
+          assert((await readDocDetail(page)).dims.length === 0, 'Preview should not change the drawing');
+          await chip(/^Apply$/).click();
+          const count = (await readDocDetail(page)).dims.length;
+          assert(count >= 3, 'Expected dimensions for the middle plate');
+          await page.keyboard.press('Control+z');
+          assert((await readDocDetail(page)).dims.length === 0, 'Undo must remove the entire set');
+          await page.keyboard.press('Control+y');
+          assert((await readDocDetail(page)).dims.length === count, 'Redo must restore the set');
+          return 'One window pick, preview, apply, undo and redo';
+        },
+      );
+
       // 2. SMARTDIM on a small cutout: follows dimStyle, adds 0 centerlines, never auto-zooms
       await recordStep(
         'SMARTDIM style/zoom/centerlines',

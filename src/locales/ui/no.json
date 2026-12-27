@@ -9222,6 +9222,8 @@
   "smartdim::Incomplete outline or circle outside the part. Select one closed outline and its holes.": "Ufullstendig omriss eller sirkel utenfor delen. Velg ett lukket omriss og hullene.",
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Overlappende eller nestede hull. Kontroller sirklene, og velg bare hullene i materialet.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Doble eller nesten sammenfallende sirkler er telt én gang. Kontroller overlapp med OVERKILL.",
+  "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Dra en ramme rundt én del med hull. Velg Ferdig for å se målene.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Flere emner valgt. Markeringen er fjernet. Dra en ramme rundt ett emne med hull.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Atskilte omriss eller glipper. Velg én del, eller forleng kantene så de møtes i hjørnene.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Hullene kan ikke kontrolleres. Velg bare et lukket omriss og hullene. Ved glipper: forleng kantene eller lukk polylinjen.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "En sirkel krysser omrisset eller ligger utenfor materialet. Velg delen og hullene uten rammer eller ekstra geometri.",

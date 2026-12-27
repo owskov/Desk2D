@@ -309,6 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
 - Closing a large drawing now frees its memory so there is room to open the next one.
 - Engrave Name on a drawing prepared for laser. A frame on the engraving layer (ENGRAVE, GRAVERING …) is a mark, not a cut, so it no longer stops the text with a layer clash. Holes and shapes on other layers still ask. The text takes the colour of the engraving layer, so the layer has one colour in the laser program; a pen number you type is kept. The H field shows the height the text really gets and says why when there is no room for the height you asked for. The row says if Save writes text or lines. After Export DXF on the Ribbon, a drawing prepared for laser gets one line that points to the laser file.
+- **Smart Dimension** now guides you to select one part and its holes when a drawing contains several closed outlines. It no longer offers **All** or suggests repairing gaps on those parts.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
