@@ -17,7 +17,7 @@
  */
 import { type Point2D, type Projection2DMode, bboxCenter, bboxUnion, emptyBBox, isBBoxValid, sampleEllipse } from '@geom/index';
 import type { CadDocument, CadEntity, IsoLinkDef } from './types';
-import { createId, entityBBox, entityDistanceToPoint, resolveInsertEntities, translateEntity } from './entityOps';
+import { createId, entityBBox, entityDistanceToPoint, resolveInsertEntities, sourcesOfReplacement, translateEntity } from './entityOps';
 import { projectEntityToPieces2D } from './v5Ops';
 import { ISOLINK_TEXT, isoLinkText } from './isoLinkText';
 
@@ -350,7 +350,9 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       else prevMembersByLink.set(e.isoLinkId, [e]);
     }
   }
-  const added = prevById ? next.entities.filter((e) => !prevById.has(e.id) && !e.isoLinkId && ADOPTABLE.has(e.type)) : [];
+  const fresh = prevById ? next.entities.filter(e => !prevById.has(e.id)) : [];
+  const added = fresh.filter(e => !e.isoLinkId && ADOPTABLE.has(e.type) && !sourcesOfReplacement(e));
+  const replacements = fresh.filter(e => !e.isoLinkId && sourcesOfReplacement(e));
   const warnings: string[] = [];
   const { ordered, cyclic } = sortLinks(links, byId);
   const replace = new Map<string, CadEntity[]>();
@@ -364,7 +366,28 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     const prevMembers = prevMembersByLink.get(link.id) ?? [];
     const userEdit = !!prev && prevLink === link;
 
-    // 1. Originals: adopt TRIM/BREAK/FILLET pieces, drop deleted ones.
+    // Removing all members is an erase only if no replacement geometry survives.
+    // EXPLODE, JOIN and BREAK must not turn a view into ordinary cut paths.
+    if (prev && prevMembers.length && !curr.length &&
+        (fresh.length || prevMembers.some(e => byId.has(e.id)))) {
+      return { doc: prev, warnings: [ISOLINK_MSG.blocked], blockedLinkId: link.id };
+    }
+
+    // 1. Originals: prefer exact source IDs (including text and nested inserts)
+    // over geometric inference. Never absorb an unselected edge into a view.
+    if (prev && replacements.length) {
+      const sources = new Set(link.sourceIds);
+      const extra: string[] = [];
+      for (const piece of replacements) {
+        const ids = sourcesOfReplacement(piece)!;
+        if (!ids.some(id => sources.has(id) && !byId.has(id))) continue;
+        if (!ids.every(id => sources.has(id))) {
+          return { doc: prev, warnings: [isoLinkText('partialOutline')], blockedLinkId: link.id };
+        }
+        if (projectsToSomething(piece, next, link.mode)) extra.push(piece.id);
+      }
+      if (extra.length) link = { ...link, sourceIds: [...link.sourceIds, ...extra] };
+    }
     const changed = prevById ? link.sourceIds.filter((id) => prevById.get(id) !== byId.get(id)) : [];
     if (changed.length > 0 && added.length > 0 && prev) {
       const extra = adoptDerived(changed, added, prevById!, byId, prev);
@@ -376,6 +399,8 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     });
     if (alive.length === 0) {
       removed.add(link.id);
+      // Later links in dependency order must see the deletion in this same edit.
+      for (const member of curr) byId.delete(member.id);
       warnings.push(ISOLINK_MSG.sourcesDeleted);
       continue;
     }

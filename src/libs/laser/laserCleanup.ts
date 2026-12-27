@@ -28,6 +28,7 @@ import {
   layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
+  recordReplacementSources,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -400,6 +401,8 @@ export interface LaserCleanupResult {
   joinedSources: CadEntity[];
   /** New entities created by joining/normalising (added to the drawing on apply). */
   joinedCreated: CadEntity[];
+  /** Original model-space IDs per contour, preserved across preview and Apply. */
+  joinedOrigins?: ReadonlyMap<string, readonly string[]>;
   /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
@@ -2158,7 +2161,10 @@ function openEndpoints(e: CadEntity): Point2D[] {
  * Open ellipses/splines take part in the graph (a loop through them counts as closed) but are never
  * merged. With `doJoin` off nothing is merged or rewritten: exact loops are only COUNTED as closed.
  */
-function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9): JoinOutcome {
+function joinContours(
+  entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9,
+  onJoin?: (result: CadEntity, sources: CadEntity[]) => void,
+): JoinOutcome {
   const out: CadEntity[] = [];
   const pieces: Piece[] = [];
   const consumed: CadEntity[] = [];
@@ -2187,6 +2193,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
           out.push(norm);
           consumed.push(e);
           created.push(norm);
+          onJoin?.(norm, [e]);
         } else out.push(e); // counted as closed, written untouched
         continue;
       }
@@ -2405,6 +2412,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     } as PolylineEntity;
     out.push(joinedPoly);
     created.push(joinedPoly);
+    onJoin?.(joinedPoly, chain.map(c => c.p.src));
   };
 
   /** Walk from piece `idx` (reversed or not) until a node of degree ≠ 2 or back at `startNode`. */
@@ -2983,7 +2991,11 @@ export function cleanDocumentForLaser(
   }
   const trimmedCount = leftovers.replaced.size;
   const cutSources = leftovers.entities;
-  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units));
+  const joinedOrigins = doc.isoLinks?.length ? new Map<string, readonly string[]>() : undefined;
+  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units),
+    joinedOrigins ? (piece, sources) => {
+      joinedOrigins.set(piece.id, [...new Set(sources.map(e => keptSourceIds.get(e) ?? e.id))]);
+    } : undefined);
   // Objects cut back are replaced in the drawing by their pieces, as joined objects are by their polylines.
   const joinedInDrawing = [...joined.consumed.filter((e) => !leftovers.pieceSource.has(e)), ...leftovers.replaced.keys()];
   const outputSet = new Set(joined.entities);
@@ -3159,6 +3171,7 @@ export function cleanDocumentForLaser(
     partialInserts,
     joinedSources: joinedInDrawing,
     joinedCreated: createdInDrawing,
+    ...(joinedOrigins ? { joinedOrigins } : {}),
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
     bendLines,
@@ -3668,7 +3681,11 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push(onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c)));
+      for (const c of partial) if (!consumed.has(c)) {
+        const child = onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c));
+        if (doc.isoLinks?.length) recordReplacementSources(child, [e.id]);
+        entities.push(child);
+      }
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
@@ -3688,7 +3705,12 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.
   const present = new Set(doc.entities.map((e) => e.id));
-  for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
+  for (const k of result.joinedCreated) if (!present.has(k.id)) {
+    const piece = { ...k } as CadEntity;
+    const ids = result.joinedOrigins?.get(k.id);
+    if (ids) recordReplacementSources(piece, ids);
+    entities.push(piece);
+  }
   return layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
 }
 

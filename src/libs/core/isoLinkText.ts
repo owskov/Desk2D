@@ -168,7 +168,7 @@ function compile() {
  * ISOLINK messages about something that changed or is missing in the drawing (a deleted original, a new hole that is
  * not in the view, a plain copy, views that are not updated). They are shown on the drawing as well as in the history.
  */
-const ON_DRAWING: readonly IsoLinkTextId[] = ['sourcesDeleted', 'originalsDropped', 'notInView', 'copyPlain', 'cycle'];
+const ON_DRAWING: readonly IsoLinkTextId[] = ['sourcesDeleted', 'originalsDropped', 'notInView', 'copyPlain', 'cycle', 'partialOutline'];
 
 /** True when this ISOLINK line (English, as logged) is one of the messages shown on the drawing. */
 export function isoLinkShowsOnDrawing(line: string): boolean {

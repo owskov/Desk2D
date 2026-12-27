@@ -7837,6 +7837,16 @@ function hoistNestedInsert(
   return out;
 }
 
+// Record exact input identities across a single edit. No drawing fields, copies
+// or exports inherit the mapping; it expires with the replacement object.
+const replacementSources = new WeakMap<CadEntity, readonly string[]>();
+export function recordReplacementSources(piece: CadEntity, ids: readonly string[]): void {
+  replacementSources.set(piece, ids);
+}
+export function sourcesOfReplacement(piece: CadEntity): readonly string[] | undefined {
+  return replacementSources.get(piece);
+}
+
 /**
  * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
  * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
@@ -7907,6 +7917,7 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7960,6 +7971,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
       const path = paths?.get(orig);
       if (path) paths!.set(finalEnt, path);
+      if (doc.isoLinks?.length) recordReplacementSources(finalEnt, [entity.id]);
       return finalEnt;
     });
   }
@@ -9016,6 +9028,7 @@ function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
+  trackSources = false,
 ): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
   const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
@@ -9138,6 +9151,10 @@ export function joinEntitiesForCommand(
     });
   }
 
+  if (trackSources) {
+    for (let i = 0; i < out.length; i++) recordReplacementSources(out[i], [...consumedIdsByChain[i]]);
+  }
+
   // 4. Standalone overlapping collinear line groups not chained to any third object
   const overlapMerged = mergeOverlappingJoinLines(entities, tol);
   for (const [keepId, merged] of overlapMerged) {
@@ -9154,6 +9171,7 @@ export function joinEntitiesForCommand(
       p1: { x: merged.p1.x, y: merged.p1.y },
       p2: { x: merged.p2.x, y: merged.p2.y },
     });
+    if (trackSources) recordReplacementSources(out[out.length - 1], [keepId, ...merged.alsoConsumes]);
   }
 
   return { joined: out, consumedIds };

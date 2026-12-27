@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { pasteCopiedLinks } from '../../engine/copySelection';
+import { startCommand } from '../../engine/commandRunner';
 import { tryStartCamCommand } from '../../engine/camCommands';
 import { enterBlockEditorSession, saveBlockEditorSession, routeAndProtectActiveTrace, isoLinkText, cloneEntity, cloneEntitySetWithRemap, overkillDocument, runGeometryDoctor, syncIsoLinks, commitIsoLink, createBlankDocument, makeBaseProps, previewIsoLink } from '@core/index';
 import { laserFileDocument, withoutLaserFileExtras } from '@dxf/laserFile';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/svgExporter';
-import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCleanup';
+import { applyLaserCleanupToDocument, cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCleanup';
+import { removeNestDuplicates } from '../cam/nestPrep';
 import { extractNestableParts } from '../cam/nestingEngine';
 import { prepareAiForLaser } from '../laser/aiToLaser';
 import { densifyCurvesForCutFile, exportDocumentToGcode, planKerfToolpaths } from '../cam/camOps';
@@ -126,6 +128,91 @@ describe('Linked iso illustrations are not parts', () => {
     expect(report.duplicatesRemoved).toBe(1);
     const after = syncIsoLinks(doc, report.doc);
     expect(after.doc.isoLinks?.[0]?.sourceIds).toEqual([copy.id]);
+    expect(after.warnings).toEqual([]);
+  });
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])(
+    'cleans a repeated cut without losing the source (duplicate first=%s, partial=%s)', (first, partial) => {
+      const part = createBlankDocument('Plate', 'mm');
+      const corners = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }];
+      corners.forEach((p1, i) => part.entities.push({ ...makeBaseProps(part), type: 'line', p1, p2: corners[(i+1)%4] }));
+      const prep = previewIsoLink(part, part.entities.map(e => e.id), 'iso-top');
+      const { doc } = commitIsoLink(part, prep.link, { x: 250, y: 0 });
+      const copy = cloneEntity(part.entities[0], true);
+      if (partial && copy.type === 'line') copy.p2 = { x: 75, y: 0 };
+      if (first) doc.entities.unshift(copy);
+      else doc.entities.push(copy);
+      const before = structuredClone(doc);
+      const clean = overkillDocument(doc);
+      expect(clean.removedCount + clean.mergedCount).toBe(1);
+      const nest = removeNestDuplicates(doc, doc.entities.map(e => e.id));
+      expect(nest.count.total).toBe(1);
+      for (const patch of [clean.doc, nest.doc]) {
+        const after = syncIsoLinks(doc, patch);
+        const plate = laserFileDocument(after.doc, true);
+        expect(plate.entities).toHaveLength(4);
+        expect(new Set(after.doc.isoLinks![0].sourceIds)).toEqual(new Set(plate.entities.map(e => e.id)));
+        expect(after.doc.entities.filter(e => e.isoLinkId)).toHaveLength(4);
+        expect(after.warnings).toEqual([]);
+      }
+      expect(doc).toEqual(before);
+    },
+  );
+
+  it('protects an original covered by a polyline during nest cleanup', () => {
+    const { part } = bracket();
+    part.entities.push({ ...makeBaseProps(part), id: 'edge', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } });
+    const prep = previewIsoLink(part, ['edge'], 'iso-top');
+    const { doc } = commitIsoLink(part, prep.link, { x: 250, y: 0 });
+    const result = removeNestDuplicates(doc, ['plate', 'edge']);
+    expect(result.count.total).toBe(0);
+    expect(result.count.linked).toBe(1);
+    expect(syncIsoLinks(doc, result.doc).doc.isoLinks![0].sourceIds).toEqual(['edge']);
+  });
+
+  function loosePlate(n = 4) {
+    const part = createBlankDocument('Plate', 'mm');
+    const corners = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }];
+    corners.forEach((p1, i) => part.entities.push({ ...makeBaseProps(part), id: 'L' + i, type: 'line', p1, p2: corners[(i+1)%4] }));
+    const prep = previewIsoLink(part, part.entities.slice(0, n).map(e => e.id), 'iso-top');
+    return commitIsoLink(part, prep.link, { x: 250, y: 0 });
+  }
+
+  it.each(['EXPLODE', 'JOIN'] as const)('rejects %s replacing ALL members instead of creating cut geometry', cmd => {
+    const { doc, memberIds } = cmd === 'EXPLODE' ? bracket() : loosePlate();
+    const patch = startCommand(cmd, doc, new Set(memberIds)).docPatch!;
+    const after = syncIsoLinks(doc, patch(doc));
+    expect(after.blockedLinkId).toBe(doc.isoLinks![0].id);
+    expect(after.doc).toBe(doc);
+    expect(extractNestableParts(after.doc).parts).toHaveLength(1);
+  });
+
+  it.each(['JOIN', 'LASERCLEAN'] as const)('%s follows whole outlines and refuses to swallow partly linked ones', cmd => {
+    for (const n of [4, 2]) {
+      const { doc } = loosePlate(n);
+      const next = cmd === 'JOIN'
+        ? startCommand(cmd, doc, new Set(['L0', 'L1', 'L2', 'L3'])).docPatch!(doc)
+        : applyLaserCleanupToDocument(doc, structuredClone(cleanDocumentForLaser(doc, getDefaultLaserProfile())));
+      const after = syncIsoLinks(doc, next);
+      if (n === 2) {
+        expect(after.blockedLinkId).toBe(doc.isoLinks![0].id);
+        expect(after.doc).toBe(doc);
+      } else {
+        expect(after.doc.isoLinks).toHaveLength(1);
+        const outline = next.entities.find(e => !e.isoLinkId && e.type === 'polyline')!;
+        expect(after.doc.isoLinks![0].sourceIds).toEqual([outline.id]);
+        expect(after.doc.entities.filter(e => e.isoLinkId)).toHaveLength(1);
+        expect(after.warnings).toEqual([]);
+      }
+    }
+  });
+
+  it('joining only two originals retains both remaining sides', () => {
+    const { doc } = loosePlate();
+    const next = startCommand('JOIN', doc, new Set(['L0', 'L1'])).docPatch!(doc);
+    const after = syncIsoLinks(doc, next);
+    expect(after.doc.isoLinks![0].sourceIds).toHaveLength(3);
+    expect(after.doc.entities.filter(e => e.isoLinkId)).toHaveLength(3);
     expect(after.warnings).toEqual([]);
   });
 

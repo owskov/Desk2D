@@ -1155,6 +1155,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     const unlockedEntities = working.entities.filter((e) => canEdit(e) && !isRef(e));
     const unlockedDoc: CadDocument = { ...working, entities: unlockedEntities };
     const ov = overkillDocument(unlockedDoc, Math.min(gapTol, 1e-3));
+    if (autoFix && ov.doc.isoLinks !== working.isoLinks) working.isoLinks = ov.doc.isoLinks;
     duplicatesRemoved = ov.removedCount;
     collinearMerged = ov.mergedCount;
     let nextUnlocked = ov.doc.entities;

@@ -2763,13 +2763,19 @@ export function overkillDocument(
   let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
-  const polylines = new Set<string>();
+  const polylines = new Map<string, string>();
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
   const linked = linkedEntityIds(doc);
-  // A collinear merge must not extend or discard an original before the
-  // Geometry Doctor can check membership of the entire closed chain.
-  if (doc.isoLinks?.length) for (const link of doc.isoLinks) for (const id of link.sourceIds) linked.add(id);
+  // Unlike constraints, iso links can follow a surviving duplicate. Never extend
+  // an original just because an unrelated line touches it at an endpoint.
+  const originals = doc.isoLinks?.length ? new Set(doc.isoLinks.flatMap(l => l.sourceIds)) : undefined;
+  const replacements = originals ? new Map<string, string>() : undefined;
+  const follow = (removed: string, keptId: string) => {
+    if (!originals?.has(removed)) return;
+    originals.add(keptId);
+    replacements!.set(removed, keptId);
+  };
   // Indices into `kept` of the comparable objects, per type and style: only these can be kept or merged into.
   const buckets = new Map<string, number[]>();
 
@@ -2797,11 +2803,13 @@ export function overkillDocument(
         kept.push(e);
         continue;
       }
-      if (polylines.has(key)) {
+      const first = polylines.get(key);
+      if (first !== undefined) {
+        follow(e.id, first);
         removedCount++;
         removedEntities.push(e);
       } else {
-        polylines.add(key);
+        polylines.set(key, e.id);
         kept.push(e);
         comparableKept.push(e);
       }
@@ -2826,13 +2834,14 @@ export function overkillDocument(
         const k = kept[i];
         if (k.type !== 'line') continue;
         if (sameOverkillGeometry(k, e, tol)) {
+          follow(e.id, k.id);
           removedCount++;
           removedEntities.push(e);
           merged = true;
           break;
         }
         // Export cleanup must not straighten an angled segment or silently bridge a gap.
-        if (strictOverlap) {
+        if (strictOverlap || originals?.has(e.id) || originals?.has(k.id)) {
           const dx = k.p2.x - k.p1.x, dy = k.p2.y - k.p1.y;
           const len = Math.hypot(dx, dy);
           const offset = (p: typeof k.p1) => Math.abs(dx * (p.y - k.p1.y) - dy * (p.x - k.p1.x));
@@ -2844,6 +2853,7 @@ export function overkillDocument(
         // Collinear overlapping merge
         const m = mergeCollinearSegments({ p1: k.p1, p2: k.p2 }, { p1: e.p1, p2: e.p2 }, tol);
         if (m) {
+          follow(e.id, k.id);
           kept[i] = { ...k, p1: m.p1, p2: m.p2 };
           mergedCount++;
           removedEntities.push(e);
@@ -2856,8 +2866,9 @@ export function overkillDocument(
       continue;
     }
 
-    const dup = bucket.some((i) => sameOverkillGeometry(kept[i], e, tol));
-    if (dup) {
+    const dup = bucket.find((i) => sameOverkillGeometry(kept[i], e, tol));
+    if (dup !== undefined) {
+      follow(e.id, kept[dup].id);
       removedCount++;
       removedEntities.push(e);
     } else keep();
@@ -2884,8 +2895,14 @@ export function overkillDocument(
     }
   }
 
+  const cleaned = removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc;
+  if (replacements?.size) {
+    cleaned.isoLinks = doc.isoLinks!.map(link => link.sourceIds.some(id => replacements.has(id))
+      ? { ...link, sourceIds: [...new Set(link.sourceIds.map(id => replacements.get(id) ?? id))] }
+      : link);
+  }
   return {
-    doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
+    doc: cleaned,
     removedCount,
     mergedCount,
     removedEntities,

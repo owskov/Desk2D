@@ -80,7 +80,7 @@ export function removeNestDuplicates(
   opts: NestDuplicateOptions = {},
 ): { doc: CadDocument; count: NestDuplicateCount } {
   const scope = new Set(scopeIds);
-  const inScope = doc.entities.filter((e) => scope.has(e.id));
+  const inScope = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id));
   // An empty scope means "everything" to Overkill: never pass one.
   if (inScope.length < 2 || inScope.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
   // The whole drawing, limited to the parts: Overkill sees the dimensions, hatches and constraints outside the parts
@@ -231,7 +231,7 @@ function removeCoveredObjects(
   givenParts: readonly ExtractedNestPart[] | undefined,
 ): { doc: CadDocument; touched: CadEntity[]; linked: number } {
   const none = { doc, touched: [] as CadEntity[], linked: 0 };
-  const ents = doc.entities.filter((e) => scope.has(e.id) && isEntityVisible(e, doc) &&
+  const ents = doc.entities.filter((e) => !e.isoLinkId && scope.has(e.id) && isEntityVisible(e, doc) &&
     (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline'));
   if (ents.length < 2) return none;
 
@@ -351,7 +351,14 @@ function removeCoveredObjects(
   };
 
   let linkedIds: Set<string> | null = null;
-  const removable = (e: CadEntity) => !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
+  const removable = (e: CadEntity) => {
+    if (!linkedIds) {
+      linkedIds = linkedEntityIds(doc);
+      // One edge cannot follow an entire covering polyline. Count it as protected.
+      for (const link of doc.isoLinks ?? []) for (const id of link.sourceIds) linkedIds.add(id);
+    }
+    return !isAssociated(e) && !linkedIds.has(e.id);
+  };
   // Parts are read only when something lies on an edge.
   let partState: { sources: Set<string>; byEntity: Map<string, string[]> } | null = null;
   const parts = () => {

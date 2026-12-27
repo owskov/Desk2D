@@ -7,6 +7,7 @@ import { syncAssociativeDimensions } from '@parametric/index';
 import {
   addIsoLinkSources,
   explodeEntity,
+  explodeInsertOneLevel,
   switchDocumentUnits,
   breakEntityAtPoints,
   breakIsoLink,
@@ -195,6 +196,25 @@ describe('ISOLINK — TRIM / BREAK / FILLET pieces and blocks', () => {
     expect(l2.sourceIds).not.toContain('cut');
   });
 
+  it('refuses BREAK and TRIM of a one-line view without preventing an explicit erase', () => {
+    const { doc, link } = linked(plate(), ['b']);
+    const edge = members(doc, link.id)[0] as LineEntity;
+    const at = (t: number) => pt(edge.p1.x + (edge.p2.x - edge.p1.x) * t, edge.p1.y + (edge.p2.y - edge.p1.y) * t);
+    const mid = at(0.5);
+    add(doc, { id: 'tool', type: 'line', p1: pt(mid.x, mid.y - 100), p2: pt(mid.x, mid.y + 100) });
+    const kept = doc.entities.filter(e => e.id !== edge.id);
+    const broken = breakEntityAtPoints(edge, at(0.4), at(0.6))!;
+    const trimmed = trimEntityAtPoint(doc, edge, at(0.8))!;
+    for (const pieces of [broken, trimmed.addEntities]) {
+      const after = syncIsoLinks(doc, { ...doc, entities: [...kept, ...pieces] });
+      expect(after.blockedLinkId).toBe(link.id);
+      expect(after.doc).toBe(doc);
+    }
+    const erased = syncIsoLinks(doc, { ...doc, entities: kept });
+    expect(erased.blockedLinkId).toBeUndefined();
+    expect(erased.doc.isoLinks).toBeUndefined();
+  });
+
   it.each([false, true])('BREAK shares both pieces across independent views (reverse=%s)', (reverse) => {
     const first = linked(plate(), ['b']);
     const second = linked(first.doc, ['b'], 'iso-left', pt(-200, 0));
@@ -218,6 +238,30 @@ describe('ISOLINK — TRIM / BREAK / FILLET pieces and blocks', () => {
       ...d, entities: [...d.entities.map(e => e.id === 'b' ? f.updated1 : e.id === 'r' ? f.updated2 : e), arc],
     })).doc;
     for (const l of doc.isoLinks!) expect(getIsoLink(after, l.id)?.sourceIds).toContain(arc.id);
+  });
+
+  it.each([false, true])('EXPLODE follows all pieces of the right insert including text and points (one level=%s)', oneLevel => {
+    const base = createBlankDocument('Label', 'mm');
+    base.blocks.TAG = { name: 'TAG', basePoint: pt(0, 0), description: '', entities: [
+      { ...makeBaseProps(base), id: 'l', type: 'line', p1: pt(0, 0), p2: pt(50, 0) },
+      { ...makeBaseProps(base), id: 't', type: 'text', position: pt(5, 5), text: 'ABC', height: 3, rotation: 0, align: 'left' },
+      { ...makeBaseProps(base), id: 'p', type: 'point', position: pt(10, 4) },
+    ] };
+    for (const id of ['ins', 'other']) {
+      add(base, { id, type: 'insert', blockName: 'TAG', position: pt(10, 4), rotation: 0.5, scaleX: 1, scaleY: 1 });
+    }
+    const { doc, link } = linked(base, ['ins']);
+    const explode = (id: string) => {
+      const ins = byId(doc, id);
+      if (ins.type !== 'insert') throw Error('expected insert');
+      return oneLevel ? explodeInsertOneLevel(ins, doc).entities : explodeEntity(ins, doc)!;
+    };
+    const parts = explode('ins');
+    const after = commit(doc, d => ({ ...d, entities: [...members(doc, link.id), ...parts, ...explode('other')] })).doc;
+    expect(members(after, link.id).map(e => e.type)).toEqual(['line', 'text', 'point']);
+    expect(getIsoLink(after, link.id)?.sourceIds).toEqual(parts.map(e => e.id));
+    const updated = commit(after, d => mapEntities(d, e => e.id === parts[1].id && e.type === 'text' ? { ...e, text: 'DEF' } : e));
+    expect(members(updated.doc, link.id).some(e => e.type === 'text' && e.text === 'DEF')).toBe(true);
   });
 
   it('EXPLODE of a rotated ellipse block keeps the new ellipse linked', () => {
@@ -392,6 +436,18 @@ describe('ISOLINK — link actions and the cycle guard', () => {
     const none = removeIsoLinkSources(removed.doc, link.id, getIsoLink(removed.doc, link.id)!.sourceIds);
     expect(none.changed).toBe(0);
     expect(none.refused.join(' ')).toMatch(/at least one original/);
+  });
+
+  it.each([true, false])('drops absent sources through a chain in the same commit (last source=%s)', last => {
+    const a = linked(plate(), ['b']);
+    const b = linked(a.doc, [...isoLinkMemberIds(a.doc, a.link.id), ...(last ? [] : ['t'])], 'iso-left');
+    const c = linked(b.doc, isoLinkMemberIds(b.doc, b.link.id), 'iso-right');
+    const res = commit(c.doc, d => ({ ...d, isoLinks: [...d.isoLinks!].reverse(), entities: d.entities.filter(e => e.id !== 'b') }));
+    const ids = new Set(res.doc.entities.map(e => e.id));
+    for (const link of res.doc.isoLinks ?? []) expect(link.sourceIds.every(id => ids.has(id))).toBe(true);
+    expect(res.doc.isoLinks ?? []).toHaveLength(last ? 0 : 2);
+    expect(res.doc.entities.filter(e => e.isoLinkId)).toHaveLength(last ? 0 : 2);
+    expect(syncIsoLinks(res.doc, res.doc).doc).toBe(res.doc);
   });
 
   it('chains are allowed, loops are refused, and a hand-made loop never hangs the sync', () => {

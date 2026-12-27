@@ -2949,7 +2949,7 @@ function startCommandInner(
           },
         };
       }
-      const { joined, consumedIds } = joinEntitiesForCommand(selEntities);
+      const { joined, consumedIds } = joinEntitiesForCommand(selEntities, undefined, !!doc.isoLinks?.length);
       const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
         const pts: Point2D[] = [];
         for (const e of ents) {
