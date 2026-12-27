@@ -45,6 +45,9 @@ describe('one title per sheet', () => {
       const name = nextSheetName([], trBi('Sheet', 'Ark', lang), sheet.paperSize);
       expect(resolveSheetTitle({ ...sheet, name }, 'Drawing1'), name).toBe('Drawing1');
     }
+    for (const name of ['Layout 1 (A3)', 'Ark 1 (A3)']) {
+      expect(resolveSheetTitle({ ...sheet, name, autoName: false }, 'Drawing1')).toBe(name);
+    }
     expect(resolveSheetTitle({ ...sheet, name: 'Plan 1 (North)' }, 'Drawing1')).toBe('Plan 1 (North)');
   });
 

@@ -18,7 +18,7 @@ import { validPaperHeight } from '@core/paperHeight';
  *
  * Pure functions only (no DOM, no React).
  */
-import { parseDrawingScale } from './drawingScale';
+import { formatDrawingScale, parseDrawingScale } from './drawingScale';
 import { entityBBox, resolveDimStyle } from './entityOps';
 import { isEntityPlotted, plotExtents } from './plotExtents';
 import { viewportDocument } from './xrefLayerTable';
@@ -517,4 +517,15 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
  */
 export function parsePlotScaleText(text: string): number | null {
   return parseDrawingScale(text, { allowFit: true });
+}
+
+/** The plot dialog's scale field shows the same ratio as its quick-scale buttons: 2 reads `1:2`, Fit reads `0`. */
+export function formatPlotScaleText(scale: number): string {
+  return formatDrawingScale(scale, '0');
+}
+
+/** A valid typed scale ("2", "1/2", "1 : 2") is shown as `1:2`; anything else is left for the field to flag. */
+export function normalizePlotScaleText(text: string): string {
+  const n = parsePlotScaleText(text);
+  return n === null ? text : formatPlotScaleText(n);
 }
