@@ -2190,6 +2190,7 @@ export function tryStartV3Command(
   cmd: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  keepIsometric = false,
 ): CommandActionResult | null {
   // Never mutate base-model constraints while active TRACE markup overlay is enabled
   if (
@@ -2338,18 +2339,19 @@ export function tryStartV3Command(
         return { nextState: pickState(paramMsg('figPickFirst', { cmd, label: constraintKindName(dcSpec.kind) })) };
       }
       const label = figurePartLabel(dcSpec.kind, span.part);
+      const canPickSide = span.edge.entity.type === 'polyline';
       const mid = { x: (span.edge.a.x + span.edge.b.x) / 2, y: (span.edge.a.y + span.edge.b.y) / 2 };
       return {
         nextState: {
           name: cmd,
           step: 2,
-          mode: 'VALUE',
+          mode: canPickSide ? 'PICK_OR_VALUE' : 'VALUE',
           entityIds: [span.edge.entity.id],
           clickPoints: [mid],
           numbers: [span.value],
           points: [],
           dimFigurePart: { part: span.part, pointIndices: span.pointIndices },
-          prompt: paramMsg('dcValue', { cmd, label, val: span.value.toFixed(prec) }),
+          prompt: paramMsg(canPickSide ? 'dcFigureOrEdge' : 'dcValue', { cmd, label, val: span.value.toFixed(prec) }),
           options: [{ label: paramMsg('lockChip', { val: span.value.toFixed(prec) }), keyword: exactValueText(span.value) }],
         },
       };
@@ -2486,7 +2488,7 @@ export function tryStartV3Command(
       const order: Array<'left' | 'top' | 'right'> = ['top', 'right', 'left'];
       const cur = doc.settings.isoplane ?? 'top';
       const nextIso = doc.settings.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
-      const enable = !(doc.settings.isometricSnap && cur === 'left');
+      const enable = keepIsometric || !(doc.settings.isometricSnap && cur === 'left');
       return {
         nextState: null,
         docPatch: (d) => ({
@@ -3910,6 +3912,14 @@ export function tryHandleV3CommandPoint(
       const dcSpec = DIRECT_DIM_CONSTRAINTS[state.name];
       if (dcSpec) {
         const prec = doc.settings.precision;
+        // A selected polyline proposes its overall span. A canvas click replaces that proposal with a
+        // fresh first pick. Discard both the span indices and its default value, even on a missed click.
+        if (state.dimFigurePart && state.mode === 'PICK_OR_VALUE') {
+          state = {
+            ...state, step: 0, mode: 'PICK', dimFigurePart: undefined, entityIds: [], clickPoints: [],
+            numbers: [], options: [], prompt: paramMsg('dcFirst', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+          };
+        }
         const prevIds = state.entityIds ?? [];
         const prevEnts = prevIds
           .map((id) => doc.entities.find((e) => e.id === id))
@@ -3923,6 +3933,7 @@ export function tryHandleV3CommandPoint(
           pickTol,
           (e) => !isEntityLocked(e, doc) &&
             (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
+          false, radial,
         );
         if (hit && radial && hit.type === 'polyline') {
           // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.

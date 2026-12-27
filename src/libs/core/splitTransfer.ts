@@ -208,13 +208,16 @@ function remapConstraints(doc: CadDocument, source: CadEntity, pieces: CadEntity
 /** One source -> ordered survivors. Geometry, annotations and rules are committed in the same undo entry. */
 export function prepareSplitTransfer(doc: CadDocument, source: CadEntity, parts: CadEntity[], resolvePair?: ResolvePair) {
   const pieces = parts.map((part, i) => i === 0 && part.id !== source.id ? { ...part, id: source.id } : part);
+  // BREAKATPOINT opens the polyline even though its two independent ends
+  // initially coincide and a geometric loop can still be traced.
+  const openedPolyline = source.type === 'polyline' && source.closed && pieces[0]?.type === 'polyline' && !pieces[0].closed;
   let detached = 0;
   const transfer = (e: CadEntity): CadEntity => {
     // The first fragment reuses the source id. Freeze the opened loop before
     // associative sync mistakes that fragment for a complete boundary edge.
     if ((e.type === 'hatch' || e.type === 'gradient') &&
         (e.associativeIds?.includes(source.id) || e.associativeLoopGroups?.some(group => group?.includes(source.id))) &&
-        (pieces.length !== 1 || !extractClosedLoop(pieces[0]))) {
+        (pieces.length !== 1 || openedPolyline || !extractClosedLoop(pieces[0]))) {
       const ids = e.associativeIds?.map(id => id === source.id ? null : id);
       const groups = e.associativeLoopGroups?.map(group => group?.includes(source.id) ? null : group);
       detached++;

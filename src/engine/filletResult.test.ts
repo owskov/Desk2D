@@ -24,6 +24,7 @@ it.each([
   const result = handleCommandPoint(first.nextState!, { x: 630, y: 60 }, doc, 0.1);
   const updated = result.docPatch!(doc);
   expect(updated.constraints).toHaveLength(0);
+  if (removed) expect(result.outcome).toMatchObject({ tone: 'warn', persistent: true, summary: expect.stringMatching(/Undo/) });
   const arc = updated.entities.find(e => e.type === 'arc');
   const suffix = removed ? ` (removed ${removed} invalidated constraint(s))` : '';
   if (radius === 25) {

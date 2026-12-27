@@ -294,7 +294,8 @@ describe('SKETCHDIM keeps corners together', () => {
     const doc = corner();
     const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;
     const edgePlace = handleCommandPoint(pick, { x: 25, y: 0 }, doc, 0.5).nextState!;
-    const anglePlace = handleCommandPoint(edgePlace, { x: 50, y: 20 }, doc, 0.5).nextState!;
+    const second = handleCommandInput(edgePlace, 'ANGLE', doc, null, 2).nextState!;
+    const anglePlace = handleCommandPoint(second, { x: 50, y: 20 }, doc, 0.5).nextState!;
     const value = handleCommandPoint(anglePlace, { x: 45, y: 5 }, doc, 0.5).nextState!;
     const done = handleCommandInput(value, '60', doc, null, 2);
     expect(done.pushUndo).toBe(true);

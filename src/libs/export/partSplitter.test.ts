@@ -15,6 +15,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import {
   analyzeSplitParts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   buildSplitBomAndManifest,
   buildSplitPartDocument,
   buildSplitPartsExportBatch,
@@ -130,6 +131,141 @@ function makeMemoryStorage(): PreferenceStorageLike {
 }
 
 describe('Split Parts Studio Engine (SPLITPARTS)', () => {
+  describe('order sheet after moving text to properties', () => {
+    const profile = createDefaultSplitProfile();
+    function sheet(layer = '0', textLayer = '0') {
+      const doc = createBlankDocument('Plates', 'mm');
+      addRect(doc, 0, 0, 100, 60, layer);
+      addText(doc, 5, 25, 'Pos 101 S235 5mm 4 stk', textLayer, 4);
+      addRect(doc, 160, 0, 100, 60, layer);
+      addText(doc, 165, 25, 'Pos 102 S355 8mm 3 stk', textLayer, 4);
+      return doc;
+    }
+
+    function csv(doc: CadDocument) {
+      return buildSplitPartsExportBatch(doc, analyzeSplitParts(doc, profile), profile).bomCsv!.content;
+    }
+
+    it.each([
+      ['f2d', '0', '0'], ['dxf', '0', '0'],
+      ['f2d', 'CUT', 'TEXT'], ['dxf', 'CUT', 'TEXT'],
+    ])('restores the same CSV from %s with contours on %s and labels on %s', (format, layer, textLayer) => {
+      const doc = sheet(layer, textLayer);
+      const before = csv(doc);
+      expect(before).toContain(';S235;5mm;4;100;60;Pos 101 S235 5mm 4 stk');
+      expect(before).toContain(';S355;8mm;3;100;60;Pos 102 S355 8mm 3 stk');
+      const cleaned = applySplitTextCleanupToDocument(doc, analyzeSplitParts(doc, profile), profile);
+      expect(cleaned.affectedTextCount).toBe(2);
+      const reopened = format === 'f2d'
+        ? deserializeProject(serializeProject(cleaned.doc), 'Plates.f2d')
+        : parseDxf(writeDxf(cleaned.doc), 'Plates');
+      expect(reopened.entities.map(e => e.type)).toEqual(['polyline', 'polyline']);
+      expect(reopened.customProperties?.SplitPart_01).toContain('S235');
+      expect(reopened.customProperties?.SplitPart_02).toContain('S355');
+      expect(csv(reopened)).toBe(before);
+    });
+
+    it('prefers a new label and restores the other plate by contour even in a selection', () => {
+      const doc = sheet();
+      const clean = applySplitTextCleanupToDocument(doc, analyzeSplitParts(doc, profile), profile).doc;
+      addText(clean, 5, 25, 'Pos 103 S275 6mm 9 stk', '0', 4);
+      expect(csv(clean)).toContain(';S275;6mm;9;');
+      expect(csv(clean)).toContain(';S355;8mm;3;');
+      const selected = analyzeSplitParts(clean, profile, { entityIds: [clean.entities[1].id] });
+      expect(buildSplitPartsExportBatch(clean, selected, profile).bomCsv!.content).toContain(';S355;8mm;3;');
+    });
+
+    it('keeps edited fields with a scoped plate when its identical neighbour still has text', () => {
+      const doc = sheet();
+      const selected = analyzeSplitParts(doc, profile, { entityIds: [doc.entities[2].id] });
+      const clean = applySplitTextCleanupToDocument(doc, selected, profile, {
+        [selected.parts[0].id]: { partName: 'Right', quantity: 7, freeFieldValue: 'Deburr' },
+      }).doc;
+      const reopened = parseDxf(writeDxf(clean), 'Plates');
+      const rows = csv(reopened);
+      expect(rows).toContain(';101;S235;5mm;4;100;60;Pos 101 S235 5mm 4 stk');
+      expect(rows).toContain(';Right;S355;8mm;7;100;60;Deburr');
+    });
+  });
+
+  it('limits selection metadata to the chosen part, including a nearby label but no other sheet defaults', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const plate = addRect(doc, 0, 0, 100, 60);
+    const label = addText(doc, 10, -8, 'B-201');
+    addRect(doc, 0, 150, 100, 60);
+    const other = addText(doc, 10, 140, 'L-301');
+    addText(doc, 0, -180, 'ALL PARTS: S355 8mm');
+    const profile = createDefaultSplitProfile();
+    for (const entityIds of [[plate], [plate, label, other]]) {
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      expect(analysis.texts.map(t => t.id)).toEqual([label]);
+      expect(analysis.sheetDefaults).toBeUndefined();
+      expect(analysis.parts[0].parsed.material).toBe('');
+      expect(analysis.unassignedTextIds).toEqual([]);
+    }
+    expect(analyzeSplitParts(doc, profile).texts).toHaveLength(3);
+  });
+
+  it('does not borrow drawing-level properties from an identical unselected plate', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const chosen = addRect(doc, 0, 0, 100, 60);
+    addRect(doc, 160, 0, 100, 60);
+    doc.customProperties = {
+      PartName: 'L-301', Material: 'S355', PartSize: '100 x 60 mm', SourceDrawing: 'Stock', PartInfo: 'Pos 301 Stock',
+    };
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile, { entityIds: [chosen] });
+    const [item] = resolveSplitPartsForExport(doc, analysis, profile);
+    expect(item.partName).toBe('Part_01');
+    expect(item.material).toBe('');
+    expect(item.freeFieldValue).not.toContain('Stock');
+  });
+
+  it('names the tab document after the resolved file including template and collision suffix', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    addRect(doc, 0, 0, 100, 60);
+    addRect(doc, 150, 0, 100, 60);
+    const profile = createDefaultSplitProfile();
+    profile.fileNameTemplate = 'Job.12_{qty}x';
+    const batch = buildSplitPartsExportBatch(doc, analyzeSplitParts(doc, profile), profile);
+    expect(new Set(batch.artifacts.map(a => a.serialized.fileName)).size).toBe(2);
+    for (const a of batch.artifacts) {
+      expect(a.doc.name + '.dxf').toBe(a.serialized.fileName);
+      expect(a.doc.layouts).toEqual([]);
+      expect(writeDxf(a.doc)).not.toMatch(/\nVIEWPORT\r?\n/);
+    }
+  });
+
+  it('removes each complete checked part with holes and labels or changes nothing', () => {
+    const doc = createBlankDocument('Sheet', 'mm');
+    const plate = addRect(doc, 0, 0, 100, 60);
+    const hole = addCircle(doc, 50, 30, 8);
+    const label = addText(doc, 10, -8, 'B-201');
+    const other = addRect(doc, 160, 0, 100, 60);
+    const stock = addText(doc, 170, -8, 'L-301');
+    const profile = createDefaultSplitProfile();
+    const sheet = analyzeSplitParts(doc, profile);
+    const plan = (entityIds: string[]) => planSplitPartRemoval(doc,
+      resolveSplitPartsForExport(doc, analyzeSplitParts(doc, profile, { entityIds }), profile), sheet);
+    expect(plan([plate]).blocked).toBe(true);
+    const removal = plan([plate, hole]);
+    expect(removal.blocked).toBe(false);
+    expect(removal.geometryCount).toBe(2);
+    expect(removal.textCount).toBe(1);
+    const after = removal.apply(doc);
+    expect(after.entities).toEqual(doc.entities.filter(e => [other, stock].includes(e.id)));
+    expect(deserializeProject(serializeProject(after), 'stock.f2d').entities.map(e => e.id)).toEqual([other, stock]);
+    expect(plan([plate]).apply(doc)).toBe(doc);
+    expect(doc.entities.map(e => e.id)).toEqual([plate, hole, label, other, stock]);
+    const checked = resolveSplitPartsForExport(doc, sheet, profile, {
+      [sheet.parts.find(p => p.entityIds.includes(other))!.id]: { enabled: false },
+    });
+    expect(planSplitPartRemoval(doc, checked, sheet).apply(doc).entities).toEqual(after.entities);
+    expect(removal.apply(after)).toBe(after);
+    doc.layers[0].locked = true;
+    expect(plan([plate, hole]).blocked).toBe(true);
+  });
+
   it('protects a bottom-left title block and a detached material heading after filtering the frame layer', () => {
     const doc = createBlankDocument('Mixed sheet', 'mm');
     addRect(doc, -40, -110, 380, 230, 'RAMME');
@@ -153,7 +289,8 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     for (const entityIds of [undefined, [plate, selectedLabel, partNote]]) {
       const selected = analyzeSplitParts(doc, profile, { entityIds });
       expect(selected.parts).toHaveLength(1);
-      expect(selected.unassignedTextIds).toContain(sheetHeading);
+      if (entityIds) expect(selected.texts.map(t => t.id)).not.toContain(sheetHeading);
+      else expect(selected.unassignedTextIds).toContain(sheetHeading);
       const parts = resolveSplitPartsForExport(doc, selected, profile);
       const preview = previewSplitCleanupTexts(doc, parts, Boolean(entityIds));
       expect(preview.map(({ id }) => id).sort()).toEqual([partNote, selectedLabel].sort());

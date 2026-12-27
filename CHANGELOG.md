@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
+
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
 - **Laser file (DXF)** lets you save just the selected part with its holes, engraving and text or the whole drawing. The result shows the number of parts and holes.
 - **Laser file (DXF)** skips the question for automatic sheets. It asks about dimensions and sheets with your own notes or objects. The default still leaves all sheets out of the copy.
@@ -48,8 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
 - **See a typed point before pressing Enter.** A gold ring marks the point on the drawing. An arrow points to it when it is outside the view. Clear the entry to follow the mouse again.
 - Add a sheet with + beside Model. Click a viewport to set its scale on the sheet or in Properties. Double-click or use MSPACE to pan without changing that scale. Esc or PSPACE returns to the sheet. The sheet and dialog use the same viewport numbers, and Plot asks before downloading a cropped PDF.
+- Working Drawing now shows settings, warnings and suggestions in the app language. The sheet still uses the language in its template.
+- Maximize Working Drawing and Box Maker, or press F for a full preview. Zoom with the wheel, drag to move and press Esc to return. The sheet and plates stay unchanged.
 
 ### Added
+
+- Insert → Site plan symbols in the Symbol Library. Place trees, vehicles and rows of parking spaces at real size. Scale Bar and North Arrow work in the model and on sheets. A sheet bar follows its viewport scale.
 
 - A new mm drawing opens Plot on the smallest A sheet it fits on at a common scale, for example A4 at 1:5 for a 600 × 200 mm shelf. The title block then shows 1:5 instead of FIT. A drawing from the Parts & Workshop template gets the same suggestion when the part does not fit its A3 sheet at 1:1. A sheet or scale you chose is never changed.
 - **Laser file (DXF)** in Output › Parts, Laser & Nesting, also without preview features. When the file would also get dimensions or the sheets with the text on them, which a laser may cut as lines, it asks first. **Leave them out** is the first choice (also on Enter) and gives a file with only the part; **Keep them** is one click away. After Export DXF the result bar says the same and offers **Save without them**. The drawing itself does not change.

@@ -179,6 +179,7 @@ export {
   countSplitCleanupTargets,
   previewSplitCleanupTexts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   type SplitDetectionMode,
   type SplitTextAssociationDirection,
   type SplitTextParseMode,

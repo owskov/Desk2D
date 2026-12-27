@@ -80,6 +80,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
   { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
+  { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
   { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from two lines, an arc, or a vertex and two points' },
   { name: 'DIMRADIUS', aliases: ['DRA', 'DIMRAD'], label: 'Radius Dim', category: 'annotate', description: 'Create radius dimension on circle or arc' },
@@ -258,6 +259,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
   { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
   { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'SCALEBAR', aliases: [], label: 'Scale bar', category: 'blocks', description: 'Scale bar' },
+  { name: 'NORTHARROW', aliases: [], label: 'North arrow', category: 'blocks', description: 'North arrow' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3

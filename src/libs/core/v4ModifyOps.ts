@@ -89,7 +89,7 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
-import { tokenizeCadName } from './cutLayerNames';
+import { isDrawingNoteLayer, tokenizeCadName } from './cutLayerNames';
 import { layerWordsOf } from './layerNameWords';
 import {
   filletMemoryLockedSplit,
@@ -968,7 +968,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
  * revision clouds saved from DWG Compare (reference, never cut).
  */
 const NON_PART_LAYER_NAMES_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS|REVISION_CLOUDS)$/i;
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS)$/i;
 
 /** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
 const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
@@ -983,7 +983,7 @@ const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
  */
 export const NON_PART_LAYER_RE: { test(name: string): boolean } = {
   test: (name) => {
-    if (NON_PART_LAYER_NAMES_RE.test(name)) return true;
+    if (isDrawingNoteLayer(name) || NON_PART_LAYER_NAMES_RE.test(name)) return true;
     const tokens = tokenizeCadName(name);
     return tokens.length === 1 && NON_PART_LAYER_WORDS.has(tokens[0]);
   },
@@ -3983,7 +3983,7 @@ export function peditAdvanced(
     | { kind: 'fit' }
     | { kind: 'spline'; subdivisions?: number }
     | { kind: 'editVertex'; index: number; action: 'move' | 'delete' | 'insert'; point?: Point2D }
-    | { kind: 'join'; candidateIds: string[] },
+    | { kind: 'join'; candidateIds: string[]; paths?: import('./entityOps').JoinPaths },
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
 ): { doc: CadDocument; entity: PolylineEntity | null } {
   const pruneWorsenedPolyBulgeConstraints = (baseDoc: CadDocument, beforePoly: PolylineEntity, afterPoly: PolylineEntity): CadDocument => {
@@ -4268,7 +4268,7 @@ export function peditAdvanced(
     }
   }
   if (reachable.length < 2) return { doc, entity: pl };
-  const joined = joinEntities(reachable, joinTol);
+  const joined = joinEntities(reachable, joinTol, false, op.paths);
   const plChainIdx = joined.consumedIdsByChain.findIndex((ids) => ids.has(pl.id));
   if (plChainIdx === -1) return { doc, entity: pl };
   const removed = joined.consumedIdsByChain[plChainIdx];

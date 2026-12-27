@@ -90,7 +90,7 @@ import {
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -1258,11 +1258,11 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   if (layout && !options.cutFile && options.constructionLines !== false && !options.viewportBBox &&
       !options.underlays && hasPaperHeight(doc)) return paperSvg(doc, layout, options);
   // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
-  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isDrawingNoteLayer(e.layer))) {
     return exportDocumentToSvg({
       ...doc,
-      entities: doc.entities.filter((e) => !isRevisionCloudLayer(e.layer)),
-      layers: doc.layers.filter((l) => !isRevisionCloudLayer(l.name)),
+      entities: doc.entities.filter((e) => !isDrawingNoteLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isDrawingNoteLayer(l.name)),
     }, options);
   }
   const opts: RenderOptions = {
