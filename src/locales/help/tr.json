@@ -46,7 +46,9 @@
       "tips": [
         "Ctrl+1 Özellikler panelini gösterir veya gizler; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizleme) bu bilgisayarda hatırlanır.",
         "Son CAD komutunuzu yinelemek için boştayken Enter'a veya Ara çubuğuna basın.",
-        "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın."
+        "Önceki komutlarınızda tek tek geri gitmek için Komut Satırında Yukarı oka basın (bir komutun içindeyken noktalar gibi önceki yanıtlarınızda gezinir). Aşağı ok yeniden ileri gider ve yazmakta olduğunuz metni geri getirir.",
+        "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın.",
+        "Ayarlar (⚙ Ayarlar veya OPTIONS) çalışma şekliniz için üç seçenek sunar: Komuttan sonra nesneleri seçili tut (PERSISTSEL), Taşı, Ölçekle ve benzeri komutlardan sonra nesneleri seçili bırakır; Geri al yalnızca çizimi değiştirir (GRANULARUNDO), geri alırken görünümü, geçerli katmanı ve nesne yakalamayı korur; Nokta boyutu (PDSIZE) noktaların ne kadar büyük çizileceğini belirler. PDSIZE, PERSISTSEL veya GRANULARUNDO da yazabilirsiniz; son ikisi şimdi açık mı kapalı mı olduklarını söyler."
       ]
     },
     "new-open-save": {
@@ -163,6 +165,7 @@
         "Seçmek için herhangi bir nesneye doğrudan tıklayın. Seçime öğe eklemek veya seçimden öğe çıkarmak için Shift'i basılı tutarak tıklayın.",
         "Mavi bir Pencere kutusu için boş alana tıklayıp soldan sağa sürükleyin (yalnızca tamamen kutunun içinde kalan nesneleri seçer).",
         "Yeşil bir Kesişen kutu için boş alana tıklayıp sağdan sola sürükleyin (kutunun içindeki veya kutuya değen nesneleri seçer).",
+        "Tek bir nesne seçilen bir adımda, örneğin FILLET, CHAMFER, OFFSET, TRIM veya EXTEND içinde, tıklamak yerine son nesne için L, önceki seçim için P ya da nesne üzerindeki bir nokta için x,y yazın. Adım tek bir nesne istediği için ALL orada bir gerekçeyle reddedilir. Komutun aynı harfle kendi seçeneği varsa seçenek geçerli olur: FILLET'te P Çoklu çizgi, OFFSET'te L Katman ve LENGTHEN'de P Yüzde'dir.",
         "Nesneleri türe, katmana veya renge göre filtrelemek için QSELECT komutunu kullanın.",
         "Eşleşen nesneleri otomatik olarak seçmek için SELECTSIMILAR komutunu kullanın.",
         "İlişkili nesneleri tek bir seçilebilir küme halinde bir arada tutmak için GROUP / UNGROUP komutlarını kullanın.",
@@ -357,7 +360,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "çizim sırası",
+        "draworder",
+        "en öne",
+        "en arkaya",
+        "arkasına",
+        "üstüne",
+        "altına"
       ],
       "steps": [
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün. MIRROR, COPY ve kopyalama seçeneğiyle ROTATE, aynı katmandaki mevcut nesnelerle tam olarak çakışan kopyaların sayısını gösterir. Ctrl+Z ile işlemi geri alana kadar kopyalar çizimde kalır.",
@@ -370,6 +380,7 @@
         "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın. OFFSET ve SYMOFFSET, bir tarafta yeterli alan yoksa veya bir taraf birden fazla parçaya bölünürse sarı bir uyarı gösterir.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
         "Nesneler arasında katman/renk/çizgi tipi kopyalamak için MATCHPROP (MA), yinelenen üst üste binen çizgileri kaldırmak için OVERKILL kullanın.",
+        "Hangi nesnenin üstte duracağını Çizim sırası (DRAWORDER) ile seçin: nesneleri seçin, sağ tıklayın ve En öne getir, En arkaya gönder, Nesnelerin üstüne koy… veya Nesnelerin altına koy… seçeneğini seçin ya da Ana → Düzenle → Çizim sırası düğmesine tıklayın. Üstüne ve Altına, karşılaştırılacak nesnelere tıklamanızı ve Enter tuşuna basmanızı ister. Örnek: bir metni kapatan taramayı seçin ve En arkaya gönder'i seçin.",
         "ERASE (E) her iki şekilde de çalışır: önce nesneleri seçip Delete veya ERASE komutunu kullanın ya da önce ERASE başlatın, nesne eklemek için tıklayın veya pencere/kesişen çerçeve sürükleyin (çıkarmak için tıklarken veya çerçeve sürüklerken Shift tuşunu basılı tutun), ardından tek bir Geri Al adımında topluca silmek için Enter'a basın, sağ tıklayın veya Sil düğmesine tıklayın (Esc iptal eder). Son silinen nesneleri geri yüklemek için OOPS kullanın. PURGE sonrasında OOPS eksik blokları ve katmanları da geri getirir. Aynı adlı bir bloğun içeriği farklıysa geri getirilen bloğa yeni bir ad verilir.",
         "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır. Yapıştırılan ölçüler hedef çizimin sayı biçimini kullanır. UNITSWITCH boyutları ve toleransları dönüştürür. Elle girdiğiniz metinleri kontrol edin. Ayarlarda tüm çizimi dönüştürün. SCALE kullandıysanız yalnızca boyutları uyarlayın.",
         "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir). FILLETRAD bir sayıyla sonraki FILLET'in yarıçapını ayarlar; yalnızca o yayı değiştirmek için bunun yerine bir yuvarlatma yayı seçin.",

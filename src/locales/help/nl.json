@@ -51,7 +51,9 @@
       "tips": [
         "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
         "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
-        "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen."
+        "Druk op Pijl omhoog in de opdrachtregel om één voor één terug te gaan door uw eerdere opdrachten (binnen een opdracht door uw eerdere antwoorden, zoals punten). Pijl omlaag gaat weer vooruit en zet terug wat u aan het typen was.",
+        "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen.",
+        "Instellingen (⚙ Instellingen of OPTIONS) heeft drie keuzes voor hoe je werkt: Objecten geselecteerd houden na een opdracht (PERSISTSEL) laat objecten geselecteerd na Verplaatsen, Schalen en vergelijkbare opdrachten; Ongedaan maken wijzigt alleen de tekening (GRANULARUNDO) behoudt je weergave, huidige laag en objectsnap bij ongedaan maken; Puntgrootte (PDSIZE) bepaalt hoe groot punten worden getekend. Je kunt ook PDSIZE, PERSISTSEL of GRANULARUNDO typen; de laatste twee zeggen of ze nu aan of uit staan."
       ]
     },
     "new-open-save": {
@@ -172,6 +174,7 @@
         "Klik rechtstreeks op een object om het te selecteren. Houd Shift ingedrukt tijdens het klikken om objecten aan de selectie toe te voegen of eruit te verwijderen.",
         "Klik in een leeg gebied en sleep van links naar rechts voor een blauw Venster-kader (selecteert alleen objecten die volledig binnen het kader liggen).",
         "Klik in een leeg gebied en sleep van rechts naar links voor een groen Kruisend kader (selecteert objecten die binnen het kader liggen of de rand raken).",
+        "Bij een stap waarin u één object kiest, bijvoorbeeld in FILLET, CHAMFER, OFFSET, TRIM of EXTEND, typt u L voor het laatste object, P voor de vorige selectie of x,y voor een punt op het object, in plaats van te klikken. ALL wordt daar met een reden geweigerd, omdat de stap één object nodig heeft. Heeft de opdracht een eigen optie met dezelfde letter, dan geldt die: bij FILLET is P Polylijn, bij OFFSET is L Laag en bij LENGTHEN is P Procent.",
         "Gebruik QSELECT om objecten te filteren op type, laag of kleur.",
         "Gebruik SELECTSIMILAR om automatisch vergelijkbare objecten te selecteren.",
         "Gebruik GROUP / UNGROUP om bij elkaar horende objecten als één selecteerbare groep te koppelen of de groep op te heffen.",
@@ -397,7 +400,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "tekenvolgorde",
+        "draworder",
+        "vooraan",
+        "achteraan",
+        "achter",
+        "boven",
+        "onder"
       ],
       "steps": [
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S). MIRROR, COPY en ROTATE met kopie geven aan hoeveel kopieën precies boven op bestaande objecten op dezelfde laag liggen. De kopieën blijven in de tekening totdat u de bewerking met Ctrl+Z ongedaan maakt.",
@@ -410,6 +420,7 @@
         "Maak evenwijdige geometrie met OFFSET (O) — kopieën komen standaard op de bronlaag (schakel op de opdrachtregel zo nodig over naar Huidige laag; je keuze wordt onthouden) — of maak herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad). In ARRAY maakt u met Ongedaan maken, Ctrl+Z of U eerst de wijzigingen in het paneel en daarna de selectie ongedaan. Sluit het paneel om eerder werk ongedaan te maken. OFFSET en SYMOFFSET tonen een gele waarschuwing als er aan één kant te weinig ruimte is of als die kant in meerdere delen wordt gesplitst.",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
         "Gebruik MATCHPROP (MA) om laag, kleur en lijntype tussen objecten over te nemen en OVERKILL om dubbele overlappende lijnen te verwijderen.",
+        "Kies met Tekenvolgorde (DRAWORDER) welk object bovenop ligt: selecteer de objecten, klik met de rechtermuisknop en kies Naar voren halen, Naar achteren sturen, Boven objecten leggen… of Onder objecten leggen…, of klik op Start → Bewerken → Tekenvolgorde. Bij Boven en Onder klik je op de objecten om mee te vergelijken en druk je op Enter. Voorbeeld: selecteer een arcering die een tekst bedekt en kies Naar achteren sturen.",
         "ERASE (E) werkt op beide manieren: selecteer eerst objecten en druk op Delete of ERASE, of start eerst ERASE, klik of sleep een venster- of kruisingskader om objecten toe te voegen (houd Shift ingedrukt tijdens het klikken of slepen om te verwijderen), en druk daarna op Enter, klik rechts of klik op Wissen om ze samen in één Ongedaan maken-stap te verwijderen (Esc annuleert). Gebruik OOPS om de laatst gewiste objecten te herstellen. Na PURGE herstelt OOPS ook ontbrekende blokken en lagen. Als een blok met dezelfde naam een andere inhoud heeft, krijgt het herstelde blok een nieuwe naam.",
         "Ctrl+V en Plakken in het rechtermuismenu zetten de gekopieerde objecten aan de cursor met objectsnap: klik of typ x,y voor de linkeronderhoek van de kopie, of druk op Esc om niets te plakken. PASTEORIG plakt objecten die in een andere tekening zijn gekopieerd op de coördinaten waarvandaan ze zijn gekopieerd. Geplakte maten gebruiken de getalnotatie van de doeltekening. UNITSWITCH rekent afmetingen en toleranties om. Controleer zelf ingevoerde tekst. Zet in Instellingen de hele tekening om. Als je SCALE al hebt gebruikt, pas dan alleen de groottes aan.",
         "FILLET en CHAMFER werken ook op een rechthoek of gesloten polylijn: kies twee van de zijden om de hoek ertussen af te ronden of af te schuinen (straal 0 maakt hem weer scherp). FILLETRAD met een getal stelt de straal van de volgende FILLET in; kies in plaats daarvan een afrondingsboog om alleen die boog te wijzigen.",

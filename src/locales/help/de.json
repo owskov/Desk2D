@@ -46,7 +46,9 @@
       "tips": [
         "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
-        "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben."
+        "Drücken Sie in der Befehlszeile Pfeil nach oben, um Ihre früheren Befehle nacheinander zurückzuholen (innerhalb eines Befehls Ihre früheren Eingaben, z. B. Punkte). Pfeil nach unten geht wieder vor und holt zurück, was Sie gerade eingegeben hatten.",
+        "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben.",
+        "Die Einstellungen (⚙ Einstellungen oder OPTIONS) bieten drei Wahlmöglichkeiten für Ihre Arbeitsweise: Objekte nach einem Befehl ausgewählt lassen (PERSISTSEL) lässt Objekte nach Verschieben, Skalieren und ähnlichen Befehlen ausgewählt; Rückgängig ändert nur die Zeichnung (GRANULARUNDO) behält Ihre Ansicht, den aktuellen Layer und den Objektfang beim Rückgängigmachen bei; Punktgröße (PDSIZE) legt fest, wie groß Punkte gezeichnet werden. Sie können auch PDSIZE, PERSISTSEL oder GRANULARUNDO eingeben; die letzten beiden sagen, ob sie jetzt ein- oder ausgeschaltet sind."
       ]
     },
     "new-open-save": {
@@ -164,6 +166,7 @@
         "Klicken Sie ein Objekt direkt an, um es auszuwählen. Halten Sie Shift beim Klicken gedrückt, um Objekte zur Auswahl hinzuzufügen oder daraus zu entfernen.",
         "Klicken Sie in eine freie Fläche und ziehen Sie von links nach rechts für ein blaues Auswahlfenster (wählt nur Objekte aus, die vollständig innerhalb des Rahmens liegen).",
         "Klicken Sie in eine freie Fläche und ziehen Sie von rechts nach links für ein grünes Kreuzen-Fenster (wählt alle Objekte innerhalb oder am Rand des Rahmens aus).",
+        "Bei einem Schritt, in dem Sie ein Objekt wählen, zum Beispiel in FILLET, CHAMFER, OFFSET, TRIM oder EXTEND, können Sie statt zu klicken L für das letzte Objekt, P für die vorherige Auswahl oder x,y für einen Punkt auf dem Objekt eingeben. ALL wird dort mit einer Begründung abgelehnt, weil der Schritt ein Objekt braucht. Hat der Befehl eine eigene Option mit demselben Buchstaben, gilt diese: FILLET P ist Polylinie, OFFSET L ist Layer und LENGTHEN P ist Prozent.",
         "Verwenden Sie QSELECT, um Objekte nach Typ, Layer oder Farbe zu filtern.",
         "Verwenden Sie SELECTSIMILAR, um automatisch passende Objekte auszuwählen.",
         "Verwenden Sie GROUP / UNGROUP, um zusammengehörige Objekte zu einer gemeinsam auswählbaren Gruppe zu verbinden.",
@@ -395,7 +398,14 @@
         "eigenschaften übertragen",
         "overkill",
         "duplikate löschen",
-        "pedit"
+        "pedit",
+        "zeichnungsreihenfolge",
+        "draworder",
+        "vordergrund",
+        "hintergrund",
+        "dahinter",
+        "über",
+        "unter"
       ],
       "steps": [
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S). MIRROR, COPY und ROTATE mit Kopie zeigen an, wie viele Kopien genau auf vorhandenen Objekten desselben Layers liegen. Die Kopien bleiben in der Zeichnung, bis Sie den Vorgang mit Ctrl+Z rückgängig machen.",
@@ -408,6 +418,7 @@
         "Erstellen Sie parallele Geometrie mit OFFSET (O) — Kopien werden standardmäßig auf dem Quelllayer abgelegt (wechseln Sie bei Bedarf in der Befehlszeile zu Aktueller Layer; Ihre Wahl wird gespeichert) — oder erstellen Sie gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad). In ARRAY nehmen Sie mit Rückgängig, Ctrl+Z oder U zuerst die Änderungen im Bedienfeld und dann die Auswahl zurück. Schließen Sie das Bedienfeld, um frühere Arbeiten rückgängig zu machen. OFFSET und SYMOFFSET zeigen eine gelbe Warnung an, wenn auf einer Seite der Platz fehlt oder die Seite in mehrere Teile zerfällt.",
         "Wählen Sie im Leerlauf ein beliebiges Objekt aus, um blaue Griffe einzublenden; klicken Sie auf einen Griff, um Endpunkte, Zentren oder Radien direkt zu strecken.",
         "Verwenden Sie MATCHPROP (MA), um Layer, Farbe und Linientyp zwischen Objekten zu übertragen, und OVERKILL, um doppelte überlappende Linien zu löschen.",
+        "Mit der Zeichnungsreihenfolge (DRAWORDER) legen Sie fest, welches Objekt oben liegt: Wählen Sie die Objekte, klicken Sie mit der rechten Maustaste und wählen Sie In den Vordergrund, In den Hintergrund, Über Objekte legen… oder Unter Objekte legen…, oder klicken Sie auf Start → Ändern → Zeichnungsreihenfolge. Bei Über und Unter klicken Sie auf die Vergleichsobjekte und drücken Enter. Beispiel: Wählen Sie eine Schraffur, die einen Text verdeckt, und wählen Sie In den Hintergrund.",
         "ERASE (E) funktioniert auf beide Arten: Wählen Sie Objekte zuerst aus und drücken Sie Delete oder ERASE, oder starten Sie zuerst ERASE, klicken Sie Objekte an oder ziehen Sie einen Fenster-/Kreuzungsrahmen auf (halten Sie Shift beim Klicken oder Ziehen gedrückt, um sie wieder zu entfernen), und drücken Sie Enter, klicken Sie rechts oder auf Löschen, um alle in einem Rückgängig-Schritt zu löschen (Esc bricht ab). Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen. Nach PURGE stellt OOPS auch fehlende Blöcke und Layer wieder her. Hat ein gleichnamiger Block einen anderen Inhalt, erhält der wiederhergestellte Block einen neuen Namen.",
         "Ctrl+V und Einfügen im Kontextmenü setzen die kopierten Objekte mit Objektfang an den Cursor: Klicken Sie oder geben Sie x,y für die linke untere Ecke der Kopie ein, oder drücken Sie Esc, um nichts einzufügen. PASTEORIG fügt Objekte, die in einer anderen Zeichnung kopiert wurden, an den Koordinaten ein, von denen sie kopiert wurden. Eingefügte Maße verwenden das Zahlenformat der Zielzeichnung. UNITSWITCH rechnet Größen und Toleranzen um. Prüfen Sie selbst eingegebene Texte. Rechnen Sie in den Einstellungen die gesamte Zeichnung um. Wenn Sie SCALE bereits verwendet haben, passen Sie nur die Größen an.",
         "FILLET und CHAMFER funktionieren auch an einem Rechteck oder einer geschlossenen Polylinie: Wählen Sie zwei ihrer Kanten, um die Ecke dazwischen abzurunden oder zu fasen (Radius 0 macht sie wieder scharf). FILLETRAD mit einer Zahl legt den Radius der nächsten FILLET fest; wählen Sie stattdessen einen Abrundungsbogen, um nur diesen Bogen zu ändern.",

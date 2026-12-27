@@ -55,9 +55,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'point';
 
     case 'OFFSET':
-      // Step 0 (initial distance or picking next object / typing new distance) expects a distance when typed;
-      // mode LAYER expects Source/Current keyword, and step 1 ("Click side to offset") expects a side point.
-      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
+      // Step 0 (initial distance or picking next object / typing new distance) takes a distance, or a point x,y on the
+      // object to offset, as a click there would (tastatur-valg-01); mode LAYER expects Source/Current keyword, and
+      // step 1 ("Click side to offset") expects a side point.
+      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-or-point' : 'point';
 
     case 'CIRCLE':
       if (mode === 'TTR' && step === 2) return 'number-only';

@@ -4371,7 +4371,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {contextMenu && (
         <div
           className="cad-context-menu"
-          style={{ left: Math.min(contextMenu.x, size.width - 190), top: Math.min(contextMenu.y, size.height - 240) }}
+          style={{ left: Math.max(0, Math.min(contextMenu.x, size.width - 190)), top: Math.max(0, Math.min(contextMenu.y, size.height - 350)) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button type="button" data-help-cmd="REPEAT" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
@@ -4392,6 +4392,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </button>
           <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MIRROR" onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
             {__tr("Mirror")} <span>MI</span>
+          </button>
+          <div className="ctx-sep" />
+          {/* Draw order of the selected objects (DRAWORDER): Above and Under ask which objects to compare with. */}
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-front" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER F'); }}>
+            {__tr("Bring to Front")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-back" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER B'); }}>
+            {__tr("Send to Back")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-above" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER A'); }}>
+            {__tr("Bring Above Objects…")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-under" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER U'); }}>
+            {__tr("Send Under Objects…")}
           </button>
           <div className="ctx-sep" />
           <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPYCLIP" onClick={() => { setContextMenu(null); onCopyClip(); }}>

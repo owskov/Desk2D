@@ -46,7 +46,9 @@
       "tips": [
         "Ctrl+1 mostra ou oculta Propriedades; o layout dos seus painéis (lado, fixado ou ocultar automaticamente) é salvo neste computador.",
         "Pressione Enter ou a barra de espaço quando não houver comando ativo para repetir o último comando CAD.",
-        "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual."
+        "Prima Seta para cima na linha de comandos para recuar pelos seus comandos anteriores, um de cada vez (dentro de um comando, pelas suas respostas anteriores, como pontos). Seta para baixo avança de novo e devolve o que estava a escrever.",
+        "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual.",
+        "As Configurações (⚙ Configurações ou OPTIONS) têm três opções sobre a forma de trabalhar: Manter os objetos selecionados após um comando (PERSISTSEL) deixa os objetos selecionados depois de Mover, Escala e comandos semelhantes; Desfazer altera só o desenho (GRANULARUNDO) mantém a vista, a camada atual e o snap a objetos ao desfazer; Tamanho do ponto (PDSIZE) define o tamanho com que os pontos são desenhados. Também pode escrever PDSIZE, PERSISTSEL ou GRANULARUNDO; os dois últimos dizem se agora estão ligados ou desligados."
       ]
     },
     "new-open-save": {
@@ -164,6 +166,7 @@
         "Clique diretamente em qualquer entidade para selecioná-la. Mantenha Shift pressionado ao clicar para adicionar ou remover itens da seleção.",
         "Clique em um espaço vazio e arraste da esquerda para a direita para criar uma caixa de Janela azul (seleciona apenas objetos totalmente dentro da caixa).",
         "Clique em um espaço vazio e arraste da direita para a esquerda para criar uma caixa de Cruzamento verde (seleciona objetos que estejam dentro ou tocando a caixa).",
+        "Num passo em que escolhe um objeto, por exemplo em FILLET, CHAMFER, OFFSET, TRIM ou EXTEND, escreva L para o último objeto, P para a seleção anterior ou x,y para um ponto no objeto, em vez de clicar. ALL é aí recusado com um motivo, porque o passo precisa de um objeto. Se o comando tiver uma opção própria com a mesma letra, vale a opção: em FILLET P é Polilinha, em OFFSET L é Camada e em LENGTHEN P é Percentagem.",
         "Use QSELECT para filtrar entidades por tipo, camada ou cor.",
         "Use SELECTSIMILAR para selecionar objetos correspondentes automaticamente.",
         "Use GROUP / UNGROUP para vincular objetos relacionados em um único conjunto selecionável.",
@@ -372,7 +375,14 @@
         "igualar propriedades",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordem de desenho",
+        "draworder",
+        "frente",
+        "fundo",
+        "atrás",
+        "acima",
+        "abaixo"
       ],
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE com cópia indicam quantas cópias coincidem exatamente com objetos existentes na mesma camada. As cópias permanecem no desenho até você desfazer a operação com Ctrl+Z.",
@@ -385,6 +395,7 @@
         "Crie geometria paralela com OFFSET (O) — as cópias são colocadas na camada de origem por padrão (mude para Camada atual na linha de comando se precisar; sua escolha é lembrada) — ou faça cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho). Em ARRAY, Desfazer, Ctrl+Z ou U desfaz as alterações no painel e depois limpa a seleção. Feche o painel para desfazer o trabalho anterior. OFFSET e SYMOFFSET mostram um aviso amarelo quando falta espaço de um lado ou quando um lado se divide em várias partes.",
         "Selecione qualquer entidade sem comando ativo para exibir as Alças (Grips) azuis; clique em uma alça para esticar extremidades, centros ou raios diretamente.",
         "Use MATCHPROP (MA) para copiar camada/cor/tipo de linha entre objetos e OVERKILL para remover linhas duplicadas sobrepostas.",
+        "Escolha qual objeto fica por cima com Ordem de desenho (DRAWORDER): selecione os objetos, clique com o botão direito e escolha Trazer para a frente, Enviar para o fundo, Pôr acima de objetos… ou Pôr abaixo de objetos…, ou clique em Início → Modificar → Ordem de desenho. Acima e Abaixo pedem que você clique nos objetos de referência e pressione Enter. Exemplo: selecione uma hachura que cobre um texto e escolha Enviar para o fundo.",
         "ERASE (E) funciona das duas formas: selecione os objetos primeiro e pressione Delete ou ERASE, ou inicie ERASE primeiro, clique ou arraste uma caixa de janela/cruzamento para adicionar objetos (segure Shift ao clicar ou arrastar uma caixa para remover), e pressione Enter, clique com o botão direito ou clique em Apagar para excluí-los juntos em uma única etapa de Desfazer (Esc cancela). Use OOPS para restaurar os últimos objetos apagados. Após PURGE, OOPS também restaura os blocos e as camadas em falta. Se um bloco com o mesmo nome tiver outro conteúdo, o bloco restaurado recebe um novo nome.",
         "Ctrl+V e Colar no menu do botão direito colocam os objetos copiados no cursor com snap de objeto: clique ou digite x,y para o canto inferior esquerdo da cópia, ou pressione Esc para não colar nada. PASTEORIG cola objetos copiados em outro desenho nas coordenadas de onde foram copiados. As cotas coladas usam o formato do desenho de destino. UNITSWITCH converte tamanhos e tolerâncias. Confira os textos digitados manualmente. Nas configurações, converta todo o desenho. Se já usou SCALE, ajuste apenas os tamanhos.",
         "FILLET e CHAMFER também funcionam em um retângulo ou polilinha fechada: escolha duas das arestas para arredondar ou chanfrar o canto entre elas (raio 0 deixa o canto vivo de novo). FILLETRAD com um número define o raio dos próximos FILLET; escolha em vez disso um arco de concordância para mudar só esse arco.",

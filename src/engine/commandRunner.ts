@@ -13,6 +13,7 @@ import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, 
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
+import { PICK_WORD_COMMANDS, pickPointsOn, readPickWord } from './pickWords';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
@@ -229,6 +230,7 @@ import {
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
+import { drawOrderOptionState, drawOrderSelectState, handleDrawOrderInput, handleDrawOrderPick, isDrawOrderRefStep } from './drawOrder';
 import {
   LENGTHEN_MESSAGES,
   lengthenModeKeyword,
@@ -467,6 +469,8 @@ export interface ActiveCommandState {
   lastHatchId?: string;
   /** A repair belongs to this HATCH run, independently of the most recent outcome banner. */
   pendingHatchGap?: HatchGapRepairOffer;
+  /** DRAWORDER Above / Under objects: the reference objects clicked so far. */
+  refIds?: string[];
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -1410,6 +1414,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
+  if (isDrawOrderRefStep(state)) return true;
   if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   if (isLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
@@ -1491,6 +1496,64 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     default:
       return false;
   }
+}
+
+const PICK_ALL_ONE = '{cmd}: ALL takes every object, but this step needs one. Type L for the last object, P for the previous selection, or x,y, or click the object.';
+const PICK_PREVIOUS_MANY = '{cmd}: The previous selection has {count} objects, but this step needs one. Click the object, or type L or x,y.';
+const PICK_NO_PREVIOUS = '{cmd}: There is no previous selection. Click the object, or type L or x,y.';
+const PICK_NO_OBJECTS = '{cmd}: No unlocked visible objects in this space.';
+const PICK_NOT_ALONE = '{cmd}: That object lies under another one here. Click it, or type x,y on it.';
+const PICK_USED_LAST = '{cmd}: Took the last object ({type}) at {point}.';
+const PICK_USED_PREVIOUS = '{cmd}: Took the previous selection ({type}) at {point}.';
+
+/**
+ * L / P / ALL at a step that picks one object (FILLET, CHAMFER, OFFSET, TRIM, EXTEND … see pickWords.ts). The word
+ * chooses the object by the same rules as ERASE and MOVE (visible, unlocked, in this space; locked layers are named),
+ * and a point on it is handed to the step as a typed click. A word the command has as its own option is left to it.
+ */
+function tryHandlePickWordInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+): CommandActionResult | null {
+  const word = readPickWord(rawInput);
+  if (!word || !PICK_WORD_COMMANDS.has(state.name) || !isObjectPickStep(state)) return null;
+  if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C' || isPowerEditSelectState(state)) return null;
+  const up = rawInput.trim().toUpperCase();
+  // The command's own option wins: FILLET P = Polyline, LENGTHEN P = Percent, OFFSET L = Layer, and any option chip.
+  if (state.options?.some((o) => o.keyword.toUpperCase() === up)) return null;
+  if (state.name === 'FILLET' && (up === 'P' || up === 'POLYLINE')) return null;
+  if (state.name === 'LENGTHEN' && lengthenModeKeyword(rawInput)) return null;
+  if (state.name === 'OFFSET' && (isOffsetLayerOptionKeyword(rawInput) || offsetLayerKeyword(rawInput))) return null;
+  const cmd = state.name;
+  if (word === 'ALL') return { nextState: state, logs: [historyLine(PICK_ALL_ONE, { cmd })] };
+  const visible = spaceEntities(doc).filter((e) => isEntityVisible(e, doc));
+  let target: CadEntity | undefined;
+  if (word === 'LAST') {
+    target = [...visible].reverse().find((e) => !isEntityLocked(e, doc));
+    if (!target) {
+      const split = splitLocked(doc, visible);
+      return split.locked.length > 0 ? lockedRefusal(state, cmd, split) : { nextState: state, logs: [historyLine(PICK_NO_OBJECTS, { cmd })] };
+    }
+  } else {
+    const chosen = visible.filter((e) => prevSelectionIds?.has(e.id));
+    const usable = chosen.filter((e) => !isEntityLocked(e, doc));
+    if (usable.length === 0) {
+      return chosen.length > 0 ? lockedRefusal(state, cmd, splitLocked(doc, chosen)) : { nextState: state, logs: [historyLine(PICK_NO_PREVIOUS, { cmd })] };
+    }
+    if (usable.length > 1) return { nextState: state, logs: [historyLine(PICK_PREVIOUS_MANY, { cmd, count: usable.length })] };
+    target = usable[0];
+  }
+  const chosenTarget = target;
+  const at = pickPointsOn(chosenTarget).find((p) => pickEntityAt(doc, p, pickTol)?.id === chosenTarget.id);
+  if (!at) return { nextState: state, logs: [historyLine(PICK_NOT_ALONE, { cmd })] };
+  const res = handleCommandPoint(state, at, doc, pickTol, { typedPoint: true });
+  const prec = Math.max(0, Math.min(6, doc.settings.precision ?? 2));
+  const point = `${Number(at.x.toFixed(prec))},${Number(at.y.toFixed(prec))}`;
+  const said = historyLine(word === 'LAST' ? PICK_USED_LAST : PICK_USED_PREVIOUS, { cmd, type: chosenTarget.type, point });
+  return { ...res, logs: [said, ...(res.logs ?? [])] };
 }
 
 export interface HatchGapRepairOffer {
@@ -3617,22 +3680,13 @@ function startCommandInner(
     }
 
     case 'DRAWORDER': {
+      // Verb-first: with nothing selected the Ribbon button and the typed command let you select first. A script keeps
+      // its old answer, so a script without a selection does the same as before.
       if (selEntities.length === 0) {
-        return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        if (opts?.fromScript) return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        return { nextState: drawOrderSelectState() };
       }
-      return {
-        nextState: {
-          name: 'DRAWORDER',
-          step: 0,
-          prompt: 'DRAWORDER Enter option [Front/Back]:',
-          options: [
-            { label: 'Front', keyword: 'F' },
-            { label: 'Back', keyword: 'B' },
-          ],
-          points: [],
-          entityIds: selEntities.map((e) => e.id),
-        },
-      };
+      return { nextState: drawOrderOptionState(selEntities.map((e) => e.id)) };
     }
 
     case 'LIST': {
@@ -6005,6 +6059,10 @@ function handleCommandPointInner(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (isDrawOrderRefStep(state)) {
+    const picked = pickEntityAt(doc, worldPt, pickTol, (e) => isEntityVisible(e, doc));
+    return handleDrawOrderPick(state, picked)!;
+  }
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
   const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
@@ -9624,6 +9682,20 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
+  // DRAWORDER Front / Back / Above objects / Under objects (drawOrder.ts). The compare step takes clicks, x,y, L, P,
+  // ALL and Enter; any other text keeps the step and says what to do.
+  if (state.name === 'DRAWORDER' && ((state.step === 0 && !state.mode) || isDrawOrderRefStep(state))) {
+    const drawOrder = handleDrawOrderInput(state, rawInput, {
+      visible: spaceEntities(doc).filter((e) => isEntityVisible(e, doc)),
+      previous: prevSelectionIds ?? null,
+    });
+    if (drawOrder) return drawOrder;
+    if (isDrawOrderRefStep(state)) {
+      const typed = parseCadInput(rawInput.trim(), null, cursorWorld, doc.ucs);
+      if (typed.kind === 'point') return handleCommandPoint(state, typed.point, doc, pickTol);
+      return { nextState: state, logs: [historyLine('DRAWORDER: Click the objects to compare with, type x,y, L, P or ALL, then press Enter.')] };
+    }
+  }
   const trimmedUndoWord = rawInput.trim().toUpperCase();
   if (trimmedUndoWord === 'U') {
     const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
@@ -9713,6 +9785,8 @@ function handleCommandInputInner(
       };
     }
   }
+  const pickWordIn = tryHandlePickWordInput(state, rawInput, doc, pickTol, prevSelectionIds);
+  if (pickWordIn) return pickWordIn;
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
     if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };
@@ -12223,32 +12297,6 @@ function handleCommandInputInner(
     }
   }
 
-  // DRAWORDER
-  if (state.name === 'DRAWORDER') {
-    const ids = new Set(state.entityIds ?? []);
-    if (upper === 'F' || upper === 'FRONT') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => !ids.has(e.id)), ...d.entities.filter((e) => ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Brought selected object(s) to front.'],
-      };
-    }
-    if (upper === 'B' || upper === 'BACK') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => ids.has(e.id)), ...d.entities.filter((e) => !ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Sent selected object(s) to back.'],
-      };
-    }
-  }
 
   // TEXT Height option
   if (state.name === 'TEXT' && state.step === 0) {

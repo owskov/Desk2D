@@ -74,13 +74,14 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
-  draftingPointSizePx,
+  plotPointMarkSizeMm,
   paperPointSizeMm,
   plotPointSettings,
   lowerLayerSet,
   modelPlotExtents,
   pointMarkerShape,
   POINT_DOT_MM,
+  POINT_SCREEN_MIN_PX,
   parseRichMText,
   PlotAreaChoice,
   plotExtents,
@@ -3145,7 +3146,7 @@ function drawEntity(
       const plot = dc.pointPlot;
       const sz = plot
         ? paperPointSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm, plot.fit) * plot.pxPerMm
-        : draftingPointSizePx(doc.settings.pdsize, dc.modelHeightPx);
+        : plotPointMarkSizeMm(doc.settings.pdsize, zoom, dc.modelHeightPx ?? 0, POINT_SCREEN_MIN_PX);
       if (plot && !dc.selected && !dc.hovered) ctx.lineWidth = Math.max(0.3 * 25.4 / 72, lwMm) * plot.pxPerMm;
       ctx.setLineDash([]);
       ctx.beginPath();
