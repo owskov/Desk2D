@@ -662,8 +662,12 @@ export function repairDimensionVertexRefs(
         if (!prev || !next) return undefined;
         return isOneEndArcReshape(prev, next, arcEndpoints(prev), arcEndpoints(next)) ? { prev, next } : undefined;
       };
-      const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
+      const previous = prevScopeById.get(ent.id);
+      const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined, old?: Ref): Ref | undefined => {
         if (!ref) return ref;
+        // A topology command can supply its own new segment indices.
+        if (old && ref !== old && (ref.entityId !== old.entityId || ref.vertexIndex !== old.vertexIndex ||
+            ref.wallFraction !== old.wallFraction || ref.pointRole !== old.pointRole)) return ref;
         if (swappedLines.has(ref.entityId)) {
           if (ref.pointRole === 'p1') {
             anyUpdated = true;
@@ -744,9 +748,10 @@ export function repairDimensionVertexRefs(
         return undefined;
       };
 
-      const r1 = fixRef(ent.assocRef1, ent.p1);
-      const r2 = fixRef(ent.assocRef2, ent.p2);
-      const r3 = fixRef(ent.assocRef3, ent.p3);
+      const old = previous?.type === 'dimension' ? previous : undefined;
+      const r1 = fixRef(ent.assocRef1, ent.p1, old?.assocRef1);
+      const r2 = fixRef(ent.assocRef2, ent.p2, old?.assocRef2);
+      const r3 = fixRef(ent.assocRef3, ent.p3, old?.assocRef3);
       if (lostArc) return withoutArc(ent);
       if (lostRegionLink) {
         const prevEnt = prevScopeById.get(ent.id);
@@ -1053,6 +1058,11 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
       if (!source || !ref) return;
+      if (ref.wallFraction !== undefined && ref.vertexIndex !== undefined && source.type === 'polyline') {
+        const p = source.vertices[ref.vertexIndex], q = source.vertices[(ref.vertexIndex + 1) % source.vertices.length];
+        if (p && q) return add(p, scale(sub(q, p), ref.wallFraction));
+        return;
+      }
       if (ref.pointRole === 'rim' && (source.type === 'circle' || source.type === 'arc')) {
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(source.center, source.radius, ang);

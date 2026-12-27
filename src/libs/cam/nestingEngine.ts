@@ -3819,6 +3819,8 @@ export interface ChainedOpenIssue {
 }
 
 export interface ChainedOpenLoop {
+  /** Source spans in traversal order. The sorted IDs alone cannot identify a reversed wall. */
+  spans: { id: string; first: number; count: number; forward: boolean }[];
   /** Deterministic ID: `sourceEntityIds[0]` for a single near-closed entity, or `chain:${sourceEntityIds[0]}` for 2+ pieces. */
   id: string;
   sourceEntityIds: string[];
@@ -4054,11 +4056,13 @@ export function chainLooseEntitiesStrict(
 
     const rawPts: Point2D[] = [];
     const polyVerts: PolylineVertex[] = [];
+    const spans: ChainedOpenLoop['spans'] = [];
     for (const { ei, forward } of orderedEdges) {
       const edge = openEdges[ei];
       const segPts = forward ? edge.sampled : [...edge.sampled].reverse();
       for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
       const segVerts = forward ? edge.forwardVerts : edge.backwardVerts;
+      spans.push({ id: edge.sourceEntityId, first: polyVerts.length, count: segVerts.length, forward });
       for (const v of segVerts) polyVerts.push(v);
     }
 
@@ -4099,6 +4103,7 @@ export function chainLooseEntitiesStrict(
     candidates.push({
       loop: {
         id: loopId,
+        spans,
         sourceEntityIds: sortedIds,
         layer: firstEdge.layer,
         color: firstEdge.color,

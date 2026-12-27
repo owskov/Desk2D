@@ -792,6 +792,8 @@ export type DimensionKind =
   | 'jogged';
 
 export interface DimensionAssocRef {
+  /** Fraction along a straight wall extended to the original corner before a relief. */
+  wallFraction?: number;
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
   /** Optional loop index for multi-loop entities such as `region` */
