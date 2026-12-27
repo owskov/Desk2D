@@ -169,7 +169,7 @@
         "Cliquez dans une zone vide et faites glisser de droite à gauche pour tracer un cadre de sélection Capture vert (sélectionne les objets inclus dans le cadre ou coupés par celui-ci).",
         "Utilisez QSELECT pour filtrer les entités par type, calque ou couleur.",
         "Utilisez SELECTSIMILAR pour sélectionner automatiquement les objets similaires.",
-        "Utilisez GROUP / UNGROUP pour regrouper des objets liés en un jeu de sélection unique.",
+        "Utilisez GROUP pour garder ensemble des objets liés (UNGROUP défait le groupe). Un nouveau groupe reçoit un numéro, ou le nom que vous tapez après GROUP (GROUP Canapé). Propriétés affiche le nom et le nombre d’objets, et vous pouvez y modifier le nom. Pour sélectionner un seul objet d’un groupe sélectionné, cliquez dessus à nouveau ou double-cliquez dessus.",
         "Utilisez LASSO ou FENCE pour des contours de sélection irréguliers."
       ],
       "tips": [
@@ -303,7 +303,7 @@
         "HATCHLEAKS (Insertion › Remplissages et régions › Écarts hach.) marque les écarts ouverts du contour directement sur le dessin avec leur taille dans l’unité du dessin et vous permet de les parcourir avec zoom ; les extrémités libres comme les traits d’axe sont ignorées, et si des objets sont sélectionnés, seule la sélection est vérifiée. Appuyez sur Échap, modifiez le dessin ou lancez une autre commande pour effacer les repères.",
         "Importez les fichiers .PAT dans SECTIONSTYLE.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
-        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision.",
+        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision (onglet Annoter, à côté de Ligne de repère).",
         "Taille de la hachure : dans les réglages de hachure (HATCH › Paramètres), la taille réelle du motif s'affiche sous le champ, dans l'unité du dessin, par exemple « Espacement des lignes 5 mm » ou « Carrés de 200 × 200 mm ». Choisissez Taille dans le dessin pour saisir cette taille directement, ou Taille sur le papier et une échelle de feuille comme 1:200 pour saisir la taille imprimée (en mm, ou en pouces dans les dessins en pouces et en pieds). L'échelle du motif suit et c'est elle que le dessin enregistre. Les motifs sans taille unique (AR-CONC, HEX, ZIGZAG, GRASS) n'affichent aucun nombre et utilisent l'échelle. Si vous ouvrez Paramètres après avoir hachuré une zone alors que l'échelle est encore celle par défaut du dessin, une échelle ronde et lisible pour cette zone est proposée ; Utiliser la suggestion l'applique aux prochaines hachures.",
         "Ouvrez Début › Dessiner · Plus de courbes pour Anneau (DONUT — indiquez les diamètres intérieur et extérieur puis placez des anneaux pleins avec OSNAP jusqu’à Enter ou Esc), Droite (XLINE — droites de construction infinies) et Demi-droite (RAY — demi-droites de construction)."
       ]

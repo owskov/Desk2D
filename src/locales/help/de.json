@@ -166,7 +166,7 @@
         "Klicken Sie in eine freie Fläche und ziehen Sie von rechts nach links für ein grünes Kreuzen-Fenster (wählt alle Objekte innerhalb oder am Rand des Rahmens aus).",
         "Verwenden Sie QSELECT, um Objekte nach Typ, Layer oder Farbe zu filtern.",
         "Verwenden Sie SELECTSIMILAR, um automatisch passende Objekte auszuwählen.",
-        "Verwenden Sie GROUP / UNGROUP, um zusammengehörige Objekte zu einer gemeinsam auswählbaren Gruppe zu verbinden.",
+        "Verwenden Sie GROUP, um zusammengehörige Objekte zusammenzuhalten (UNGROUP löst die Gruppe auf). Eine neue Gruppe erhält eine Nummer oder den Namen, den Sie nach GROUP eingeben (GROUP Sofa). Die Eigenschaften zeigen den Namen und die Anzahl der Objekte, und Sie können den Namen dort ändern. Um nur ein Objekt einer ausgewählten Gruppe auszuwählen, klicken Sie es erneut an oder doppelklicken Sie darauf.",
         "Verwenden Sie LASSO oder FENCE für unregelmäßige Auswahlbereiche."
       ],
       "tips": [
@@ -298,7 +298,7 @@
         "HATCHLEAKS (Einfügen › Füllungen & Regionen › Schraffurlücken) markiert offene Umgrenzungslücken direkt in der Zeichnung mit der jeweiligen Größe in der Zeichnungseinheit und lässt Sie per Zoom durch die Lücken springen; freie Enden wie Mittellinien werden ignoriert, und bei einer Auswahl wird nur diese geprüft. Drücken Sie Esc, bearbeiten Sie die Zeichnung oder starten Sie einen neuen Befehl, um die Markierungen auszublenden.",
         "Importieren Sie .PAT-Dateien in SECTIONSTYLE.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
-        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken.",
+        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken (Registerkarte Beschriften, neben Führungslinie).",
         "Schraffurgröße: In den Schraffureinstellungen (HATCH › Einstellungen) steht unter dem Feld die echte Größe des Musters in der Zeichnungseinheit, zum Beispiel „Linienabstand 5 mm“ oder „Quadrate 200 × 200 mm“. Wählen Sie Größe in der Zeichnung, um diese Größe direkt einzugeben, oder Größe auf dem Papier und einen Blattmaßstab wie 1:200, um die gedruckte Größe einzugeben (in mm, in Zoll- und Fußzeichnungen in Zoll). Der Mustermaßstab folgt und wird in der Zeichnung gespeichert. Muster ohne feste Größe (AR-CONC, HEX, ZIGZAG, GRASS) zeigen keine Zahl und verwenden den Maßstab. Öffnen Sie die Einstellungen, nachdem Sie eine Fläche schraffiert haben, und ist der Maßstab noch der Standard der Zeichnung, wird ein runder, gut lesbarer Maßstab für diese Fläche vorgeschlagen; Vorschlag übernehmen setzt ihn für die nächsten Schraffuren.",
         "Öffnen Sie Start › Zeichnen · Weitere Kurven für Ring (DONUT — geben Sie Innen- und Außendurchmesser an und setzen Sie gefüllte Ringe mit OSNAP bis Enter oder Esc), KLinie (XLINE — unendliche Konstruktionslinien) und Strahl (RAY — einseitige Konstruktionsstrahlen)."
       ]

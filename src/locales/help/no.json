@@ -167,7 +167,7 @@
         "Klikk i tomt område og dra fra høyre mot venstre for en grønn kryssingsramme (velger objekter som ligger inne i eller berører rammen).",
         "Bruk QSELECT for å filtrere objekter etter type, lag eller farge.",
         "Bruk SELECTSIMILAR for å velge tilsvarende objekter automatisk.",
-        "Bruk GROUP / UNGROUP for å samle beslektede objekter i én enkelt valgbar gruppe.",
+        "Bruk GROUP for å holde objekter som hører sammen, samlet (UNGROUP oppløser gruppen). En ny gruppe får et nummer eller navnet du skriver etter GROUP (GROUP Sofa). Egenskaper viser navnet og antall objekter, og du kan endre navnet der. Vil du bare velge ett objekt i en valgt gruppe, klikker du på det igjen eller dobbeltklikker på det.",
         "Bruk LASSO eller FENCE for uregelmessige utvalgsgrenser."
       ],
       "tips": [
@@ -292,7 +292,7 @@
         "HATCHLEAKS (Sett inn › Fyll og regioner › Skraveringsgap) merker åpne konturgap direkte på tegningen med størrelsen i tegningens enhet og lar deg gå til neste med zoom; frie ender som senterlinjer utelates, og hvis noe er valgt, sjekkes bare utvalget. Trykk Esc, rediger tegningen eller start en ny kommando for å fjerne merkene.",
         "Importer .PAT-filer i SECTIONSTYLE.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",
-        "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer.",
+        "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer (fanen Merknad, ved siden av Henvisningslinje).",
         "Skraveringens størrelse: i skraveringsinnstillingene (HATCH › Innstillinger) står mønsterets virkelige størrelse under feltet i tegningens enhet, for eksempel «Linjeavstand 5 mm» eller «Ruter på 200 × 200 mm». Velg Størrelse i tegningen for å skrive størrelsen direkte, eller Størrelse på papiret og en målestokk som 1:200 for å skrive hvor stor den blir på utskriften (i mm, eller tommer i tegninger i tommer og fot). Mønsterskalaen følger med, og det er den tegningen lagrer. Mønstre uten én størrelse (AR-CONC, HEX, ZIGZAG, GRASS) viser ikke noe tall og bruker skalaen. Åpner du Innstillinger etter å ha skravert et område mens skalaen fortsatt er tegningens standard, foreslås en rund skala som kan leses i området; Bruk forslaget setter den for de neste skraveringene.",
         "Åpne Hjem › Tegn · Flere kurver for Ring (DONUT — angi innvendig og utvendig diameter, og plasser fylte ringer med OSNAP til Enter eller Esc), Konstruksjonslinje (XLINE — uendelige konstruksjonslinjer) og Stråle (RAY — enveis konstruksjonsstråler)."
       ]

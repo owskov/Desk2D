@@ -102,7 +102,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Draw
       'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'POLYGON', 'ELLIPSE', 'SPLINE',
       'XLINE', 'RAY', 'POINT', 'DONUT', 'HATCH', 'BOUNDARY', 'MLINE', 'WIPEOUT',
-      'IMAGEATTACH', 'REVCLOUD',
+      'IMAGEATTACH',
       // Modify
       'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
       'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
@@ -111,7 +111,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMEDIT', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'REVCLOUD', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
       'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View

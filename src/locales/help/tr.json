@@ -165,7 +165,7 @@
         "Yeşil bir Kesişen kutu için boş alana tıklayıp sağdan sola sürükleyin (kutunun içindeki veya kutuya değen nesneleri seçer).",
         "Nesneleri türe, katmana veya renge göre filtrelemek için QSELECT komutunu kullanın.",
         "Eşleşen nesneleri otomatik olarak seçmek için SELECTSIMILAR komutunu kullanın.",
-        "İlişkili nesneleri tek bir seçilebilir küme halinde bir arada tutmak için GROUP / UNGROUP komutlarını kullanın.",
+        "İlişkili nesneleri bir arada tutmak için GROUP kullanın (UNGROUP grubu dağıtır). Yeni bir grup bir numara ya da GROUP’tan sonra yazdığınız adı alır (GROUP Kanepe). Özellikler adı ve nesne sayısını gösterir; adı orada değiştirebilirsiniz. Seçili bir gruptan yalnızca bir nesne seçmek için ona yeniden tıklayın veya çift tıklayın.",
         "Düzensiz seçim sınırları için LASSO veya FENCE komutunu kullanın."
       ],
       "tips": [
@@ -284,7 +284,7 @@
         "HATCHLEAKS (Ekle › Dolgular ve Bölgeler › Tarama boşluk.) açık sınır boşluklarını doğrudan çizim üzerinde çizim birimindeki boyutlarıyla işaretler ve yakınlaştırarak sırayla gezmenizi sağlar; eksen çizgisi gibi serbest uçlar sayılmaz ve seçim varsa yalnızca seçim denetlenir. İşaretleri kaldırmak için Esc tuşuna basın, çizimi düzenleyin veya başka bir komut başlatın.",
         ".PAT dosyalarını SECTIONSTYLE ile içe aktarın.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
-        "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın.",
+        "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın (Açıklama sekmesi, Kılavuz çizginin yanında).",
         "Tarama boyutu: tarama ayarlarında (HATCH › Ayarlar) alanın altında desenin gerçek boyutu çizim biriminde görünür, örneğin \"Çizgi aralığı 5 mm\" veya \"200 × 200 mm kareler\". Bu boyutu doğrudan yazmak için Çizimdeki boyut seçeneğini, baskıdaki boyutu yazmak için Kâğıttaki boyut seçeneğini ve 1:200 gibi bir pafta ölçeğini seçin (mm olarak; inç ve fit çizimlerinde inç olarak). Desen ölçeği kendiliğinden ayarlanır ve çizimin kaydettiği değer odur. Tek bir boyutu olmayan desenler (AR-CONC, HEX, ZIGZAG, GRASS) sayı göstermez ve ölçeği kullanır. Bir alanı taradıktan sonra Ayarlar'ı açtığınızda ölçek hâlâ çizimin varsayılanıysa, o alanda okunabilen yuvarlak bir ölçek önerilir; Öneriyi kullan, bunu sonraki taramalar için ayarlar.",
         "Halka (DONUT — iç ve dış çapı belirleyin, Enter veya Esc’ye kadar OSNAP ile dolu halkalar yerleştirin), Yardımcı çizgi (XLINE — sonsuz yardımcı çizgiler) ve Işın (RAY — tek yönlü yardımcı ışınlar) için Ana › Çiz · Diğer eğriler menüsünü açın."
       ]

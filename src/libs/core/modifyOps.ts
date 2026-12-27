@@ -86,6 +86,7 @@ import { isEntityLocked, isEntityVisible } from './colors';
 import { remapFilletMemoryIds, resolveValidFilletMemory, stripFilletMemory } from './filletMemory';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
+import { noteCopiedGroup } from './drawingGroups';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   joinedEntityStyle,
@@ -1886,6 +1887,8 @@ export function cloneEntitySetWithRemap(
       if (!mappedGrp) {
         mappedGrp = createId('grp');
         groupMap.set(copy.groupId, mappedGrp);
+        // The drawing names the copy after this group when the copy is kept (gruppe-navn-01).
+        noteCopiedGroup(mappedGrp, copy.groupId);
       }
       copy.groupId = mappedGrp;
     }

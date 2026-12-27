@@ -58,6 +58,7 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { GroupProperties } from './GroupProperties';
 import { dimensionTextMovable } from '@core/entityOps';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
@@ -991,6 +992,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
               </div>
             )}
+            <GroupProperties
+              doc={doc}
+              selected={selected}
+              uiLang={uiLang}
+              disabled={allLocked}
+              onUpdateDoc={onUpdateDoc ? (patch) => onUpdateDoc(patch) : undefined}
+              onSelectIds={onSelectIds}
+              renderNameField={(f) => (
+                <DraftTextField value={f.value} onCommit={f.onCommit} placeholder={f.placeholder} ariaLabel={f.ariaLabel} id="props-group-name" />
+              )}
+            />
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
@@ -2114,9 +2126,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.groupId && (
-                  <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
-                )}
                 </fieldset>
                 {sharedNotice}
               </div>

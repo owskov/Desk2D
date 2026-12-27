@@ -228,7 +228,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).',
       'Use QSELECT to filter entities by type, layer, or color.',
       'Use SELECTSIMILAR to select matching objects automatically.',
-      'Use GROUP / UNGROUP to lock related objects into a single selectable set.',
+      'Use GROUP to keep related objects together (UNGROUP takes the group apart). A new group gets a number, or the name you type after GROUP (GROUP Sofa); Properties shows the name and the number of objects, and you can change the name there. To select one object of a selected group, click it again or double-click it.',
       'Use LASSO or FENCE for irregular selection boundaries.',
     ],
     tips: [
@@ -296,7 +296,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'HATCHLEAKS (Insert › Fills & Regions › Hatch Leaks) marks open boundary gaps directly on the canvas with each gap size in the drawing unit and lets you step through them with zoom; free ends such as centre lines are ignored, and if objects are selected only the selection is checked. Press Esc, edit the drawing or start another command to clear the marks.',
       'Import .PAT files in SECTIONSTYLE.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
-      'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
+      'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds (Annotate tab, next to Leader).',
       'Hatch size: in the hatch settings (HATCH › Settings) the real size of the pattern stands under the field, in the drawing unit, for example "Lines 5 mm apart" or "Squares 200 × 200 mm". Choose Size in the drawing to type that size directly, or Size on paper and a sheet scale such as 1:200 to type how large it is printed (in mm, or inches in inch and foot drawings). The pattern scale follows and is what the drawing saves. Patterns without one size (AR-CONC, HEX, ZIGZAG, GRASS) show no number and use the scale. When you open Settings after hatching an area and the scale is still the drawing\'s default, it suggests a clean scale that reads well in that area; Use suggestion sets it for the next hatches.',
       'Open Home › Draw · More curves for Donut (DONUT — set inside and outside diameters, then stamp filled rings with OSNAP until Enter or Esc), XLine (XLINE — infinite construction lines), and Ray (RAY — one-way construction rays).',
     ],

@@ -1273,7 +1273,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
                   <ToolBtn cmd="HATCHLEAKS" label="Hatch Leaks" icon="HATCH" title="Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)" />
-                  <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
               <div className="ribbon-group-title">
@@ -1342,6 +1341,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="LEADER" annotateWord="Führungs-linie" label="Leader" />
+                  {/* gruppe-navn-01: a revision cloud marks up a change, next to Leader and text (it was under Insert › Fills). */}
+                  <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                   {feat('advanced_annotate_gdt') && (
                     <>
                       <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />

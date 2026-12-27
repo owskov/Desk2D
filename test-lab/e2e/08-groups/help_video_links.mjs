@@ -28,7 +28,7 @@ const RIBBON = {
   FIND: ['Home', /^Find$/], DIMLINEAR: ['Home', /^Dim$/], DIST: ['Home', /^Dist$/], QSELECT: ['Home', /^QSelect$/],
   BLOCK: ['Insert', /^Create Block$/], INSERT: ['Insert', /^Insert Block$/], PDFATTACH: ['Insert', /^PDF Attach$/], STDPART: ['Insert', /^Parts & Steel$/],
   GEAR: ['Insert', /^Spur Gear$/], XLINE: ['Home', /^XLine$/, 'ribbon-draw-more'], RAY: ['Home', /^Ray$/, 'ribbon-draw-more'], DONUT: ['Home', /^Donut$/, 'ribbon-draw-more'],
-  REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], DIMALIGNED: ['Annotate', /^Aligned$/],
+  REVCLOUD: ['Annotate', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], DIMALIGNED: ['Annotate', /^Aligned$/],
   DIMANGULAR: ['Annotate', /^Angular$/], CENTERMARK: ['Annotate', /^CtrMark$/], CENTERLINE: ['Annotate', /^CtrLine$/],
   VIEW: ['View', /^Named Views$/], UCS: ['View', /^2D UCS$/], HIDEOBJECTS: ['View', /^Hide Obj$/],
   COUNT: ['Tools', /^Count$/], AUDIT: ['Tools', /^Audit & Fix$/],

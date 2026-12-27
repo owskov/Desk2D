@@ -174,7 +174,7 @@
         "Klik in een leeg gebied en sleep van rechts naar links voor een groen Kruisend kader (selecteert objecten die binnen het kader liggen of de rand raken).",
         "Gebruik QSELECT om objecten te filteren op type, laag of kleur.",
         "Gebruik SELECTSIMILAR om automatisch vergelijkbare objecten te selecteren.",
-        "Gebruik GROUP / UNGROUP om bij elkaar horende objecten als één selecteerbare groep te koppelen of de groep op te heffen.",
+        "Gebruik GROUP om bij elkaar horende objecten samen te houden (UNGROUP heft de groep op). Een nieuwe groep krijgt een nummer of de naam die u na GROUP typt (GROUP Bank). Eigenschappen toont de naam en het aantal objecten, en daar kunt u de naam wijzigen. Klik nog eens op een object van een geselecteerde groep of dubbelklik erop om alleen dat object te selecteren.",
         "Gebruik LASSO of FENCE voor onregelmatige selectiegebieden."
       ],
       "tips": [
@@ -307,7 +307,7 @@
         "HATCHLEAKS (Invoegen › Vullingen & gebieden › Arcering-gaten) markeert open openingen in de begrenzing direct op de tekening met de grootte in de tekeningeenheid en laat je er met zoom doorheen stappen; vrije uiteinden zoals hartlijnen worden overgeslagen en bij een selectie wordt alleen de selectie gecontroleerd. Druk op Esc, bewerk de tekening of start een ander commando om de markeringen te wissen.",
         "Importeer .PAT-bestanden in SECTIONSTYLE.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
-        "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken.",
+        "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken (tabblad Annoteren, naast Verwijslijn).",
         "Arceringsmaat: in de arceringsinstellingen (HATCH › Instellingen) staat onder het veld de echte maat van het patroon in de tekeningeenheid, bijvoorbeeld \"Lijnafstand 5 mm\" of \"Vierkanten van 200 × 200 mm\". Kies Maat in de tekening om die maat direct te typen, of Maat op papier en een bladschaal zoals 1:200 om de afgedrukte maat te typen (in mm, of in inch in tekeningen in inch en voet). De patroonschaal volgt en is wat de tekening opslaat. Patronen zonder vaste maat (AR-CONC, HEX, ZIGZAG, GRASS) tonen geen getal en gebruiken de schaal. Open je Instellingen nadat je een gebied hebt gearceerd en is de schaal nog de standaard van de tekening, dan wordt een ronde, goed leesbare schaal voor dat gebied voorgesteld; Voorstel gebruiken zet die voor de volgende arceringen.",
         "Open Start › Tekenen · Meer curven voor Donut (DONUT — geef de binnen- en buitendiameter op en plaats gevulde ringen met OSNAP tot Enter of Esc), Constr.lijn (XLINE — oneindige constructielijnen) en Straal (RAY — eenzijdige constructiestralen)."
       ]

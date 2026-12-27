@@ -12,6 +12,8 @@ import { isMutantActive } from '@core/testHooks';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
+import { checkGroupName, groupMemberCounts, groupName, nextNumberedGroupName, renameGroup, type GroupNameProblem } from '@core/drawingGroups';
+import { readAppLanguage, trUi } from '@core/i18n';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
@@ -2606,6 +2608,31 @@ export interface StartCommandOptions {
   fromScript?: boolean;
   /** F5 cycles only the three drawing planes during isocircle placement. */
   keepIsometric?: boolean;
+  /** GROUP: the name typed after the command (`GROUP Sofa`), as written. */
+  groupName?: string;
+}
+
+/** The word a new group is numbered with ("Group 3", "Gruppe 3"), in the app language (gruppe-navn-01). */
+export function defaultGroupWord(): string {
+  try {
+    return trUi('Group', readAppLanguage(), 'groupname');
+  } catch {
+    return 'Group';
+  }
+}
+
+/** The history line for a group name that cannot be used. Nothing is changed. */
+export function groupNameProblemLine(problem: GroupNameProblem): string {
+  switch (problem.kind) {
+    case 'taken':
+      return `GROUP: There is already a group named "${problem.name}". Nothing was changed. Type another name.`;
+    case 'invalid':
+      return `GROUP: A group name cannot start with * or contain these characters: ${problem.chars}. Nothing was changed.`;
+    case 'long':
+      return 'GROUP: A group name can have at most 255 characters. Nothing was changed.';
+    default:
+      return 'GROUP: Type a name for the group. Nothing was changed.';
+  }
 }
 
 export function startCommand(
@@ -2870,6 +2897,37 @@ function startCommandInner(
       };
     }
     case 'GROUP': {
+      // gruppe-navn-01: one press groups as before; the name is optional (`GROUP Sofa`). Without one the group gets
+      // the next number ("Group 3"). The selected objects already being one whole group: the typed name renames it.
+      const typed = opts?.groupName?.trim() || undefined;
+      const counts = groupMemberCounts(doc);
+      const gids = new Set(selEntities.map((e) => e.groupId ?? ''));
+      const whole = gids.size === 1 && !gids.has('') ? [...gids][0] : null;
+      if (whole && counts.get(whole) === selEntities.length) {
+        const current = groupName(doc, whole);
+        if (!typed) {
+          return {
+            nextState: null,
+            logs: [current
+              ? `GROUP: The selected objects are already the group "${current}". To rename it, type GROUP and the new name, or use Properties.`
+              : 'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.'],
+          };
+        }
+        const problem = checkGroupName(doc, typed, whole);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+        if (current === typed) return { nextState: null, logs: [`GROUP: The group is already named "${typed}".`] };
+        return {
+          nextState: null,
+          docPatch: (d) => renameGroup(d, whole, typed),
+          pushUndo: true,
+          selection: new Set(selEntities.map((e) => e.id)),
+          logs: [current ? `GROUP: Renamed the group "${current}" to "${typed}".` : `GROUP: Named the group "${typed}".`],
+        };
+      }
+      if (typed) {
+        const problem = checkGroupName(doc, typed);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+      }
       if (selEntities.length < 2) {
         return {
           nextState: {
@@ -2877,16 +2935,27 @@ function startCommandInner(
             entityIds: selEntities.map(e => e.id),
             prompt: 'GROUP Select at least two objects, then press Enter:',
             options: [{ label: 'Done', keyword: 'DONE' }],
+            ...(typed ? { pendingText: `group:${typed}` } : {}),
           },
+          ...(typed ? { logs: [`GROUP: The new group will be named "${typed}".`] } : {}),
         };
       }
       const gid = createId('grp');
       const ids = new Set(selEntities.map((e) => e.id));
+      const groupLabel = typed ?? nextNumberedGroupName(doc, defaultGroupWord());
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)) }),
+        docPatch: (d) => ({
+          ...d,
+          entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)),
+          groups: { ...(d.groups ?? {}), [gid]: { name: groupLabel } },
+        }),
         pushUndo: true,
-        logs: [`GROUP: Grouped ${ids.size} objects.`],
+        selection: ids,
+        logs: [
+          `GROUP: Grouped ${ids.size} objects as "${groupLabel}".`,
+          ...(typed ? [] : ['GROUP: To give it a name, type it in Properties, or type GROUP and the name.']),
+        ],
       };
     }
     case 'UNGROUP': {
@@ -10189,6 +10258,10 @@ function handleCommandInputInner(
         return { nextState: { ...state, prompt }, logs: [prompt] };
       }
       if (state.scriptDashAfterSelect) return scriptDashObjectsPicked(state, doc, chosen);
+      if (state.name === 'GROUP') {
+        const named = state.pendingText?.startsWith('group:') ? state.pendingText.slice('group:'.length) : undefined;
+        return startCommand('GROUP', doc, chosen, named ? { groupName: named } : undefined);
+      }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (state.name === 'JOIN' && chosen.size === 1) {
         const pickedEnt = doc.entities.filter((e) => chosen.has(e.id));
