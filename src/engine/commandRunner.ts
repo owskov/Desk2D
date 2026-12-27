@@ -219,9 +219,11 @@ import {
   isTypedCommaModeActive,
   withTypedCommaMode,
   type TypedCommaMode,
+  feetInchesRefusal,
   lengthReadingLine,
   parseAngleExpr,
   parseCommandNumber,
+  spacedFractionRefusal,
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
@@ -4405,6 +4407,126 @@ export function scaleFactorFromDrag(center: Point2D, cursor: Point2D): number {
   return Math.max(0.01, dist(center, cursor) / 100);
 }
 
+/** Format a positive reference length for prompts and the cursor readout without ever displaying 0. */
+export function formatScaleRefLength(length: number, precision: number): string {
+  const fixed = Number(length.toFixed(precision));
+  return String(fixed > 0 ? fixed : Number(length.toPrecision(4)));
+}
+
+function scaleFactorState(state: ActiveCommandState): ActiveCommandState {
+  const isCopy = state.pendingText === 'COPY';
+  return {
+    ...state,
+    step: 1,
+    mode: undefined,
+    basePoint: state.points[0],
+    numbers: undefined,
+    prompt: isCopy
+      ? 'SCALE (Copy) Specify scale factor or [Reference]:'
+      : 'SCALE Specify scale factor or [Copy/Reference]:',
+    options: isCopy
+      ? [{ label: 'Reference', keyword: 'R' }]
+      : [
+          { label: 'Copy', keyword: 'C' },
+          { label: 'Reference', keyword: 'R' },
+        ],
+  };
+}
+
+function scaleRefBaseState(state: ActiveCommandState): ActiveCommandState {
+  return {
+    ...state,
+    step: 1,
+    mode: 'REF_BASE',
+    basePoint: null,
+    numbers: undefined,
+    prompt: 'SCALE (Reference) Pick first reference point or enter reference length:',
+    options: [],
+  };
+}
+
+function scaleRefSecondState(state: ActiveCommandState, firstPt: Point2D): ActiveCommandState {
+  return {
+    ...state,
+    step: 1,
+    mode: 'REF_SECOND',
+    basePoint: firstPt,
+    numbers: undefined,
+    prompt: 'SCALE (Reference) Pick second reference point or enter reference length:',
+    options: [],
+  };
+}
+
+function scaleRefNewState(state: ActiveCommandState, refLength: number, precision: number): ActiveCommandState {
+  const shown = formatScaleRefLength(refLength, precision);
+  return {
+    ...state,
+    step: 1,
+    mode: 'REF_NEW',
+    basePoint: state.points[0],
+    numbers: [refLength],
+    prompt: `SCALE (Ref=${shown}) Enter new length, click from base point, or [Points]:`,
+    options: [{ label: 'Points', keyword: 'P' }],
+  };
+}
+
+function scaleRefNewFirstState(state: ActiveCommandState, refLength: number, precision: number): ActiveCommandState {
+  const shown = formatScaleRefLength(refLength, precision);
+  return {
+    ...state,
+    step: 1,
+    mode: 'REF_NEW_FIRST',
+    basePoint: null,
+    numbers: [refLength],
+    prompt: `SCALE (Ref=${shown}) Pick first point of new length:`,
+    options: [],
+  };
+}
+
+function scaleRefNewSecondState(
+  state: ActiveCommandState,
+  refLength: number,
+  firstPt: Point2D,
+  precision: number,
+): ActiveCommandState {
+  const shown = formatScaleRefLength(refLength, precision);
+  return {
+    ...state,
+    step: 1,
+    mode: 'REF_NEW_SECOND',
+    basePoint: firstPt,
+    numbers: [refLength],
+    prompt: `SCALE (Ref=${shown}) Pick second point of new length:`,
+    options: [],
+  };
+}
+
+function executeScale(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  factor: number,
+  factorDecimals: 3 | 4,
+): CommandActionResult {
+  const center = state.points[0];
+  const ids = new Set(state.entityIds ?? []);
+  const isCopy = state.pendingText === 'COPY';
+  const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  return {
+    nextState: null,
+    docPatch: (d) => {
+      if (isCopy) {
+        const src = d.entities.filter((e) => ids.has(e.id));
+        return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
+      }
+      return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
+    },
+    pushUndo: true,
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+    logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(factorDecimals)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
+  };
+}
+
 /**
  * What a number typed in the field at the cursor means when it is not a distance along the cursor direction.
  * These steps get the bare number, exactly as the command line does. ROTATE has its own angle editor.
@@ -7186,50 +7308,45 @@ function handleCommandPointInner(
     case 'SCALE': {
       if (state.points.length === 0) {
         return {
-          nextState: {
-            ...state,
-            step: 1,
-            points: [worldPt],
-            basePoint: worldPt,
-            prompt: 'SCALE Specify scale factor or [Copy/Reference]:',
-            options: [
-              { label: 'Copy', keyword: 'C' },
-              { label: 'Reference', keyword: 'R' },
-            ],
-          },
+          nextState: scaleFactorState({ ...state, points: [worldPt] }),
         };
       }
       const center = state.points[0];
       if (state.mode === 'REF_BASE') {
-        const length = dist(center, worldPt);
-        if (length <= 1e-9) return { nextState: state, logs: ['SCALE: Pick a point away from the base point.'] };
-        const shown = Number(length.toFixed(doc.settings.precision));
-        return { nextState: { ...state, mode: 'REF_NEW', numbers: [length], prompt: `SCALE (Ref=${shown}) Enter new length:` } };
+        return { nextState: scaleRefSecondState(state, worldPt) };
       }
-      if (state.mode === 'REF_NEW' && dist(center, worldPt) <= 1e-9) {
-        return { nextState: state, logs: ['SCALE: Pick a point away from the base point.'] };
+      if (state.mode === 'REF_SECOND') {
+        const first = state.basePoint!;
+        const length = dist(first, worldPt);
+        if (length <= 1e-9) {
+          return { nextState: state, logs: ['SCALE: Pick two different points.'] };
+        }
+        return { nextState: scaleRefNewState(state, length, doc.settings.precision) };
       }
-      const factor =
-        state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6
-          ? Math.max(0.001, dist(center, worldPt) / state.numbers![0])
-          : scaleFactorFromDrag(center, worldPt);
-      const ids = new Set(state.entityIds ?? []);
-      const isCopy = state.pendingText === 'COPY';
-      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
-      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
-      return {
-        nextState: null,
-        docPatch: (d) => {
-          if (isCopy) {
-            const src = d.entities.filter((e) => ids.has(e.id));
-            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
-          }
-          return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
-        },
-        pushUndo: true,
-        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
-      };
+      if (state.mode === 'REF_NEW_FIRST') {
+        const refLen = state.numbers?.[0] ?? 0;
+        return { nextState: scaleRefNewSecondState(state, refLen, worldPt, doc.settings.precision) };
+      }
+      if (state.mode === 'REF_NEW_SECOND') {
+        const first = state.basePoint!;
+        const newLen = dist(first, worldPt);
+        if (newLen <= 1e-9) {
+          return { nextState: state, logs: ['SCALE: Pick two different points.'] };
+        }
+        const refLen = state.numbers?.[0] ?? 0;
+        if (refLen <= 1e-9) return { nextState: scaleRefBaseState(state), logs: ['SCALE: Length must be greater than 0.'] };
+        return executeScale(state, doc, newLen / refLen, 3);
+      }
+      if (state.mode === 'REF_NEW') {
+        const newLen = dist(center, worldPt);
+        if (newLen <= 1e-9) {
+          return { nextState: state, logs: ['SCALE: Pick a point away from the base point.'] };
+        }
+        const refLen = state.numbers?.[0] ?? 0;
+        if (refLen <= 1e-9) return { nextState: scaleRefBaseState(state), logs: ['SCALE: Length must be greater than 0.'] };
+        return executeScale(state, doc, newLen / refLen, 3);
+      }
+      return executeScale(state, doc, scaleFactorFromDrag(center, worldPt), 3);
     }
 
     case 'MIRROR': {
@@ -7267,6 +7384,7 @@ function handleCommandPointInner(
       const next = offsetStep0State({ ...state, offsetPreselection: undefined }, distance, layerMode, 'next');
       const copies: CadEntity[] = [];
       let hiddenLayer: string | null = null;
+      let splitParts = 0;
       for (const id of ids) {
         const target = getEntityById(doc, id);
         if (!target) return { nextState: next };
@@ -7281,10 +7399,15 @@ function handleCommandPointInner(
               : 'OFFSET: Cannot offset this entity or distance too large.';
           return { nextState: next, logs: [msg], outcome: { cmd: 'OFFSET', summary: msg, tone: 'warn', zero: true } };
         }
+        if (res.entities.length > 1) splitParts += res.entities.length;
         hiddenLayer ??= hiddenOffsetLayerName(doc, resolveOffsetTargetLayerName(target, layerMode, doc));
         for (const part of res.entities) copies.push(part);
       }
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
+      const splitWarning = splitParts > 1
+        ? historyLine('OFFSET: The offset split into {count} parts at {distance}.', { count: splitParts, distance })
+        : null;
+      const warning = hiddenWarning ?? splitWarning;
       const createdLog = copies.length === 1
         ? `OFFSET: Created offset copy at distance ${distance}.`
         : `OFFSET: Created ${copies.length} offset parts at distance ${distance}.`;
@@ -7297,7 +7420,7 @@ function handleCommandPointInner(
         }),
         pushUndo: true,
         logs: [createdLog, ...(hiddenWarning ? [hiddenWarning] : [])],
-        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
+        ...(warning ? { outcome: { cmd: 'OFFSET', summary: warning, tone: 'warn' as const } } : {}),
       };
     }
 
@@ -9266,19 +9389,33 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const textStep = isCommandTextStep(state, rawInput);
+  const units = doc.settings?.units ?? null;
+  const angleStep = isAngleInputStep(state);
   // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
-  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  const angleLock = tryHandleAngleLockInput(state, rawInput, textStep);
   if (angleLock) return angleLock;
   if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
   // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
-  const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
+  const { result: res, readings } = withInputUnits(units, () =>
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), angleStep);
   const out = withCommandUndoTracking(
     state,
     withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
+  // Let the command parse lengths and points first. Only explain a rejected expression.
+  const trimmed = rawInput.trim();
+  if (!textStep && out.nextState === state && out.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
+    const help = feetInchesRefusal(rawInput, units) ?? spacedFractionRefusal(rawInput, units, angleStep);
+    if (help) {
+      return {
+        ...out,
+        logs: out.logs.map((l) => (l.startsWith(`Invalid input "${trimmed}"`) ? help : l)),
+      };
+    }
+  }
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
@@ -10313,6 +10450,19 @@ function handleCommandInputInner(
           ? 'Click a direction or enter the new absolute angle.'
           : 'Click a direction or enter a relative angle.';
       return { nextState: state, logs: [`ROTATE: ${hint} Esc cancels.`] };
+    }
+    if (state.name === 'SCALE' && state.step === 1 && state.mode) {
+      const msg =
+        state.mode === 'REF_BASE'
+          ? 'SCALE: Pick the first reference point, or enter the reference length.'
+          : state.mode === 'REF_SECOND'
+            ? 'SCALE: Pick the second reference point, or enter the reference length.'
+            : state.mode === 'REF_NEW'
+              ? 'SCALE: Enter the new length, click from the base point, or choose Points (P).'
+              : state.mode === 'REF_NEW_FIRST'
+                ? 'SCALE: Pick the first point of the new length.'
+                : 'SCALE: Pick the second point of the new length.';
+      return { nextState: state, logs: [msg] };
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
       const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
@@ -11522,51 +11672,108 @@ function handleCommandInputInner(
     }
   }
 
-  // SCALE Copy / Reference / factor (explicitly reject 0 or negative factors instead of falling through to direct-distance!)
+  // SCALE Copy / Reference / Points / Undo / factor (explicitly reject 0 or negative factors instead of falling through to direct-distance!)
   if (state.name === 'SCALE' && state.step === 1) {
-    if (upper === 'C' || upper === 'COPY' || upper === 'K' || upper === 'KOPI') {
+    const scaleKey = upper.replace(/^_/, '');
+    if (scaleKey === 'U' || scaleKey === 'UNDO') {
+      if (state.mode === 'REF_NEW_SECOND') {
+        return {
+          nextState: scaleRefNewFirstState(state, state.numbers?.[0] ?? 1, doc.settings.precision),
+          logs: ['SCALE: First point of new length cleared.'],
+        };
+      }
+      if (state.mode === 'REF_NEW_FIRST') {
+        return {
+          nextState: scaleRefNewState(state, state.numbers?.[0] ?? 1, doc.settings.precision),
+          logs: ['SCALE: Returned to new length.'],
+        };
+      }
+      if (state.mode === 'REF_NEW') {
+        return {
+          nextState: scaleRefBaseState(state),
+          logs: ['SCALE: Reference length cleared.'],
+        };
+      }
+      if (state.mode === 'REF_SECOND') {
+        return {
+          nextState: scaleRefBaseState(state),
+          logs: ['SCALE: First reference point cleared.'],
+        };
+      }
+      if (state.mode === 'REF_BASE') {
+        return {
+          nextState: scaleFactorState(state),
+          logs: ['SCALE: Returned to scale factor.'],
+        };
+      }
       return {
-        nextState: { ...state, pendingText: 'COPY', prompt: 'SCALE (Copy) Specify scale factor or [Reference]:' },
+        nextState: {
+          ...state,
+          step: 0,
+          mode: undefined,
+          points: [],
+          basePoint: null,
+          numbers: undefined,
+          pendingText: undefined,
+          prompt: 'SCALE Specify base point:',
+          options: [],
+        },
+        logs: ['SCALE: Base point cleared.'],
+      };
+    }
+    if (!state.mode && (scaleKey === 'C' || scaleKey === 'COPY' || scaleKey === 'K' || scaleKey === 'KOPI')) {
+      return {
+        nextState: scaleFactorState({ ...state, pendingText: 'COPY' }),
         logs: ['SCALE: Copy mode active (originals will be preserved).'],
       };
     }
-    if (upper === 'R' || upper === 'REFERENCE') {
-      return {
-        nextState: { ...state, mode: 'REF_BASE', prompt: 'SCALE (Reference) Enter reference length:', options: [] },
-      };
+    if (!state.mode && (scaleKey === 'R' || scaleKey === 'REFERENCE')) {
+      return { nextState: scaleRefBaseState(state) };
     }
-    if (state.mode === 'REF_BASE' && parsed.kind === 'number' && parsed.value > 0) {
-      return {
-        nextState: { ...state, mode: 'REF_NEW', numbers: [parsed.value], prompt: `SCALE (Ref=${parsed.value}) Enter new length:` },
-      };
+    if (
+      state.mode === 'REF_NEW' &&
+      (scaleKey === 'P' || scaleKey === 'POINTS' || scaleKey === 'POINT' || scaleKey === 'PUNKT' || scaleKey === 'PUNKTER')
+    ) {
+      return { nextState: scaleRefNewFirstState(state, state.numbers?.[0] ?? 1, doc.settings.precision) };
     }
-    if (parsed.kind === 'number') {
+    if (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND') {
+      if (parsed.kind === 'number') {
+        if (parsed.value <= 0) {
+          return { nextState: state, logs: ['SCALE: Length must be greater than 0.'] };
+        }
+        return { nextState: scaleRefNewState(state, parsed.value, doc.settings.precision) };
+      }
+    }
+    if (state.mode === 'REF_NEW_FIRST') {
+      if (parsed.kind === 'number') {
+        return { nextState: state, logs: ['SCALE: Pick the first point of the new length.'] };
+      }
+    }
+    if (state.mode === 'REF_NEW' || state.mode === 'REF_NEW_SECOND') {
+      if (parsed.kind === 'number') {
+        if (parsed.value <= 0) {
+          return { nextState: state, logs: ['SCALE: Length must be greater than 0.'] };
+        }
+        const refLen = state.numbers?.[0] ?? 0;
+        if (refLen <= 1e-9) {
+          return { nextState: scaleRefBaseState(state), logs: ['SCALE: Length must be greater than 0.'] };
+        }
+        if (inspect) {
+          const anchor = state.basePoint ?? state.points[0];
+          return inspect({ point: directDistancePoint(parsed.value, anchor, cursorWorld ?? anchor), scaleFactor: parsed.value / refLen });
+        }
+        return executeScale(state, doc, parsed.value / refLen, 4);
+      }
+    }
+    if (!state.mode && parsed.kind === 'number') {
       if (parsed.value <= 0) {
         return { nextState: state, logs: ['SCALE: Scale factor must be greater than 0.'] };
       }
-      const center = state.points[0];
-      const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
       if (inspect) {
-        const length = state.mode === 'REF_NEW' ? parsed.value : factor * 100;
-        return inspect({ point: directDistancePoint(length, center, cursorWorld ?? center), scaleFactor: factor });
+        const center = state.points[0];
+        return inspect({ point: directDistancePoint(parsed.value * 100, center, cursorWorld ?? center), scaleFactor: parsed.value });
       }
-      const ids = new Set(state.entityIds ?? []);
-      const isCopy = state.pendingText === 'COPY';
-      const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
-      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
-      return {
-        nextState: null,
-        docPatch: (d) => {
-          if (isCopy) {
-            const src = d.entities.filter((e) => ids.has(e.id));
-            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
-          }
-          return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
-        },
-        pushUndo: true,
-        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
-      };
+      return executeScale(state, doc, parsed.value, 4);
     }
   }
 
@@ -12131,6 +12338,7 @@ export function computeCommandPreview(
   /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
   typed?: {
     scaleFactor?: number;
+    newLength?: number;
     deltaRad?: number;
     target?: DraftTarget;
     draft?: string;
@@ -12389,18 +12597,49 @@ export function computeCommandPreview(
 
     case 'SCALE':
       if (state.points.length === 1 && state.entityIds) {
-        // Same factor as the click or Enter in this step. Picking the reference length scales nothing yet.
+        const center = state.points[0];
         const ref = state.numbers?.[0] ?? 0;
-        const f = state.mode === 'REF_BASE' ? null
-          : typed?.scaleFactor ?? (state.mode === 'REF_NEW' && ref > 1e-6 ? Math.max(0.001, dist(state.points[0], cursor) / ref)
-          : scaleFactorFromDrag(state.points[0], cursor));
-        const ids = new Set(state.entityIds);
-        if (f !== null) {
-          for (const e of doc.entities) {
-            if (ids.has(e.id)) entities.push(scaleEntity(e, state.points[0], f));
-          }
+        if (state.mode === 'REF_BASE' || state.mode === 'REF_NEW_FIRST') {
+          break;
         }
-        rubberBands.push({ p1: state.points[0], p2: cursor });
+        if (state.mode === 'REF_SECOND') {
+          if (state.basePoint) rubberBands.push({ p1: state.basePoint, p2: cursor });
+          break;
+        }
+        if (state.mode === 'REF_NEW_SECOND') {
+          const anchor = state.basePoint;
+          if (anchor) {
+            rubberBands.push({ p1: anchor, p2: cursor });
+            const newLen = typed?.newLength ?? dist(anchor, cursor);
+            if (ref > 1e-9 && newLen > 1e-9) {
+              const f = typed?.scaleFactor ?? newLen / ref;
+              const ids = new Set(state.entityIds);
+              for (const e of doc.entities) {
+                if (ids.has(e.id)) entities.push(scaleEntity(e, center, f));
+              }
+            }
+          }
+          break;
+        }
+        if (state.mode === 'REF_NEW') {
+          rubberBands.push({ p1: center, p2: cursor });
+          const newLen = typed?.newLength ?? dist(center, cursor);
+          if (ref > 1e-9 && newLen > 1e-9) {
+            const f = typed?.scaleFactor ?? newLen / ref;
+            const ids = new Set(state.entityIds);
+            for (const e of doc.entities) {
+              if (ids.has(e.id)) entities.push(scaleEntity(e, center, f));
+            }
+          }
+          break;
+        }
+        // Same factor as the click or Enter in this step.
+        const f = typed?.scaleFactor ?? scaleFactorFromDrag(center, cursor);
+        const ids = new Set(state.entityIds);
+        for (const e of doc.entities) {
+          if (ids.has(e.id)) entities.push(scaleEntity(e, center, f));
+        }
+        rubberBands.push({ p1: center, p2: cursor });
       }
       break;
 

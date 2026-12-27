@@ -47,7 +47,12 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.scale.factor', 'Specify scale factor or {o0}:'],
   ['prompt.scale.copyFactor', '(Copy) Specify scale factor or {o0}:'],
   ['prompt.scale.refLength', '(Reference) Enter reference length:'],
+  ['prompt.scale.refFirst', '(Reference) Pick first reference point or enter reference length:'],
+  ['prompt.scale.refSecond', '(Reference) Pick second reference point or enter reference length:'],
   ['prompt.scale.newLength', '(Ref={v0}) Enter new length:'],
+  ['prompt.scale.newLengthOrPoints', '(Ref={v0}) Enter new length, click from base point, or {o0}:'],
+  ['prompt.scale.newPointsFirst', '(Ref={v0}) Pick first point of new length:'],
+  ['prompt.scale.newPointsSecond', '(Ref={v0}) Pick second point of new length:'],
   // CIRCLE
   ['prompt.dimedit.pick', 'Pick an unlocked linear or aligned dimension:'],
   ['prompt.dimedit.angle', 'Enter the extension line angle or pick two points:'],

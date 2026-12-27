@@ -37,9 +37,9 @@ describe('form of address', () => {
     // "faccia" is also the noun (wall face), so the Lei imperative is not listed.
     it: word('Specificare|Selezionare|Fare clic|Immettere|Indicare|Digitare|Suo|Sua|Suoi|Sue'),
   };
-  // Dutch: anonymous block names (*U…) and the steel U profile are not the pronoun.
+  // Dutch: anonymous block names (*U…), the steel U profile, and the U (Undo) key are not the pronoun.
   const ALLOW: Record<string, (k: string) => boolean> = {
-    nl: (k) => /\*U|U-profiel/.test((nl as Dict)[k]),
+    nl: (k) => /\*U|U-profiel|Druk op U\b/.test((nl as Dict)[k]),
   };
   for (const [lang, re] of Object.entries(MINORITY)) {
     it(`${lang} keeps one form of address`, () => {

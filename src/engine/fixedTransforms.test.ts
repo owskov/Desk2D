@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { applyEntityGripMove, updateAssociativeArray, createBlankDocument, makeBaseProps, computeDimensionGeometry, type CadDocument, type DimensionEntity, type LineEntity } from '@core/index';
 import type { Point2D } from '@geom/index';
 import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
+import { applyUnlinkedDimensionLinks, getLastUnlinkedDimEdit } from '@core/unlinkedDimensionGuard';
 import { movesPinnedPoint, restoreFixedEntityGeometry, bindDimensionAssociations, syncAssociativeDimensions } from '@parametric/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
@@ -29,6 +30,28 @@ function edit(d: CadDocument, ids: string[], name: string, ...args: (Point2D | s
 }
 
 describe('Fix and attached dimensions', () => {
+  it.each([
+    { input: 'length', args: ['15'] },
+    { input: 'points', args: ['P', p(40, 50), p(40, 65)] },
+  ])('SCALE Reference by $input only offers to link the free hole dimension', ({ args }) => {
+    const d = plate();
+    d.entities.push(
+      { ...makeBaseProps(d), type: 'circle', id: 'hole', center: p(30, 45), radius: 8 },
+      { ...makeBaseProps(d), type: 'dimension', id: 'offset', dimType: 'linear',
+        p1: origin, p2: p(30, 45), linearDir: 'horizontal', textPos: p(15, 80) },
+    );
+    const { doc, label } = edit(d, ['edge', 'dim', 'hole'], 'SCALE', origin, 'R', p(5, 5), p(15, 5), ...args);
+    expect(doc.entities.slice(0, 2)).toEqual(d.entities.slice(0, 2));
+    expect(label).toBe(100);
+    expect(doc.entities[2]).toMatchObject({ center: p(45, 67.5), radius: 12 });
+    expect(doc.entities[3]).toEqual(d.entities[3]);
+    const analysis = getLastUnlinkedDimEdit(doc)!;
+    expect(analysis.dimIds).toEqual(['offset']);
+    const linked = applyUnlinkedDimensionLinks(doc, analysis, syncAssociativeDimensions).doc;
+    expect(computeDimensionGeometry(linked.entities[3] as DimensionEntity, linked).value).toBe(45);
+    expect(linked.constraints).toEqual(d.constraints);
+  });
+
   it.each([['edge'], ['edge', 'dim']].map(ids => ({ ids })))('keeps the original frame for MIRROR $ids', ({ ids }) => {
     const d = plate();
     const result = edit(d, ids, 'MIRROR', origin, p(50, 50), 'Y');

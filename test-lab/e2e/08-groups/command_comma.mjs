@@ -33,6 +33,21 @@ export default {
     const lines = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'line');
     const stored = () => page.evaluate(() => localStorage.getItem('desk2d_command_comma_v1'));
     const logsHave = async (re) => (await summary()).lastLogs.some((l) => re.test(l));
+    // komma-dialog-tydelig: "the answer is remembered" stands above the choices, the point notation is its own field.
+    const remembered = page.getByTestId('comma-choice-remembered');
+    const pointExample = page.getByTestId('comma-choice-point-example');
+    const assertClearDialog = async (where) => {
+      assert(await remembered.isVisible(), `${where}: the remembered notice must be visible`);
+      assert(await pointExample.isVisible() && (await pointExample.innerText()).trim() === '10,5;20', `${where}: 10,5;20 must stand as its own field`);
+      const note = await remembered.boundingBox();
+      const first = await dialog.locator('.comma-choice-option').first().boundingBox();
+      assert(note && first && note.y + note.height <= first.y + 1, `${where}: the remembered notice must come before the choices`);
+      const size = await remembered.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      assert(size >= 13, `${where}: the remembered notice must not be small print, got ${size}px`);
+      const described = (await dialog.getAttribute('aria-describedby')) ?? '';
+      assert(described.split(/\s+/).includes('comma-choice-remembered'), `${where}: a screen reader must hear the remembered notice, got "${described}"`);
+      assert(await dialog.getByTestId('comma-choice-decimal').evaluate((el, ex) => el.contains(ex), await pointExample.elementHandle()), `${where}: 10,5;20 belongs to the Decimal mark choice`);
+    };
     const fresh = async () => {
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
@@ -93,6 +108,7 @@ export default {
         const text = await dialog.innerText();
         assert(/12,5/.test(text) && /x=12, y=5/.test(text) && /12\.5/.test(text) && /10,5;20/.test(text), `Dialog must show both outcomes and 10,5;20: ${text}`);
         assert(/Settings/.test(text), 'Dialog must say the choice can be changed in Settings');
+        await assertClearDialog('EN');
         assert((await circles()).length === 0, 'Nothing is drawn while the dialog asks');
         await capture('dialog-en-light', dialog.locator('xpath=..'));
         for (let i = 0; i < 4; i++) {
@@ -108,6 +124,31 @@ export default {
         assert(st.activeCommand?.name === 'CIRCLE', 'CIRCLE must still wait for the radius after Esc');
         assert((await stored()) === null, 'Esc must not save a choice');
         return 'Dialog shown with both outcomes; Esc returned to the line with 12,5 kept and CIRCLE still active';
+      });
+
+      await recordStep('Small window', 'Command line 12,5 > Enter at 800×480 and 360×640', 'Both choices on screen without scrolling', async () => {
+        for (const vp of [{ width: 800, height: 480 }, { width: 360, height: 640 }]) {
+          await page.setViewportSize(vp);
+          await waitRaf(page);
+          await cli.click();
+          await page.keyboard.press('Enter');
+          await dialog.waitFor({ state: 'visible', timeout: 3000 });
+          await assertClearDialog(`${vp.width}×${vp.height}`);
+          const body = dialog.locator('.comma-choice-body');
+          const scrolls = await body.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+          assert(!scrolls, `${vp.width}×${vp.height}: the dialog must fit without scrolling`);
+          for (const id of ['comma-choice-decimal', 'comma-choice-separator']) {
+            const b = await page.getByTestId(id).boundingBox();
+            assert(b && b.y >= 0 && b.x >= 0 && b.y + b.height <= vp.height && b.x + b.width <= vp.width, `${vp.width}×${vp.height}: ${id} must be fully on screen, got ${JSON.stringify(b)}`);
+          }
+          await capture(`dialog-en-${vp.width}x${vp.height}`);
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await waitRaf(page);
+        assert((await cli.inputValue()) === '12,5', 'Esc keeps 12,5 on the line');
+        return 'Notice and 10,5;20 visible, both choices on screen at 800×480 and 360×640';
       });
 
       await recordStep('Choose decimal mark', 'Dialog > Decimal mark (12,5)', 'The input continues at once', async () => {
@@ -393,9 +434,9 @@ export default {
       });
 
       // Screenshots of the dialog and the setting in Danish and English, light and dark (#252 delivery).
-      await recordStep('Screenshots', 'da/en × light/dark', 'Dialog and Settings', async () => {
-        const themeToggle = page.getByTitle(/Toggle Dark\/Light Canvas Theme|Skift mørkt\/lyst/i).first();
-        for (const lang of ['en', 'da']) {
+      await recordStep('Screenshots', 'da/de/en × light/dark', 'Dialog and Settings', async () => {
+        const themeToggle = page.getByTitle(/Toggle Dark\/Light Canvas Theme|Skift mørkt\/lyst|Dunkles\/Helles/i).first();
+        for (const lang of ['en', 'da', 'de']) {
           await selectLanguage(page, lang);
           for (const theme of ['light', 'dark']) {
             const current = await page.locator('[data-theme]').first().getAttribute('data-theme');
@@ -408,6 +449,7 @@ export default {
             await circleAt100();
             await typeCli('12,5');
             await dialog.waitFor({ state: 'visible', timeout: 3000 });
+            await assertClearDialog(`${lang} ${theme}`);
             await capture(`dialog-${lang}-${theme}`, dialog.locator('xpath=..'));
             await page.keyboard.press('Escape');
             await page.keyboard.press('Escape');
