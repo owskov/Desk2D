@@ -919,7 +919,7 @@
   "engrave::Example": "Voorbeeld",
   "engrave::One text per part": "Eén tekst per onderdeel",
   "engrave::Single text": "Eén tekst",
-  "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Typ een naam per rij of plak één kolom. Klik op een onderdeel in het voorbeeld om de naam te wijzigen. Met de pijlen wijzigt u de volgorde.",
+  "engrave::Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.": "Typ een naam per rij of plak één kolom. Klik op een onderdeel in het voorbeeld om de naam te wijzigen. Wijzig de volgorde met de pijlen.",
   "engrave::{n} lines for {count} parts. Nothing pasted.": "{n} regels voor {count} onderdelen. Niets geplakt.",
   "engrave::Enter text for parts {parts}.": "Tekst ontbreekt op onderdeel {parts}.",
   "engrave::Common height (mm)": "Gelijke hoogte (mm)",
