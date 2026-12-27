@@ -14055,7 +14055,7 @@ export const App: React.FC = () => {
           return;
         }
         // A focused list (select) holds nothing typed, so Esc closes the panel there too.
-        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
+        if (activeCommand?.name !== 'UX_PICK' && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -15249,21 +15249,23 @@ export const App: React.FC = () => {
                   });
                 }}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={i === safeIdx}
-                  tabIndex={i === safeIdx ? 0 : -1}
-                  className="doc-tab-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActiveTabIdx(i);
-                    clearAllCommands();
-                  }}
-                >
-                  {tabFileName}{dirtyMark}
-                  {beditSuffix}
-                </button>
+                <span>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={i === safeIdx}
+                    tabIndex={i === safeIdx ? 0 : -1}
+                    className="doc-tab-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveTabIdx(i);
+                      clearAllCommands();
+                    }}
+                  >
+                    {tabFileName}{dirtyMark}
+                    {beditSuffix}
+                  </button>
+                </span>
                 {(Boolean(t.fromTemplate) || /\.(dwt|f2dt)$/i.test(tabFileName)) && (
                   <span className="doc-tab-template" title={t.fromTemplate}>{trBi("From template", "Fra skabelon", uiLang)}</span>
                 )}
