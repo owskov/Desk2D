@@ -16,6 +16,23 @@
 import { type CurvePrimitive, type Point2D, pt, sampleArc } from '@geom/index';
 import { type CadDocument, entityToPrimitives, isEntityVisible, mmPerUnit } from '@core/index';
 
+/**
+ * Narrow door-opening limit (mm) that ROOMTAG closes automatically with an imaginary bridge line
+ * in the area calculation: 1200 mm covers standard interior single doors including frame (700–1200 mm,
+ * 7M–12M and accessible doors). Openings wider than 1200 mm (such as a kitchen-living passage) are
+ * ambiguous and are not silently split unless the user explicitly raises Opening width (W).
+ * Always converted to the active drawing unit via `roomOpeningLimitInUnits`.
+ */
+export const DEFAULT_ROOM_OPENING_MM = 1200;
+
+/** Convert a room opening limit in millimetres into the drawing's active unit. */
+export function roomOpeningLimitInUnits(
+  units: CadDocument['settings']['units'],
+  limitMm = DEFAULT_ROOM_OPENING_MM,
+): number {
+  return Math.max(0, limitMm) / mmPerUnit(units);
+}
+
 export interface RoomOpeningBridge {
   /** The wall end the face was continued from */
   a: Point2D;
@@ -23,6 +40,10 @@ export interface RoomOpeningBridge {
   b: Point2D;
   /** Opening width in drawing units */
   width: number;
+  /** True when the bridge was projected from a single-line wall end (not a double-line wall). */
+  single?: boolean;
+  /** True when the continued wall face met a collinear opposing wall face/end across the opening. */
+  collinear?: boolean;
 }
 
 interface Seg {
@@ -203,19 +224,40 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
       if (back) capped.push({ p, d, seg: i, single: false, ...(piece ? { piece: true } : {}) });
     }
   }
-  // open double end: two free face ends side by side (a wall trimmed without a jamb)
+  // open double end: two free face ends side by side (a wall trimmed without a jamb), indexed on a grid so large plans stay O(F)
   const walls: WallEnd[] = [...capped];
   const singles: WallEnd[] = [];
-  for (const f of free) {
+  const freeCell = Math.max(maxThick, 10 * perMm);
+  const freeGrid = new Map<string, number[]>();
+  for (let i = 0; i < free.length; i++) {
+    const cx = Math.floor(free[i].p.x / freeCell);
+    const cy = Math.floor(free[i].p.y / freeCell);
+    const key = `${cx},${cy}`;
+    const bucket = freeGrid.get(key);
+    if (bucket) bucket.push(i);
+    else freeGrid.set(key, [i]);
+  }
+  for (let i = 0; i < free.length; i++) {
+    const f = free[i];
+    const cx = Math.floor(f.p.x / freeCell);
+    const cy = Math.floor(f.p.y / freeCell);
     let paired = false;
-    for (const g of free) {
-      if (g === f || g.d.x * f.d.x + g.d.y * f.d.y < 0.98) continue;
-      const vx = g.p.x - f.p.x, vy = g.p.y - f.p.y;
-      const gap = Math.hypot(vx, vy);
-      if (gap < 10 * perMm || gap > maxThick) continue;
-      if (Math.abs(vx * f.d.x + vy * f.d.y) <= 0.25 * gap + tol) {
-        paired = true;
-        break;
+    for (let dx = -1; dx <= 1 && !paired; dx++) {
+      for (let dy = -1; dy <= 1 && !paired; dy++) {
+        const bucket = freeGrid.get(`${cx + dx},${cy + dy}`);
+        if (!bucket) continue;
+        for (const j of bucket) {
+          if (j === i) continue;
+          const g = free[j];
+          if (g.d.x * f.d.x + g.d.y * f.d.y < 0.98) continue;
+          const vx = g.p.x - f.p.x, vy = g.p.y - f.p.y;
+          const gap = Math.hypot(vx, vy);
+          if (gap < 10 * perMm || gap > maxThick) continue;
+          if (Math.abs(vx * f.d.x + vy * f.d.y) <= 0.25 * gap + tol) {
+            paired = true;
+            break;
+          }
+        }
       }
     }
     if (paired) walls.push({ ...f, single: false });
@@ -271,8 +313,14 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
     const minSin = search.anyAngle || !w.single ? 0.26 : 0.7;
     if (bestSin < minSin) continue;
     const b = pt(p.x + d.x * bestT, p.y + d.y * bestT);
-    if (bridges.some((x) => (near(x.a, p, tol) && near(x.b, b, tol)) || (near(x.a, b, tol) && near(x.b, p, tol)))) continue;
-    bridges.push({ a: p, b, width: bestT });
+    const collinear = Math.abs(lineT - bestT) <= tol;
+    const dup = bridges.find((x) => (near(x.a, p, tol) && near(x.b, b, tol)) || (near(x.a, b, tol) && near(x.b, p, tol)));
+    if (dup) {
+      if (!w.single) dup.single = false;
+      if (collinear) dup.collinear = true;
+      continue;
+    }
+    bridges.push({ a: p, b, width: bestT, single: w.single, collinear });
   }
   return { bridges, ends: ends.map((e) => e.p) };
 }

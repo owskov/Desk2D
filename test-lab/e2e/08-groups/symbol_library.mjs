@@ -1201,7 +1201,7 @@ export default {
         await esc();
         const checkLabels = async (beforePlacement) => {
           const current = await getActiveDoc(page);
-          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 2.5), 'Wire numbers should be below component label height');
+          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 3.5), 'Wire numbers should match component label height');
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);

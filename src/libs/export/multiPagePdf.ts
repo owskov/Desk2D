@@ -139,7 +139,7 @@ import {
   normalizeViewportTwistRad,
   resolveSheetTitle,
   sheetHasOwnTitleArea,
-  sheetScaleLabel,
+  docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
   titleBlockColumns,
@@ -2639,7 +2639,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
       }
       for (const item of cached) {
-        renderEntity(t, item.entity, style.color, depth + 1);
+        renderEntity(t, item.entity, objectColor, depth + 1, objectIsColor7);
       }
       if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
         stroke(getPdfUnderlayFrameCorners(entity), true);
@@ -2787,7 +2787,7 @@ function renderModelWindow(
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
   viewTwistAngle = 0,
-): void {
+): number {
   let { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
@@ -2919,6 +2919,7 @@ function renderModelWindow(
     }
   }
   ops.push('Q');
+  return docUnitToMm(doc.settings.units) * MM_TO_PT / ptPerUnit;
 }
 
 function viewportRect(vp: PaperViewport): Rect {
@@ -3041,6 +3042,7 @@ function renderLayoutPage(
   const ctx = plotContext(doc, layout);
   const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
+  let plottedScale = layout.scale;
 
   if (layout.viewports && layout.viewports.length > 0) {
     for (const source of layout.viewports) {
@@ -3068,7 +3070,7 @@ function renderLayoutPage(
     const rect = layoutModelWindowPt(layout);
     const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
     const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
-    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
+    plottedScale = renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
@@ -3077,7 +3079,8 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
+    const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 

@@ -361,7 +361,7 @@ export default {
         await waitRaf(page);
         // A template keeps settings and layers, not drawn objects: give it a layer of its own.
         await page.getByPlaceholder('New layer name...').fill('FIRMA-A3');
-        await page.getByRole('button', { name: '+ Add' }).click();
+        await page.getByTestId('layer-add-btn').and(page.getByRole('button', { name: '+ Add', exact: true })).click();
         await waitRaf(page);
         await fileMenu(page);
         await page.getByTestId('file-menu-save-template').click();

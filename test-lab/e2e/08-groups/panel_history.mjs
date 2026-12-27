@@ -279,6 +279,7 @@ export default {
           await waitRaf(page);
         } else if (cmd === 'HATCH') await cli(cmd, 'S');
         else if (cmd === 'BLOCK') await cli('SELECTALL', cmd);
+        else if (cmd === 'MTEXT') await cli(cmd, '0,0');
         else await cli(cmd);
         const modal = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().openModal);
         if (!await modal()) {

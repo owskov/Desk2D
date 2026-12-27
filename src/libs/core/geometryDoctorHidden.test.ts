@@ -179,10 +179,12 @@ describe('other cleanup tools leave hidden objects alone (geometry-doctor-skjult
       const s0 = startCommand('SIMPLIFYCURVES', doc, new Set());
       expect(s0.nextState?.options.some((o) => o.keyword === 'ALL')).toBe(true);
       const s1 = handleCommandInput(s0.nextState!, 'ALL', doc, null, 2);
-      const after = s1.docPatch!(doc);
+      expect(s1.docPatch).toBeUndefined(); // preview first; Enter applies
+      const s2 = handleCommandInput(s1.nextState!, '', doc, null, 2);
+      const after = s2.docPatch!(doc);
       expect(byId(after, 'hn'), how).toEqual(byId(doc, 'hn'));
       expect((byId(after, 'n') as { vertices: unknown[] }).vertices.length).toBeLessThan(6);
-      expect(s1.logs?.[0]).toMatch(/^SIMPLIFYCURVES: Simplified 1 of 1 polyline,/);
+      expect(s2.logs?.[0]).toMatch(/^SIMPLIFYCURVES: Simplified 1 polyline:/);
     });
   }
 

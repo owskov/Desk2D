@@ -906,6 +906,70 @@ body {
   margin-left: 3px;
   vertical-align: middle;
 }
+/* Home › Layers & Blocks › Linetype (stregtype-indgang-01): drawn sample, name, and who the choice is for. */
+.linetype-quick-col { width: 100px; }
+.linetype-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 12px 0 4px;
+  position: relative;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+.linetype-picker-btn::after {
+  content: '▾';
+  position: absolute;
+  right: 3px;
+  color: var(--text-muted);
+}
+.linetype-picker-btn:hover { border-color: var(--accent); }
+.linetype-picker-btn .linetype-sample { flex: none; }
+.linetype-picker-name, .linetype-picker-for {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.linetype-picker-for {
+  font-size: 10px;
+  line-height: 20px;
+  color: var(--accent);
+}
+.linetype-list {
+  width: 244px;
+  max-height: min(70vh, 380px);
+  overflow-y: auto;
+  outline: none;
+}
+.linetype-list-heading {
+  padding: 3px 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.linetype-option {
+  display: grid;
+  grid-template-columns: 12px 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.linetype-option.active { background: var(--bg-hover); outline: 1px solid var(--accent); outline-offset: -1px; }
+.linetype-option.selected .linetype-option-name { font-weight: 600; }
+.linetype-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linetype-option-code { font-size: 9.5px; color: var(--text-muted); font-family: var(--font-mono, monospace); }
+.linetype-check { color: var(--accent); font-size: 11px; }
 .layer-dropdown {
   height: 23px;
   background: var(--bg-chrome);
@@ -1829,13 +1893,82 @@ body {
   color: var(--text-dim);
   font-size: 11px;
 }
+.prop-table-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.prop-table-cell-ref {
+  flex-shrink: 0;
+  min-width: 26px;
+  text-align: center;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font: 600 10.5px var(--font-mono);
+}
+.prop-table-formula-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font: 11px var(--font-mono);
+}
+.prop-table-cell-eval {
+  flex-shrink: 0;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+  color: var(--text-dim);
+  font: 600 10.5px var(--font-mono);
+}
+.prop-table-cell-eval.is-error {
+  color: var(--danger, #f87171);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
 .prop-table-grid {
-  max-block-size: 140px;
+  max-block-size: 176px;
   overflow: auto;
   margin: 4px 0;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 4px;
+}
+.prop-table-grid[data-fit-cols="true"] {
+  overflow-x: hidden;
+}
+.prop-table-grid-header {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+.prop-table-col-head {
+  flex: 1 0 58px;
+  min-inline-size: 58px;
+  text-align: center;
+  color: var(--text-dim);
+  font: 600 10px var(--font-mono);
+  user-select: none;
+}
+.prop-table-row-num {
+  flex: 0 0 16px;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font: 10px var(--font-mono);
+  user-select: none;
 }
 .prop-table-grid-row {
   display: flex;
@@ -1856,15 +1989,149 @@ body {
   margin-top: 2px;
 }
 .prop-table-grid-row input {
-  flex: 1;
+  flex: 1 0 58px;
   inline-size: 0;
-  min-inline-size: 78px;
+  min-inline-size: 58px;
   padding: 2px 4px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
   background: var(--bg-chrome);
   color: var(--text-main);
   font: 11px var(--font-sans);
+}
+.prop-table-grid[data-fit-cols="true"] .prop-table-col-head,
+.prop-table-grid[data-fit-cols="true"] .prop-table-grid-row input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding: 2px 3px;
+}
+.prop-table-grid-row input.is-formula-error {
+  border-color: var(--danger, #ef4444);
+  background: rgba(239, 68, 68, 0.12);
+}
+.prop-table-grid-row input.is-formula-cause {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+.prop-table-grid-row input.is-cell-active {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+.prop-table-error-box {
+  margin: 6px 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-left: 3px solid var(--danger, #ef4444);
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--text-main);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.prop-table-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.prop-table-error-title {
+  color: var(--danger, #ef4444);
+  font-size: 11.5px;
+}
+.prop-table-error-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.prop-table-error-chip {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font: 600 10px var(--font-mono);
+  cursor: pointer;
+}
+.prop-table-error-chip.active {
+  background: var(--danger, #ef4444);
+  color: #fff;
+  border-color: var(--danger, #ef4444);
+}
+.prop-table-error-cause,
+.prop-table-error-fix {
+  margin: 2px 0;
+}
+.prop-table-error-fix {
+  color: var(--text-dim);
+}
+.prop-table-error-jump {
+  margin-top: 5px;
+}
+/* On-canvas screen-only formula error callout (never printed or exported) */
+.table-error-callout {
+  position: absolute;
+  z-index: 22;
+  width: 268px;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  border-left: 3px solid var(--danger, #ef4444);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+.table-error-callout.is-compact {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+.table-error-callout.is-compact .table-error-callout-actions {
+  margin-top: 3px;
+}
+[data-theme="light"] .table-error-callout {
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+[data-theme="light"] .prop-table-error-box {
+  background: rgba(220, 38, 38, 0.06);
+}
+[data-theme="light"] .prop-table-error-title,
+[data-theme="light"] .prop-table-cell-eval.is-error {
+  color: #b91c1c;
+}
+.table-error-callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.table-error-callout-title {
+  font-weight: 700;
+  color: var(--danger, #ef4444);
+}
+[data-theme="light"] .table-error-callout-title {
+  color: #b91c1c;
+}
+.table-error-callout-cause {
+  margin: 0 0 2px;
+}
+.table-error-callout-fix {
+  margin: 0;
+  color: var(--text-dim);
+}
+.table-error-callout-actions {
+  margin-top: 6px;
+  display: flex;
+  gap: 6px;
 }
 .prop-hint {
   margin-top: 10px;
@@ -2785,6 +3052,10 @@ body {
   border-radius: 4px;
   padding: 6px 8px;
   font-size: 12px;
+}
+.modal-body textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.72;
 }
 .alias-shortcut-filter {
   margin: 6px 0;
@@ -12722,6 +12993,7 @@ body {
 .bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
 .bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
+.bom-footer { flex-wrap: wrap; align-items: center; }
 .bom-footer button { white-space: nowrap; }
 .inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
@@ -13897,6 +14169,31 @@ div.ribbon-smart-wide {
   flex: 1 1 180px;
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+/* Plot dimension fix: what it changes on other sheets, then the button, read top to bottom. */
+.plot-precheck-chip .plot-dim-fix {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plot-precheck-chip .plot-dim-fix > span {
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+.plot-dim-effects-more summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.plot-dim-effects-more ul {
+  margin: 2px 0;
+  padding-left: 18px;
 }
 
 .plot-precheck-chip .mini-btn {
