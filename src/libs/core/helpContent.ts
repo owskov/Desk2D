@@ -1060,6 +1060,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
       'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
+      'Simplify Curves asks for a tolerance in the drawing unit and shows the new line on top of the old one with the number of points before and after. Type another value to try it, Enter applies, Esc changes nothing. The new line never lies further from the old one than the tolerance; corners, true arcs and edges shared with other lines stay.',
       'Edit Spline previews a fit approximation and shows how many editing grips it needs before you apply it. Cancel keeps the original control points.',
       'Iso Projection and Copy Nested follow the mouse as a ghost — click to place, or press Enter to put the projection beside the original.',
     ],

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Simplify Curves asks for a tolerance and shows the result before it changes anything.** It suggests a tolerance in the drawing unit (0.05 mm, or 0.002 in in an inch drawing); type your own or click 0.1, 0.25 or 0.5. The new line is drawn on top of the old one with the number of points before and after. Enter applies it as one undo step, Esc changes nothing. The new line never lies farther from the old one than the tolerance anywhere along it. Ends, sharp corners, true arcs and closed outlines stay, outlines that share an edge stay together, and layer, color and attached dimensions and hatches follow. If nothing can be removed, the message says why and which tolerance would work; if bumps larger than the tolerance remain, it says so and offers the tolerance that straightens the line. Scripts and AI calls without a tolerance work as before.
 - Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
 
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.

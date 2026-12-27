@@ -473,6 +473,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
+  fromScript?: boolean;
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -2688,7 +2690,7 @@ function startCommandInner(
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
-  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds, opts);
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
@@ -10257,7 +10259,7 @@ function handleCommandInputInner(
         };
       }
       if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
-      return startCommand(state.name, doc, chosen);
+      return startCommand(state.name, doc, chosen, state.fromScript ? { fromScript: true } : undefined);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (pickCoord.kind === 'point') {
@@ -10473,7 +10475,7 @@ function handleCommandInputInner(
       if (pickedIds.length === 0) {
         return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
       }
-      return startCommand(state.name, doc, new Set(pickedIds));
+      return startCommand(state.name, doc, new Set(pickedIds), state.fromScript ? { fromScript: true } : undefined);
     }
   }
 

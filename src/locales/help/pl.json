@@ -1516,6 +1516,7 @@
       "tips": [
         "Każde narzędzie działa w obu trybach: zaznacz najpierw obiekty i kliknij przycisk, albo kliknij najpierw przycisk i wskaż obiekty na obszarze po wyświetleniu monitu.",
         "Kalibracja skali nigdy nie skaluje po cichu całego rysunku: wybierz obiekty (lub jawnie Cały rysunek) i zatwierdź podgląd wyniku przyciskiem Zastosuj.",
+        "Uprość krzywe pyta o tolerancję w jednostce rysunku i pokazuje nową linię na starej z liczbą punktów przed i po. Wpisz inną wartość, aby ją wypróbować; Enter zatwierdza, Esc niczego nie zmienia. Nowa linia nigdy nie odchodzi od starej dalej niż o tolerancję; narożniki, prawdziwe łuki i krawędzie wspólne z innymi liniami zostają.",
         "Edytuj splajn wyświetla podgląd przybliżenia dopasowaniem i pokazuje, ilu uchwytów edycji wymaga przed zastosowaniem. Anuluj zachowuje oryginalne punkty kontrolne.",
         "Rzut izometryczny i Kopiuj zagnieżdżone podążają za myszą jako podgląd — kliknij, aby wstawić, lub naciśnij Enter, aby umieścić rzut obok oryginału."
       ]

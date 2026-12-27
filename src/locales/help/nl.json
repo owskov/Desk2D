@@ -1586,6 +1586,7 @@
       "tips": [
         "Elk gereedschap werkt op twee manieren: selecteer eerst objecten en klik op de knop, of klik eerst op de knop en kies daarna de objecten op het tekenveld.",
         "Schaal kalibreren schaalt de hele tekening nooit stilzwijgend: kies objecten (of expliciet Hele tekening) en bevestig het vooraf getoonde resultaat met Toepassen.",
+        "Curven vereenvoudigen vraagt om een tolerantie in de tekeningeenheid en toont de nieuwe lijn over de oude met het aantal punten ervoor en erna. Typ een andere waarde om die te proberen; Enter past toe, Esc verandert niets. De nieuwe lijn ligt nooit verder van de oude dan de tolerantie; hoeken, echte bogen en randen die met andere lijnen worden gedeeld, blijven.",
         "Spline bewerken toont een voorbeeld van een fit-benadering en laat zien hoeveel bewerkingsgrips nodig zijn voordat je toepast. Annuleren behoudt de oorspronkelijke controlepunten.",
         "Iso-projectie en Genest kopiëren volgen de muis als transparant voorbeeld — klik om te plaatsen, of druk op Enter om de projectie naast het origineel te zetten."
       ]

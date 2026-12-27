@@ -188,6 +188,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
     case 'FINDBLOCKS':
       return mode === 'TOL' ? 'number-only' : 'point';
 
+    case 'SIMPLIFYCURVES':
+      return mode === 'TOL' ? 'number-only' : 'point';
+
     case 'CANNOSCALE':
     case 'DIMSCALE':
       return 'number-only';

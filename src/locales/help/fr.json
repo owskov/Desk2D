@@ -1622,6 +1622,7 @@
       "tips": [
         "Chaque outil fonctionne dans les deux sens : sélectionnez d'abord les objets puis cliquez sur le bouton, ou cliquez d'abord sur le bouton puis désignez les objets sur le canevas à l'invite.",
         "Calibrer l'échelle ne met jamais tout le dessin à l'échelle silencieusement : choisissez des objets (ou explicitement Tout le dessin) et confirmez l'aperçu avec Appliquer.",
+        "Simplifier les courbes demande une tolérance dans l'unité du dessin et affiche la nouvelle ligne sur l'ancienne avec le nombre de points avant et après. Tapez une autre valeur pour l'essayer ; Enter applique, Esc ne change rien. La nouvelle ligne ne s'éloigne jamais de l'ancienne de plus que la tolérance ; les angles, les vrais arcs et les bords partagés avec d'autres lignes restent.",
         "Modifier la spline prévisualise une approximation par points d'ajustement et indique le nombre de poignées d'édition nécessaires avant d'appliquer. Annuler conserve les points de contrôle d'origine.",
         "Projection iso et Copier imbriqué suivent la souris sous forme d'aperçu fantôme — cliquez pour placer ou appuyez sur Enter pour poser la projection à côté de l'original."
       ]
