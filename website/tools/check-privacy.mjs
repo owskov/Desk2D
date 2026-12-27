@@ -396,6 +396,11 @@ async function checkPrivacy() {
     report('Source page: no web storage', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
   }
 
+  if (DEMO) {
+    const expected = fs.readFileSync(new URL('app/sw.js', DIST_DIR));
+    report('App: served worker matches the cookie-free build', await cookieCheck.checkWorkerScript(DEMO + 'sw.js', expected));
+  }
+
   // 4a) The start button goes through /start/ to the app, without a cookie
   if (DEMO && config.demo?.startUrl) {
     await open(`${BASE}${config.demo.startUrl}`);

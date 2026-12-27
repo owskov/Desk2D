@@ -50,6 +50,21 @@ export async function watchLocalCookies(base, send) {
   await send('Page.addScriptToEvaluateOnNewDocument', { source });
   await send('Network.enable');
   return {
+    // Installation may execute before a worker's JS realm is observable.
+    // Check the served script against the local build and the same Cookie
+    // Store prohibition as the site audit, before registering the worker.
+    async checkWorkerScript(path, expected) {
+      if (path !== '/sw.js' && path !== '/app/sw.js') throw new Error('Unexpected worker path');
+      const response = await fetch(origin + path, {
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { 'Service-Worker': 'script' },
+      });
+      const script = Buffer.from(await response.arrayBuffer());
+      const valid = response.status === 200 && !response.headers.has('set-cookie') &&
+        script.equals(expected) && !/\b[cC]ookieStore\b/.test(script.toString('utf8'));
+      if (!valid) violation = true;
+      return valid;
+    },
     async watchWorker(workerSend) {
       await workerSend('Runtime.enable');
       await workerSend('Runtime.addBinding', { name: '__testCookieWrite' });

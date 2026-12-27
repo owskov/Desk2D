@@ -89,6 +89,37 @@ test('document and worker writes on unvisited paths signal only a flag', async (
   }
 });
 
+test('installation checks the actual local worker before its first script can run', async () => {
+  const clean = Buffer.from('self.addEventListener("install", () => {});');
+  const write = Buffer.from('self.addEventListener("install", () => cookieStore.set({}));');
+  let script = clean;
+  let hits = 0;
+  const server = createServer((req, res) => {
+    hits++;
+    assert.ok(!req.headers.cookie);
+    assert.equal(req.headers['service-worker'], 'script');
+    res.end(script);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const check = await watchLocalCookies('http://127.0.0.1:' + server.address().port,
+      async () => ({ result: { value: true }, cookies: [] }));
+    await assert.rejects(check.checkWorkerScript('//example.invalid/sw.js', clean));
+    assert.equal(hits, 0);
+    assert.equal(await check.checkWorkerScript('/sw.js', clean), true);
+    assert.equal(await check.clean(), true);
+    script = write;
+    assert.equal(await check.checkWorkerScript('/app/sw.js', clean), false);
+    assert.equal(await check.checkWorkerScript('/sw.js', write), false);
+    assert.equal(await check.clean(), false);
+    assert.equal(hits, 3);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('sw.js must come directly from this server, uncached and without credentials', async () => {
   let hits = 0;
   let status = 200;

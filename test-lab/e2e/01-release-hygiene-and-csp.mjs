@@ -411,6 +411,8 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       for (const event of ['Runtime.bindingCalled', 'Network.requestWillBeSent', 'Network.responseReceived', 'Network.responseReceivedExtraInfo']) {
         session.on(event, (params) => cookieCheck.onEvent(event, params));
       }
+      const expectedWorker = fs.readFileSync(path.join(BUILDS, 'dist-v1', 'sw.js'));
+      assert(await cookieCheck.checkWorkerScript('/sw.js', expectedWorker), 'Unexpected service worker script or cookie access');
       // HTTP responses from this static server (including requests made
       // by workers) can only set cookies through its parsed header rules.
       const setsCookie = srv.rules.some(({ headers }) =>
