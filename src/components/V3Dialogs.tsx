@@ -98,6 +98,8 @@ export interface V3DialogsProps {
   currentTabIndex?: number;
   previousCompare?: CompareSession;
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  /** DWG Compare: the drawing just opened with "Open drawing to compare →". */
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;

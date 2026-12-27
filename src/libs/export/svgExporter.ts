@@ -1,4 +1,11 @@
+import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
+import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
+import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
+import { isEntityPlotted, lowerLayerSet, plotExtents } from '@core/plotExtents';
+import { viewportDocument } from '@core/xrefLayerTable';
+import type { LayoutConfig, PaperViewport } from '@core/types';
 import {
+  bboxCenter,
   angleBetweenPoints,
   arcEndpoints,
   arcSweepCCW,
@@ -73,6 +80,7 @@ import {
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
+  isRevisionCloudLayer,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -848,7 +856,7 @@ function renderEntitySvg(
       const childSvg: string[] = [];
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        childSvg.push(...renderEntitySvg(ch, doc, opts, strokeScale, color, clipDefs, depth + 1));
+        childSvg.push(...renderEntitySvg(paperBlockChild(doc, ch), doc, opts, strokeScale, color, clipDefs, depth + 1));
       }
       if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
         const clipId = `clip-${clipDefs.length + 1}`;
@@ -1124,7 +1132,64 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
 /**
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
+function paperSvg(doc: CadDocument, sheet: LayoutConfig, options: SvgExportOptions): string {
+  const { pw, ph } = paperSheetSizeMm(sheet);
+  const defs: string[] = [];
+  const content: string[] = [];
+  const opts: RenderOptions = {
+    theme: options.theme ?? 'light', monochrome: options.monochrome ?? sheet.monochrome,
+    padding: 0, background: options.background ?? true,
+  };
+  if (opts.background) content.push(`<rect width="${pw}" height="${ph}" fill="white"/>`);
+  const area = paperDrawingArea(sheet);
+  const box = plotExtents(doc, doc.entities);
+  const center = box ? bboxCenter(box) : { x: 0, y: 0 };
+  const views: PaperViewport[] = sheet.viewports?.length ? sheet.viewports : [{
+    ...area, id: 'default', scale: sheet.scale, camera: { ...center, zoom: 1 }, locked: false, frozenLayers: [],
+  }];
+  for (const [i, source] of views.entries()) {
+    const vp = fitPlotViewport(sheet, source);
+    if (!(vp.width > 0 && vp.height > 0)) continue;
+    const local = viewportDocument(doc, vp);
+    const t = viewTransform(local, vp);
+    const ratio = t.paperMmPerModelUnit;
+    const view = forPaper(local, ratio);
+    const frozen = lowerLayerSet(vp.frozenLayers);
+    const boundary = vp.clipPolygon && vp.clipPolygon.length >= 3
+      ? `<polygon points="${vp.clipPolygon.map(p => fmt(p.x)+','+fmt(ph-p.y)).join(' ')}"/>`
+      : `<rect x="${fmt(vp.x)}" y="${fmt(ph-vp.y-vp.height)}" width="${fmt(vp.width)}" height="${fmt(vp.height)}"/>`;
+    defs.push(`<clipPath id="view-${i}">${boundary}</clipPath>`);
+    const transform = `translate(${t.paperCx} ${ph-t.paperCy}) rotate(${-t.twistRad * RAD2DEG}) scale(${ratio}) translate(${-t.modelCx} ${t.modelCy})`;
+    content.push(`<g clip-path="url(#view-${i})"><g transform="${transform}">`);
+    for (const e of view.entities) {
+      if (isEntityPlotted(e, view, frozen)) content.push(...renderEntitySvg(e, view, opts, 1 / ratio, undefined, defs));
+    }
+    content.push('</g></g>');
+  }
+  const paper = paperSpaceView(doc);
+  if (paper) {
+    content.push(`<g transform="translate(0 ${ph})">`);
+    for (const e of paper.entities) {
+      if (isEntityPlotted(e, paper)) content.push(...renderEntitySvg(e, paper, opts, 1, undefined, defs));
+    }
+    content.push('</g>');
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}"><defs>${defs.join('')}</defs>${content.join('\n')}</svg>`;
+}
+
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  // Model previews and manufacturing exports must retain their original 1:1 coordinate space.
+  const layout = activePaperLayout(doc);
+  if (layout && !options.cutFile && options.constructionLines !== false && !options.viewportBBox &&
+      !options.underlays && hasPaperHeight(doc)) return paperSvg(doc, layout, options);
+  // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
+    return exportDocumentToSvg({
+      ...doc,
+      entities: doc.entities.filter((e) => !isRevisionCloudLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isRevisionCloudLayer(l.name)),
+    }, options);
+  }
   const opts: RenderOptions = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,

@@ -1,3 +1,4 @@
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   bboxCenter,
@@ -2892,7 +2893,7 @@ function drawEntity(
       const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals.
       const capPx = effH * zoom;
-      if (capPx < 1.4) {
+      if (capPx < 1.4 && !(dc.isPaperSpace && entity.paperHeightMm)) {
         if (dc.selected || dc.hovered) {
           const bb = entityBBox(entity, doc);
           const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
@@ -2970,7 +2971,7 @@ function drawEntity(
       const effW = effectiveMTextWidth(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
       const capPx = effH * zoom;
-      if (capPx < 1.4) {
+      if (capPx < 1.4 && !(dc.isPaperSpace && entity.paperHeightMm)) {
         if (dc.selected || dc.hovered) {
           const bb = entityBBox(entity, doc);
           const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
@@ -3257,7 +3258,7 @@ function drawEntity(
 
       // The dimension text height is the height of the capitals.
       const dimFontPx = cadFontPx(ctx, th * zoom, CAD_SANS, '600');
-      const fontSize = dc.isPaperSpace ? Math.max(2.5, dimFontPx) : Math.max(6, dimFontPx);
+      const fontSize = dc.isPaperSpace ? (entity.paperHeightMm ? dimFontPx : Math.max(2.5, dimFontPx)) : Math.max(6, dimFontPx);
       const tp = toScreen(computeDimensionTextPos(g, th));
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
@@ -3358,7 +3359,7 @@ function drawEntity(
         const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
         const rot = placed?.rotation ?? 0;
         const capPx = entity.textHeight * zoom;
-        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
+        const minCap = (dc.isPaperSpace ? (entity.paperHeightMm ? 0 : 2.5) : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
         const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rot === 0) {
@@ -3395,7 +3396,7 @@ function drawEntity(
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
+        drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
       if (hasClip) ctx.restore();
       break;
@@ -3529,7 +3530,7 @@ function drawEntity(
         ctx.stroke();
         const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
         const titleCapPx = titleCap * zoom;
-        if (titleCapPx >= 1.4) {
+        if (titleCapPx >= 1.4 || (dc.isPaperSpace && entity.paperHeightMm)) {
           setCadFont(ctx, titleCapPx, CAD_SANS, '700');
           ctx.textAlign = 'center';
           ctx.textBaseline = 'alphabetic';
@@ -3549,7 +3550,7 @@ function drawEntity(
         ctx.lineTo(br.x, yBot);
         ctx.stroke();
 
-        if (cellCapPx >= 1.4) {
+        if (cellCapPx >= 1.4 || (dc.isPaperSpace && entity.paperHeightMm)) {
           let cx = entity.position.x;
           const cellWeight = r === 0 ? '600' : '400';
           setCadFont(ctx, cellCapPx, CAD_SANS, cellWeight);
@@ -4211,7 +4212,7 @@ export function renderPaperSpaceLayout(
       const cull = viewportModelCullBounds(vp, vpt);
       drawDocumentEntitiesFast(
         ctx,
-        vpDoc,
+        forPaper(vpDoc, vpt.paperMmPerModelUnit),
         {
           toScreen: vpToScreen,
           zoom: vpZoom,
@@ -4277,7 +4278,7 @@ export function renderPaperSpaceLayout(
     };
     drawDocumentEntitiesFast(
       ctx,
-      areaDoc,
+      forPaper(areaDoc, zoom / pxPerMm),
       {
         toScreen,
         zoom,

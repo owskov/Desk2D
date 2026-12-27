@@ -1,3 +1,5 @@
+import { PlotPreview } from './PlotPreview';
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -256,6 +258,7 @@ interface DialogsProps {
   previousCompare?: CompareSession;
   /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -1006,6 +1009,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
             compareFacts={props.compareFacts}
+            compareOpened={props.compareOpened}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
@@ -1244,7 +1248,7 @@ const PlotModal: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const studio = useStudioWindow('plot');
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
@@ -1422,17 +1426,7 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
-  useEffect(() => {
-    const canvas = previewCanvasRef.current;
-    if (!canvas) return;
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const cssW = 360;
-    const cssH = 290;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
@@ -1488,8 +1482,9 @@ const PlotModal: React.FC<{
 
   return (
     <>
-      <div className="modal-header">
+      <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
         <h3>{tr("Plot & Export Vector PDF")}</h3>
+        {studio.button}
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body plot-modal-split">
@@ -2197,13 +2192,10 @@ const PlotModal: React.FC<{
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
-          <canvas
-            ref={previewCanvasRef}
-            className="plot-preview-canvas"
-            data-testid="plot-live-preview"
-            width={360}
-            height={290}
-          />
+          <PlotPreview draw={drawPreview} paper={effectiveCfg} poster={tileGrid ? {
+            width: tileGrid.sheetWidthMm + (tileGrid.cols - 1) * Math.max(10, tileGrid.sheetWidthMm - tileGrid.overlapMm),
+            height: tileGrid.sheetHeightMm + (tileGrid.rows - 1) * Math.max(10, tileGrid.sheetHeightMm - tileGrid.overlapMm),
+          } : undefined} />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
             <span data-testid="plot-preview-style">
@@ -3887,8 +3879,7 @@ const UnitsModal: React.FC<{
     if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
       onSaveCommandComma?.(commaDraft);
     }
-    // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
-    if (previewEnabled && academyEnabled !== academyMode) {
+    if (academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
     }
     if (telemetryConsent !== updateTelemetryConsent) {
@@ -4001,15 +3992,15 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
+            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
           {previewEnabled && (
             <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
-              {__tr("Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
+              {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
             </p>
           )}
-          {previewEnabled && onSaveAcademyMode && (
-            <div className="settings-preview-sub" data-testid="settings-academy-mode">
+          {onSaveAcademyMode && (
+            <div data-testid="settings-academy-mode">
               <label className="check-inline">
                 <input
                   type="checkbox"
@@ -4017,10 +4008,7 @@ const UnitsModal: React.FC<{
                   checked={academyEnabled}
                   onChange={(e) => setAcademyEnabled(e.target.checked)}
                 />
-                <span>
-                  <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>{' '}
-                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
-                </span>
+                <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(

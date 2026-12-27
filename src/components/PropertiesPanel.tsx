@@ -1,4 +1,5 @@
 import { SheetViewContext, ViewControls } from './SheetViewport';
+import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
@@ -303,6 +304,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
+  const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
+  const inInches = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const unitMm = inInches ? 25.4 : 1;
+  const paperLabel = tr('Height on paper') + (inInches ? ' (in)' : ' (mm)');
+  const paperOn = notes.length > 0 && notes.every(e => validPaperHeight(e.paperHeightMm));
+  const paperMixed = !paperOn && notes.some(e => validPaperHeight(e.paperHeightMm));
+  const commonHeight = paperOn && notes.every(e => e.paperHeightMm === notes[0].paperHeightMm)
+    ? notes[0].paperHeightMm! / unitMm : null;
   const anyLocked = selected.some((e) => isEntityLocked(e, doc));
 
   const commonVal = <T,>(getter: (e: CadEntity) => T): T | '*VARIES*' => {
@@ -514,7 +523,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
   const textHeightRotation = () => (
     <>
-      {sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
+      {!paperOn && !paperMixed && sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
       {sharedNum('Rotation °', (e) => (e.type === 'text' || e.type === 'mtext' ? e.rotation * RAD2DEG : 0),
         (e, v) => (e.type === 'text' || e.type === 'mtext') && !unchangedNumber(e.rotation * RAD2DEG, v) ? { ...e, rotation: v * DEG2RAD } : e)}
     </>
@@ -601,7 +610,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
@@ -965,20 +974,42 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 </select>
               </div>
 
+              {notes.length > 0 && (
+                <fieldset disabled={notes.every(e => isEntityLocked(e, doc))}
+                  style={{ border: 0, padding: '6px 0', margin: 0, minWidth: 0 }}>
+                  <label style={{ display: 'flex', alignItems: 'start', gap: 6, lineHeight: 1.4 }}>
+                    <input type="checkbox" checked={paperOn}
+                      ref={box => { if (box) box.indeterminate = paperMixed; }}
+                      onChange={event => {
+                        const on = event.target.checked;
+                        const ratio = on ? mainViewRatio(doc) : undefined;
+                        updateUnlockedSelected(e => setPaperHeight(doc, e,
+                          on ? e.paperHeightMm ?? (inInches ? 2.54 : 2.5) : undefined, ratio));
+                      }} />
+                    {tr('Same height on paper at every scale')}
+                  </label>
+                  {(paperOn || paperMixed) && (
+                    <div className="prop-row col" style={{ marginTop: 6, gap: 3 }}>
+                      <label>{paperLabel}</label>
+                      <DraftNumberInput label={paperLabel} value={commonHeight} placeholder={tr('Varies')}
+                        step={inInches ? 0.01 : 0.1} onFocus={() => setNotice(null)}
+                        onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: paperLabel }, uiLang), error: true })}
+                        onCommit={value => {
+                          const mm = value * unitMm;
+                          if (!validPaperHeight(mm)) {
+                            setNotice({ text: trFmt(numberRuleError('positive', value) ?? '{field} must be a number.', { field: paperLabel }, uiLang), error: true });
+                            return;
+                          }
+                          const ratio = mainViewRatio(doc);
+                          updateUnlockedSelected(e => setPaperHeight(doc, e, mm, ratio));
+                        }} />
+                    </div>
+                  )}
+                </fieldset>
+              )}
               {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1)}
               {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
-              {single && (
-                <div className="prop-row">
-                  <label htmlFor={`${checkUid}-1`}>{tr("Annotative")}</label>
-                  <input
-                    id={`${checkUid}-1`}
-                    type="checkbox"
-                    disabled={singleLocked}
-                    checked={!!single.annotative}
-                    onChange={(e) => updateSingle((c) => { c.annotative = e.target.checked; })}
-                  />
-                </div>
-              )}
+
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">{tr("Dynamic Block")}</div>
@@ -1360,7 +1391,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                    {!single.paperHeightMm && numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
                       if (c.type !== 'dimension' || !(v >= 0.001)) return;
                       const updated = setDimScaleOverride(c, doc, v);
                       if (updated.dimScale === undefined) delete c.dimScale;
@@ -1401,7 +1432,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
                   </>
                 )}
 
@@ -1458,7 +1489,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
                     {single.rows > 8 && <div className="prop-table-preview-note">{tr("Showing the first 8 rows")}</div>}
                     <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>

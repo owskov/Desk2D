@@ -3995,22 +3995,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && (
-          <div className="canvas-command-banner paper-banner" data-testid="sheet-banner">
-            <span className="cmd-prompt">
+          <div className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
+            <span className="cmd-prompt" tabIndex={0}>
               {sheetView?.inside
                 ? sheetView.vp.locked ? __tr('Locked viewports keep their scale and position') + ' · Esc'
                   : __tr('Inside viewport · Drag or scroll to pan · Esc to leave')
                 : mviewLayout
-                ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
-                : vplayerPickLayout
-                  ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : paperLayout?.viewports?.length
-                    ? __tr('Click a viewport for scale · Double-click to pan inside')
-                    : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+                  ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
+                  : vplayerPickLayout
+                    ? __tr('Click a viewport to choose it · Scroll to zoom')
+                    : paperLayout?.viewports?.length
+                      ? __tr('Click a viewport for scale · Double-click to pan inside')
+                      : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
-            {sheetHint && !paperLayout?.viewports?.length && !mviewLayout && !vplayerPickLayout && (
-              <span className="sheet-mouse-hint" data-testid="sheet-mouse-hint" role="status">
+            {sheetHint && !sheetView?.inside && !paperLayout?.viewports?.length && !mviewLayout && !vplayerPickLayout && (
+              <span className="sheet-mouse-hint" tabIndex={0} data-testid="sheet-mouse-hint" role="status">
                 {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
               </span>
             )}

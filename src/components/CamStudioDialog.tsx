@@ -1,3 +1,4 @@
+import { PreviewControls, useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -274,6 +275,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onClose,
 }) => {
   const { tr: __tr } = useUiI18n();
+  const studio = useStudioWindow('cam');
   const tr = (en: string, da: string) => trBi(en, da, uiLang);
   const units = doc.settings.units;
   const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
@@ -1544,7 +1546,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   camSimRef.current = camSim;
   const aspectRef = useRef(aspect);
   aspectRef.current = aspect;
-  const zoomBy = (factor: number) => {
+  const zoomBy = (factor: number, x = 0, y = 0) => {
     const s = camSimRef.current;
     if (!s) return;
     const viewAspect = aspectRef.current;
@@ -1556,7 +1558,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
         span: Math.max(spanY, spanX / viewAspect) * 1.48,
       };
-      return { ...base, span: Math.max(1e-3, base.span * factor) };
+      const span = Math.max(1e-3, base.span * factor);
+      return { span, cx: base.cx + x * (base.span - span), cy: base.cy - y * (base.span - span) };
     });
   };
   // Non-passive wheel listener so scrolling over the preview zooms instead of scrolling the dialog
@@ -1565,7 +1568,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25);
+      const box = el.getBoundingClientRect();
+      if (box.height && e.deltaY) zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25,
+        (e.clientX - box.left - box.width / 2) / box.height, (e.clientY - box.top) / box.height - 0.5);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -1603,7 +1608,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         style={{ width: 1180, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
+        <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
           <div style={{ minWidth: 0 }}>
             <h3 id="cam-studio-title" style={{ margin: 0 }}>{tr('CNC / CAM Studio', 'CNC/CAM-studie')}</h3>
             <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
@@ -1611,6 +1616,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 'Klargør emner til CNC-fræser, laser eller plasma. Følg trinnene i rækkefølge. G-kode i trin 4 er til fræsere.')}
             </span>
           </div>
+          {studio.button}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={tr('Close dialog', 'Luk dialog')} title={tr('Close (Esc) — your settings are kept', 'Luk med Esc. Indstillingerne gemmes.')}>✕</button>
         </div>
 
@@ -2495,7 +2501,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             const halfH = curView.span / 2;
             const halfW = halfH * aspect;
             return (
-              <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
+              <div ref={previewRef} className="cam-path" data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
                     <strong>{camSim.comp ? tr('Programmed contour', 'Programmeret omrids') : tr('Toolpath preview', 'Visning af værktøjsbane')}</strong>
@@ -2506,6 +2512,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>+</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>-</button>
                     <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
+                    <PreviewControls />
                   </span>
                 </div>
                 {camSim.comp && (
@@ -2525,7 +2532,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   preserveAspectRatio="xMidYMid meet"
                   style={{
                     width: '100%',
-                    height: 'min(380px, 42vh)',
                     background: 'var(--bg-canvas)',
                     borderRadius: 4,
                     border: '1px solid var(--border)',

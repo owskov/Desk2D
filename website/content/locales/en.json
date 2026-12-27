@@ -195,7 +195,7 @@
         "label": "CNC, laser & sheet metal",
         "kicker": "Sheet metal, laser & CNC",
         "title": "Clean contours and nested sheets for the cutting table.",
-        "body": "Import multiple DXF, DWG, SVG or .f2d parts directly into the built-in 2D Nesting Studio (NEST), set quantities, rotations and grain lock in an Excel-style parts spreadsheet, and export clean per-sheet DXF cut files for LightBurn, laser, plasma or CNC — plus optional Preview tools for GEOMDOCTOR cleanup, KERFCOMP, circular DOGBONE reliefs and basic 2D GRBL/ISO G-code (GCODEOUT).",
+        "body": "Import multiple DXF, DWG, SVG or .f2d parts directly into the built-in 2D Nesting Studio (NEST), set quantities, rotations and grain lock in an Excel-style parts spreadsheet, and export clean per-sheet DXF cut files for LightBurn, laser, plasma or CNC — plus optional Preview tools for GEOMDOCTOR cleanup, KERFCOMP, circular DOGBONE reliefs and basic 2D GRBL/ISO G-code (GCODEOUT). Box Maker in the standard workspace is planned for the next release.",
         "imgThumb": "/media/ind-sheet-960.webp",
         "imgFull": "/media/ind-sheet-1440.webp",
         "imgW": 1440,
@@ -747,7 +747,7 @@
   "videosPage": {
     "tag": "Video guides",
     "title": "Video guides.",
-    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command.",
+    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command. The View → Academy button is planned for the standard workspace in the next release.",
     "filterAria": "Filter video guides by category",
     "searchVisibleLabel": "Search videos or CAD commands",
     "searchHelp": "Examples: nesting, DWG, PDF, laser, HATCH, XREF, BLOCK",

@@ -7,6 +7,8 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { serializeProject, deserializeProject } from '@export/projectIO';
+import { exportDocumentToPdf } from '@export/pdfExporter';
+import { HELVETICA_CAP_EM } from '@core/textMetrics';
 
 const doc = createBlankDocument('Plan', 'mm');
 doc.entities = [{ ...makeBaseProps(doc), type: 'line', p1: { x: 700, y: 200 }, p2: { x: 1300, y: 600 } }];
@@ -14,6 +16,29 @@ const layout = doc.layouts[0];
 const vp = createViewportFromRect({ x: 20, y: 20, width: 100, height: 80 }, doc, 0);
 
 describe('viewport scale on the sheet', () => {
+  it('uses the edited detail for saved model text and keeps its printed height in both views', () => {
+    const main = changeScale(doc, vp, 50);
+    const detail = { ...main, id: 'detail', x: 150, width: 80 };
+    const sheet = { ...layout, viewports: [main, detail] };
+    const source = { ...doc, activeSpace: sheet.id, layouts: [sheet] };
+    source.entities = [...doc.entities, {
+      ...makeBaseProps(doc), type: 'text', position: { x: 1000, y: 400 },
+      text: 'HH', height: 5, paperHeightMm: 2.5, rotation: 0, align: 'left',
+    }];
+    const scaled = changeScale(source, detail, 10);
+    const changed = updateView(source, sheet.id, scaled);
+    const moved = updateView(changed, sheet.id, panView(changed, scaled, { x: 2, y: 1 }), true);
+    for (const edited of [changed, moved]) {
+      const saved = deserializeProject(serializeProject({ ...edited, activeSpace: 'model' }));
+      expect(saved.entities[1]).toMatchObject({ height: 25, paperHeightMm: 2.5 });
+      expect(edited.entities).toBe(source.entities);
+      const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(edited, edited.layouts[0]));
+      const sizes = [...pdf.matchAll(/([\d.]+) Tf[^()]*\(HH\) Tj/g)];
+      expect(sizes).toHaveLength(2);
+      for (const [, size] of sizes) expect(Number(size) * HELVETICA_CAP_EM * 25.4 / 72).toBeCloseTo(2.5, 2);
+    }
+    expect(deserializeProject(serializeProject(source)).entities[1]).toMatchObject({ height: 125 });
+  });
   it('uses the displayed fit centre, keeps a fixed centre and respects locks', () => {
     const fixed = changeScale(doc, vp, 10);
     expect(fixed.camera).toMatchObject({ x: 1000, y: 400 });

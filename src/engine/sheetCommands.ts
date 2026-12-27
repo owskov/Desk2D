@@ -1,3 +1,4 @@
+import { editedView } from '@core/paperHeight';
 /**
  * Sheets, Publish & Packaging (preview group `sheets_publish_packaging`) — mouse-first command flows.
  *
@@ -356,7 +357,7 @@ export function tryHandleSheetCommandPoint(
       },
       docPatch: (d) => ({
         ...d,
-        layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: [...(l.viewports ?? []), vp] } : l)),
+        layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: editedView([...(l.viewports ?? []), vp], vp.id) } : l)),
       }),
       pushUndo: true,
       logs: [
@@ -556,7 +557,7 @@ export function tryHandleSheetCommandInput(
     const applyTo = (v: PaperViewport): PaperViewport => layerNames.reduce(applyOne, v);
     const patch = (d: CadDocument): CadDocument => ({
       ...d,
-      layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? applyTo(v) : v)) } : l)),
+      layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: editedView((l.viewports ?? []).map((v) => (v.id === vpId ? applyTo(v) : v)), vpId) } : l)),
     });
     const nextDoc = patch(doc);
     const nextLayout = nextDoc.layouts.find((l) => l.id === layout.id) ?? layout;

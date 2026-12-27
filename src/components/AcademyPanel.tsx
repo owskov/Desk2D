@@ -38,7 +38,7 @@ export interface AcademyPanelProps {
 }
 
 /**
- * Academy Mode (Preview): a slim, non-modal column docked beside the canvas with the short guide for the
+ * Academy Mode: a slim, non-modal column docked beside the canvas with the short guide for the
  * command just started. It sits next to the drawing, never on top of it, and never takes focus by itself,
  * so the command keeps the keyboard and mouse. Only the self-hosted poster and the title are shown; YouTube
  * opens in the browser on Play.
@@ -60,6 +60,20 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
   const bodyId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const [posters, setPosters] = useState<PosterMap | null>(null);
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    const sync = () => {
+      setOnline(navigator.onLine !== false);
+      setPlayStatus(null);
+      setTabFallback(false);
+    };
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
   const [posterFailed, setPosterFailed] = useState(false);
   const [playStatus, setPlayStatus] = useState<'opened' | 'failed' | null>(null);
   // The browser did not allow a separate window, so the film went to a new tab as before (F-061).
@@ -71,7 +85,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
 
   const slug = film?.slug ?? '';
   useEffect(() => {
-    if (!slug || posters) return;
+    if (!online || !slug || posters || collapsed) return;
     let alive = true;
     void loadPosters().then((map) => {
       if (alive) setPosters(map);
@@ -79,7 +93,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
     return () => {
       alive = false;
     };
-  }, [slug, posters]);
+  }, [slug, posters, online, collapsed]);
   useEffect(() => {
     setPosterFailed(false);
     setPlayStatus(null);
@@ -196,6 +210,16 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
         </button>
       </div>
       <div id={bodyId} className="academy-body">
+        {!online && (
+          <p className="academy-note" data-testid="academy-offline" role="status">
+            {L('You are offline. Videos need internet. You can still draw and use F1 Help.', 'Du er offline. Film kræver internet. Du kan stadig tegne og bruge F1-hjælp.')}
+          </p>
+        )}
+        {(!cmd || cmd === 'LINE') && (
+          <p className="academy-note" data-testid="academy-exercise">
+            {L('Try LINE on a blank sheet. Click two points and press Enter to finish.', 'Prøv LINE på et tomt ark. Klik på to punkter, og tryk Enter for at afslutte.')}
+          </p>
+        )}
         {!film ? (
           <p className="academy-empty" data-testid="academy-empty" role="status">
             {cmd
@@ -207,7 +231,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
           </p>
         ) : (
           <>
-            <button
+            {online && <button
               type="button"
               className="academy-poster"
               data-testid="academy-play"
@@ -231,11 +255,11 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
               )}
               <span className="academy-play-glyph" aria-hidden="true">▶</span>
               <span className="academy-duration" aria-hidden="true">{film.duration}</span>
-            </button>
+            </button>}
             <h3 className="academy-film-title" data-testid="academy-film-title">{film.title}</h3>
-            <p className="academy-note">
+            {online && <p className="academy-note">
               {L('Click to play on YouTube in your browser.', 'Klik for at afspille på YouTube i din browser.')}
-            </p>
+            </p>}
             <p className="academy-status" role="status" data-testid="academy-status">
               {playStatus === 'opened' && !tabFallback
                 ? L('Opened in your browser.', 'Åbnet i din browser.')
@@ -244,7 +268,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
                   : ''}
             </p>
 
-            {tabFallback && (() => {
+            {online && tabFallback && (() => {
               // User Test F-061 R1-5: one message only, and the address is a link the user can click.
               const [before, after = ''] = trFmt(
                 'Your browser did not open a separate window. If no new tab opened either, the film is at {v0}',

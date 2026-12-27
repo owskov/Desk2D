@@ -440,8 +440,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
     summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
-    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'annotative', 'paper height', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
+      'In Model, select dimensions, text, leaders or tables. In Properties, turn on Same height on paper at every scale and enter the height once. Older Annotative text keeps its original size until you turn this on.',
       'Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.',
       'Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.',
       'Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.',
@@ -569,11 +570,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'See what changed between two revisions, count blocks, make a parts list with quantities, check a drawing before export, and collect client comments.',
     keywords: ['compare', 'dwgcompare', 'revision', 'moved', 'count', 'bom', 'parts list', 'stykliste', 'dataextraction', 'csv', 'attributes', 'trace', 'review', 'redline', 'markup', 'shareviewer', 'importredlines', 'preexportaudit', 'preflight', 'audit'],
     steps: [
-      'Tools › DWG Compare: open both revisions and click Compare; the dialog suggests which drawing is older from the revision, the date saved in the file, the file date or the opening order, asks when nothing tells, and Swap turns the order round. Red − = removed, green + = added, blue → = moved, orange Δ = changed (before → after; click a line in the list of changes to zoom to it), counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
+      'Tools › DWG Compare: open both revisions and click Compare; the dialog suggests which drawing is older from the revision, the date saved in the file, the file date or the opening order, asks when nothing tells, and Swap turns the order round. Red − = removed, green + = added, blue → = moved, orange Δ = changed (before → after; click a line in the list of changes to zoom to it), counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines). "Save clouds in drawing" keeps the change clouds as revision clouds on their own layer, REVISION_CLOUDS: one Ctrl+Z removes them, they are saved in F2D, DXF and DWG, and they never go into a cutting file. With only one drawing open, "Open drawing to compare →" keeps Compare open and compares with the drawing you pick; drawings in different units are compared at their real size.',
       'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. "STOOL 4 (1 in the drawing, 3 inside other blocks)", and Select picks the loose copies and the blocks that hold the others.',
       'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. "Count blocks inside other blocks" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick "Include objects on hidden layers".',
       'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept. For laser and CNC, open ends and double paths follow the same rules as Laser Studio, with one click to Laser Studio to clean them up; a drawing that does not look like cut work, such as a floor plan, gets one short note instead. AUDIT checks the drawing data only, not whether the file can be cut. On a sheet, cleanup affects only the model and keeps the sheet open. Esc cancels the preview. In a review trace, confirming exits the trace and keeps its comments.',
-      'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer.',
+      'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer. The page is in the app language, and the file is saved only on your computer: nothing is sent.',
     ],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
   },
@@ -687,7 +688,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing. Nesting the same parts again replaces the earlier nest when its sheets are untouched, with a message and Undo; when the earlier sheets were changed by hand or only some of their parts are in the new nest, the window asks first and offers Replace the earlier nest. Objects you drew yourself and nests of other parts always stay. Replace takes only the earlier copies of the parts you nest again; sheets that still hold other parts stay.',
       'Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP. A remnant sheet (its layer, block or a text inside it says REMNANT, OFFCUT, RESTPLADE …) comes in unticked and marked "remnant sheet": Nest on this remnant → nests the other parts on it, and Nest it as a part brings it back. Only whole words count, and nothing is guessed from the shape. A plate that an earlier nesting in the drawing used as its remnant sheet is marked the same way.',
       'Parts use nearby or inside text or the block name (ambiguous text keeps the part number, and you can rename any part inline) and stay in drawing order. Sheet DXF keeps each part\'s original layers and colors (such as CUT and HOLES) by default, puts the sheet edge on NEST_SHEET and labels on NEST_LABELS as separate options you can turn off, and keeps single-layer NESTED as an option. The Sheets only (DXF) shortcut after Apply uses the same 0,0 coordinates without overlapping sheets. Quantities, label visibility, sheet size, gap, Fill Sheet, and layer choices are remembered when you reopen for the same parts, and you are told if the parts changed.',
-      'When parts lie on multiple material or thickness layers (such as STEEL_3MM and ALU_5MM), Nesting Studio shows a Material column and asks once whether to nest each material on its own sheet or all together (hole, bend, and engraving layers inside parts are not treated as separate materials). In separate-sheets mode, sheet tabs, Overview PDF, DXF files, Apply to Drawing, and Remnant nesting stay separated per material, exported filenames include the material name and never overwrite consecutive exports, text like "ST-01 x2", "2 x ST-01", "ST-03 ×3", or "2 stk." suggests part quantities (dimensions like 40x20 are ignored), round discs pick up text labels like other parts, and bend or engraving layer banners show the active choice, scale their counts with part quantities, and keep dashed linetypes in exported DXF files.',
+      'When parts lie on multiple material or thickness layers (such as STEEL_3MM and ALU_5MM), Nesting Studio shows a Material column and asks once whether to nest each material on its own sheet or all together (hole, bend, and engraving layers inside parts are not treated as separate materials). In separate-sheets mode, sheet tabs, Overview PDF, DXF files, Apply to Drawing, and Remnant nesting stay separated per material, exported filenames include the material name and never overwrite consecutive exports, text like "ST-01 x2", "2 x ST-01", "ST-03 ×3", or "2 stk." suggests part quantities (dimensions like 40x20 are ignored), round discs pick up text labels like other parts, and bend or engraving layer banners show the active choice, scale their counts with part quantities, and keep dashed linetypes in exported DXF files. A note such as “A-01, 5 pcs, bend 90°” suggests 5. If the quantity could belong to several parts, check the marked rows and enter the quantities.',
       'Nesting Studio fills the browser window with a narrow border and shows a Sheet Overview listing each sheet’s material, thickness, size, parts, utilization, and scrap, plus totals by material (sheet count, area, and parts) and any unplaced parts. Identical sheets are grouped into one row (such as "3 × Sheet 1"); click a row or use Arrow keys and Enter to inspect that sheet large. Export PDF includes this overview on page 1, Export CSV downloads the same overview formatted for Excel, and part labels shrink, fall back to a part number explained in the overview, or are omitted so they never overflow a part.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
@@ -744,7 +745,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)',
-    summary: 'Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.',
+    summary: 'Prepare .ai, SVG, PDF or CAD drawings for laser cutting. Cleanup can remove duplicate paths, close gaps and simplify curves within the selected tolerance. Compare Before and After before applying or exporting.',
     keywords: ['ai', 'illustrator', 'ai → laser', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch', 'changes', 'difference', 'diff', 'compare'],
     steps: [
       'Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
@@ -755,7 +756,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click Apply to Drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z), or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
     ],
     tips: [
-      'Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.',
+      'Open paths inside a closed outline can go to SCORE for marking instead of cutting.',
+      'Laser-Heal can remove dust strokes and micro-holes below the limits you set and replace thin straight slits with a SCORE line. If only dust remains to remove, Apply deletes it from the drawing or selection. Ctrl+Z restores it. Empty results cannot be saved.',
       'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting. Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held (Hold inner islands via neighbours, on by default).',
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
       'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.',
@@ -770,10 +772,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'getting-started',
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Academy Mode — the short video for the command you start (ACADEMY)',
-    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.',
+    summary: 'Academy shows short videos for commands such as LINE beside the drawing. You can practise offline without playing a video.',
     keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
     steps: [
-      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Turn Academy on or off in View → Academy or Settings. Try LINE on a blank sheet. Click two points and press Enter to finish.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
       'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
       'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
@@ -783,7 +785,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.',
-      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too.',
+      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too. Laser Clean and Nest on Remnant are in Output. When saving a laser DXF, choose whether to include dimensions.',
     ],
     relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },
@@ -815,7 +817,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Remove title block, texts, dimensions, bend lines, countersink and thread symbols, centre lines and hatches so only cut geometry is left — for the open drawing or 100+ DXF/DWG files with a list, notes and before/after review before you save.',
     keywords: ['laser', 'laserclean', 'dxfclean', 'clean', 'cleanup', 'rens', 'batch', 'cut', 'cutting', 'title block', 'tegningshoved', 'dimension', 'bend', 'bukkelinje', 'countersink', 'undersænkning', 'thread', 'gevind', 'sheet metal', 'r12'],
     steps: [
-      'Open Output -> Laser Clean (or type LASERCLEAN / DXFCLEAN). With objects selected only the selection is cleaned; with nothing selected the whole open drawing is listed.',
+      'Open Output -> Laser Clean (or type LASERCLEAN / DXFCLEAN). With objects selected only the selection is cleaned; with nothing selected the whole open drawing is listed. After 2D Nesting the open drawing is cleaned Sheets only (the packed parts with their engraving), without the originals, sheet frames and remnant; choose Whole drawing to clean everything.',
       'Click + Add Files… or + Add Folder… (or drop files/folders on the window) to clean many DXF/DWG files at once — nothing is written yet.',
       'Browse the list with ↑/↓ (or Prev/Next) and compare Before/After side by side or with the slider; removed objects are shown dashed in colour per category, red dots mark open contours.',
       'Type a note in the Note column, untick Save for files you want to skip, and use Exceptions to switch a rule off or on for one file only.',
@@ -832,7 +834,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
       'To keep bend lines as markings, clear Bend lines under Remove or add the bend layer to Keep layers. They are never cut: they stay on their own layer (BEND, or the layer’s own name) in After, after Apply to Drawing and in the saved DXF, so the cutting program can skip that layer. If an object on a bend layer is not a straight line, Laser Clean asks whether it is a bend line or a cut before you save.',
-      'Above the file list Laser Clean shows which layers are cut, engraved and left out, for all files at once. It reads layer names in all 13 app languages, also without accents. A cut layer with a name it does not know is marked ⚠: choose Cut, Engrave or Leave out with one click. The saved file puts all cut layers on one cut layer; Apply to Drawing keeps their names.',
+      'Above the file list Laser Clean shows which layers are cut, engraved and left out, for all files at once. It reads layer names in all 13 app languages, also without accents. A cut layer with a name it does not know is marked ⚠: choose Cut, Engrave or Leave out with one click. The saved file puts all cut layers on one cut layer; Apply to Drawing keeps their names. Files with such a layer are listed under To check, and searching for the layer name finds them.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },
@@ -856,7 +858,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.',
       'Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.',
       'For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.',
-      'The plates are closed polylines on the current layer.',
+      'The plates are closed polylines on the current layer. Use NEST for the plates or save a laser DXF. Choose whether to include dimensions. Cut List requires Preview.',
     ],
     relatedCommands: ['FINGERBOX', 'NEST', 'DOGBONE', 'DXFOUT', 'SVGOUT'],
   },
@@ -1954,7 +1956,11 @@ export function searchHelpContent(
   showPreviewFeatures = true,
   lang: AppLanguage = 'en',
 ): HelpSearchResults {
-  const helpArticles = getVisibleHelpArticles(showPreviewFeatures).map((a) => localizeHelpArticle(a, lang, showPreviewFeatures));
+  const helpArticles = getVisibleHelpArticles(showPreviewFeatures).map((a) => {
+    const article = localizeHelpArticle(a, lang, showPreviewFeatures);
+    const tip = studioTip(a.id, lang);
+    return tip ? { ...article, tips: [...(article.tips ?? []), tip] } : article;
+  });
   const helpVideos = getVisibleHelpVideos(showPreviewFeatures, lang);
   const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures, lang);
   if (!showPreviewFeatures) {
@@ -2054,4 +2060,34 @@ export function searchHelpContent(
     shortcuts,
     totalMatches: articles.length + videos.length + matchedCommands.length + shortcuts.length,
   };
+}
+
+
+// Added after translation and Core filtering to preserve the alignment of the existing translated steps.
+const studioTips: Record<AppLanguage, [size: string, pan: string, shiftPan: string, full: string, print: string]> = {
+  en: ['Double-click the title to maximize or restore this window. Its size is remembered. Wheel to zoom at the pointer.', 'Drag to pan.', 'Hold Shift and drag to pan.', 'F opens the full preview. Esc returns to the dialog.', 'Fit page shows the whole sheet. Preview zoom does not change the PDF or print scale.'],
+  da: ['Dobbeltklik på titlen for at maksimere eller gendanne vinduet. Størrelsen huskes. Zoom med hjulet ved markøren.', 'Træk for at panorere.', 'Hold Shift nede, og træk for at panorere.', 'F viser eksemplet i fuldskærm. Esc går tilbage til dialogen.', 'Tilpas viser hele arket. Zoom ændrer hverken PDF eller udskriftsmålestok.'],
+  de: ['Doppelklicken Sie zum Maximieren oder Wiederherstellen auf den Titel. Die Größe wird gespeichert. Zoomen Sie mit dem Mausrad am Zeiger.', 'Ziehen Sie zum Verschieben.', 'Halten Sie zum Verschieben die Umschalttaste (Shift) gedrückt und ziehen Sie die Maus.', 'F zeigt die Vorschau im Vollbild. Esc führt zurück zum Dialog.', 'Ganze Seite zeigt das Blatt. Der Zoom ändert weder PDF noch Druckmaßstab.'],
+  es: ['Haga doble clic en el título para maximizar o restaurar la ventana. Se recuerda el tamaño. Use la rueda para ampliar donde apunta.', 'Arrastre para desplazar.', 'Mantenga pulsada la tecla Shift y arrastre para desplazar la vista.', 'F abre la vista a pantalla completa. Esc vuelve al diálogo.', 'Ajustar página muestra la hoja entera. El zoom no cambia el PDF ni la escala de impresión.'],
+  fr: ['Double-cliquez sur le titre pour agrandir ou restaurer la fenêtre. La taille est mémorisée. Zoomez à la molette sous le pointeur.', 'Faites glisser pour déplacer la vue.', 'Maintenez la touche Shift enfoncée et faites glisser pour déplacer la vue.', 'F ouvre le plein écran. Échap revient à la boîte de dialogue.', 'Page entière affiche la feuille. Le zoom ne change ni le PDF ni l’échelle d’impression.'],
+  it: ['Fai doppio clic sul titolo per ingrandire o ripristinare la finestra. La dimensione viene salvata. Usa la rotella per lo zoom sul puntatore.', 'Trascina per spostare la vista.', 'Tieni premuto Shift e trascina per spostare la vista.', 'F apre lo schermo intero. Esc torna alla finestra.', 'Adatta pagina mostra il foglio intero. Lo zoom non cambia il PDF o la scala di stampa.'],
+  nl: ['Dubbelklik op de titel om het venster te maximaliseren of te herstellen. De grootte wordt onthouden. Zoom met het wiel bij de aanwijzer.', 'Sleep om te verschuiven.', 'Houd Shift ingedrukt en sleep om de weergave te verschuiven.', 'F opent het volledige scherm. Esc gaat terug naar het venster.', 'Pagina passend toont het hele blad. Zoomen verandert de PDF en de afdrukschaal niet.'],
+  pl: ['Kliknij dwukrotnie tytuł, aby zmaksymalizować lub przywrócić okno. Rozmiar zostanie zapamiętany. Kółko powiększa widok przy wskaźniku.', 'Przeciągnij, aby przesunąć widok.', 'Przytrzymaj Shift i przeciągnij, aby przesunąć widok.', 'F włącza pełny ekran. Esc wraca do okna.', 'Dopasuj stronę pokazuje cały arkusz. Powiększenie nie zmienia pliku PDF ani skali wydruku.'],
+  pt: ['Clique duas vezes no título para maximizar ou restaurar a janela. O tamanho fica guardado. Use a roda para ampliar no ponteiro.', 'Arraste para deslocar.', 'Mantenha Shift premida e arraste para deslocar a vista.', 'F abre o ecrã inteiro. Esc volta à janela.', 'Ajustar página mostra a folha inteira. O zoom não altera o PDF nem a escala de impressão.'],
+  sv: ['Dubbelklicka på titeln för att maximera eller återställa fönstret. Storleken sparas. Zooma med hjulet vid pekaren.', 'Dra för att panorera.', 'Håll ned Shift och dra för att panorera.', 'F visar helskärm. Esc går tillbaka till dialogrutan.', 'Anpassa sidan visar hela arket. Zoom ändrar inte PDF eller utskriftsskala.'],
+  no: ['Dobbeltklikk på tittelen for å maksimere eller gjenopprette vinduet. Størrelsen huskes. Zoom med hjulet ved pekeren.', 'Dra for å panorere.', 'Hold Shift nede og dra for å panorere.', 'F viser fullskjerm. Esc går tilbake til dialogen.', 'Tilpass side viser hele arket. Zoom endrer ikke PDF eller utskriftsmålestokk.'],
+  tr: ['Pencereyi büyütmek veya geri yüklemek için başlığa çift tıklayın. Boyut kaydedilir. İşaretçide yakınlaştırmak için tekerleği kullanın.', 'Kaydırmak için sürükleyin.', 'Kaydırmak için Shift tuşunu basılı tutarak sürükleyin.', 'F tam ekranı açar. Esc iletişim kutusuna döner.', 'Sayfayı sığdır tüm sayfayı gösterir. Yakınlaştırma PDF veya baskı ölçeğini değiştirmez.'],
+  zh: ['双击标题可最大化或还原窗口。窗口大小会被记住。滚动滚轮可在指针位置缩放。', '拖动可平移。', '按住 Shift 键并拖动可平移。', '按 F 全屏预览，按 Esc 返回对话框。', '适合页面可显示整张图纸。缩放不会改变 PDF 或打印比例。'],
+};
+
+function studioTip(id: string, lang: AppLanguage): string | undefined {
+  const [size, pan, shiftPan, full, print] = studioTips[lang];
+  switch (id) {
+    case 'engrave-file-name': return [size, shiftPan, full].join(' ');
+    case '2d-sheet-nesting': return size;
+    case 'layouts-plotting-pdf': return [size, pan, full, print].join(' ');
+    case 'cnc-cam-workflow':
+    case 'ai-to-laser-studio':
+    case 'dxf-laser-cleanup': return [size, pan, full].join(' ');
+  }
 }

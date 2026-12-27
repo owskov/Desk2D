@@ -53,6 +53,12 @@ describe('opening a file while the only tab is a new, empty drawing (faner-samme
   // first save (Drawing1.f2d). It is no file, so the opened file takes its place, exactly as after "Skip".
   const fresh = tab('fresh', { newDrawing: true, sourceFileName: 'Drawing1.f2d' });
 
+  it('still offers recovery over a blank startup tab with a suggested file name', () => {
+    expect(isUntouchedStartTab([fresh], 'fresh')).toBe(true);
+    expect(isUntouchedStartTab([{ ...fresh, newDrawing: undefined }], 'fresh')).toBe(false);
+    expect(isUntouchedStartTab([{ ...fresh, fromTemplate: 'Plan' }], 'fresh')).toBe(false);
+  });
+
   it('lets the opened file take the place of the untouched new drawing', () => {
     const opened = tab('opened', { sourceFileName: 'Drawing1.f2d' });
     expect(isReplaceableOnlyTab([fresh], 'start')).toBe(true);

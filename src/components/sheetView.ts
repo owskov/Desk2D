@@ -1,5 +1,6 @@
 import type { CadDocument, LayoutConfig, PaperViewport } from '@core/types';
 import { createId } from '@core/entityOps';
+import { editedView } from '@core/paperHeight';
 import { viewportContains, docUnitToMm, viewportPaperMmToModel, computeViewportModelTransform, paperSheetSizeMm, viewportModelToPaperMm } from '@core/paperSheet';
 import { viewportDocument } from '@core/xrefLayerTable';
 import { type Point2D } from '@geom/index';
@@ -58,9 +59,13 @@ export function updateView(doc: CadDocument, sheet: string, vp: PaperViewport, p
   if (!layout || doc.activeSpace !== sheet) return doc;
   const current = sheetViews(doc, layout).find(v => v.id === vp.id);
   if (!current || current.locked || current === vp) return doc;
-  const next = vp.id
-    ? { ...layout, viewports: layout.viewports!.map(v => v.id === vp.id ? vp : v) }
-    : pan ? { ...layout, viewports: [{ ...vp, id: createId('vp') }] }
-    : { ...layout, scale: vp.scale };
+  let next: LayoutConfig;
+  if (!vp.id && !pan) {
+    next = { ...layout, scale: vp.scale };
+  } else {
+    const changed = vp.id ? vp : { ...vp, id: createId('vp') };
+    const views = vp.id ? layout.viewports!.map(v => v.id === vp.id ? changed : v) : [changed];
+    next = { ...layout, viewports: editedView(views, changed.id) };
+  }
   return { ...doc, layouts: doc.layouts.map(l => l === layout ? next : l) };
 }

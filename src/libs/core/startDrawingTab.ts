@@ -21,7 +21,7 @@ export interface StartTabLike {
 export function isUntouchedStartTab(tabs: readonly StartTabLike[], initialTabId: string): boolean {
   const first = tabs[0];
   return tabs.length === 1 && first.tabId === initialTabId && !first.dirty && !first.editRevision &&
-    !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length &&
+    !first.beditSession && (!first.sourceFileName || first.newDrawing === true) && !first.openedSourceFile && !first.undoStack.length &&
     !first.fromTemplate;
 }
 
