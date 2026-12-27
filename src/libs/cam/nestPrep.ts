@@ -800,7 +800,7 @@ export function diagnoseOpenOutlines(
   const candidates = duplicateCandidates(ents);
   const res = candidates.size >= 2
     ? overkillDocument(doc, DUP_TOL, candidates, true)
-    : { removedEntities: [] as CadEntity[], doc: { ...doc, entities: [] as CadEntity[] } };
+    : { removedEntities: [] as CadEntity[], trimmedLines: undefined, doc: { ...doc, entities: [] as CadEntity[] } };
   const cleaned = { removed: new Set(res.removedEntities.map((e) => e.id)), kept: new Map(res.doc.entities.map((e) => [e.id, e])) };
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
@@ -834,7 +834,13 @@ export function diagnoseOpenOutlines(
       }
     }
     // What is left after Overkill (on the whole drawing, so linked copies stay) decides whether the outline closes.
-    const after = group.filter((e) => !cleaned.removed.has(e.id)).map((e) => cleaned.kept.get(e.id) ?? e);
+    // A trimmed line counts as one cleanup but can leave one or two
+    // stretches. Use their final geometry, including the newly allocated ID.
+    const after = group.flatMap(e => {
+      const pieces = res.trimmedLines?.get(e.id);
+      if (pieces) return pieces.flatMap(p => cleaned.kept.get(p.id) ?? []);
+      return cleaned.removed.has(e.id) ? [] : [cleaned.kept.get(e.id) ?? e];
+    });
     const taggedEnds: Array<{ p: Point2D; ent: CadEntity; endIndex: 0 | 1 }> = [];
     for (const e of after) {
       const pair = openEnds(e);

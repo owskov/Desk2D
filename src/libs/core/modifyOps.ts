@@ -1,3 +1,4 @@
+import { followIsoDuplicates } from './isoSourceCleanup';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -2749,6 +2750,8 @@ export function overkillDocument(
   removedCount: number;
   mergedCount: number;
   partialIsoOverlap?: boolean;
+  /** Remaining segments keyed by the line whose overlap was trimmed. */
+  trimmedLines?: ReadonlyMap<string, LineEntity[]>;
   removedEntities: CadEntity[];
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
@@ -2773,6 +2776,21 @@ export function overkillDocument(
   // an original just because an unrelated line touches it at an endpoint.
   const originals = doc.isoLinks?.length ? new Set(doc.isoLinks.flatMap(l => l.sourceIds)) : undefined;
   const replacements = originals ? new Map<string, string>() : undefined;
+  const trimmedLines = originals ? new Map<string, LineEntity[]>() : undefined;
+  // Prefer an eligible original to an exact free copy, even if the free
+  // copy appears first and could merge with a third line before we see it.
+  const signature = (e: LineEntity) => {
+    const { p1: a, p2: b } = e;
+    const [p, q] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
+    return overkillStyleKey(e) + JSON.stringify([p.x, p.y, q.x, q.y]);
+  };
+  const protectedLines = originals ? new Set<string>() : undefined;
+  if (originals && protectedLines) {
+    for (const e of doc.entities) {
+      if (e.type === 'line' && originals.has(e.id) && inScope(e.id) && !hasOwnAssociation(e) &&
+          !linked.has(e.id) && !isEntityLocked(e, doc) && isEntityVisible(e, doc)) protectedLines.add(signature(e));
+    }
+  }
   const follow = (removed: string, keptId: string) => {
     if (!originals?.has(removed)) return;
     originals.add(keptId);
@@ -2797,6 +2815,12 @@ export function overkillDocument(
       continue;
     }
     if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
+
+    if (e.type === 'line' && protectedLines?.size && !originals?.has(e.id) && protectedLines.has(signature(e))) {
+      removedCount++;
+      removedEntities.push(e);
+      continue;
+    }
 
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
@@ -2857,8 +2881,8 @@ export function overkillDocument(
           const extendsK = Math.min(a, b) < -tol || Math.max(a, b) > len + tol;
           const extendsE = Math.min(a, b) > tol || Math.max(a, b) < len - tol;
           if ((keepK && extendsK) || (keepE && extendsE)) {
-            const different = doc.isoLinks!.some(link =>
-              link.sourceIds.includes(e.id) !== link.sourceIds.includes(k.id));
+            const belongs = (ids: string[], id: string) => ids.some(source => (replacements?.get(source) ?? source) === id);
+            const different = doc.isoLinks!.some(link => belongs(link.sourceIds, e.id) !== belongs(link.sourceIds, k.id));
             if (different && keepE && keepK) {
               partialIsoOverlap = true;
               continue;
@@ -2877,6 +2901,7 @@ export function overkillDocument(
                 pieces.push({ ...free, id: pieces.length ? createId() : free.id,
                   p1: point === free.p1 ? point : edge, p2: point === free.p1 ? edge : point });
               }
+              trimmedLines!.set(free.id, pieces);
               kept[i] = original;
               for (const piece of pieces) {
                 bucket.push(kept.length);
@@ -2938,15 +2963,14 @@ export function overkillDocument(
 
   const cleaned = removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc;
   if (replacements?.size) {
-    cleaned.isoLinks = doc.isoLinks!.map(link => link.sourceIds.some(id => replacements.has(id))
-      ? { ...link, sourceIds: [...new Set(link.sourceIds.map(id => replacements.get(id) ?? id))] }
-      : link);
+    cleaned.isoLinks = followIsoDuplicates(doc.isoLinks!, replacements);
   }
   return {
     doc: cleaned,
     removedCount,
     mergedCount,
     ...(partialIsoOverlap ? { partialIsoOverlap } : {}),
+    ...(trimmedLines?.size ? { trimmedLines } : {}),
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,

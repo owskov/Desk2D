@@ -49,6 +49,7 @@ import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/i
 import { resolveLaserLeftovers } from './laserLeftovers';
 
 export { hasCutWord, tokenizeCadName };
+import { followIsoDuplicates } from '@core/isoSourceCleanup';
 import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, layerRoleByName, WORD_SETS, type NameCategory } from './layerRoles';
 export { classifyCadName, isStrongTitleBlockName };
 
@@ -3724,14 +3725,7 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   // be consumed by a join, whose source ids are followed at commit time.
   const duplicates = result.duplicateOrigins;
   if (duplicates?.size && doc.isoLinks?.length) {
-    next.isoLinks = doc.isoLinks.map(link => {
-      if (!link.sourceIds.some(id => removed.has(id) && duplicates.has(id))) return link;
-      const ids = link.sourceIds.map(id => {
-        while (removed.has(id) && duplicates.has(id)) id = duplicates.get(id)!;
-        return id;
-      });
-      return { ...link, sourceIds: [...new Set(ids)] };
-    });
+    next.isoLinks = followIsoDuplicates(doc.isoLinks, duplicates);
   }
   return next;
 }

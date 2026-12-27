@@ -19,6 +19,7 @@ import { type Point2D, type Projection2DMode, bboxCenter, bboxUnion, emptyBBox, 
 import type { CadDocument, CadEntity, IsoLinkDef } from './types';
 import { createId, entityBBox, entityDistanceToPoint, resolveInsertEntities, sourcesOfReplacement, translateEntity } from './entityOps';
 import { projectEntityToPieces2D } from './v5Ops';
+import { priorIsoSources } from './isoSourceCleanup';
 import { ISOLINK_TEXT, isoLinkText } from './isoLinkText';
 
 export const ISO_LINK_MODES: readonly Projection2DMode[] = [
@@ -491,12 +492,12 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       for (const m of expected) byId.set(m.id, m);
       if (prevById && links.length > 1) {
         for (const sid of link.sourceIds) {
-          if (prevById.has(sid)) continue;
+          if (prevById.has(sid) && original === prevLink) continue;
           const src = byId.get(sid);
-          const inputs = projectedFrom.get(sid) ?? (src && sourcesOfReplacement(src));
-          if (!inputs) continue;
+          const inputs = projectedFrom.get(sid) ?? (src && sourcesOfReplacement(src)) ?? [sid];
           const prior: string[] = [];
-          for (const id of inputs) {
+          const previous = original === prevLink ? inputs : inputs.flatMap(id => priorIsoSources(original, id));
+          for (const id of previous) {
             for (let k = 0; prevById.has(isoMemberId(link.id, id, k)); k++) prior.push(isoMemberId(link.id, id, k));
           }
           if (!prior.length) continue;
