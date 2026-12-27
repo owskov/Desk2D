@@ -26,6 +26,10 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M7 9h10v6H7z" stroke={accent} />
         </svg>
       );
+    case 'SCALEBAR':
+      return <svg {...s}><path d="M2 9v8h20V9M2 12h20M12 9v8" /><path d="M3 14.5h8" stroke={accent} strokeWidth="3" /></svg>;
+    case 'NORTHARROW':
+      return <svg {...s}><circle cx="12" cy="13" r="8" /><path d="M12 2 7 18l5-4 5 4zM12 2v12" stroke={accent} /></svg>;
     case 'DOORSYMBOL':
       return (
         <svg {...s}>

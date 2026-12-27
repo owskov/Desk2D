@@ -108,7 +108,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNGROUP', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'MATCHPROP', 'ALIGN',
       'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG',
       // Annotate
-      'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
+      'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMEDIT', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
       'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
@@ -217,9 +217,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-08',
     flowDoc: 'test-lab/e2e/08-groups/symbol_library.mjs',
     commands: [
-      'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
     // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
     ribbonTabs: ['home', 'insert', 'annotate'],
   },

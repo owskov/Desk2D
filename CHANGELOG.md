@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
+
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
 - **Laser file (DXF)** lets you save just the selected part with its holes, engraving and text or the whole drawing. The result shows the number of parts and holes.
 - **Laser file (DXF)** skips the question for automatic sheets. It asks about dimensions and sheets with your own notes or objects. The default still leaves all sheets out of the copy.
@@ -48,10 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
 - **See a typed point before pressing Enter.** A gold ring marks the point on the drawing. An arrow points to it when it is outside the view. Clear the entry to follow the mouse again.
 - Add a sheet with + beside Model. Click a viewport to set its scale on the sheet or in Properties. Double-click or use MSPACE to pan without changing that scale. Esc or PSPACE returns to the sheet. The sheet and dialog use the same viewport numbers, and Plot asks before downloading a cropped PDF.
+- Working Drawing now shows settings, warnings and suggestions in the app language. The sheet still uses the language in its template.
+- Maximize Working Drawing and Box Maker, or press F for a full preview. Zoom with the wheel, drag to move and press Esc to return. The sheet and plates stay unchanged.
 
 ### Added
 
 - **Linked Iso View (ISOLINK, Preview).** An iso view that stays linked to its flat originals. When you move, stretch, scale, fillet, trim, break, delete or change the layer of an original, or add a hole to a block, the view follows in the same undo step. You can move the view freely. If you edit part of the view, the edit is undone with a short reason and one-click actions. A message on the drawing tells you when a deleted original or a new hole is not shown in the view. The link is saved in .f2d files. Drawing DXF, DWG and PDF get plain 2D lines. Laser files, laser cleanup, Split Parts, nesting, toolpaths, G-code, cutting SVG and cut lists leave linked views out. Break the link before including a view in a block. Copies are ordinary geometry.
+- Insert → Site plan symbols in the Symbol Library. Place trees, vehicles and rows of parking spaces at real size. Scale Bar and North Arrow work in the model and on sheets. A sheet bar follows its viewport scale.
+
 - A new mm drawing opens Plot on the smallest A sheet it fits on at a common scale, for example A4 at 1:5 for a 600 × 200 mm shelf. The title block then shows 1:5 instead of FIT. A drawing from the Parts & Workshop template gets the same suggestion when the part does not fit its A3 sheet at 1:1. A sheet or scale you chose is never changed.
 - **Laser file (DXF)** in Output › Parts, Laser & Nesting, also without preview features. When the file would also get dimensions or the sheets with the text on them, which a laser may cut as lines, it asks first. **Leave them out** is the first choice (also on Enter) and gives a file with only the part; **Keep them** is one click away. After Export DXF the result bar says the same and offers **Save without them**. The drawing itself does not change.
 - When you choose a template in Home › Welcome and click **Save settings**, the result bar now asks whether to make a new drawing with it at once. **New drawing now** opens it in a new tab; the drawing you have open, also with unsaved work, stays as it is.
@@ -122,9 +128,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
 - Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
 - **Quick Bar (Preview).** With Preview features on, a row of icon buttons right below the Ribbon shows Recently used, Most used and Suggested next. Every button has exactly the icon of its Ribbon button; its name, how to type it and why it is suggested show on hover and keyboard focus. Suggested next follows a fixed rule first, your own habit after three times, and with objects selected the right-click menu's commands; it can be turned off on its own. The buttons hold still while you point at them. Hide or show the bar with one click in View › Quick Bar or with `QUICKBAR`; hidden it takes no space. The history stays on this computer only, is not part of the usage statistics, and Settings › Clear history empties it.
+- Engrave several signs at once. Paste one name per part, check the numbered preview and use the largest text height that fits them all.
 
 ### Fixed
 
+- **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.
 - When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
@@ -293,6 +301,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
 - Closing a large drawing now frees its memory so there is room to open the next one.
+- Engrave Name on a drawing prepared for laser. A frame on the engraving layer (ENGRAVE, GRAVERING …) is a mark, not a cut, so it no longer stops the text with a layer clash. Holes and shapes on other layers still ask. The text takes the colour of the engraving layer, so the layer has one colour in the laser program; a pen number you type is kept. The H field shows the height the text really gets and says why when there is no room for the height you asked for. The row says if Save writes text or lines. After Export DXF on the Ribbon, a drawing prepared for laser gets one line that points to the laser file.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

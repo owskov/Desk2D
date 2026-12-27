@@ -1,6 +1,7 @@
 import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { siteBlockLabel } from '@core/siteSymbols';
 import { flushSync } from 'react-dom';
 import { HatchGallery, usePatternLabel } from './HatchGallery';
 import { getActiveAnnotationScale } from '@core/annotationOps';
@@ -1229,7 +1230,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-section" style={{ marginTop: 6 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                    "{single.blockName}{tr("\" has no fields (e.g. a seat number) yet.")}
+                    "{siteBlockLabel(single.blockName, tr('Scale bar'))}{tr("\" has no fields (e.g. a seat number) yet.")}
                   </p>
                   <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
                     {tr("+ Add Field…")}
@@ -1577,7 +1578,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'insert' && (
                   <>
-                    <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
+                    <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{siteBlockLabel(single.blockName, tr('Scale bar'))}</strong></div>
                     {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
                     {insertFields()}

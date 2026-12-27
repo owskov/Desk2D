@@ -57,11 +57,13 @@ export function PreviewControls({ fit }: { fit?: () => void }) {
   useEffect(() => {
     const card = button.current?.closest('.modal-card');
     const onKey = (e: KeyboardEvent) => {
-      if (!card || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      if (!card || e.defaultPrevented || e.isComposing) return;
       const target = e.target as HTMLElement;
       if (target !== document.body && !card.contains(target)) return;
-      const toggle = e.key?.toLowerCase() === 'f' && !target.isContentEditable && !target.closest('input, textarea, select');
-      if (!toggle && !(full && e.key === 'Escape')) return;
+      const toggle = !e.ctrlKey && !e.altKey && !e.metaKey &&
+        e.key?.toLowerCase() === 'f' && !target.isContentEditable && !target.closest('input, textarea, select');
+      // Holding Escape while returning from full screen must not dismiss the dialog as well.
+      if (!toggle && !(e.key === 'Escape' && (full || (e.repeat && target === button.current)))) return;
       e.stopPropagation();
       e.preventDefault();
       if (!e.repeat) {

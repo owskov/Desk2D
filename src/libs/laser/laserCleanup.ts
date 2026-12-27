@@ -12,6 +12,7 @@
  *
  * Every rule can be switched on/off individually, stored in a profile, and overridden per file.
  */
+import { editConflict, transferJoinedEdges } from '../../engine/contourTransfer';
 import {
   aciToHex,
   createBlankDocument,
@@ -24,7 +25,7 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToClosestAci,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
   layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
@@ -406,6 +407,7 @@ export interface LaserCleanupResult {
   joinedOrigins?: ReadonlyMap<string, readonly string[]>;
   /** Top-level duplicate -> survivor, before optional contour joining. */
   duplicateOrigins?: ReadonlyMap<string, string>;
+  joinPaths?: import('../core/entityOps').JoinPaths;
   /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
@@ -988,8 +990,8 @@ function nameCatToRule(cat: NameCategory): LaserRuleId {
 /** Type- and name-based classification (pass 1). */
 function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory | null {
   const e = item.e;
-  // Saved comparison marks are never machining geometry, even with Keep * or a batch layer override.
-  if (isRevisionCloudLayer(e.layer) || item.insLayers?.some(isRevisionCloudLayer)) return 'construction';
+  // Drawing notes are never machining geometry, even with Keep * or a batch layer override.
+  if (isDrawingNoteLayer(e.layer) || item.insLayers?.some(isDrawingNoteLayer)) return 'construction';
   const { rules } = ctx;
   switch (e.type) {
     case 'text':
@@ -2096,6 +2098,7 @@ interface JoinOutcome {
   junctionPaths: number;
   /** Input entities replaced in `entities` (merged into a chain or normalised to closed). */
   consumed: CadEntity[];
+  paths: import('../core/entityOps').JoinPaths;
   /** Entities created here (joined / normalised polylines). */
   created: CadEntity[];
   /** Output entities (in `entities`) that make up the open contours. */
@@ -2175,6 +2178,7 @@ function joinContours(
   const out: CadEntity[] = [];
   const pieces: Piece[] = [];
   const consumed: CadEntity[] = [];
+  const paths: JoinOutcome['paths'] = new Map();
   const created: CadEntity[] = [];
   const exact = Math.max(eps, 1e-12);
   let closed = 0;
@@ -2199,6 +2203,7 @@ function joinContours(
           const norm = { ...e, id: createId(), vertices: v.slice(0, -1), closed: true } as PolylineEntity;
           out.push(norm);
           consumed.push(e);
+          paths.set(norm.id, [{ id: e.id, first: 0, forward: true }]);
           created.push(norm);
           onJoin?.(norm, [e]);
         } else out.push(e); // counted as closed, written untouched
@@ -2353,7 +2358,9 @@ function joinContours(
     const bridges: Array<[Point2D, Point2D]> = [];
     let bridged = 0;
     let chainNanoJoins = 0;
+    const spans: import('../core/entityOps').JoinSpan[] = [];
     for (let i = 0; i < chain.length; i++) {
+      spans.push({ id: chain[i].p.src.id, first: verts.length, forward: !chain[i].rev });
       verts.push(...pieceVertices(chain[i].p, chain[i].rev));
       const next = i + 1 < chain.length ? chain[i + 1] : isClosed ? chain[0] : null;
       const e = endOf(chain[i]);
@@ -2417,6 +2424,7 @@ function joinContours(
       vertices: verts,
       closed: isClosed,
     } as PolylineEntity;
+    paths.set(joinedPoly.id, spans);
     out.push(joinedPoly);
     created.push(joinedPoly);
     onJoin?.(joinedPoly, chain.map(c => c.p.src));
@@ -2452,7 +2460,7 @@ function joinContours(
     const { chain, endNode } = walk(i, false, startNode);
     emit(chain, startNode, endNode, endNode === startNode);
   }
-  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created, openEntities };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created, openEntities, paths };
 }
 
 /**
@@ -3181,6 +3189,7 @@ export function cleanDocumentForLaser(
     joinedCreated: createdInDrawing,
     ...(joinedOrigins ? { joinedOrigins } : {}),
     ...(duplicateOrigins?.size ? { duplicateOrigins } : {}),
+    joinPaths: joined.paths,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
     bendLines,
@@ -3666,6 +3675,11 @@ export function laserCleanupConfigKey(
  * block children that partly kept references are exploded into, so the caller knows them in advance.
  */
 export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserCleanupResult, childIds?: ReadonlyMap<CadEntity, string>): CadDocument {
+  const next = prepareLaserApply(doc, result, childIds);
+  return typeof next === 'string' ? doc : next;
+}
+
+export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, childIds?: ReadonlyMap<CadEntity, string>): CadDocument | string {
   const removed = new Set(result.removedTopLevelIds);
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
@@ -3727,7 +3741,18 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   if (duplicates?.size && doc.isoLinks?.length) {
     next.isoLinks = followIsoDuplicates(doc.isoLinks, duplicates);
   }
-  return next;
+  const lost = new Set([...consumedIds, ...result.removedTopLevelIds, ...Object.keys(result.partialInserts)]);
+  if (!lost.size) return next;
+  const paths = result.joinPaths ?? new Map();
+  for (const spans of paths.values()) for (const span of spans) lost.delete(span.id);
+  if (doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.some(id => lost.has(id)))) return editConflict.lock;
+  if (doc.entities.some(e => consumedIds.has(e.id) && lost.has(e.id) &&
+      (e.groupId || e.url || e.cutListMeta || (e.type === 'polyline' && e.width)))) return editConflict.data;
+  if (doc.constraints?.some(c => c.entityIds.some(id => lost.has(id))) || entities.some(e =>
+    (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some(r => r && lost.has(r.entityId))) ||
+    ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.some(id => id && lost.has(id)) ||
+      e.associativeLoopGroups?.some(g => g?.some(id => lost.has(id))))))) return editConflict.binding;
+  return paths.size ? transferJoinedEdges(doc, next, result.joinedCreated, paths, undefined, result.joinedOrigins) : next;
 }
 
 /**

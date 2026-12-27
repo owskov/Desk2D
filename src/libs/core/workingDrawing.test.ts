@@ -15,6 +15,22 @@ const raw=(...records:(string|number)[][])=>parseDxf([0,'SECTION',2,'HEADER',9,'
 const plate=()=>raw(rect,hole(20,20),hole(140,20),hole(20,60),hole(140,60));
 
 describe('Working drawings',()=>{
+  it('uses the template language for the title block and coordinate table, preserving entered text',()=>{
+    const labels=(language?:'da'|'en')=>{
+      const {layout}=createWorkingDrawing(plate(),{
+        holeTable:'always',company:'Plate Works',title:'Bracket',...(language && {language}),
+      });
+      return layout.paperEntities!.flatMap(e=>e.type==='text'?[e.text]:[]);
+    };
+    expect(labels()).toEqual(labels('en'));
+    expect(labels('en')).toEqual(expect.arrayContaining([
+      'PART','COMPANY','SCALE / UNIT','DRAWING','MATERIAL','XY / lower left / mm','Size','Plate Works','Bracket',
+    ]));
+    expect(labels('da')).toEqual(expect.arrayContaining([
+      'EMNE','FIRMA','SKALA / ENHED','TEGNING','MATERIALE','XY / nedre venstre / mm','Mål','Plate Works','Bracket',
+    ]));
+  });
+
   it('retains reviewed hole coordinates on a curved end without inventing edge dimensions',()=>{
     const outline=[0,'LWPOLYLINE',8,'0',90,4,70,1,10,20,20,0,10,140,20,0,42,1,10,140,20,40,10,20,20,40,42,1];
     const part=raw(outline,hole(20,20),hole(140,20));

@@ -12,6 +12,7 @@ import { ENGRAVE_PLACE_COMMAND } from './engraveCommands';
 export function isAngleInputStep(state: ActiveCommandState | null | undefined): boolean {
   if (!state || state.pointModifier) return false;
   switch (state.name) {
+    case 'DIMEDIT': return state.step > 0;
     case 'ROTATE':
       // The angle (also Copy), the new absolute angle after Reference, and a reference angle typed instead of two points.
       return (state.step === 1 && (!state.mode || state.mode === 'REF_NEW')) || state.mode === 'REF_BASE' || state.mode === 'REF_SECOND';

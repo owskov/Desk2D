@@ -305,6 +305,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
+  SCALEBAR: [{ location: 'insert', feature: 'symbol_library' }],
+  NORTHARROW: [{ location: 'insert', feature: 'symbol_library' }],
   TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -356,6 +358,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DATALINK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   ARCTEXT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMALIGNED: [{ location: 'annotate' }],
+  DIMEDIT: [{ location: 'annotate' }],
   DIMANGULAR: [{ location: 'annotate' }],
   DIMRADIUS: [{ location: 'annotate' }],
   DIMDIAMETER: [{ location: 'annotate' }],

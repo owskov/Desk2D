@@ -73,7 +73,7 @@ import {
   sampleSplineEntity,
   TextEntity,
   translateEntity,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -198,6 +198,23 @@ export function nestWorkerTimeoutMs(options: Pick<NestOptions, 'timeBudgetMs' | 
   const main = options.timeBudgetMs ?? 4500;
   const fill = options.fillSheet ? options.fillTimeBudgetMs ?? main : 0;
   return main + fill + 15000;
+}
+
+// A second pass is speculative. Run it only on small, complete, ordinary sheet jobs.
+export function highQualityProbeOptions(options: NestOptions, current: NestResult, requested: number): NestOptions | null {
+  if (
+    options.quality === 'high' || options.fillSheet || options.sheetContour ||
+    current.sheetsUsed < 2 || current.timedOut || current.unplacedIds.length ||
+    requested > 32 || current.placedCount !== requested || current.addedEntities.length > 256 ||
+    current.extractedParts.length > 32 || current.durationMs > 250
+  ) return null;
+  return { ...options, quality: 'high', timeBudgetMs: 200 };
+}
+
+export function savesWholeSheet(current: NestResult, high: NestResult): boolean {
+  return high.sheetsUsed > 0 && high.sheetsUsed < current.sheetsUsed &&
+    high.placedCount === current.placedCount && !high.unplacedIds.length && !high.timedOut &&
+    high.utilizationPct <= 100 && high.sheets.every((sheet) => sheet.utilizationPct <= 100);
 }
 
 export interface NestSheetPreset {
@@ -4737,8 +4754,8 @@ function collectNestLoops(
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
     if (ent.isoLinkId || isKerfToolpath(ent)) return;
-    // Saved revision clouds mark changes; they are never a part, whatever the non-cutting setting (sammenlign-panel-01).
-    if (isRevisionCloudLayer(ent.layer)) {
+    // Drawing notes are never parts, whatever the non-cutting setting.
+    if (isDrawingNoteLayer(ent.layer)) {
       skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
       return;
     }
@@ -5713,6 +5730,8 @@ export function buildSheetLocalExportDocument(
   sheetFilter: number | 'all' | readonly number[],
   options?: {
     includeFrames?: boolean;
+    /** Number the studio's frames even when detailed part labels are off. */
+    includeSheetNumber?: boolean;
     includeLabels?: boolean;
     /** Remnant only: its outline and cut-outs on NEST_SHEET (dashed, not printed, never cut). Off unless asked for. */
     includeRemnantOutline?: boolean;
@@ -5861,6 +5880,23 @@ export function buildSheetLocalExportDocument(
       }
     }
     usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
+  }
+  if (includeFrames && options?.includeSheetNumber && !includeLabels && !nestResult.remnant) {
+    for (const sh of selectedSheets) {
+      const tag = `${trUi('Sheet', lang, 'nest')} ${(sh.materialSheetIndex ?? sh.sheetIndex) + 1}`;
+      const text = sh.material ? `${sh.material} · ${tag}` : tag;
+      const height = Math.min(sh.height * 0.045, sh.width * 0.95 / measureNestTitleCapUnits(text));
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: sh.originX + shiftX, y: sh.originY + shiftY + sh.height + height * 0.6 },
+        text, height, rotation: 0, align: 'left',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
+    }
   }
   if (includeLabels) {
     const partIndexById = new Map<string, number>();

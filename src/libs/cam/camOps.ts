@@ -46,7 +46,7 @@ import {
   resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
@@ -3579,8 +3579,8 @@ export function exportDocumentToGcode(
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     if (!allowMarking && isCamMarkingEntity(e)) continue;
     if (isNestStock(doc, e)) continue;
-    // Saved revision clouds are never cut (sammenlign-panel-01).
-    if (isRevisionCloudLayer(e.layer)) continue;
+    // Drawing notes are never cut, even on explicitly selected layers.
+    if (isDrawingNoteLayer(e.layer)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {

@@ -1,4 +1,5 @@
 import { isoCutNotice } from '@core/isoLinkText';
+import { commandHistoryLine } from '@core/commandDisplay';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
@@ -13,7 +14,7 @@ import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFi
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
-  applyLaserCleanupToDocument,
+  prepareLaserApply,
   cleanDocumentForLaser,
   collectLaserSourceLayers,
   cloneLaserProfile,
@@ -1047,8 +1048,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];
+          const next = prepareLaserApply(unitCorrection ? withCorrectedUnits(doc) : doc, r, plan.childIds);
+          if (typeof next === 'string') {
+            onLog(next);
+            return commandHistoryLine(next, lang);
+          }
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r, plan.childIds),
+            () => next,
             laserCleanApplySummary({
               removed: r.removedTotal,
               joined: r.joinedSources.length,
