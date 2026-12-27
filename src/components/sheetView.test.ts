@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
-import { viewAt, newPaperSheet, addPaperSheet, createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
+import { addPaperSheet } from '@core/sheetOrder';
+import { viewAt, newPaperSheet, createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
 import { changeScale, panView, updateView, clippedView, sheetViews } from './sheetView';
 
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -65,6 +66,8 @@ describe('viewport scale on the sheet', () => {
     const sheet = newPaperSheet(source, 'en', { withViewport: true });
     const next = addPaperSheet(source, sheet);
     expect(next.activeSpace).toBe(sheet.id);
+    expect(sheet.autoName).toBe(true);
+    expect(newPaperSheet(next, 'en', { name: 'Detail' }).autoName).toBe(false);
     expect(next.layouts[0].viewports).toMatchObject([{ scale: 0, locked: false }]);
     expect(newPaperSheet(next, 'en').name).not.toBe(sheet.name);
     expect(source.layouts).toEqual([]);

@@ -563,7 +563,7 @@ const PT_PER_MM = 72 / 25.4;
  * block on screen is the one on paper.
  */
 export function titleBlockTexts(
-  doc: Pick<CadDocument, 'name' | 'settings'>,
+  doc: Pick<CadDocument, 'name' | 'settings'> & Partial<Pick<CadDocument, 'layouts'>>,
   layout: LayoutConfig,
   pageWidthPt: number,
   footer: string,
@@ -588,6 +588,12 @@ export function titleBlockTexts(
   const t = (x: number, ty: number, text: string, sizePt: number, role: TitleBlockText['role'], bold = false): TitleBlockText =>
     ({ x, y: ty, text, sizePt, bold, role });
   const revision = revisionValue(fields.revision, L.rev);
+  // Sheet position belongs to the drawing, even when only a subset is printed.
+  const index = doc.layouts?.findIndex(l => l.id === layout.id) ?? -1;
+  const sheetLabel = index >= 0 && doc.layouts && doc.layouts.length > 1
+    ? formatUi(trUi('{sheet} {number} of {total}', lang, 'titleBlock'),
+      { sheet: L.sheet, number: index + 1, total: doc.layouts.length })
+    : L.sheet;
   const material = titleBlockMaterial(layout);
   const materialTexts: TitleBlockText[] = [];
   if (material && cols.material !== undefined) {
@@ -611,7 +617,7 @@ export function titleBlockTexts(
     t(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout, lang), 9, 'value', true),
     t(col2 + 6, y + h * 0.5 - 9, L.units, 5.5, 'label'),
     t(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8, 'value'),
-    t(col3 + 6, y + h - 10, L.sheet, 5.5, 'label'),
+    t(col3 + 6, y + h - 10, sheetLabel, 5.5, 'label'),
     t(col3 + 6, y + h * 0.5 + 4, revision ? `${layout.paperSize} ${L.rev} ${revision}` : layout.paperSize, 8.5, 'value', true),
     t(col3 + 6, y + h * 0.5 - 9, L.date, 5.5, 'label'),
     t(col3 + 6, y + 5, today, 7.5, 'value'),
@@ -696,15 +702,11 @@ export function newPaperSheet(doc: CadDocument, lang: AppLanguage, options: {
   const paperSize = options.paperSize ?? (doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3');
   const name = options.name || nextSheetName(doc.layouts, trUi('Sheet', lang), paperSize);
   const sheet: LayoutConfig = {
-    id: createId('layout'), name, paperSize, orientation: options.orientation ?? 'landscape',
+    id: createId('layout'), name, autoName: !options.name, paperSize, orientation: options.orientation ?? 'landscape',
     scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '',
   };
   if (options.withViewport) sheet.viewports = [createViewportFromRect(paperDrawingArea(sheet), doc, 0)];
   return sheet;
-}
-
-export function addPaperSheet(doc: CadDocument, sheet: LayoutConfig): CadDocument {
-  return { ...doc, layouts: [...doc.layouts, sheet], activeSpace: sheet.id };
 }
 
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
@@ -720,10 +722,23 @@ export function isDefaultLayoutName(name: string): boolean {
  * printed on another paper size, the name follows it ("Layout 1 (A4)") so the PDF footer and the
  * sheet tab never claim the wrong sheet. A name the user typed is returned unchanged.
  */
-export function autoLayoutNameForPaper(name: string, paperSize: string): string {
-  const m = /^(layout\s*\d+)\s*\(([^)]*)\)$/i.exec(name.trim());
-  if (!m || !(m[2].trim() in PAPER_SIZES_MM) || m[2].trim() === paperSize) return name;
-  return `${m[1]} (${paperSize})`;
+export function automaticSheetWord(name: string, automatic = true): string | undefined {
+  if (!automatic) return undefined;
+  // Old drawings have no provenance flag. Match only the historical localized generators.
+  const m = /^(Layout)\s*\d+\s*\(([^)]*)\)$/i.exec(name.trim())
+    ?? /^(Sheet|Ark|Plan|Plano|Feuille|Foglio|Blad|Arkusz|Folha|Pafta|图纸) [1-9]\d* \(([^)]+)\)$/.exec(name);
+  return m && Object.hasOwn(PAPER_SIZES_MM, m[2].trim()) ? m[1] : undefined;
+}
+
+export function autoLayoutNameForPaper(name: string, paperSize: string, automatic = true): string {
+  return automaticSheetWord(name, automatic) ? name.trim().replace(/\([^)]*\)$/, '(' + paperSize + ')') : name;
+}
+
+/** Never leave a stale suffix when the resized name is taken. */
+export function resizedSheetName(layout: LayoutConfig, size: string, layouts: readonly LayoutConfig[]): string {
+  const name = autoLayoutNameForPaper(layout.name, size, layout.autoName);
+  if (name === layout.name || !sheetNameTaken(layouts, name, layout.id)) return name;
+  return nextSheetName(layouts, automaticSheetWord(name)!, size);
 }
 
 /** Demo title-block values older Desk2D versions wrote into every new or imported sheet. */
@@ -752,7 +767,7 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
   // Page Setup edits (paper size/orientation/scale/drawing no./revision/author/title block) make it "yours".
   const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
-    isDefaultLayoutName(layout.name) &&
+    layout.autoName === undefined && isDefaultLayoutName(layout.name) &&
     (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
@@ -799,7 +814,7 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
   const auto = (layout.autoTitle ?? '').trim();
   if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
   if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
-  if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
+  if (layout.name && (layout.autoName === false || !isDefaultLayoutName(layout.name))) return layout.name;
   return drawingBaseName(drawingName);
 }
 

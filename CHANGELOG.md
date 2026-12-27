@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Properties, give dimensions, text, leaders and tables one height on paper across different viewport scales. Older drawings keep their sizes until you turn this on.
 - View → Academy and its setting are available by default. Turn it on to see short guides. Reopening the panel keeps the current command. The LINE exercise also works offline.
 - Box Maker is available under Output by default. It warns about very thin material and suggests a smaller finger width when a finger exceeds the shortest edge.
+- Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
 
 ### Added
 

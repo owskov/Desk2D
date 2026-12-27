@@ -578,7 +578,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
-import { addPaperSheet, newPaperSheet } from '@core/paperSheet';
+import { newPaperSheet } from '@core/paperSheet';
 import { SheetViewContext, useSheetView } from './components/SheetViewport';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
@@ -632,6 +632,7 @@ import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentCo
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
+import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -15286,6 +15287,15 @@ export const App: React.FC = () => {
           setSelectedIds(new Set());
           const sheet = newPaperSheet(doc, uiLang, { withViewport: true });
           commitDocChange(d => addPaperSheet(d, sheet), true);
+        }}
+        onSheetAction={(id, to) => {
+          if (currentTab.beditSession) {
+            appendLogs([finishBlockBeforeLayout]);
+            return;
+          }
+          clearAllCommands();
+          if (to === undefined) setSelectedIds(new Set());
+          commitDocChange(d => to === undefined ? copySheet(d, id) : moveSheet(d, id, to), true);
         }}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}

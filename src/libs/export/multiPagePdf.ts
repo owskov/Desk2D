@@ -2938,7 +2938,7 @@ function renderNestSheetSummaryLine(
 
 // Model-only exports can supply paper settings without a named layout.
 function printedSheetName(layout: LayoutConfig): string {
-  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize, layout.autoName) : '';
 }
 
 function renderTitleBlock(

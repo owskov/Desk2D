@@ -496,6 +496,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const spacePanRef = useRef<{ dragged: boolean } | null>(null);
   const replayingSpaceRef = useRef(false);
   const [sheetHint, setSheetHint] = useState(false);
+  const sheetBanner = useRef<HTMLDivElement>(null);
   // A taken sheet grip lets go when the selection, the sheet or the command changes.
   useEffect(() => {
     setPaperGrip(null);
@@ -2121,6 +2122,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   processMouseMoveRef.current = (clientX, clientY, rect, resize = false) => {
     const sp: Point2D = { x: clientX - rect.left, y: clientY - rect.top };
     setCursorScreen(sp);
+    // Reveal truncated instructions without making their text intercept drawing clicks.
+    const banner = sheetBanner.current;
+    if (banner && (sp.y < 60 || banner.hasAttribute('data-peek'))) {
+      const box = banner.firstElementChild?.getBoundingClientRect();
+      const bounds = banner.getBoundingClientRect();
+      banner.toggleAttribute('data-peek', !!box && clientX >= box.left && clientX <= box.right &&
+        clientY >= bounds.top && clientY <= bounds.bottom);
+    }
     if (rotateDegrees && !referenceDirection && doc.settings.dynInput) {
       // The live angle follows drafting motion, but leave a clear path to its
       // editor. Hold only the HUD, never the snap point or the rotation preview.
@@ -3741,6 +3750,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        sheetBanner.current?.removeAttribute('data-peek');
         if (viewDrag.current) {
           viewDrag.current = null;
           setPanPreview(null);
@@ -3995,7 +4005,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && (
-          <div className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
+          <div ref={sheetBanner} className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
             <span className="cmd-prompt" tabIndex={0}>
               {sheetView?.inside
                 ? sheetView.vp.locked ? __tr('Locked viewports keep their scale and position') + ' · Esc'
