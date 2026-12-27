@@ -111,11 +111,35 @@
 .cad-app[data-theme='light'] .cli-input {
   color: var(--text-main);
 }
-.cad-app[data-theme='light'] .st-btn.on,
 .cad-app[data-theme='light'] .cli-opt-chip {
   background: var(--accent-subtle);
   border-color: var(--accent);
   color: var(--accent-strong);
+}
+.cad-app[data-theme='light'] .st-btn {
+  background: var(--bg-panel);
+  border-color: #8f969e;
+  color: var(--text-dim);
+}
+.cad-app[data-theme='light'] .st-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-bright);
+  color: var(--text-main);
+}
+.cad-app[data-theme='light'] .st-btn.on {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--text-on-strong);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #9bd6f6;
+}
+.cad-app[data-theme='light'] .st-btn.on:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-strong);
+}
+.cad-app[data-theme='light'] .st-btn.on + .st-caret {
+  border-color: var(--accent-strong);
 }
 .cad-app[data-theme='light'] .cli-opt-chip:hover {
   background: var(--accent);
@@ -206,6 +230,11 @@ body {
   }
   .cad-logo-badge .cad-logo-accent {
     fill: CanvasText;
+  }
+  .st-btn.on {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
   }
 }
 
@@ -2652,22 +2681,40 @@ body {
   height: 20px;
   padding: 0 7px;
   border-radius: 3px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  color: var(--text-muted);
+  border: 1px solid #48505a;
+  background: #15191e;
+  color: #b8c0c8;
   font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .st-btn:hover {
+  background: var(--bg-panel-alt);
   color: var(--text-main);
   border-color: var(--border-bright);
 }
 .st-btn.on {
-  background: rgba(var(--accent-rgb), 0.22);
+  background: var(--accent);
   border-color: var(--accent);
-  color: var(--text-main);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #0c445d;
+}
+.st-btn.on:hover {
+  background: #b7e3fb;
+  border-color: #b7e3fb;
+  color: var(--text-on-accent);
+}
+.st-btn.on + .st-caret {
+  border-color: var(--accent);
+}
+.cad-app .cad-statusbar .st-btn:focus-visible,
+.cad-app .cad-statusbar .st-caret:focus-visible {
+  outline: 2px dashed var(--amber);
+  outline-offset: 2px;
+  position: relative;
+  z-index: 2;
 }
 .st-pop-wrap {
   position: relative;

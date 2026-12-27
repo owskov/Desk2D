@@ -12314,5 +12314,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-fane (Ctrl+N i appen · Alt+N i nettleseren)",
   "Scroll ribbon left": "Rull båndet til venstre",
   "Scroll ribbon right": "Rull båndet til høyre",
-  "… {count} more lines. F2 shows the full report.": "… {count} linjer til. F2 viser hele rapporten."
+  "… {count} more lines. F2 shows the full report.": "… {count} linjer til. F2 viser hele rapporten.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: PÅ ({other} AV).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: PÅ ({deg}°, ORTHO AV).",
+  "POLAR: ON ({deg}°).": "POLAR: PÅ ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Rutenett — vis eller skjul tegningsrutenettet (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Rutenettsnap — fest markøren til rutenettpunkter (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Orto — lås linjer til vannrette og loddrette 0°/90°-retninger (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Polar sporing — styr markøren langs faste vinkellinjer (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Objektsnap — fest til endepunkter, midtpunkter, sentre og skjæringspunkter (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Objektsporing — vis sporingslinjer fra snappunkter du peker på (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dynamisk inndata — vis avstands- og vinkelfelter ved markøren (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Linjetykkelse — vis eller skjul linjetykkelser på skjermen (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Isometrisk snap — tegn i topp-, høyre- eller venstreplan 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Annotativ skala — målestokk for tekst, mål og skravering; klikk for å bytte (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Zoomnivå — klikk for Zoom alt (ZE)"
 }

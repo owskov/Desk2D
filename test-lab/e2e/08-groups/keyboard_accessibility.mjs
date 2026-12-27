@@ -143,11 +143,18 @@ export default {
         await polarCaret.focus();
         await page.keyboard.press('Enter');
         await waitRaf(page);
-        const inPolar = await page.evaluate(() => Boolean(document.activeElement?.closest('.st-popover')));
-        assert(inPolar, 'F1: Opening POLAR popover must move focus inside it');
+        const angles = page.locator('.cad-statusbar .st-popover [role="menuitemradio"]');
+        assert(await polarCaret.getAttribute('aria-expanded') === 'true', 'F1: POLAR must announce its open menu');
+        const initial = await angles.evaluateAll(items => items.findIndex(item => item === document.activeElement));
+        const count = await angles.count();
+        assert(initial >= 0 && count > 1, 'F1: Opening POLAR must focus an angle');
+        for (const [key, index] of [['ArrowDown', (initial + 1) % count], ['Home', 0], ['ArrowUp', count - 1], ['End', count - 1]]) {
+          await page.keyboard.press(key);
+          assert(await angles.nth(index).evaluate(el => el === document.activeElement), `F1: POLAR ${key} must focus angle index ${index}`);
+        }
         await page.keyboard.press('Escape');
         await waitRaf(page);
-        const polarBack = await page.evaluate(() => document.activeElement?.classList.contains('st-caret'));
+        const polarBack = await polarCaret.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false');
         assert(polarBack, 'F1: Escape in POLAR popover must restore focus to POLAR caret button');
 
         return 'File menu, Customize Tabs, Language, OSNAP & POLAR popups support keyboard entry, arrows and Escape focus return';

@@ -199,7 +199,7 @@
         "Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).",
         "Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.",
         "Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).",
-        "Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.",
+        "Direct Distance Entry: point the cursor along an Ortho, Polar, or OTrack alignment guide and type a single number (for example 60 or 250), then press Enter — including for the center of CIRCLE and the first point of draw commands.",
         "Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.",
         "Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends the input like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16\", 1', 1'4\". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.",
         "Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).",
@@ -242,8 +242,8 @@
       ],
       "steps": [
         "Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).",
-        "Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.",
+        "Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°). Active status bar toggles are highlighted with a solid fill, each switch logs one short line (including when ORTHO turns off POLAR or vice versa), and status bar menus close on Esc, clicking outside, or starting a command.",
+        "Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment guides — move along a guide, type a distance and press Enter to place a point (such as a CIRCLE center or LINE start) at that exact offset.",
         "Press F7 to toggle the visual grid and F9 for Grid Snap.",
         "Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.",
         "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement."

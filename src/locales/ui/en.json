@@ -12314,5 +12314,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)",
   "Scroll ribbon left": "Scroll ribbon left",
   "Scroll ribbon right": "Scroll ribbon right",
-  "… {count} more lines. F2 shows the full report.": "… {count} more lines. F2 shows the full report."
+  "… {count} more lines. F2 shows the full report.": "… {count} more lines. F2 shows the full report.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: ON ({other} OFF).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: ON ({deg}°, ORTHO OFF).",
+  "POLAR: ON ({deg}°).": "POLAR: ON ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Grid — show or hide the drawing grid (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Grid Snap — snap the cursor to grid points (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Polar Tracking — snap the cursor along angle guides (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Object Snap Tracking — show alignment guides from hovered snap points (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dynamic Input — show distance and angle fields at the cursor (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Lineweight — show or hide line thickness on screen (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Zoom level — click for Zoom Extents (ZE)"
 }

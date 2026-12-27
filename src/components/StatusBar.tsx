@@ -19,6 +19,11 @@ import { SheetActions } from './SheetActions';
 import { VisibilityStatus } from './VisibilityStatus';
 import { spaceEntities } from '@core/spaceEntities';
 import { formatDrawingScale } from '@core/drawingScale';
+import {
+  decideStatusBarKeyDown,
+  decideStatusBarOutsidePointer,
+  type StatusBarMenuId,
+} from './statusBarMenus';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -41,6 +46,8 @@ interface StatusBarProps {
   onZoomExtents: () => void;
   /** Show toggles for Preview feature groups (CONSTR, ISO). Defaults to true. */
   showPreviewFeatures?: boolean;
+  /** Monotonic counter incremented when a command starts so open StatusBar menus close immediately. */
+  commandStartSeq?: number;
 }
 
 const ZERO_PT: Point2D = { x: 0, y: 0 };
@@ -65,6 +72,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onResetUcs,
   onZoomExtents,
   showPreviewFeatures = true,
+  commandStartSeq = 0,
 }) => {
   const [showOsnapMenu, setShowOsnapMenu] = useState(false);
   const [showPolarMenu, setShowPolarMenu] = useState(false);
@@ -159,15 +167,27 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts, uiLang]);
 
+  const closeAllMenus = () => {
+    setShowPolarMenu(false);
+    setShowOsnapMenu(false);
+    setShowConstrMenu(false);
+    setShowLangMenu(false);
+  };
+
   useEffect(() => {
-    const active = showLangMenu
-      ? { wrap: langWrapRef, btn: langBtnRef, close: () => setShowLangMenu(false), blockViewportClick: false }
+    if (!commandStartSeq) return;
+    closeAllMenus();
+  }, [commandStartSeq]);
+
+  useEffect(() => {
+    const active: { id: StatusBarMenuId; wrap: React.RefObject<HTMLDivElement | null>; btn: React.RefObject<HTMLButtonElement | null> } | null = showLangMenu
+      ? { id: 'lang', wrap: langWrapRef, btn: langBtnRef }
       : showOsnapMenu
-        ? { wrap: osnapWrapRef, btn: osnapBtnRef, close: () => setShowOsnapMenu(false), blockViewportClick: true }
+        ? { id: 'osnap', wrap: osnapWrapRef, btn: osnapBtnRef }
         : showPolarMenu
-          ? { wrap: polarWrapRef, btn: polarBtnRef, close: () => setShowPolarMenu(false), blockViewportClick: false }
+          ? { id: 'polar', wrap: polarWrapRef, btn: polarBtnRef }
           : showConstrMenu
-            ? { wrap: constrWrapRef, btn: constrBtnRef, close: () => setShowConstrMenu(false), blockViewportClick: false }
+            ? { id: 'constr', wrap: constrWrapRef, btn: constrBtnRef }
             : null;
     if (!active) return;
 
@@ -182,19 +202,45 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       preferred?.focus({ preventScroll: true });
     });
 
-    const onPointerDown = (event: PointerEvent) => {
-      if (active.wrap.current?.contains(event.target as Node)) return;
-      // Suppress the compatibility mousedown that would also place a point or start a window.
-      if (active.blockViewportClick && event.target instanceof Element && event.target.closest('.cad-viewport')) {
+    const suppressStrayViewportMouseDown = () => {
+      const stopMouseDown = (ev: MouseEvent) => {
+        if (ev.target instanceof Element && ev.target.closest('.cad-viewport')) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        cleanup();
+      };
+      const cleanup = () => {
+        window.removeEventListener('mousedown', stopMouseDown, true);
+        window.removeEventListener('pointerup', cleanup, true);
+        window.removeEventListener('mouseup', cleanup, true);
+      };
+      window.addEventListener('mousedown', stopMouseDown, true);
+      window.addEventListener('pointerup', cleanup, true);
+      window.addEventListener('mouseup', cleanup, true);
+      requestAnimationFrame(cleanup);
+    };
+
+    const handleOutside = (event: PointerEvent | MouseEvent) => {
+      const insideWrap = Boolean(active.wrap.current?.contains(event.target as Node));
+      const insideViewport = event.target instanceof Element && Boolean(event.target.closest('.cad-viewport'));
+      const decision = decideStatusBarOutsidePointer(active.id, insideWrap, insideViewport);
+      if (!decision.close) return;
+      if (decision.suppressViewportClick) {
         event.preventDefault();
+        event.stopPropagation();
+        if (event.type === 'pointerdown') suppressStrayViewportMouseDown();
       }
-      active.close();
+      closeAllMenus();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        active.close();
+      const decision = decideStatusBarKeyDown(active.id, event.key);
+      if (decision.close) {
+        if (decision.consumeEscape) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        closeAllMenus();
         requestAnimationFrame(() => active.btn.current?.focus({ preventScroll: true }));
         return;
       }
@@ -211,11 +257,13 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         items[nextIdx]?.focus({ preventScroll: true });
       }
     };
-    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerdown', handleOutside, true);
+    window.addEventListener('mousedown', handleOutside, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerdown', handleOutside, true);
+      window.removeEventListener('mousedown', handleOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [showLangMenu, showOsnapMenu, showPolarMenu, showConstrMenu]);
@@ -466,7 +514,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
           aria-pressed={Boolean(s.gridVisible)}
           data-help-cmd="GRID" onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
-          title={tr('Display Drawing Grid (F7)')}
+          title={tr('Grid — show or hide the drawing grid (F7)')}
         >
           {tUi('status.grid', uiLang)}
         </button>
@@ -475,7 +523,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
           aria-pressed={Boolean(s.snapEnabled)}
           data-help-cmd="SNAP" onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
-          title={tr('Snap to Grid (F9)')}
+          title={tr('Grid Snap — snap the cursor to grid points (F9)')}
         >
           {tUi('status.snap', uiLang)}
         </button>
@@ -484,7 +532,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.ortho ? 'on' : ''}`}
           aria-pressed={Boolean(s.ortho)}
           data-help-cmd="ORTHO" onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
-          title={tr('Restrict Cursor Orthogonally (F8)')}
+          title={tr('Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)')}
         >
           {tUi('status.ortho', uiLang)}
         </button>
@@ -496,7 +544,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             className={`st-btn ${s.polar ? 'on' : ''}`}
             aria-pressed={Boolean(s.polar)}
             data-help-cmd="POLAR" onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
-            title={tr('Polar Tracking (F10)')}
+            title={tr('Polar Tracking — snap the cursor along angle guides (F10)')}
           >
             {tUi('status.polar', uiLang)} {s.polarAngleDeg}°
           </button>
@@ -546,7 +594,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
             aria-pressed={Boolean(s.osnapEnabled)}
             data-help-cmd="OSNAP" onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
-            title={tr('2D Object Snap (F3)')}
+            title={tr('Object Snap — snap to endpoints, midpoints, centers and intersections (F3)')}
           >
             {tUi('status.osnap', uiLang)}
           </button>
@@ -588,7 +636,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.otrack ? 'on' : ''}`}
           aria-pressed={Boolean(s.otrack)}
           data-help-cmd="OTRACK" onClick={() => onUpdateSettings({ otrack: !s.otrack })}
-          title={tr('Object Snap Tracking Alignment Guides (F11)')}
+          title={tr('Object Snap Tracking — show alignment guides from hovered snap points (F11)')}
         >
           {tUi('status.otrack', uiLang)}
         </button>
@@ -597,7 +645,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
           aria-pressed={Boolean(s.dynInput)}
           data-help-cmd="DYNMODE" onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
-          title={tr('Dynamic Input HUD near Crosshair (F12)')}
+          title={tr('Dynamic Input — show distance and angle fields at the cursor (F12)')}
         >
           {tUi('status.dyn', uiLang)}
         </button>
@@ -724,7 +772,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
           aria-pressed={Boolean(s.showLineweights)}
           data-help-cmd="LWT" onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
-          title={tr('Show/Hide Lineweights')}
+          title={tr('Lineweight — show or hide line thickness on screen (LWT)')}
         >
           {tUi('status.lwt', uiLang)}
         </button>
@@ -734,12 +782,16 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
           aria-pressed={Boolean(s.isometricSnap)}
           onClick={() => {
-            const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
-            const cur = s.isoplane ?? 'top';
-            const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
-            onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
+            if (onRunCommand) {
+              onRunCommand('ISOPLANE');
+            } else {
+              const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
+              const cur = s.isoplane ?? 'top';
+              const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
+              onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
+            }
           }}
-          data-help-cmd="ISOPLANE" title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
+          data-help-cmd="ISOPLANE" title={tr('Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)')}
         >
           {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
         </button>
@@ -756,7 +808,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               onUpdateSettings({ annotativeScale: scales[(scales.indexOf(activeScale) + 1) % scales.length] });
             }
           }}
-          data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
+          data-help-cmd="CANNOSCALE" title={tr('Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)')}
         >
           {formatDrawingScale(activeScale)}
         </button>
@@ -827,7 +879,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             )}
           </div>
         )}
-        <button type="button" className="st-btn" onClick={onZoomExtents} title={tr('Click for Zoom Extents')}>
+        <button type="button" className="st-btn" onClick={onZoomExtents} title={tr('Zoom level — click for Zoom Extents (ZE)')}>
           {Math.round((activeZoom ?? doc.camera.zoom) * 100)}%
         </button>
       </div>

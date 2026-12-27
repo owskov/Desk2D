@@ -12314,5 +12314,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-flik (Ctrl+N i appen · Alt+N på webben)",
   "Scroll ribbon left": "Rulla menyfliksområdet åt vänster",
   "Scroll ribbon right": "Rulla menyfliksområdet åt höger",
-  "… {count} more lines. F2 shows the full report.": "… {count} rader till. F2 visar hela rapporten."
+  "… {count} more lines. F2 shows the full report.": "… {count} rader till. F2 visar hela rapporten.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: PÅ ({other} AV).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: PÅ ({deg}°, ORTHO AV).",
+  "POLAR: ON ({deg}°).": "POLAR: PÅ ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Rutnät — visa eller dölj ritningsrutnätet (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Rutnätssnäpp — fäst markören mot rutnätspunkter (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Orto — lås linjer till horisontella och vertikala 0°/90°-riktningar (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Polär spårning — styr markören längs fasta vinkellinjer (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Objektsnäpp — fäst mot ändpunkter, mittpunkter, centrum och skärningspunkter (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Objektspårning — visa justeringslinjer från snäppunkter du pekar på (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dynamisk inmatning — visa avstånds- och vinkelfält vid markören (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Linjetjocklek — visa eller dölj linjetjocklekar på skärmen (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Isometriskt snäpp — rita i topp-, höger- eller vänsterplan 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Annotativ skala — skala för text, mått och skraffering; klicka för att byta (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Zoomnivå — klicka för Zooma allt (ZE)"
 }

@@ -12314,5 +12314,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nueva pestaña {v0} en blanco (Ctrl+N en la app · Alt+N en la web)",
   "Scroll ribbon left": "Desplazar la cinta hacia la izquierda",
   "Scroll ribbon right": "Desplazar la cinta hacia la derecha",
-  "… {count} more lines. F2 shows the full report.": "… {count} líneas más. F2 muestra el informe completo."
+  "… {count} more lines. F2 shows the full report.": "… {count} líneas más. F2 muestra el informe completo.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: ACTIVADO ({other} DESACTIVADO).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: ACTIVADO ({deg}°, ORTHO DESACTIVADO).",
+  "POLAR: ON ({deg}°).": "POLAR: ACTIVADO ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Rejilla — mostrar u ocultar la rejilla de dibujo (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Forzar a rejilla — ajustar el cursor a los puntos de la rejilla (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Orto — bloquear líneas en direcciones horizontales y verticales de 0° y 90° (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Rastreo polar — guiar el cursor a lo largo de líneas de ángulo (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Referencia a objetos — ajustar a puntos finales, medios, centros e intersecciones (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Rastreo de referencia a objetos — mostrar guías de alineación desde puntos señalados (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Entrada dinámica — mostrar campos de distancia y ángulo junto al cursor (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Grosor de línea — mostrar u ocultar el grosor de línea en pantalla (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Snap isométrico — dibujar en los planos Superior, Derecho o Izquierdo a 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Escala anotativa — escala para texto, cotas y sombreados; haga clic para cambiar (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Nivel de zoom — haga clic para Zoom extensión (ZE)"
 }

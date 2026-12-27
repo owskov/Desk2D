@@ -93,6 +93,41 @@ export interface SnapResult {
   pointIndex?: number;
 }
 
+export interface TrackingGuideAnchor {
+  origin: Point2D;
+  /** Unit direction vector along the active guide ray pointing from origin toward the cursor. */
+  dir: Point2D;
+  kind: 'otrack' | 'polar';
+}
+
+/**
+ * Extract the active single tracking ray (OTRACK or POLAR/ORTHO) so Direct Distance Entry can
+ * place a point at an exact distance along the displayed guide line — including before a basePoint
+ * exists (e.g. CIRCLE center or first point of draw commands).
+ */
+export function extractTrackingGuideAnchor(
+  snap: SnapResult | null | undefined,
+  cursorPoint?: Point2D | null,
+): TrackingGuideAnchor | null {
+  if (!snap || (snap.kind !== 'otrack' && snap.kind !== 'polar') || !snap.guides.length) return null;
+  // Two crossing OTrack guides define an intersection point rather than a single distance ray.
+  if (snap.kind === 'otrack' && snap.guides.length > 1) return null;
+  const guide = snap.guides[0];
+  const pt = cursorPoint ?? snap.point;
+  const rawUx = Math.cos(guide.angleRad);
+  const rawUy = Math.sin(guide.angleRad);
+  const ux = Math.abs(rawUx) < 1e-12 ? 0 : rawUx;
+  const uy = Math.abs(rawUy) < 1e-12 ? 0 : rawUy;
+  const proj = (pt.x - guide.origin.x) * ux + (pt.y - guide.origin.y) * uy;
+  if (!Number.isFinite(proj) || Math.abs(proj) <= 1e-6) return null;
+  const sign = proj >= 0 ? 1 : -1;
+  return {
+    origin: guide.origin,
+    dir: { x: sign * ux || 0, y: sign * uy || 0 },
+    kind: snap.kind,
+  };
+}
+
 interface SnapCandidate {
   point: Point2D;
   kind: SnapKind;
@@ -1631,33 +1666,78 @@ export function resolveSnap(
   let kind: SnapKind | null = null;
   let label = '';
 
-  // 2. OTRACK (Object Snap Tracking from hovered/acquired snap points)
+  // 2. OTRACK (Object Snap Tracking from hovered/acquired snap points, honoring UCS and Polar angles)
+  const ucsRot = doc.ucs?.rotation ?? 0;
   if (s.otrack && trackedPoints.length > 0) {
     const tol = 8 / Math.max(zoom, MIN_CAMERA_ZOOM);
-    let alignedX: number | null = null;
-    let alignedY: number | null = null;
-    for (const tp of trackedPoints) {
-      if (alignedX === null && Math.abs(working.x - tp.x) <= tol) {
-        alignedX = tp.x;
-        guides.push({ origin: tp, angleRad: Math.PI * 0.5, label: 'OTrack 90°' });
+    const cosU = Math.cos(ucsRot);
+    const sinU = Math.sin(ucsRot);
+    let alignedU: { tp: Point2D; localX: number } | null = null;
+    let alignedV: { tp: Point2D; localY: number } | null = null;
+    // Check most recently acquired tracking points first
+    for (let i = trackedPoints.length - 1; i >= 0; i--) {
+      const tp = trackedPoints[i];
+      const dx = working.x - tp.x;
+      const dy = working.y - tp.y;
+      const localX = dx * cosU + dy * sinU;
+      const localY = -dx * sinU + dy * cosU;
+      if (alignedU === null && Math.abs(localX) <= tol) {
+        alignedU = { tp, localX };
+        guides.push({ origin: tp, angleRad: Math.PI * 0.5 + ucsRot, label: 'OTrack 90°' });
       }
-      if (alignedY === null && Math.abs(working.y - tp.y) <= tol) {
-        alignedY = tp.y;
-        guides.push({ origin: tp, angleRad: 0, label: 'OTrack 0°' });
+      if (alignedV === null && Math.abs(localY) <= tol) {
+        alignedV = { tp, localY };
+        guides.push({ origin: tp, angleRad: ucsRot, label: 'OTrack 0°' });
       }
     }
-    if (alignedX !== null || alignedY !== null) {
-      working = {
-        x: alignedX ?? working.x,
-        y: alignedY ?? working.y,
-      };
+    if (alignedU !== null || alignedV !== null) {
+      if (alignedU !== null && alignedV !== null) {
+        // Intersection of the two orthogonal OTrack lines in UCS coordinates
+        const rx = alignedU.tp.x * cosU + alignedU.tp.y * sinU;
+        const ry = -alignedV.tp.x * sinU + alignedV.tp.y * cosU;
+        working = {
+          x: rx * cosU - ry * sinU,
+          y: rx * sinU + ry * cosU,
+        };
+      } else if (alignedU !== null) {
+        working = {
+          x: working.x - alignedU.localX * cosU,
+          y: working.y - alignedU.localX * sinU,
+        };
+      } else if (alignedV !== null) {
+        working = {
+          x: working.x + alignedV.localY * sinU,
+          y: working.y - alignedV.localY * cosU,
+        };
+      }
       kind = 'otrack';
       label = 'OTrack';
+    } else if (s.polar) {
+      // Track along Polar angle increments from acquired OTrack points too
+      const stepDeg = Math.max(5, s.polarAngleDeg || 45);
+      const snapThreshDeg = 4.5;
+      for (let i = trackedPoints.length - 1; i >= 0; i--) {
+        const tp = trackedPoints[i];
+        const dx = working.x - tp.x;
+        const dy = working.y - tp.y;
+        const r = Math.hypot(dx, dy);
+        if (r <= tol) continue;
+        const localAng = Math.atan2(dy, dx) - ucsRot;
+        const curDeg = (localAng * RAD2DEG + 720) % 360;
+        const nearestDeg = Math.round(curDeg / stepDeg) * stepDeg;
+        if (Math.abs(curDeg - nearestDeg) <= snapThreshDeg) {
+          const rad = (nearestDeg % 360) * DEG2RAD + ucsRot;
+          working = polarPoint(tp, r, rad);
+          guides.push({ origin: tp, angleRad: rad, label: `OTrack ${Math.round(nearestDeg % 360)}°` });
+          kind = 'otrack';
+          label = `OTrack ${Math.round(nearestDeg % 360)}°`;
+          break;
+        }
+      }
     }
   }
 
   // 3. Isometric Snap (ISOPLANE) / ORTHO (F8) / POLAR Tracking (F10) — honors active 2D UCS rotation!
-  const ucsRot = doc.ucs?.rotation ?? 0;
   if (basePoint && kind !== 'otrack') {
     const dx = working.x - basePoint.x;
     const dy = working.y - basePoint.y;

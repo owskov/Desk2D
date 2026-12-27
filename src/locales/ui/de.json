@@ -12314,5 +12314,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Neuer leerer {v0}-Tab (Ctrl+N in der App · Alt+N im Web)",
   "Scroll ribbon left": "Menüband nach links scrollen",
   "Scroll ribbon right": "Menüband nach rechts scrollen",
-  "… {count} more lines. F2 shows the full report.": "… {count} weitere Zeilen. F2 zeigt den vollständigen Bericht."
+  "… {count} more lines. F2 shows the full report.": "… {count} weitere Zeilen. F2 zeigt den vollständigen Bericht.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: EIN ({other} AUS).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: EIN ({deg}°, ORTHO AUS).",
+  "POLAR: ON ({deg}°).": "POLAR: EIN ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Raster — Zeichnungsraster ein- oder ausblenden (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Rasterfang — Cursor an Rasterpunkten fangen (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Ortho — Linien auf waagerechte und senkrechte 0°/90°-Richtungen beschränken (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Polarspur — Cursor entlang fester Winkelhilfslinien führen (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Objektfang — Endpunkte, Mittelpunkte, Zentren und Schnittpunkte fangen (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Objektfangspur — Ausrichtungslinien von angefahrenen Fangpunkten anzeigen (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dynamische Eingabe — Abstands- und Winkelfelder direkt am Cursor anzeigen (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Linienstärke — Linienstärken auf dem Bildschirm ein- oder ausblenden (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Isometrischer Fang — auf den Ebenen Oben, Rechts oder Links bei 30°/90°/150° zeichnen (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Beschriftungsmaßstab — Maßstab für Text, Bemaßungen und Schraffuren; zum Wechseln klicken (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Zoomstufe — für Zoom Grenzen klicken (ZE)"
 }

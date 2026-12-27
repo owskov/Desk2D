@@ -216,6 +216,10 @@ const hatchDetail: Fill = (flag, lang) => trUi(flag === 'gap' ? 'HATCH detail: g
 
 const TEMPLATES: readonly Template[] = [
   [/^(ORTHO|GRID|SNAP|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
+  [/^(ORTHO|POLAR): ON \((ORTHO|POLAR) OFF\)\.$/, '{cmd}: ON ({other} OFF).', ['cmd', 'other']],
+  [/^POLAR: ON \((\d+)°, ORTHO OFF\)\.$/, 'POLAR: ON ({deg}°, ORTHO OFF).', ['deg']],
+  [/^POLAR: ON \((\d+)°\)\.$/, 'POLAR: ON ({deg}°).', ['deg']],
+  [/^POLAR: (\d+)°\.$/, 'POLAR: {deg}°.', ['deg']],
   [/^LAYISO: Isolated layer (".*")\.$/s, 'LAYISO: Isolated layer {name}.', ['name']],
   [/^LAYOFF: Turned off layer (".*")\.$/s, 'LAYOFF: Turned off layer {name}.', ['name']],
   [/^PURGE: Removed (\d+) unused layer\(s\) and (\d+) unused block\(s\)\.$/,

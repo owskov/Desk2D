@@ -258,7 +258,11 @@ import {
   imperialSpaceSplitHint,
   isImperialUnits,
   isRestoreOnRefusalLine,
+  draftingToggleLogLines,
+  extractTrackingGuideAnchor,
   isSinglePastedValue,
+  type SnapResult,
+  type TrackingGuideAnchor,
   formatCommaPoint,
   formatDecimalDistanceNote,
   readCommandCommaMode,
@@ -694,6 +698,7 @@ import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from 
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
 import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
+import { shouldDismissMenusOnCommand } from './components/statusBarMenus';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
@@ -2305,8 +2310,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (dialog !== 'nesting') setNestRouterStart(null);
   }, [dialog]);
+  const [commandStartSeq, setCommandStartSeq] = useState(0);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
+    if (activeCommand?.name && shouldDismissMenusOnCommand(activeCommand.name)) {
+      setCommandStartSeq((n) => n + 1);
+    }
   }, [activeCommand?.name]);
   useEffect(() => {
     notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
@@ -2329,13 +2338,18 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
+  // Keep live cursor coordinates & active tracking ray in refs so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
+  const trackingAnchorRef = useRef<TrackingGuideAnchor | null>(null);
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
-  const handleCursorMove = useCallback((pt: Point2D) => {
+  const handleCursorMove = useCallback((pt: Point2D, snapRes?: SnapResult | null) => {
     cursorWorldRef.current = pt;
+    trackingAnchorRef.current = snapRes ? extractTrackingGuideAnchor(snapRes, pt) : null;
     for (const listener of cursorListenersRef.current) listener(pt);
   }, []);
+  useEffect(() => {
+    trackingAnchorRef.current = null;
+  }, [activeCommand?.name, activeCommand?.step, activeCommand?.mode]);
   const subscribeCursorWorld = useCallback((listener: (pt: Point2D) => void) => {
     cursorListenersRef.current.add(listener);
     return () => {
@@ -10290,6 +10304,7 @@ export const App: React.FC = () => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
       followLogs();
+      if (shouldDismissMenusOnCommand(upper)) setCommandStartSeq((n) => n + 1);
       const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
@@ -10972,6 +10987,12 @@ export const App: React.FC = () => {
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
+        const effectiveMeta: CommandPointMeta | undefined =
+          inputMeta?.trackingAnchor !== undefined
+            ? inputMeta
+            : trackingAnchorRef.current
+              ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+              : inputMeta;
         const res = handleCommandInputInSpace(
           activeCommand,
           rawInput,
@@ -10979,7 +11000,7 @@ export const App: React.FC = () => {
           cursorWorldRef.current,
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
-          inputMeta,
+          effectiveMeta,
         );
         // A point typed where a panel or dialog asks for one (array center, block base point, MTEXT position) is
         // used exactly like a click there; Enter alone ends that pick like Esc (array-centrum-og-markering-01).
@@ -11183,11 +11204,17 @@ export const App: React.FC = () => {
         return;
       }
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
+      const effectiveMeta: CommandPointMeta | undefined =
+        inputMeta?.trackingAnchor !== undefined
+          ? inputMeta
+          : trackingAnchorRef.current
+            ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+            : inputMeta;
       const dryRun = (m: TypedCommaMode) => {
         try {
           const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
           const run = withTypedCommaMode(m, () => handleCommandInputInSpace(
-            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
+            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), effectiveMeta,
           ));
           return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
         } catch {
@@ -11197,7 +11224,7 @@ export const App: React.FC = () => {
       const { trial: { readings: dry }, role, decision } = resolveCommandComma(activeCommand, saved, dryRun);
       const expectsNumber = role !== 'point';
       if (decision.kind === 'ask') {
-        setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: inputMeta, fromCursorField });
+        setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: effectiveMeta, fromCursorField });
         return;
       }
       if (decision.kind === 'refuse') {
@@ -13929,7 +13956,7 @@ export const App: React.FC = () => {
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
-      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); const patch = { osnapEnabled: !doc.settings.osnapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE', false, undefined, 'shortcut');
@@ -13940,12 +13967,12 @@ export const App: React.FC = () => {
         runCommandByName('CONSTRAINTINFER', false, undefined, 'shortcut');
         return;
       }
-      if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F8') { e.preventDefault(); updateSettings({ ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }); appendLogs([`ORTHO ${!doc.settings.ortho ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F9') { e.preventDefault(); updateSettings({ snapEnabled: !doc.settings.snapEnabled }); appendLogs([`GRID SNAP ${!doc.settings.snapEnabled ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F10') { e.preventDefault(); updateSettings({ polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }); appendLogs([`POLAR ${!doc.settings.polar ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F11') { e.preventDefault(); updateSettings({ otrack: !doc.settings.otrack }); appendLogs([`OTRACK ${!doc.settings.otrack ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F12') { e.preventDefault(); updateSettings({ dynInput: !doc.settings.dynInput }); appendLogs([`DYNAMIC INPUT ${!doc.settings.dynInput ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F7') { e.preventDefault(); const patch = { gridVisible: !doc.settings.gridVisible }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F8') { e.preventDefault(); const patch = { ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F9') { e.preventDefault(); const patch = { snapEnabled: !doc.settings.snapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F10') { e.preventDefault(); const patch = { polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F11') { e.preventDefault(); const patch = { otrack: !doc.settings.otrack }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F12') { e.preventDefault(); const patch = { dynInput: !doc.settings.dynInput }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
 
       // Ctrl shortcuts
       if (e.ctrlKey || e.metaKey) {
@@ -15436,6 +15463,7 @@ export const App: React.FC = () => {
           drawingTabId={currentTab.tabId}
           draftSink={draftSink}
           commandCursor={cursorWorldRef}
+          commandTracking={trackingAnchorRef}
           submitCommandDraft={() => cliActions.current?.submit()}
           clearCommandDraft={() => cliActions.current?.clear()}
           onLeaveReferenceAngle={(value, backwards) => cliActions.current?.leaveReferenceAngle(value, backwards)}
@@ -16527,6 +16555,7 @@ export const App: React.FC = () => {
         onShowAllLayers={showAllLayers}
         doc={doc}
         showPreviewFeatures={showPreviewFeatures}
+        commandStartSeq={commandStartSeq}
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
@@ -16536,7 +16565,9 @@ export const App: React.FC = () => {
             return;
           }
           if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
+          const toggleLogs = draftingToggleLogLines(doc.settings, patch);
           updateSettings(patch);
+          if (toggleLogs.length) appendLogs(toggleLogs);
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}

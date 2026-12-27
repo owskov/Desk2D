@@ -12381,5 +12381,20 @@
   "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Yeni Boş {v0} Sekmesi (Uygulamada Ctrl+N · Webde Alt+N)",
   "Scroll ribbon left": "Şeridi sola kaydır",
   "Scroll ribbon right": "Şeridi sağa kaydır",
-  "… {count} more lines. F2 shows the full report.": "… {count} satır daha. F2 tam raporu gösterir."
+  "… {count} more lines. F2 shows the full report.": "… {count} satır daha. F2 tam raporu gösterir.",
+  "{cmd}: ON ({other} OFF).": "{cmd}: AÇIK ({other} KAPALI).",
+  "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: AÇIK ({deg}°, ORTHO KAPALI).",
+  "POLAR: ON ({deg}°).": "POLAR: AÇIK ({deg}°).",
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Izgara — çizim ızgarasını göster veya gizle (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Izgara yakalama — imleci ızgara noktalarına yasla (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Ortho — çizgileri yatay ve dikey 0°/90° yönlerine kilitle (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Kutupsal izleme — imleci sabit açı kılavuzları boyunca yönlendir (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Nesne yakalama — uç, orta, merkez ve kesişim noktalarını yakala (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Nesne yakalama izleme — üzerine gelinen yakalama noktalarından hizalama çizgileri göster (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dinamik giriş — imlecin yanında mesafe ve açı alanlarını göster (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Çizgi kalınlığı — ekranda çizgi kalınlıklarını göster veya gizle (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "İzometrik yakalama — Üst, Sağ veya Sol 30°/90°/150° düzlemlerinde çiz (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Açıklama ölçeği — metin, ölçü ve taramalar için ölçek; değiştirmek için tıklayın (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Yakınlaştırma düzeyi — Tümünü göster için tıklayın (ZE)"
 }
