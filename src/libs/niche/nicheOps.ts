@@ -3002,7 +3002,15 @@ function layoutWireLabels(doc: CadDocument): CadDocument {
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
     if (label?.type === 'text') wires.push({ label, route: wire.vertices });
   }
+  // The number on a detour must also clear the symbol's visible tag and leads.
   const occupied: BBox[] = [];
+  if (nets.some(net => net.from.kind === 'rail')) {
+    for (const e of doc.entities) {
+      if (e.type === 'insert' && doc.blocks[e.blockName]?.connectionPins?.length && isEntityVisible(e, doc)) {
+        occupied.push(entityBBox(e, doc));
+      }
+    }
+  }
   const updates = new Map<string, TextEntity>();
   for (const { label, route } of wires) {
     const placed = placeWireLabel(doc, route, label, wireSegments, occupied);

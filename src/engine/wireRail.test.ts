@@ -1,4 +1,5 @@
 import { autoNumberWireNets, buildOrthogonalRoute, connectBlockPinsWithWire, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
+import { bboxIntersects } from '@geom/index';
 import { prepareSelectionCopy } from './copySelection';
 import { computeSymbolDomainPreview } from './symbolDomainCommands';
 import { parseWireNetXdata, wireNetXdataStrings } from '@core/wireNetExchange';
@@ -9,7 +10,7 @@ import { serializeProject, deserializeProject } from '@export/projectIO';
 import { railMarks, isRail } from '@core/wireRails';
 import { releasedWireConnections, wireConnectionsLostOnSave } from '@core/wireNetExchange';
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, getAllBuiltInSymbols, makeBaseProps, type CadDocument, type InsertEntity, type LineEntity } from '@core/index';
+import { entityBBox, createBlankDocument, getAllBuiltInSymbols, makeBaseProps, type CadDocument, type InsertEntity, type LineEntity } from '@core/index';
 import { generateElectricalCrossRefReport, rerouteConnectedWires, resolveBlockPinWorldPosition } from '@niche/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
@@ -181,6 +182,19 @@ describe('Rail edits', () => {
     const blocked = { ...doc, entities: doc.entities.map(e => e.id === k2.id ? { ...k2, position: { x: 0, y: 50 } } : e) };
     expect(connect(blocked, tap, pin(k1.id)).docPatch).toBeUndefined();
     expect(connect(doc, pin(k1.id), { x: 1.1, y: 10 }).docPatch).toBeUndefined();
+  });
+
+  it('keeps the number clear of the symbol on the inside of a detour', () => {
+    const { doc, line, k1, k2, pin } = fixture();
+    line.p2 = { x: 0, y: 120 };
+    line.rail = { key: 'r', name: 'L1' };
+    k1.position = { x: 85, y: 35 };
+    const fuse = getAllBuiltInSymbols().find(x => x.id === 'ELEC-FUSE')!.block;
+    doc.blocks[fuse.name] = fuse;
+    Object.assign(k2, { blockName: fuse.name, position: { x: 34, y: 35 }, scaleX: 0.8, scaleY: 0.8 });
+    const wired = connect(doc, pin(k1.id), { x: 0, y: 35 }).docPatch!(doc);
+    const number = wired.entities.find(e => e.id === wired.wireNets![0].labelEntityId)!;
+    expect(bboxIntersects(entityBBox(number, wired), entityBBox(k2, wired))).toBe(false);
   });
 
   it('preserves inch geometry and never treats an ordinary crossing as contact', () => {
