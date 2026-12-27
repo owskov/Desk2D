@@ -2591,7 +2591,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               }
             }
             const custom = customNameByEntityId.get(e.id);
-            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom } };
+            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom, customPartName: true } };
             return e;
           });
 

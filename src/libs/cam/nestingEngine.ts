@@ -8203,13 +8203,16 @@ function nestParts2DOnClock(
       const shiftX = item.variant.normShiftX + item.x + ox;
       const shiftY = item.variant.normShiftY + item.y + oy;
       const emittedIds: string[] = [];
+      const customPartName = nameOverrides?.[item.prepared.part.id]?.trim() || item.prepared.part.partName;
       const partTag: NestCopyTag = {
         run: nestRun,
         role: 'part',
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
-        partName: effectiveLabel(item.prepared.part),
+        // Keep generated labels language-neutral until the sheet is printed.
+        partName: customPartName || item.prepared.part.label,
+        ...(customPartName ? { customPartName: true } : {}),
         ...(options.materialLabel ? { material: options.materialLabel } : {}),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },

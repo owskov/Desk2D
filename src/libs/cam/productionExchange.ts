@@ -42,7 +42,7 @@ function valid(d: RecordData, count: number): boolean {
     typeof k.fresh !== 'boolean' || typeof k.outer !== 'boolean')) return false;
   if (n === undefined) return true;
   if (!n || typeof n.run !== 'string' || !n.run || !index(n.sheet!) || !optionalText(n.partName) ||
-    !refs(n.sourceIds, count) || !refs(n.remnantIds, count) || !optionalFlag(n.mark)) return false;
+    !optionalFlag(n.customPartName) || !refs(n.sourceIds, count) || !refs(n.remnantIds, count) || !optionalFlag(n.mark)) return false;
   const b = n.sheetBox;
   if (b !== undefined && (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !positive(b.w) || !positive(b.h))) return false;
   const l = n.left;
@@ -174,7 +174,7 @@ export function planProductionExchange(doc: ExchangeDoc, canTag: (e: CadEntity) 
     if (e.nestCopy) {
       const { run, role, place, sheet, sheetBox, mark, left, partName, sourceIds, remnantIds } = e.nestCopy;
       // Sheets-only files deliberately omit originals. Never leave a dangling reference to a drawing id.
-      data.nest = { run, role, place, sheet, sheetBox, mark, left, partName,
+      data.nest = { run, role, place, sheet, sheetBox, mark, left, partName, customPartName: e.nestCopy.customPartName,
         sourceIds: sourceIds?.filter(id => ids.has(id)).map(id => ids.get(id)!),
         remnantIds: remnantIds?.map(id => ids.get(id) ?? -1) };
     }

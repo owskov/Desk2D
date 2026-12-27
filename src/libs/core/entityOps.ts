@@ -6251,7 +6251,7 @@ export function pickBestEntity(
   worldPt: Point2D,
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
-  pickBlockInterior = false,
+  pickInterior = false,
 ): CadEntity | null {
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
@@ -6311,7 +6311,12 @@ export function pickBestEntity(
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.
-    if (pickBlockInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.nestCopy?.role === 'part' && !e.nestCopy.mark &&
+      ((e.type === 'polyline' && e.closed && pointInBulgePolyline(worldPt, e.vertices)) ||
+       (e.type === 'circle' && dist(worldPt, e.center) < e.radius))) {
+      interior = e;
+    }
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
       && (!e.clipPolygon?.length || pointInPolygon(worldPt, e.clipPolygon))) {
       const children = compiledIns?.leaves ?? resolveInsertEntities(e, doc);
       for (const child of children) {
