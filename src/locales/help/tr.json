@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri, Adobe Illustrator (.ai) veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
-      "coreTitle": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
       "keywords": [
         "yeni",
         "aç",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai içe aktarma",
+        "illustrator içe aktar",
+        ".ai",
         "svg",
         "lazer",
         "sürükle",
@@ -84,7 +86,9 @@
         "Yeni çizimler, ölçüleri ve taramaları koruyan kayıpsız Desk2D dosyaları (.f2d) olarak kaydedilir. Açılan DWG ve DXF dosyaları kendi biçimlerini korur. Yeni çizimleri .dwg veya .dxf olarak başlatmak için Ayarlar (⚙ Ayarlar veya OPTIONS) -> Varsayılan yeni çizim dosya türü'nü seçin.",
         "Mevcut dosyaları Ctrl+O, Dosyaları aç…, Ekle → PDF içe aktarma / SVG içe aktarma ile ya da .dwg, .dxf, .f2d, .dwt, .pdf, .svg dosyalarını veya raster görüntüleri doğrudan çizim alanına sürükleyip bırakarak açın. Bir PDF açtığınızda veya içe aktardığınızda küçük bir pencere sayfayı (veya yan yana tüm sayfaları) ve çizim ölçeğini (1:1, 1:50 … veya başka bir 1:N) sorar. Desk2D, açıkça belirtilmiş çizim ölçeğini önerir. Ölçek belirsizse veya birden fazla ölçek varsa içe aktarmadan önce birini seçin. Ardından bilinen bir uzunluğu kontrol edin ve aradaki mesafeyi bildiğiniz iki noktayla düzeltmek için mesajdaki Ölçek kalibrasyonu'na tıklayın.",
         "SVG içe aktarımı her değerin yüzdesini ve birimini okur. İçe aktarma iletisi, ölçüleri okunamadığı için kaç nesnenin atlandığını gösterir.",
-        "Adobe Illustrator (.ai) çizimlerini Ekle → AI içe aktarma (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
+        "PDF ve SVG dosyalarındaki delikli dolu alanlar tarama olarak içe aktarılır. Çizgiler ayrı kalır. Özette atlanan arka plan, harf şekli, desen ve renk geçişi sayıları gösterilir.",
+        "Çizgisiz şekiller için dolguları, kesim konturlarını veya her ikisini seçin. Çizim ve kesim seçimleri ayrı kaydedilir. Betikler ve MCP, dolguları ve mevcut çizgileri sormadan korur.",
+        "Adobe Illustrator (.ai) çizimlerini Ekle → Illustrator içe aktar (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
         "Windows'ta Ctrl+S, doğrulanmış bir DXF, R2000 DWG veya F2D dosyasını yerinde kaydedebilir. Dönüştürme veri kaybına yol açabilecekse yeni bir ad kullanın. Ctrl+Shift+S, Farklı kaydet'i açar. Dosya → Önceki sürümü geri yükle, yerel bir yedeği yeni bir sekmede açar. Eski kopyalar, 30 gün sonra veya depolama sınırı (varsayılan olarak 4 GiB) aşıldığında kaydetme sırasında silinir. Bağımsız yedekler tutun.",
         "Tablo veya kılavuz çizgi içeren DXF'lerde Kaydet, basit model geometrisini düzenlerken özgün kayıtları bozmadan koruyabilir. Bir düzenleme doğrulanamazsa özgün dosyaya dokunulmaz. Ayrı bir kopya oluşturmak için Farklı kaydet'i seçin.",
         "Çizimin etkin biçiminde kaydetmek için Ctrl+S'ye (veya Kaydet'e) basın ya da açıkça dışa aktarmak için DWGOUT, DXFOUT, SVGOUT, PNG ve PLOT komutlarını kullanın.",
@@ -93,7 +97,7 @@
       "tips": [
         "DWG kayıtları R2000 biçimini kullanır. Windows masaüstü uygulamasında Farklı kaydet, yüklü bir CAD Core Console (accoreconsole.exe) kullanarak doğrulanmış bir 2018 kopyası oluşturabilir. Düzenlenebilir Desk2D verileri için .f2d dosyasını saklayın.",
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
-        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
+        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Lazer stüdyosu'nu (Araçlar → Lazer stüdyosu veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
         "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
         "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. Yalnızca parçayı delikleri, kazıması ve metniyle kaydetmek için dış konturu seçin veya tüm çizimi seçin. Aynı pencerede ölçüleri ve içerik eklediğiniz paftaları tutabilirsiniz. Varsayılan olarak tüm paftalar ve bloklardakiler dahil tüm ölçüler çıkarılır. Sadece otomatik paftalar varsa soru sorulmaz.",
@@ -958,7 +962,7 @@
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin. Sabit lif yönlü bir parça (Özellikler › Kesim listesi parçası veya kutu oluşturucudaki Sabit lif yönü) lifleri levhanın lif yönüne paralel olacak şekilde yerleştirilir: 0° parça 0° veya 180°, 90° parça 90° veya 270° döner. Levhanın lif yönünü X boyunca (varsayılan) veya Y boyunca seçin; pencere kaç parçanın sabit lif yönü olduğunu gösterir. Böyle yerleşemeyen parça nedeniyle birlikte dışarıda bırakılır ve bir satırdaki kendi döndürmeniz görünür bir uyarıyla yine önceliklidir. Kendi kalınlığı olan plakalar, örneğin 6 mm ve 3 mm iki kutu, ayrı levhalara yerleştirilir ve her parça satırı kalınlığı gösterir.",
         "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın.",
         "Yalnızca freze yollarını seçseniz bile NEST özgün konturları kullanır. GCODEOUT öncesinde yerleştirilen parçalara KERFCOMP uygulayın.",
-        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder. Aynı parçaları yeniden yerleştirdiğinizde, levhalarına dokunulmamışsa Uygula önceki yerleştirmeyi bir mesaj ve Geri Al ile değiştirir; levhalar elle değiştirilmişse veya parçaların yalnızca bir kısmı yenisindeyse pencere önce sorar ve Önceki yerleştirmeyi değiştir seçeneğini sunar. Kendi çizdiğiniz nesneler ve başka parçaların yerleştirmeleri her zaman kalır. Değiştir yalnızca yeniden yerleştirdiğiniz parçaların önceki kopyalarını kaldırır; başka parçalar içeren levhalar kalır.",
+        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir ve soru, kesilmemesi gereken başka neleri içerdiğini söyler (ölçüler, DEFPOINTS, yazdırılmayan katmanlar ve yardımcı katmanlar). Yalnızca levhalar sonrasında bir bildirim, dosyada olmayanları katman katman belirtir; bir parçaya ait çizgileri tutmak için 2D Nesting’de katmanları için İşaretleme olarak tut seçin. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder. Aynı parçaları yeniden yerleştirdiğinizde, levhalarına dokunulmamışsa Uygula önceki yerleştirmeyi bir mesaj ve Geri Al ile değiştirir; levhalar elle değiştirilmişse veya parçaların yalnızca bir kısmı yenisindeyse pencere önce sorar ve Önceki yerleştirmeyi değiştir seçeneğini sunar. Kendi çizdiğiniz nesneler ve başka parçaların yerleştirmeleri her zaman kalır. Değiştir yalnızca yeniden yerleştirdiğiniz parçaların önceki kopyalarını kaldırır; başka parçalar içeren levhalar kalır.",
         "Desk2D ile kaydedilen DXF ve DWG dosyaları yeniden açıldığında levha sıfır noktaları, malzemeler ve bağlantılı freze yolları korunur. Başka bir programdaki değişikliklerden sonra Desk2D verilerin kaldırıldığını bildirirse kesmeden önce levhaları ve malzemeleri kontrol edip yolları yeniden hesaplayın. Bu bilgileri içermeyen eski dosyalar için özgün .f2d çizimini kullanın.",
         "Yerleşim işaretleri olmayan bir DXF veya DWG dosyasında aynı adet bilgisini taşıyan özdeş parçalar önceden yerleştirilmiş olabilir. Her parça bir kez sayılır. ×6 yazan dört parça seçtiğinizde 4 adedi koruyabilir veya 24 adet için “Her birine ×6 uygula” seçeneğini kullanabilirsiniz.",
         "Yerleştirme penceresindeki Kesimden önce kontrol, iki kez çizilmiş çizgileri ve yayları sayar (iki kez kesilirlerdi) ve bunları tek tıkla kaldırır (Yinelenenleri sil). Kapanmayan her konturu nedeniyle gösterir ve bir antet veya çizim çerçevesini yerleşimin dışında bırakır (Parça olarak yerleştir onu geri alır). Levha DXF'ini dışa aktar her levha için 0,0 noktasına sıfırlanmış bir DXF yazar, hepsi tek bir ZIP içinde. Bir artık parça (katmanı, bloğu veya içindeki bir metin ARTIK SAC, ARTIK PARÇA, REMNANT … diyorsa) işaretsiz ve \"artık parça\" olarak gelir: Bu artık parçaya yerleştir → diğer parçaları onun üzerine yerleştirir, Parça olarak yerleştir ise onu yeniden dahil eder. Yalnızca tam sözcükler sayılır ve şekle bakılarak tahmin yapılmaz. Çizimdeki önceki bir yerleştirmenin artık parça olarak kullandığı bir sac da aynı şekilde işaretlenir.",
@@ -1055,7 +1059,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
+      "title": "Lazer stüdyosu — DXF, Illustrator (.ai), SVG ve PDF dosyalarından lazere hazır dosyalar (AILASER)",
       "summary": ".ai, SVG, PDF veya CAD çizimlerini lazer kesime hazırlayın. Temizleme işlemi yinelenen yolları kaldırabilir, boşlukları kapatabilir ve eğrileri seçilen tolerans içinde sadeleştirebilir. Uygulamadan veya dışa aktarmadan önce Önce ve Sonra görünümlerini karşılaştırın.",
       "keywords": [
         "ai",
@@ -1081,11 +1085,16 @@
         "değişiklikler",
         "fark",
         "diff",
-        "karşılaştır"
+        "karşılaştır",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Araçlar → Illustrator → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
-        "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyi griye çevirir ve yalnızca değişenleri vurgular — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; normal CUT/SCORE/ENGRAVE renkleri için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
+        "Araçlar → Lazer stüdyosu öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .dxf/.ai/.svg/.pdf dosyasını sürükleyip bırakın.",
+        "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyin CUT/SCORE/ENGRAVE renklerini (kırmızı, mavi, yeşil) korur ve değişenleri üstüne çizer — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; vurguları gizlemek için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
         "Önce ve Sonra görünümlerini tam olarak gerçekleştiği yere yakınlaştırmak için değişiklik özetindeki herhangi bir satıra (örneğin \"1 yinelenen kaldırıldı…\") tıklayın; sonraki noktaya geçmek için tekrar tıklayın (1/3, 2/3 …). Vurgulanan noktayı temizlemek ve uzaklaştırmak için Esc'ye basın veya Tam sığdır'a tıklayın.",
         "Puan tablosunu inceleyin (Açık kesimler, Kesişmeler, Adalar, Uydurulan yaylar, Düğümler, mm cinsinden boyut) ve herhangi bir Illustrator katman rolünü doğrudan geçersiz kılın (Otomatik / CUT / SCORE / ENGRAVE / Yoksay).",
         "Bir ön ayar seçin (Otomatik kesim + çizik, Yalnızca kesim veya Tam eğrileri koru); köprü genişliğini, boşluk toleransını, eğri toleransını (varsayılan 0.03 mm) veya isteğe bağlı hedef genişliği mm cinsinden ayarlayın.",
@@ -1098,7 +1107,8 @@
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
         "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar.",
-        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur."
+        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur.",
+        "Katman adları uygulamanın 13 dilinin hepsinde okunur. Delik adını taşıyan bir katman (HOLES, DELIKLER, OTWORY, AGUJEROS …) yeşil veya mavi çizilmiş olsa bile her zaman kesilir. Adı hiçbir şey söylemeyen bir katman (KONTROLA_QC), Kes, Gravür ve Çıkar seçenekleriyle sarı bir uyarı alır: siz seçene kadar rozet ⚠ gösterir ve dosya kaydedilmez ya da uygulanmaz ve seçim listedeki tüm dosyalar, Kaydet ve Çizime uygula için geçerlidir. .ai, SVG ve PDF dosyalarındaki varsayılan adlar (Katman 1) eskisi gibi renklerini izler."
       ]
     },
     "academy-mode": {
@@ -1158,8 +1168,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Illustrator → Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
-      "summary": "Preview özelliği: Illustrator → Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
+      "title": "Laser-Heal — Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
+      "summary": "Preview özelliği: Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1173,7 +1183,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Illustrator → Lazer öğesini açın ya da LASERHEAL yazın. Eylem planı, Illustrator → Lazer stüdyosunda dosya listesinin altında görünür.",
+        "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Lazer stüdyosu öğesini açın ya da LASERHEAL yazın. Eylem planı, Lazer stüdyosunda dosya listesinin altında görünür.",
         "Dosya listesinin altındaki Laser-Heal eylem planını okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir; bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez.",
         "Ön ayar, ilgili Laser-Heal işaretlerini de ayarlar; boşluk, eğri ve köprü değerleri planda düzenlenir.",
         "Etkin tuvali tek bir geri alma adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Planı çizime uygula’ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz bir dosya mevcut çizimin yanına yerleştirilir; birden çok dosyada stüdyo sonucu kontrol edebilmeniz için kenara çekilir ve Geri toplu işi geri getirir. Ya da lazere hazır DXF R12, DXF R2000 veya 1:1 mm SVG dışa aktarmak için Kaydet’e tıklayın (tek dosya veya toplu ZIP + CSV/JSON raporu)."

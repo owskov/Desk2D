@@ -55,10 +55,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's, Adobe Illustrator (.ai)- of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
-      "coreTitle": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
       "keywords": [
         "nieuw",
         "openen",
@@ -75,6 +73,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai importeren",
+        "illustrator importeren",
+        ".ai",
         "svg",
         "laser",
         "slepen",
@@ -89,7 +91,9 @@
         "Nieuwe tekeningen worden opgeslagen als verliesvrije Desk2D-bestanden (.f2d), die maten en arceringen behouden. Geopende DWG- en DXF-bestanden houden hun eigen formaat. Wil je nieuwe tekeningen als .dwg of .dxf beginnen, kies dan Instellingen (⚙ Instellingen of OPTIONS) → Standaard bestandstype nieuwe tekening.",
         "Open bestaande bestanden met Ctrl+O, Bestanden openen…, Invoegen → PDF importeren / SVG importeren, of door .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- of rasterafbeeldingen rechtstreeks naar het tekenveld te slepen. Wanneer je een pdf opent of importeert, vraagt een klein venster naar de pagina (of alle pagina's naast elkaar) en de tekeningschaal (1:1, 1:50 … of een andere 1:N). Desk2D stelt de schaal van de tekening voor als die duidelijk is aangegeven. Is de schaal onduidelijk of zijn er meerdere schalen, kies er dan een vóór het importeren. Controleer daarna een bekende lengte en klik in het bericht op Schaal kalibreren om die te corrigeren met twee punten waarvan je de afstand kent.",
         "Bij het importeren van SVG worden percentages en eenheden per waarde gelezen. De melding geeft aan hoeveel objecten zijn overgeslagen wegens onleesbare maten.",
-        "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → AI importeren (AIIMPORT) of via slepen en neerzetten.",
+        "Bij het importeren van PDF en SVG blijven effen vlakken met gaten als arceringen behouden. Lijnen blijven apart. Het overzicht telt weggelaten achtergronden, lettervormen, patronen en kleurverlopen.",
+        "Kies bij vormen zonder lijn voor vullingen, snijcontouren of beide. Tekenen en snijden onthouden elk hun eigen keuze. Scripts en MCP behouden vullingen en bestaande lijnen zonder te vragen.",
+        "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → Illustrator importeren (AIIMPORT) of via slepen en neerzetten.",
         "Onder Windows kan Ctrl+S een geverifieerde DXF, R2000 DWG of F2D rechtstreeks op dezelfde locatie opslaan. Als conversie gegevens kan verwijderen, gebruik dan een nieuwe naam. Ctrl+Shift+S opent Opslaan als. Bestand → Vorige versie herstellen opent een lokale back-up op een nieuw tabblad. Oudere kopieën worden bij opslaan opgeschoond na 30 dagen of bij overschrijding van de opslaglimiet (standaard 4 GiB). Maak altijd aparte back-ups.",
         "Voor DXF-bestanden met tabellen of verwijslijnen kan Opslaan de oorspronkelijke records intact houden terwijl je eenvoudige modelgeometrie bewerkt. Als een bewerking niet kan worden geverifieerd, blijft het origineel ongewijzigd. Kies Opslaan als om een aparte kopie te maken.",
         "Druk op Ctrl+S (of klik op Opslaan) om in het actieve formaat van de tekening op te slaan, of gebruik DWGOUT, DXFOUT, SVGOUT, PNG en PLOT voor gerichte exports.",
@@ -98,7 +102,7 @@
       "tips": [
         "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",
         "AIIMPORT behoudt Adobe Illustrator-lagen (Cut, Engrave, Score…), herkent vloeiende cirkelbogen/cirkels voor lasersnijden en ondersteunt zowel PDF-compatibele CS+-bestanden als oudere PostScript .ai-bestanden. Laat in Illustrator \"PDF-compatibel bestand maken\" ingeschakeld bij het opslaan.",
-        "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
+        "Gebruik Laser Studio (Extra → Laser Studio of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
         "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Selecteer een omtrek om alleen dat onderdeel met gaten, gravure en tekst op te slaan of kies de hele tekening. In hetzelfde venster kun je maten en bladen met eigen inhoud behouden. Standaard vervallen alle bladen en maten, ook in blokken. Alleen automatische bladen leiden niet tot een vraag.",
@@ -1027,7 +1031,7 @@
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel. Een onderdeel met vaste nerf (Eigenschappen › Zaaglijstonderdeel, of Vaste nerfrichting in de dozengenerator) ligt met de nerf parallel aan die van de plaat: een 0°-onderdeel draait 0° of 180°, een 90°-onderdeel 90° of 270°. Kies de nerf van de plaat langs X (standaard) of langs Y; het venster toont hoeveel onderdelen een vaste nerf hebben. Een onderdeel dat zo niet past, wordt met de reden weggelaten, en je eigen rotatie op een rij gaat nog steeds voor, met een zichtbare waarschuwing. Platen met een eigen dikte, zoals een doos van 6 mm en een van 3 mm, worden op aparte platen genest, en elke onderdeelrij toont de dikte.",
         "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
         "NEST gebruikt de oorspronkelijke contouren, ook als u alleen freesbanen selecteert. Voer KERFCOMP uit op de geneste onderdelen vóór GCODEOUT.",
-        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening. Nest je dezelfde onderdelen opnieuw, dan vervangt Toepassen de eerdere nesting als de platen onaangeroerd zijn, met een melding en Ongedaan maken; zijn de platen met de hand gewijzigd of staan maar enkele onderdelen in de nieuwe, dan vraagt het venster eerst en biedt Eerdere nesting vervangen. Wat je zelf hebt getekend en nestings van andere onderdelen blijven altijd staan. Vervangen haalt alleen de eerdere kopieën weg van de onderdelen die je opnieuw nest; platen met nog andere onderdelen blijven staan.",
+        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand, en de vraag zegt wat er verder in staat dat niet gesneden moet worden (maten, DEFPOINTS, lagen zonder plot en hulplagen). Na Alleen platen noemt een melding per laag wat niet in het bestand staat; kies Behouden als markering voor hun laag in 2D Nesting om lijnen van een onderdeel mee te nemen. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening. Nest je dezelfde onderdelen opnieuw, dan vervangt Toepassen de eerdere nesting als de platen onaangeroerd zijn, met een melding en Ongedaan maken; zijn de platen met de hand gewijzigd of staan maar enkele onderdelen in de nieuwe, dan vraagt het venster eerst en biedt Eerdere nesting vervangen. Wat je zelf hebt getekend en nestings van andere onderdelen blijven altijd staan. Vervangen haalt alleen de eerdere kopieën weg van de onderdelen die je opnieuw nest; platen met nog andere onderdelen blijven staan.",
         "DXF- en DWG-bestanden uit Desk2D behouden de nulpunten van de platen, de materialen en de gekoppelde freesbanen. Meldt Desk2D na wijzigingen in een ander programma dat gegevens zijn verwijderd, controleer dan de platen en materialen en bereken de banen opnieuw voordat je gaat snijden. Gebruik voor oudere bestanden zonder deze gegevens de originele .f2d-tekening.",
         "In een DXF- of DWG-bestand zonder plaatsingsmarkeringen kunnen identieke onderdelen met dezelfde aantalsaanduiding al geplaatst zijn. Elk onderdeel telt één keer mee. Selecteer je vier onderdelen met ×6, houd dan 4 aan of kies ‘Gebruik ×6 per onderdeel’ voor 24.",
         "Controleren voor het snijden in het nestingvenster telt lijnen en bogen die dubbel getekend zijn (die zouden dubbel gesneden worden) en verwijdert ze met één klik (Duplicaten verwijderen). Het toont elke contour die niet sluit met de reden, en laat een titelblok of tekeningkader buiten de nest (Als onderdeel nesten neemt het weer mee). Plaat-DXF exporteren schrijft één DXF per plaat, op 0,0 genuld, in één ZIP. Een restplaat (de laag, het blok of een tekst erin zegt RESTPLAAT, REMNANT, OFFCUT …) komt binnen zonder vinkje en gemarkeerd als „restplaat”: Nesten op deze restplaat → nest de andere onderdelen erop, en Als onderdeel nesten neemt hem weer mee. Alleen hele woorden tellen, en er wordt niets uit de vorm geraden. Een plaat die een eerdere nesting in de tekening als restplaat gebruikte, wordt op dezelfde manier gemarkeerd.",
@@ -1123,7 +1127,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Illustrator-bestanden (.ai) naar lasersnijklare bestanden (AILASER)",
+      "title": "Laser Studio — DXF-, Illustrator- (.ai), SVG- en PDF-bestanden naar lasersnijklare bestanden (AILASER)",
       "summary": "Maak .ai-, SVG-, PDF- of CAD-tekeningen klaar voor lasersnijden. Opschonen kan dubbele paden verwijderen, openingen sluiten en krommen binnen de gekozen tolerantie vereenvoudigen. Vergelijk Voor en Na voordat u het resultaat toepast of exporteert.",
       "keywords": [
         "ai",
@@ -1150,11 +1154,16 @@
         "wijzigingen",
         "verschil",
         "diff",
-        "vergelijken"
+        "vergelijken",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Open Extra → Illustrator → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
-        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
+        "Open Extra → Laser Studio (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .dxf/.ai/.svg/.pdf-bestanden naar het venster.",
+        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) houdt alles wat gelijk bleef in Na in de CUT/SCORE/ENGRAVE-kleuren (rood, blauw, groen) en tekent wat veranderde erbovenop — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit om de markeringen te verbergen. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
         "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
         "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
         "Kies een voorinstelling (Auto Cut + Score, Alleen snijden of Exacte curven behouden), stel brugbreedte, openingstolerantie, curvetolerantie (standaard 0,03 mm) of een optionele doelbreedte in mm in.",
@@ -1167,7 +1176,8 @@
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
         "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst.",
-        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt."
+        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt.",
+        "Laagnamen worden in alle 13 talen van de app gelezen. Een laag met een naam voor gaten (HOLES, GATEN, OTWORY, AGUJEROS …) wordt altijd gesneden, ook als die groen of blauw getekend is. Een laag waarvan de naam niets zegt (KONTROLA_QC), krijgt een gele waarschuwing met Snijden, Graveren en Weglaten: het label toont ⚠ en het bestand wordt niet opgeslagen of toegepast tot je kiest, en de keuze geldt voor alle bestanden in de lijst, Opslaan en Toepassen op tekening. Standaardnamen in .ai-, SVG- en PDF-bestanden (Laag 1) volgen zoals voorheen hun kleur."
       ]
     },
     "academy-mode": {
@@ -1227,8 +1237,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Illustrator → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
+      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Laser Studio (LASERHEAL)",
+      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1242,7 +1252,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Illustrator → Laser, of typ LASERHEAL. Het actieplan verschijnt in Illustrator → Laser Studio onder de bestandslijst.",
+        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Laser Studio, of typ LASERHEAL. Het actieplan verschijnt in Laser Studio onder de bestandslijst.",
         "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet.",
         "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerk je in het plan.",
         "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat je het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."

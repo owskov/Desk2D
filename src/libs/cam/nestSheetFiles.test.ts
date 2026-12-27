@@ -171,11 +171,11 @@ describe('nest on several sheets: every sheet in the cutting files (nesting-alle
     expect(info.sheetParts).toEqual([{ sheet: 0, parts: 11 }, { sheet: 1, parts: 1 }]);
     expect(info.left).toEqual({ unplaced: 1, texts: 4, lines: 0, other: 0, byLayer: [{ layer: '0', texts: 4, lines: 0, other: 0 }] });
     expect(nestAppliedSummary(info, 'en')).toBe(
-      '2 sheets: sheet 1: 11, sheet 2: 1. Not on the sheets: unplaced parts: 1, texts on layer 0: 4.',
+      '2 sheets: sheet 1: 11, sheet 2: 1. Not on the sheets: unplaced parts: 1, on the parts (texts on layer 0: 4).',
     );
     expect(nestSheetsExportedLog('k2_sheets.svg', info, 'en')).toBe(
       'Sheets only: “k2_sheets.svg” holds the packed parts (12) without the originals and sheet frames. ' +
-        '2 sheets: sheet 1: 11, sheet 2: 1. Not in the file: unplaced parts: 1, texts on layer 0: 4.',
+        '2 sheets: sheet 1: 11, sheet 2: 1. Not in the file: unplaced parts: 1, on the parts (texts on layer 0: 4).',
     );
     // A nest saved before the layers were counted keeps its old words.
     expect(nestAppliedSummary({ ...info, left: { unplaced: 0, texts: 2, lines: 1 } }, 'en')).toBe(

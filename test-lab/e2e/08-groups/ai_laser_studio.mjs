@@ -276,6 +276,20 @@ export default {
 
         const rows = await page.locator('[data-testid="bfs-row"]').count();
         assert(rows === 2, `Expected 2 batch rows, got ${rows}`);
+        // ailaser-ukendt-lag-01: »Art« is a default artwork name; »Body« in black is a real name no word list knows, so
+        // BadgeOutline.ai waits (⛔) for Cut / Engrave / Leave out. One click on Cut, as for the default before.
+        const rowLoc = page.locator('[data-testid="bfs-row"]');
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"] [data-testid="bfs-blocked"]').length === 1, null, { timeout: 10000 })
+          .catch(() => {});
+        assert((await page.getByTestId('bfs-blocked').count()) === 1, 'Only BadgeOutline.ai (layer Body) waits for a choice');
+        assert(/BadgeOutline/.test(await page.locator('[data-testid="bfs-row"]', { has: page.getByTestId('bfs-blocked') }).innerText()), 'The ⛔ is on BadgeOutline.ai');
+        await rowLoc.filter({ hasText: 'BadgeOutline' }).first().click();
+        const bodyRow = page.locator('[data-testid="laser-plan-unknown"][data-layer="Body"]');
+        await bodyRow.waitFor({ state: 'visible', timeout: 5000 });
+        await bodyRow.getByTestId('laser-plan-role-cut').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-blocked"]').length === 0, null, { timeout: 8000 });
+        await rowLoc.filter({ hasText: 'StencilPlaque' }).first().click();
+        await ctx.waitRaf(page);
 
         const badgeText = await page.locator('[data-testid="ailaser-ready-badge"]').innerText();
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
@@ -635,7 +649,7 @@ export default {
             return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
           });
 
-          // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
+          // 1. On by default, and the After pane shows the changes on top of the unchanged geometry in its role colours.
           const toggle = page.locator('[data-testid="ailaser-show-changes"]');
           // User-test R1: the toggle and legend must be visible at 1280x720 without scrolling the preview pane.
           const aboveFold = await page.evaluate(() => {
@@ -667,7 +681,9 @@ export default {
           const darkContrast = await measureBaseContrast();
           assert(darkContrast >= 3, `Unchanged geometry contrast in dark theme should be >= 3:1, got ${darkContrast.toFixed(2)}`);
           assert(look.afterFlag === 'on' && look.beforeFlag === null, `Overlay must be on the After pane only: ${JSON.stringify(look)}`);
-          assert(look.beforeStroke && look.afterBaseStroke && look.beforeStroke !== look.afterBaseStroke, `After base geometry must be greyed out vs Before: ${JSON.stringify(look)}`);
+          // ailaser-ukendt-lag-01: unchanged geometry keeps its role colour (red cut) in After, like Before; the changes
+          // are drawn on top in their own colours and dash patterns.
+          assert(look.beforeStroke && look.afterBaseStroke === look.beforeStroke && look.removedStroke !== look.afterBaseStroke, `After base geometry must keep its cut colour as in Before: ${JSON.stringify(look)}`);
           assert(look.highlighted >= 4, `Expected highlighted changed paths in After, got ${look.highlighted}`);
           assert(look.removedDash && look.removedDash !== 'none', `Removed duplicate must be drawn dashed: ${JSON.stringify(look)}`);
 
@@ -1078,7 +1094,7 @@ export default {
           await themeToggle.click();
           await page.setViewportSize({ width: 1280, height: 720 });
           await ctx.waitRaf(page);
-          return `Show changes: counts ${JSON.stringify(counts)}, grey base vs coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
+          return `Show changes: counts ${JSON.stringify(counts)}, role-coloured base under coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
         },
       );
 
@@ -1691,10 +1707,11 @@ export default {
         return `${fileCheck} · ${words.slice(0, 90)}`;
       });
 
-      // The tool is called Illustrator → Laser (»AI« was read as artificial intelligence). In every UI language the
-      // Tools button says Illustrator, never AI/IA/YZ →, and is not cut off at 1280x720; the studio title follows.
-      // Set AILASER_NAME_REVIEW_DIR to keep one Ribbon screenshot per language.
-      await ctx.recordStep('Illustrator -> Laser name in 13 languages', 'Status bar -> language -> Tools tab (1280x720) -> Illustrator -> Laser -> title -> Esc', 'AILASER', async () => {
+      // The tool is called Laser Studio (ailaser-ukendt-lag-01; before: Illustrator → Laser, and before that AI → Laser,
+      // which was read as artificial intelligence). In every UI language the Tools button has the same name as the
+      // Pre-Export Check's »Clean up in Laser Studio…«, never AI/IA/YZ → or Illustrator →, its tooltip names DXF, and it
+      // is not cut off at 1280x720; the studio title follows. Set AILASER_NAME_REVIEW_DIR to keep one screenshot per language.
+      await ctx.recordStep('Laser Studio name in 13 languages', 'Status bar -> language -> Tools tab (1280x720) -> Laser Studio -> title -> Esc', 'AILASER', async () => {
         const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
         const OLD_NAME = /(^|[^A-Za-z])(AI|IA|YZ)\s*(→|->)/;
         const shotsDir = process.env.AILASER_NAME_REVIEW_DIR;
@@ -1732,8 +1749,8 @@ export default {
               return { text: (b.textContent || '').trim().replace(/\s+/g, ' '), title: b.getAttribute('title') || '', bad };
             });
             assert(!r.missing, `${lang}: Tools has no AILASER button`);
-            assert(/Illustrator/.test(r.text) && !OLD_NAME.test(r.text), `${lang}: button label should say Illustrator, got "${r.text}"`);
-            assert(/Illustrator/.test(r.title) && !OLD_NAME.test(r.title), `${lang}: tooltip should name Illustrator, got "${r.title.slice(0, 80)}"`);
+            assert(r.text.length > 0 && !OLD_NAME.test(r.text) && !/Illustrator\s*→/.test(r.text), `${lang}: button label should be the studio name, got "${r.text}"`);
+            assert(r.title.startsWith(r.text) && /DXF/.test(r.title) && !OLD_NAME.test(r.title), `${lang}: tooltip should start with "${r.text}" and name DXF, got "${r.title.slice(0, 80)}"`);
             assert(r.bad.length === 0, `${lang}: "${r.text}" ${r.bad.join('; ')}`);
             if (shotsDir) {
               fs.mkdirSync(shotsDir, { recursive: true });
@@ -1744,7 +1761,7 @@ export default {
               const studio = page.locator('[data-testid="batch-file-studio"]');
               await studio.waitFor({ state: 'visible', timeout: 5000 });
               const title = (await studio.locator('.bfs-header h3').innerText()).trim();
-              assert(/^.{0,10}Illustrator → /.test(title) && /\.ai/.test(title) && !OLD_NAME.test(title), `${lang}: studio title "${title}"`);
+              assert(title === r.text && !OLD_NAME.test(title), `${lang}: studio title "${title}" = button "${r.text}"`);
               await page.keyboard.press('Escape');
               await studio.waitFor({ state: 'hidden', timeout: 4000 });
               seen.push(`${lang} "${r.text}" / "${title}"`);
@@ -1764,19 +1781,23 @@ export default {
     }
 
     // ---------------- Core (Preview OFF): Laser-Heal is a Preview feature (bank-f-002-03) ----------------
-    // The plan, its rules, LASERHEAL and the Output entry stay hidden; Illustrator → Laser keeps its own settings and Apply.
+    // The plan, its rules, LASERHEAL and its Output entry stay hidden; Laser Studio keeps its own settings and Apply.
     const core = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     try {
       const cp = core.page;
       await ctx.startBlankViaRibbon(cp);
       await ctx.recordStep(
-        'Core (Preview off): Illustrator → Laser without Laser-Heal; LASERHEAL and the Output entry hidden',
+        'Core (Preview off): Laser Studio without Laser-Heal; LASERHEAL and its Output entry hidden',
         'Preview off -> Output (no Laser-Heal button) -> type LASERHEAL (Preview gate notice) -> Tools -> Illustrator -> Laser -> drop SVG -> no plan, own gap/tolerance/bridge settings -> Apply to Drawing -> Ctrl+Z',
         'AILASER (Core) / LASERHEAL (Preview)',
         async () => {
           await ctx.clickRibbonTab(cp, 'Output');
           assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count()) === 0, 'Core: no Laser-Heal button on Output');
-          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 0, 'Core: Output has no Illustrator → Laser button (only Tools, as before)');
+          // ailaser-ukendt-lag-01: Laser Studio is also on Output, under Parts, Laser & Nesting, in Core too.
+          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 1, 'Core: Output has one Laser Studio button');
+          const coreGroup = await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().evaluate((b) =>
+            b.closest('.ribbon-group')?.querySelector('.ribbon-group-title')?.textContent?.trim() ?? '');
+          assert(coreGroup === 'Parts, Laser & Nesting', `Core: Laser Studio sits under Parts, Laser & Nesting, got "${coreGroup}"`);
           await ctx.submitCli(cp, 'LASERHEAL');
           await cp.waitForFunction(
             () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /LASERHEAL is a Preview feature \(Laser-Heal action plan/.test(l)),
@@ -1821,7 +1842,7 @@ export default {
           assert((await cp.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) === undo0 + 1, 'Core Apply is one Undo step');
           await cp.keyboard.press('Control+z');
           await cp.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
-          return `Core: Output has no Laser-Heal/Illustrator → Laser button, LASERHEAL explains Preview without opening, studio without plan (own gap/tolerance/bridge/duplicates settings), Apply to Drawing keeps ${tiny} micro-holes, 1-step Ctrl+Z`;
+          return `Core: Output has Laser Studio and no Laser-Heal button, LASERHEAL explains Preview without opening, studio without plan (own gap/tolerance/bridge/duplicates settings), Apply to Drawing keeps ${tiny} micro-holes, 1-step Ctrl+Z`;
         },
       );
       assert(core.guards.telemetry.pageErrors.length === 0 && core.guards.telemetry.consoleErrors.length === 0, `Core: uncaught errors: ${JSON.stringify(core.guards.telemetry).slice(0, 400)}`);

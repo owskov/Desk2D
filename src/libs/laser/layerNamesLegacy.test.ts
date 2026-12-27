@@ -47,10 +47,19 @@ function answers(m: typeof legacy | typeof now, cut: { tokenizeCadName: (n: stri
     m.isMarkLayerName(name), m.isEngraveLayerName(name), m.isStrongTitleBlockName(name), m.isBendNoteText(`${name} 90`),
   ];
   for (const color of COLORS) for (const o of OPTIONS) for (const visible of [true, false]) for (const textOnly of [false, true]) {
-    parts.push(m.classifyLayerAutoRole(name, visible, color, textOnly, o));
+    const role = m.classifyLayerAutoRole(name, visible, color, textOnly, o);
+    // ailaser-ukendt-lag-01, the one intended change: a word for holes now wins over the layer colour (OTWORY in green
+    // is cut, not engraved), wherever the name alone already said cut.
+    const holeWins = m === legacy && holeNameWinsColour(name) && m.classifyLayerAutoRole(name, visible, undefined, textOnly, o) === 'cut';
+    parts.push(holeWins ? 'cut' : role);
   }
   return JSON.stringify(parts);
 }
+
+const HOLE_ONLY = new Set(layerWordsOf('hole'));
+/** A name whose only clue is a word for holes (no dimension, title block, thread … category). */
+const holeNameWinsColour = (name: string): boolean =>
+  legacy.classifyCadName(name) === null && legacy.tokenizeCadName(name).some((t) => HOLE_ONLY.has(t));
 
 /** Words the old layer-name rules did not know (bend notes such as »bøj« were text words only). */
 function newWords(): Set<string> {

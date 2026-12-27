@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels, des fichiers Adobe Illustrator (.ai) ou SVG, configurez votre format par défaut et enregistrez proprement.",
-      "coreTitle": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels ou des fichiers SVG, configurez votre format par défaut et enregistrez proprement.",
       "keywords": [
         "nouveau",
         "ouvrir",
@@ -70,6 +68,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import illustrator",
+        ".ai",
         "svg",
         "laser",
         "glisser",
@@ -85,7 +87,9 @@
         "Les nouveaux dessins sont enregistrés comme fichiers Desk2D sans perte (.f2d), qui conservent les cotes et les hachures. Les fichiers DWG et DXF ouverts gardent leur propre format. Pour commencer les nouveaux dessins en .dwg ou .dxf, choisissez Paramètres (⚙ Paramètres ou OPTIONS) → Type de fichier par défaut pour un nouveau dessin.",
         "Ouvrez des fichiers existants avec Ctrl+O, Ouvrir des fichiers…, Insertion → Importer PDF / Importer SVG, ou en glissant-déposant des fichiers .dwg, .dxf, .f2d, .dwt, .pdf, .svg ou des images raster directement sur la zone de dessin. Quand vous ouvrez ou importez un PDF, une petite fenêtre demande la page (ou toutes les pages côte à côte) et l'échelle du dessin (1:1, 1:50 … ou une autre 1:N). Desk2D propose l’échelle du dessin si elle est clairement indiquée. En cas de doute ou si plusieurs échelles figurent sur le plan, choisissez-en une avant l’importation. Vérifiez ensuite une longueur connue et cliquez sur Calibrer l'échelle dans le message pour la corriger à partir de deux points dont vous connaissez la distance.",
         "L’importation SVG lit les pourcentages et les unités de chaque valeur. Le message d’importation indique le nombre d’objets ignorés en raison de dimensions illisibles.",
-        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import AI (AIIMPORT) ou par glisser-déposer.",
+        "Les aplats avec trous des PDF et SVG sont importés sous forme de hachures. Les traits restent séparés. Le résumé indique le nombre de fonds, formes de lettres, motifs et dégradés omis.",
+        "Pour les formes sans trait, choisissez les remplissages, les contours de découpe ou les deux. Le dessin et la découpe mémorisent vos choix séparément. Les scripts et MCP conservent les remplissages et les traits existants sans poser de question.",
+        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import Illustrator (AIIMPORT) ou par glisser-déposer.",
         "Sous Windows, Ctrl+S peut enregistrer sur place un fichier DXF, DWG R2000 ou F2D vérifié. Si une conversion risque de supprimer des données, utilisez un nouveau nom. Ctrl+Shift+S ouvre Enregistrer sous. Fichier → Restaurer une version précédente ouvre une sauvegarde locale dans un nouvel onglet. Les anciennes copies sont purgées lors de l'enregistrement après 30 jours ou au-delà de la limite de stockage (4 Gio par défaut). Conservez des sauvegardes indépendantes.",
         "Pour les fichiers DXF contenant des tableaux ou des lignes de repère, Enregistrer peut préserver les enregistrements d'origine intacts pendant que vous modifiez une géométrie simple dans l'Espace objet. Si une modification ne peut pas être vérifiée, l'original reste intact. Choisissez Enregistrer sous pour créer une copie distincte.",
         "Appuyez sur Ctrl+S (ou Enregistrer) pour enregistrer dans le format actif du dessin, ou utilisez DWGOUT, DXFOUT, SVGOUT, PNG et PLOT pour des exports explicites.",
@@ -94,7 +98,7 @@
       "tips": [
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
         "AIIMPORT conserve les calques Adobe Illustrator (Cut, Engrave, Score…), reconnaît les arcs circulaires et cercles lisses pour la découpe laser et prend en charge les fichiers .ai CS+ compatibles PDF ainsi que les anciens fichiers .ai PostScript. Dans Illustrator, gardez l'option « Créer un fichier compatible PDF » activée lors de l'enregistrement.",
-        "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
+        "Utilisez Studio Laser (Outils → Studio Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
         "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
         "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré.",
         "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Sélectionnez un contour pour enregistrer la pièce avec ses trous, sa gravure et son texte, ou choisissez tout le dessin. La même fenêtre permet de conserver les cotes et les feuilles avec votre contenu. Par défaut, toutes les feuilles et les cotes, même dans les blocs, sont exclues. Les feuilles automatiques seules ne déclenchent aucune question.",
@@ -1047,7 +1051,7 @@
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel. Une pièce à fil fixe (Propriétés › Pièce de liste de débit, ou Sens du fil fixe dans le générateur de boîtes) est posée avec le fil parallèle à celui du panneau : une pièce à 0° tourne de 0° ou 180°, une pièce à 90° de 90° ou 270°. Choisissez le fil du panneau selon X (par défaut) ou selon Y ; la fenêtre indique combien de pièces ont un fil fixe. Une pièce qui ne peut pas être posée ainsi est laissée de côté avec la raison, et votre propre rotation sur une ligne reste prioritaire, avec un avertissement visible. Les plaques qui ont leur propre épaisseur, comme une boîte de 6 mm et une de 3 mm, sont imbriquées sur des panneaux séparés, et chaque ligne de pièce indique son épaisseur.",
         "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin).",
         "NEST utilise les contours d’origine, même si vous sélectionnez uniquement des trajectoires de fraisage. Appliquez KERFCOMP aux pièces imbriquées avant de lancer GCODEOUT.",
-        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier. Si vous imbriquez à nouveau les mêmes pièces, Appliquer remplace l’imbrication précédente quand ses panneaux sont intacts, avec un message et Annuler ; si les panneaux ont été modifiés à la main ou si seules certaines pièces sont dans la nouvelle, la fenêtre demande d’abord et propose Remplacer l’imbrication précédente. Les objets que vous avez dessinés et les imbrications d’autres pièces restent toujours. Remplacer ne retire que les copies précédentes des pièces que vous imbriquez à nouveau ; les tôles qui portent encore d’autres pièces restent.",
+        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier, et la question indique ce qu’il contient d’autre qui ne doit pas être découpé (cotes, DEFPOINTS, calques non tracés et calques d’aide). Après Tôles uniquement, un message indique par calque ce qui est absent du fichier ; pour garder les lignes d’une pièce, choisissez Garder comme marquage pour leur calque dans 2D Nesting. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier. Si vous imbriquez à nouveau les mêmes pièces, Appliquer remplace l’imbrication précédente quand ses panneaux sont intacts, avec un message et Annuler ; si les panneaux ont été modifiés à la main ou si seules certaines pièces sont dans la nouvelle, la fenêtre demande d’abord et propose Remplacer l’imbrication précédente. Les objets que vous avez dessinés et les imbrications d’autres pièces restent toujours. Remplacer ne retire que les copies précédentes des pièces que vous imbriquez à nouveau ; les tôles qui portent encore d’autres pièces restent.",
         "Les fichiers DXF et DWG enregistrés par Desk2D conservent les origines des plaques, les matériaux et les parcours liés. Si Desk2D signale des données supprimées après modification dans un autre logiciel, vérifiez les plaques et les matériaux et recalculez les parcours avant la découpe. Pour les anciens fichiers sans ces données, utilisez le dessin .f2d d’origine.",
         "Dans un DXF ou DWG sans repères de placement, des pièces identiques portant la même quantité peuvent être déjà placées. Chaque pièce compte une fois. Pour quatre pièces sélectionnées portant ×6, gardez 4 ou choisissez « Appliquer ×6 à chaque pièce » pour obtenir 24.",
         "Vérifier avant la découpe, dans la fenêtre d'imbrication, compte les lignes et arcs dessinés deux fois (ils seraient découpés deux fois) et les supprime en un clic (Supprimer les doublons). Il montre chaque contour qui ne se ferme pas avec la raison, et laisse un cartouche ou un cadre de dessin hors de l'imbrication (L'imbriquer comme pièce le réintègre). Exporter la feuille en DXF écrit un DXF par feuille, mis à zéro en 0,0, dans un seul ZIP. Une chute (son calque, son bloc ou un texte à l’intérieur dit CHUTE DE TÔLE, REMNANT, OFFCUT …) arrive décochée et marquée « chute » : Imbriquer sur cette chute → imbrique les autres pièces dessus, et L'imbriquer comme pièce la réintègre. Seuls les mots entiers comptent, et rien n’est deviné d’après la forme. Une tôle qu’une imbrication précédente du dessin a utilisée comme chute est marquée de la même façon.",
@@ -1145,7 +1149,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio Illustrator → Laser — Fichiers Illustrator (.ai) prêts pour le laser (AILASER)",
+      "title": "Studio Laser — Fichiers DXF, Illustrator (.ai), SVG et PDF prêts pour le laser (AILASER)",
       "summary": "Préparez vos dessins .ai, SVG, PDF ou CAO pour la découpe laser. Le nettoyage peut supprimer les tracés en double, fermer les petits espaces et simplifier les courbes dans la tolérance choisie. Comparez les vues Avant et Après avant de valider ou d’exporter.",
       "keywords": [
         "ai",
@@ -1174,11 +1178,16 @@
         "modifications",
         "différence",
         "diff",
-        "comparer"
+        "comparer",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Ouvrez Outils → Illustrator → Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .ai/.svg/.pdf.",
-        "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) grise tout ce qui n'a pas changé dans Après et ne surligne que ce qui a changé — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour retrouver les couleurs normales CUT/SCORE/ENGRAVE. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
+        "Ouvrez Outils → Studio Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .dxf/.ai/.svg/.pdf.",
+        "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) garde les couleurs CUT/SCORE/ENGRAVE (rouge, bleu, vert) de tout ce qui n'a pas changé dans Après et dessine ce qui a changé par-dessus — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour masquer les surlignages. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
         "Cliquez sur n'importe quelle ligne du résumé des modifications (par exemple « 1 doublon supprimé… ») pour zoomer Avant et Après exactement sur l'endroit concerné ; cliquez de nouveau pour passer à l'occurrence suivante (1/3, 2/3…). Appuyez sur Esc ou Ajuster tout pour effacer la mise en évidence et dézoomer.",
         "Consultez le tableau de bord (Coupes ouvertes, Croisements, Îlots, Arcs ajustés, Nœuds, Taille en mm) et remplacez directement le rôle de n'importe quel calque Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorer).",
         "Choisissez un préréglage (Auto Découpe + Traçage, Découpe seule ou Conserver les courbes exactes), ajustez la largeur des ponts, la tolérance d'espace, la tolérance de courbe (0,03 mm par défaut) ou une largeur cible optionnelle en mm.",
@@ -1191,7 +1200,8 @@
         "Le lissage en arcs tangents remplace les splines lourdes et les micro-segments denses par de vrais arcs circulaires (erreur de corde <= 0,03 mm), garantissant une découpe laser G02/G03 rapide et sans brûlure en DXF R12 comme en SVG.",
         "Les tracés lissés (courbes converties en arcs) concernent généralement presque tous les tracés ; cette catégorie est donc masquée au départ dans Afficher les modifications — sauf si le lissage est la seule modification géométrique de ce fichier. Cliquez sur sa pastille pour voir quelles courbes ont été réajustées.",
         "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers.",
-        "Les trajectoires de saignée créées dans CNC / CAM sont découpées au lieu de leur contour, jamais les deux, et la saignée réglée ici ne leur est pas ajoutée une seconde fois ; les détails indiquent la saignée utilisée. Si un contour a changé après la création de sa trajectoire, le fichier n'est créé qu'après un clic sur Recalculer les trajectoires."
+        "Les trajectoires de saignée créées dans CNC / CAM sont découpées au lieu de leur contour, jamais les deux, et la saignée réglée ici ne leur est pas ajoutée une seconde fois ; les détails indiquent la saignée utilisée. Si un contour a changé après la création de sa trajectoire, le fichier n'est créé qu'après un clic sur Recalculer les trajectoires.",
+        "Les noms de calques sont lus dans les 13 langues de l’application. Un calque nommé pour des trous (HOLES, TROUS, OTWORY, AGUJEROS …) est toujours découpé, même s’il est dessiné en vert ou en bleu. Un calque dont le nom ne dit rien (KONTROLA_QC) reçoit un avertissement jaune avec Découper, Graver et Omettre : le badge affiche ⚠ et le fichier n’est ni enregistré ni appliqué tant que vous n’avez pas choisi, et le choix vaut pour tous les fichiers de la liste, Enregistrer et Appliquer au dessin. Les noms par défaut des fichiers .ai, SVG et PDF (Calque 1) suivent leur couleur comme avant."
       ]
     },
     "academy-mode": {
@@ -1251,8 +1261,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser (LASERHEAL)",
-      "summary": "Fonction Preview : un plan d’action selon la largeur de coupe dans le Studio Illustrator → Laser qui détecte poussières, petits écarts, micro-trous, doubles coupes, angles ultra-aigus, courbes trop détaillées, fentes fines et îlots libres, affiche pour chaque règle les constats, la valeur recommandée et votre valeur, puis applique le plan au dessin en une seule étape d’annulation.",
+      "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Laser (LASERHEAL)",
+      "summary": "Fonction Preview : un plan d’action selon la largeur de coupe dans le Studio Laser qui détecte poussières, petits écarts, micro-trous, doubles coupes, angles ultra-aigus, courbes trop détaillées, fentes fines et îlots libres, affiche pour chaque règle les constats, la valeur recommandée et votre valeur, puis applique le plan au dessin en une seule étape d’annulation.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1266,7 +1276,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Illustrator → Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Illustrator → Laser, sous la liste des fichiers.",
+        "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Studio Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Laser, sous la liste des fichiers.",
         "Lisez le plan d’action Laser-Heal sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle affiche le nombre de constats, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore.",
         "Le préréglage coche aussi les règles Laser-Heal correspondantes ; les valeurs d’écart, de courbe et de pont se modifient dans le plan.",
         "Cliquez sur Appliquer le plan au dessin pour remplacer le canevas actif par des calques CUT/SCORE/ENGRAVE propres en une seule annulation (Ctrl+Z) — la vue zoome sur le résultat. Un fichier ajouté est placé à côté du dessin existant ; avec plusieurs fichiers, le studio s’efface pour vous laisser vérifier le résultat, et Retour ramène le lot. Ou cliquez sur Enregistrer pour exporter un DXF R12, DXF R2000 ou SVG 1:1 mm prêt pour le laser (fichier unique ou ZIP par lot + rapport CSV/JSON)."

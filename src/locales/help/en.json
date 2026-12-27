@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, Adobe Illustrator (.ai), or SVG files, configure your default file format, and save cleanly.",
-      "coreTitle": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, or SVG files, configure your default file format, and save cleanly.",
       "keywords": [
         "new",
         "open",
@@ -69,6 +67,9 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "illustrator import",
+        ".ai",
         "svg",
         "laser",
         "drag",
@@ -84,7 +85,9 @@
         "New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
         "Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas. When you open or import a PDF, a small window asks for the page (or all pages side by side) and the drawing scale (1:1, 1:50 … or another 1:N). Desk2D suggests a clearly labelled drawing scale. If the scale is unclear or several scales are shown, choose one before importing. Check a known length afterwards, and click Calibrate Scale in the message to correct it from two points whose distance you know.",
         "SVG import reads percentages and units on individual values. The import message counts objects skipped because a length could not be read.",
-        "Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.",
+        "PDF and SVG imports keep solid fills and holes as hatches. Strokes stay separate. The summary counts omitted backgrounds, letter shapes, patterns and gradients.",
+        "For shapes without a stroke, choose filled areas, cutting outlines or both. Drawing and cutting tools remember separate choices. Scripts and MCP keep fills and existing strokes without prompting.",
+        "Import Adobe Illustrator (.ai) artwork via Insert → Illustrator Import (AIIMPORT) or drag-and-drop.",
         "On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.",
         "For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.",
         "Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.",
@@ -93,7 +96,7 @@
       "tips": [
         "DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.",
         "AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep \"Create PDF Compatible File\" enabled when saving.",
-        "Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
+        "Use Laser Studio (Tools → Laser Studio or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
         "Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.",
         "When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.",
         "Output › Parts, Laser & Nesting › Laser file (DXF). Select an outline to save just that part with its holes, engraving and text, or choose Whole drawing. The same window lets you keep dimensions and sheets with your own content. By default all sheets and dimensions, even inside blocks, are left out. Automatic sheets alone cause no question.",
@@ -965,7 +968,7 @@
         "Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table. A part with a fixed grain (Properties › Cut list part, or Fixed grain direction in the Box Maker) lies with its grain parallel to the sheet’s grain: a 0° part turns 0° or 180°, a 90° part 90° or 270°. Choose Sheet grain along X (the default) or along Y; the window shows how many parts have a fixed grain. A part that cannot lie that way is left out with the reason, and your own rotation on a row still wins, with a visible warning. Plates that carry their own thickness, such as a 6 mm and a 3 mm box, are nested on separate sheets, and each part row shows its thickness.",
         "Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.",
         "NEST uses the original outlines, even when you select only cutter paths. Run KERFCOMP on the packed parts before GCODEOUT.",
-        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing. Nesting the same parts again replaces the earlier nest when its sheets are untouched, with a message and Undo; when the earlier sheets were changed by hand or only some of their parts are in the new nest, the window asks first and offers Replace the earlier nest. Objects you drew yourself and nests of other parts always stay. Replace takes only the earlier copies of the parts you nest again; sheets that still hold other parts stay.",
+        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only, and the question says what else it holds that must not be cut (dimensions, DEFPOINTS, Plot-off and helper layers). After Sheets only a notice names, by layer, what is not in the file; to keep lines that belong to a part, choose Keep as marking for their layer in 2D Nesting. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing. Nesting the same parts again replaces the earlier nest when its sheets are untouched, with a message and Undo; when the earlier sheets were changed by hand or only some of their parts are in the new nest, the window asks first and offers Replace the earlier nest. Objects you drew yourself and nests of other parts always stay. Replace takes only the earlier copies of the parts you nest again; sheets that still hold other parts stay.",
         "DXF and DWG files saved by Desk2D keep the sheet origins, materials and linked kerf paths when reopened. If objects changed in another program and Desk2D reports removed data, check the sheets and materials and rebuild toolpaths before cutting. Older files without this data need the original .f2d drawing.",
         "In a DXF or DWG without placement tags, identical parts with the same quantity text may already be laid out. Each counts once. For four selected parts marked ×6, keep 4 or choose “Use ×6 for each” to make 24.",
         "Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP. A remnant sheet (its layer, block or a text inside it says REMNANT, OFFCUT, RESTPLADE …) comes in unticked and marked \"remnant sheet\": Nest on this remnant → nests the other parts on it, and Nest it as a part brings it back. Only whole words count, and nothing is guessed from the shape. A plate that an earlier nesting in the drawing used as its remnant sheet is marked the same way.",
@@ -1065,7 +1068,7 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)",
+      "title": "Laser Studio — DXF, Illustrator (.ai), SVG and PDF Files to Laser-Ready Files (AILASER)",
       "summary": "Prepare .ai, SVG, PDF or CAD drawings for laser cutting. Cleanup can remove duplicate paths, close gaps and simplify curves within the selected tolerance. Compare Before and After before applying or exporting.",
       "keywords": [
         "ai",
@@ -1091,11 +1094,16 @@
         "changes",
         "difference",
         "diff",
-        "compare"
+        "compare",
+        "laser studio",
+        "illustrator → laser",
+        "dxf",
+        "otwory",
+        "agujeros"
       ],
       "steps": [
-        "Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
-        "Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
+        "Open Tools → Laser Studio (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .dxf/.ai/.svg/.pdf files.",
+        "Compare Before and After side by side or with the swipe slider. Show changes (on by default) keeps everything that stayed the same in After in its CUT/SCORE/ENGRAVE colour (red, blue, green) and draws what changed on top — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off to hide the highlights. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
         "Click any line in the change summary (for example \"Removed 1 duplicate…\") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.",
         "Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).",
         "Choose a preset (Auto Cut + Score, Cut Only, or Preserve Exact Curves), adjust bridge width, gap tolerance, curve tolerance (default 0.03 mm), or optional target width in mm.",
@@ -1108,7 +1116,8 @@
         "Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.",
         "Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.",
         "The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.",
-        "Kerf toolpaths made in CNC / CAM are cut instead of their outline, never both, and the kerf set here is not added to them again; the details say which kerf is used. If an outline changed after its toolpath was made, the file is not made until you click Make the toolpaths again."
+        "Kerf toolpaths made in CNC / CAM are cut instead of their outline, never both, and the kerf set here is not added to them again; the details say which kerf is used. If an outline changed after its toolpath was made, the file is not made until you click Make the toolpaths again.",
+        "Layer names are read in all 13 app languages. A layer named for holes (HOLES, HULLER, OTWORY, AGUJEROS …) is always cut, even when it is drawn green or blue. A layer whose name says nothing (KONTROLA_QC) gets a yellow warning with Cut, Engrave and Leave out: the badge shows ⚠ and the file is neither saved nor applied until you choose, and the choice holds for every file in the list, Save and Apply to Drawing. Default names in .ai, SVG and PDF artwork (Layer 1) follow their colour as before."
       ]
     },
     "academy-mode": {
@@ -1174,8 +1183,8 @@
       ]
     },
     "laser-heal": {
-      "title": "Laser-Heal — Kerf-Based Action Plan in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview feature: a kerf-based action plan in Illustrator → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.",
+      "title": "Laser-Heal — Kerf-Based Action Plan in Laser Studio (LASERHEAL)",
+      "summary": "Preview feature: a kerf-based action plan in Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1188,7 +1197,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Illustrator → Laser, or type LASERHEAL. The action plan appears in Illustrator → Laser Studio under the file list.",
+        "Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Laser Studio, or type LASERHEAL. The action plan appears in Laser Studio under the file list.",
         "Read the Laser-Heal action plan under the file list. Set the kerf (laser cut width, typically 0.1–0.3 mm): every rule gets a recommended value from it. Each rule shows how many spots it found, the recommendation and Your value — untick a rule to skip it or type your own value. Nothing in the drawing changes yet.",
         "The preset also sets the matching Laser-Heal ticks; gap, curve and bridge values are edited in the plan.",
         "Click Apply plan to drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z) — the view zooms to the result. A file you added is placed beside the existing drawing; with several files the studio steps aside so you can check the result, and Back brings the batch back. Or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report)."

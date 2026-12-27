@@ -5,7 +5,7 @@
    "Modify": "Redigér",
    "Blocks & Symbols": "Blokke og symboler",
    "Fills & Regions": "Fyld og regioner",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, sporing og emner",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, sporing og emner",
    "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
    "Styles & QA": "Stile og kontrol",
    "Join points": "Saml punkter",
@@ -61,7 +61,7 @@
    "Modify": "Ändern",
    "Blocks & Symbols": "Blöcke & Symbole",
    "Fills & Regions": "Füllungen & Regionen",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, Nachzeichnen & Teile",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, Nachzeichnen & Teile",
    "Text, Tables & GD&T": "Text, Tabellen & GD&T",
    "Styles & QA": "Stile & Prüfung",
    "Join points": "Koinzident (Punkte verbinden)",
@@ -118,7 +118,7 @@
    "Modify": "Modificar",
    "Blocks & Symbols": "Bloques y símbolos",
    "Fills & Regions": "Rellenos y regiones",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, vectorizar y piezas",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, vectorizar y piezas",
    "Text, Tables & GD&T": "Texto, tablas y GD&T",
    "Styles & QA": "Estilos y revisión",
    "Join points": "Unir puntos",
@@ -177,7 +177,7 @@
    "Modify": "Modifier",
    "Blocks & Symbols": "Blocs et symboles",
    "Fills & Regions": "Remplissages et régions",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vectorisation et pièces",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vectorisation et pièces",
    "Text, Tables & GD&T": "Texte, tableaux et GD&T",
    "Styles & QA": "Styles et contrôle",
    "Join points": "Points coïncidents",
@@ -235,7 +235,7 @@
    "Modify": "Modifica",
    "Blocks & Symbols": "Blocchi e simboli",
    "Fills & Regions": "Riempimenti e regioni",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traccia e parti",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traccia e parti",
    "Text, Tables & GD&T": "Testo, tabelle e GD&T",
    "Styles & QA": "Stili e controllo",
    "Join points": "Unisci punti",
@@ -297,7 +297,7 @@
    "Modify": "Bewerken",
    "Blocks & Symbols": "Blokken & symbolen",
    "Fills & Regions": "Vullingen & regio's",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traceren & onderdelen",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traceren & onderdelen",
    "Text, Tables & GD&T": "Tekst, tabellen & GD&T",
    "Styles & QA": "Stijlen & controle",
    "Join points": "Punten samenvoegen",
@@ -355,7 +355,7 @@
    "Modify": "Modyfikuj",
    "Blocks & Symbols": "Bloki i symbole",
    "Fills & Regions": "Wypełnienia i regiony",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, wektoryzacja i części",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, wektoryzacja i części",
    "Text, Tables & GD&T": "Tekst, tabele i GD&T",
    "Styles & QA": "Style i kontrola",
    "Join points": "Wspólny punkt",
@@ -415,7 +415,7 @@
    "Modify": "Modificar",
    "Blocks & Symbols": "Blocos e símbolos",
    "Fills & Regions": "Preenchimentos e regiões",
-   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vetorização e peças",
+   "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vetorização e peças",
    "Text, Tables & GD&T": "Texto, tabelas e GD&T",
    "Styles & QA": "Estilos e revisão",
    "Join points": "Unir pontos",
@@ -471,7 +471,7 @@
    "Modify": "Ändra",
    "Blocks & Symbols": "Block och symboler",
    "Fills & Regions": "Fyllningar och regioner",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, spårning och detaljer",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, spårning och detaljer",
    "Text, Tables & GD&T": "Text, tabeller och GD&T",
    "Styles & QA": "Stilar och kontroll",
    "Join points": "Sammanfallande punkter",
@@ -529,7 +529,7 @@
    "Modify": "Endre",
    "Blocks & Symbols": "Blokker og symboler",
    "Fills & Regions": "Fyll og regioner",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, sporing og deler",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, sporing og deler",
    "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
    "Styles & QA": "Stiler og kontroll",
    "Join points": "Koble punkter",
@@ -586,7 +586,7 @@
    "Modify": "Düzenle",
    "Blocks & Symbols": "Bloklar ve semboller",
    "Fills & Regions": "Dolgular ve bölgeler",
-   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, izleme ve parçalar",
+   "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, izleme ve parçalar",
    "Text, Tables & GD&T": "Metin, tablolar ve GD&T",
    "Styles & QA": "Stiller ve denetim",
    "Join points": "Noktaları birleştir",
@@ -646,7 +646,7 @@
    "Modify": "修改",
    "Blocks & Symbols": "块和符号",
    "Fills & Regions": "填充和面域",
-   "Xref, PDF/AI, Trace & Parts": "外部参照、PDF/AI、描摹和零件",
+   "Xref, PDF/Illustrator, Trace & Parts": "外部参照、PDF/Illustrator、描摹和零件",
    "Text, Tables & GD&T": "文字、表格和 GD&T",
    "Styles & QA": "样式和检查",
    "Join points": "重合（连接点）",
@@ -1894,7 +1894,7 @@
    "at": "ribbon",
    "label": "Xrefs",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
@@ -1907,7 +1907,7 @@
    "at": "ribbon",
    "label": "Attach Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
@@ -1920,7 +1920,7 @@
    "at": "ribbon",
    "label": "Clip Block / Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
@@ -1933,7 +1933,7 @@
    "at": "ribbon",
    "label": "Bind Xref",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "BLOCK",
    "mode": "both",
    "order": [
@@ -1946,7 +1946,7 @@
    "at": "ribbon",
    "label": "PDF Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "PLOT",
    "mode": "both",
    "order": [
@@ -1959,7 +1959,7 @@
    "at": "ribbon",
    "label": "Image",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
@@ -1972,7 +1972,7 @@
    "at": "ribbon",
    "label": "PDF Attach",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "PLOT",
    "mode": "both",
    "order": [
@@ -1985,7 +1985,7 @@
    "at": "ribbon",
    "label": "PDF Clip",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
@@ -1998,7 +1998,7 @@
    "at": "ribbon",
    "label": "Img Trace",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "SPLINE",
    "mode": "both",
    "order": [
@@ -2011,7 +2011,7 @@
    "at": "ribbon",
    "label": "SVG Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
@@ -2022,9 +2022,9 @@
   {
    "cmd": "AIIMPORT",
    "at": "ribbon",
-   "label": "AI Import",
+   "label": "Illustrator Import",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "OPEN",
    "mode": "both",
    "order": [
@@ -2037,7 +2037,7 @@
    "at": "ribbon",
    "label": "ASCII Pts",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "POINT",
    "mode": "both",
    "order": [
@@ -2050,7 +2050,7 @@
    "at": "ribbon",
    "label": "Parts & Steel",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "INSERT",
    "mode": "both",
    "order": [
@@ -2063,7 +2063,7 @@
    "at": "ribbon",
    "label": "Spur Gear",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
@@ -2076,7 +2076,7 @@
    "at": "ribbon",
    "label": "XLine",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "XLINE",
    "mode": "both",
    "order": [
@@ -2089,7 +2089,7 @@
    "at": "ribbon",
    "label": "Img Clip",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "TRIM",
    "mode": "both",
    "order": [
@@ -2102,7 +2102,7 @@
    "at": "ribbon",
    "label": "Ray",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "RAY",
    "mode": "both",
    "order": [
@@ -2115,7 +2115,7 @@
    "at": "ribbon",
    "label": "Donut",
    "tab": "insert",
-   "group": "Xref, PDF/AI, Trace & Parts",
+   "group": "Xref, PDF/Illustrator, Trace & Parts",
    "icon": "DONUT",
    "mode": "both",
    "order": [
@@ -3437,7 +3437,7 @@
   {
    "cmd": "AILASER",
    "at": "ribbon",
-   "label": "Illustrator → Laser",
+   "label": "Laser Studio",
    "tab": "tools",
    "group": "Automation, Compare & Data",
    "icon": "AILASER",
@@ -4246,6 +4246,19 @@
    ]
   },
   {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "preview",
+   "order": [
+    -1,
+    269
+   ]
+  },
+  {
    "cmd": "GEOMDOCTOR",
    "at": "ribbon",
    "label": "Geometry Doctor",
@@ -4255,7 +4268,7 @@
    "mode": "preview",
    "order": [
     -1,
-    269
+    270
    ]
   },
   {
@@ -4268,7 +4281,7 @@
    "mode": "preview",
    "order": [
     -1,
-    270
+    271
    ]
   },
   {
@@ -4281,7 +4294,7 @@
    "mode": "preview",
    "order": [
     -1,
-    271
+    272
    ]
   },
   {
@@ -4294,7 +4307,7 @@
    "mode": "preview",
    "order": [
     -1,
-    272
+    273
    ]
   },
   {
@@ -4307,7 +4320,7 @@
    "mode": "preview",
    "order": [
     -1,
-    273
+    274
    ]
   },
   {
@@ -4320,7 +4333,7 @@
    "mode": "preview",
    "order": [
     -1,
-    274
+    275
    ]
   },
   {
@@ -4332,8 +4345,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    245,
-    275
+    246,
+    276
    ]
   },
   {
@@ -4345,8 +4358,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    246,
-    276
+    247,
+    277
    ]
   },
   {
@@ -4357,8 +4370,8 @@
    "group": "Cleanup & Setup",
    "mode": "both",
    "order": [
-    247,
-    277
+    248,
+    278
    ]
   },
   {
@@ -4368,8 +4381,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    248,
-    278
+    249,
+    279
    ]
   },
   {
@@ -4379,8 +4392,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    249,
-    279
+    250,
+    280
    ]
   },
   {
@@ -4390,8 +4403,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    250,
-    280
+    251,
+    281
    ]
   },
   {
@@ -4401,8 +4414,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    251,
-    281
+    252,
+    282
    ]
   },
   {
@@ -4412,8 +4425,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    252,
-    282
+    253,
+    283
    ]
   },
   {
@@ -4423,8 +4436,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    253,
-    283
+    254,
+    284
    ]
   },
   {
@@ -4434,8 +4447,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    254,
-    284
+    255,
+    285
    ]
   },
   {
@@ -4445,8 +4458,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    255,
-    285
+    256,
+    286
    ]
   },
   {
@@ -4456,8 +4469,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    256,
-    286
+    257,
+    287
    ]
   },
   {
@@ -4467,8 +4480,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    257,
-    287
+    258,
+    288
    ]
   },
   {
@@ -4478,8 +4491,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    258,
-    288
+    259,
+    289
    ]
   },
   {
@@ -4490,7 +4503,7 @@
    "mode": "preview",
    "order": [
     -1,
-    289
+    290
    ]
   },
   {
@@ -4500,8 +4513,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    259,
-    290
+    260,
+    291
    ]
   },
   {
@@ -4511,8 +4524,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    260,
-    291
+    261,
+    292
    ]
   },
   {
@@ -4522,8 +4535,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    261,
-    292
+    262,
+    293
    ]
   },
   {
@@ -4533,8 +4546,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    262,
-    293
+    263,
+    294
    ]
   },
   {
@@ -4544,8 +4557,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    263,
-    294
+    264,
+    295
    ]
   },
   {
@@ -4555,8 +4568,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    264,
-    295
+    265,
+    296
    ]
   },
   {
@@ -4566,8 +4579,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    265,
-    296
+    266,
+    297
    ]
   },
   {
@@ -4577,8 +4590,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    266,
-    297
+    267,
+    298
    ]
   },
   {
@@ -4588,8 +4601,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    267,
-    298
+    268,
+    299
    ]
   },
   {
@@ -4599,8 +4612,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    268,
-    299
+    269,
+    300
    ]
   },
   {
@@ -4610,8 +4623,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    269,
-    300
+    270,
+    301
    ]
   },
   {
@@ -4620,8 +4633,8 @@
    "label": "GRID",
    "mode": "both",
    "order": [
-    270,
-    301
+    271,
+    302
    ]
   },
   {
@@ -4630,8 +4643,8 @@
    "label": "SNAP",
    "mode": "both",
    "order": [
-    271,
-    302
+    272,
+    303
    ]
   },
   {
@@ -4640,8 +4653,8 @@
    "label": "ORTHO",
    "mode": "both",
    "order": [
-    272,
-    303
+    273,
+    304
    ]
   },
   {
@@ -4650,8 +4663,8 @@
    "label": "POLAR 45°",
    "mode": "both",
    "order": [
-    273,
-    304
+    274,
+    305
    ]
   },
   {
@@ -4660,8 +4673,8 @@
    "label": "OSNAP",
    "mode": "both",
    "order": [
-    274,
-    305
+    275,
+    306
    ]
   },
   {
@@ -4670,8 +4683,8 @@
    "label": "OTRACK",
    "mode": "both",
    "order": [
-    275,
-    306
+    276,
+    307
    ]
   },
   {
@@ -4680,8 +4693,8 @@
    "label": "DYN",
    "mode": "both",
    "order": [
-    276,
-    307
+    277,
+    308
    ]
   },
   {
@@ -4690,8 +4703,8 @@
    "label": "CONSTR",
    "mode": "both",
    "order": [
-    277,
-    308
+    278,
+    309
    ]
   },
   {
@@ -4700,8 +4713,8 @@
    "label": "LWT",
    "mode": "both",
    "order": [
-    278,
-    309
+    279,
+    310
    ]
   },
   {
@@ -4710,8 +4723,8 @@
    "label": "ISO",
    "mode": "both",
    "order": [
-    279,
-    310
+    280,
+    311
    ]
   },
   {
@@ -4720,8 +4733,8 @@
    "label": "1:1",
    "mode": "both",
    "order": [
-    280,
-    311
+    281,
+    312
    ]
   },
   {
@@ -4730,8 +4743,8 @@
    "label": "WCS",
    "mode": "both",
    "order": [
-    281,
-    312
+    282,
+    313
    ]
   },
   {
@@ -4740,8 +4753,8 @@
    "label": "MM",
    "mode": "both",
    "order": [
-    282,
-    313
+    283,
+    314
    ]
   },
   {
@@ -4750,8 +4763,8 @@
    "label": "Repeat Last Command",
    "mode": "both",
    "order": [
-    283,
-    314
+    284,
+    315
    ]
   },
   {
@@ -4760,8 +4773,8 @@
    "label": "Zoom Extents",
    "mode": "both",
    "order": [
-    284,
-    315
+    285,
+    316
    ]
   },
   {
@@ -4770,8 +4783,8 @@
    "label": "Move",
    "mode": "both",
    "order": [
-    285,
-    316
+    286,
+    317
    ]
   },
   {
@@ -4780,8 +4793,8 @@
    "label": "Copy",
    "mode": "both",
    "order": [
-    286,
-    317
+    287,
+    318
    ]
   },
   {
@@ -4790,8 +4803,8 @@
    "label": "Rotate",
    "mode": "both",
    "order": [
-    287,
-    318
+    288,
+    319
    ]
   },
   {
@@ -4800,8 +4813,8 @@
    "label": "Mirror",
    "mode": "both",
    "order": [
-    288,
-    319
+    289,
+    320
    ]
   },
   {
@@ -4810,8 +4823,8 @@
    "label": "Copy to Clipboard",
    "mode": "both",
    "order": [
-    289,
-    320
+    290,
+    321
    ]
   },
   {
@@ -4820,8 +4833,8 @@
    "label": "Paste",
    "mode": "both",
    "order": [
-    290,
-    321
+    291,
+    322
    ]
   },
   {
@@ -4830,8 +4843,8 @@
    "label": "Erase Selected",
    "mode": "both",
    "order": [
-    291,
-    322
+    292,
+    323
    ]
   },
   {
@@ -4928,6 +4941,19 @@
    ]
   },
   {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "Laser Studio",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "AILASER",
+   "mode": "core",
+   "order": [
+    244,
+    -1
+   ]
+  },
+  {
    "cmd": "ENGRAVETEXT",
    "at": "ribbon",
    "label": "Engrave Name",
@@ -4936,7 +4962,7 @@
    "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
-    244,
+    245,
     -1
    ]
   }
