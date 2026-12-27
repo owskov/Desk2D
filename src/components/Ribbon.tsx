@@ -1296,7 +1296,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
+                  <ToolBtn cmd="STDPART" label="Parts & Steel" icon="INSERT" />
                   <ToolBtn cmd="GEAR" label="Spur Gear" icon="CIRCLE" />
                   <ToolBtn cmd="XLINE" label="XLine" />
                 </div>

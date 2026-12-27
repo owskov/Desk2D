@@ -26,7 +26,7 @@ const RIBBON = {
   ARRAY: ['Home', /^Array$/], JOIN: ['Home', /^Join$/], EXPLODE: ['Home', /^Explode$/], DIVIDE: ['Home', /^Divide$/],
   ALIGN: ['Home', /^Align$/], GROUP: ['Home', /^Group$/], TEXT: ['Home', /^Text$/], LEADER: ['Home', /^Leader$/],
   FIND: ['Home', /^Find$/], DIMLINEAR: ['Home', /^Dim$/], DIST: ['Home', /^Dist$/], QSELECT: ['Home', /^QSelect$/],
-  BLOCK: ['Insert', /^Create Block$/], INSERT: ['Insert', /^Insert Block$/], PDFATTACH: ['Insert', /^PDF Attach$/], STDPART: ['Insert', /^ISO Parts$/],
+  BLOCK: ['Insert', /^Create Block$/], INSERT: ['Insert', /^Insert Block$/], PDFATTACH: ['Insert', /^PDF Attach$/], STDPART: ['Insert', /^Parts & Steel$/],
   GEAR: ['Insert', /^Spur Gear$/], XLINE: ['Insert', /^XLine$/], RAY: ['Insert', /^Ray$/], DONUT: ['Insert', /^Donut$/],
   REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], DIMALIGNED: ['Annotate', /^Aligned$/],
   DIMANGULAR: ['Annotate', /^Angular$/], CENTERMARK: ['Annotate', /^CtrMark$/], CENTERLINE: ['Annotate', /^CtrLine$/],

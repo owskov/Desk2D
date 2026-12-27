@@ -239,7 +239,7 @@ export function tryStartV5Command(
         nextState: null,
         openDialog: 'v5Studio',
         dialogTab: 'stdpart',
-        logs: ['STDPART: Opened ISO / DIN Standard Parts & Involute Spur Gear generator.'],
+        logs: ['STDPART: Standard parts, gears and steel sections'],
       };
 
     case 'GEAR':
