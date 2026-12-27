@@ -1067,6 +1067,8 @@
       ],
       "steps": [
         "Åbn Eksport -> Gravér navn (eller skriv ENGRAVETEXT / ENGRAVE). Markér først et emne for at begrænse teksten til det emne; ellers bruges den største lukkede kontur i den åbne tegning.",
+        "Én tekst pr. del — Skriv et navn på hver række, eller indsæt én kolonne. Klik på en del i visningen for at rette navnet. Pilene ændrer rækkefølgen.",
+        "Rækkefølgen går fra venstre mod højre og oppefra og ned. Vælg Størst mulig, eller angiv en fælles højde. Ét Fortryd fjerner alle navnene. Tegningen husker højde, placering, skrift og valg af tekst eller linjer.",
         "Under Regler & Output vælger du graveringslag, pennummer (farve), enkeltstregs-skrifttype, placeringsregel (Auto eller et hjørne/en kant som Nederst til venstre), teksthøjde, minimumshøjde, underlinje-%, margen og rotation. Gem det som en forudindstilling til næste gang.",
         "Brug Filnavnsregler (+ Trim venstre, + Trim højre, + Erstat) til at udtrække en del af hvert filnavn — fx 1_1234-rev3_dex2.dxf → 1234-rev3 ved at trimme venstre ved 1. \"_\" fra venstre og højre ved 1. \"_\" fra højre. Brug \"Tilføj til alle filer\" for at sætte fælles batchtekst (fx \"charge 41235\") før, efter eller under teksten, eller tilpas skabelonen med pladsholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik + Tilføj filer eller + Tilføj mappe (eller slip filer) for at tilføje en batch. Hver række viser filnavnet, teksten der graveres (redigérbar direkte), underlinje, højde, tilpasning og advarsler.",
@@ -1077,7 +1079,7 @@
         "Tekst, der ikke kan være der ved minimumshøjden, eller som ikke har nogen lukket kontur, markeres med \"Til kontrol\" og gemmes ikke, før du flytter den eller ændrer indstillingerne. Afkrydsede rækker, der ikke kan gemmes, vises med årsag både før Gem (med knappen Vis første) og efter Gem.",
         "Vælg \"Opløste linjer\", når laser-/CAM-softwaren ikke læser TEXT-objekter. TEXT bruger den tilsvarende SHX enkeltstregs-skrifttype (simplex.shx, romans.shx …).",
         "Erstat gammel gravering fjerner tekst og identificerede Desk2D-graveringsstreger i emnet. Umærkede linjer og polylinjer bevares, også streger fra ældre eksporter.",
-        "Graveringslaget holdes adskilt fra skærelaget, så maskinen kan knytte det til en mærkepen. Hvis en tegning allerede har sin skærekontur på det lag, blokeres rækken, indtil du vælger et andet lag.",
+        "Graveringslaget holdes adskilt fra skærelaget, så maskinen kan knytte det til en mærkepen. Hvis en tegning allerede har sin skærekontur på det lag, blokeres rækken, indtil du vælger et andet lag. En ramme på et lag, hvis navn siger gravering (ENGRAVE, GRAVERING …), er en markering og ikke et snit, så den blokerer ikke rækken. Graveringen får et eksisterende lags farve, medmindre du skriver et pennummer. Feltet H viser den højde, teksten faktisk får, og rækken siger, om Gem skriver tekst eller linjer.",
         "De indbyggede enkeltstregs-skrifttyper har kun store bogstaver, så teksten vises og skrives med versaler. Tegn, som skrifttypen ikke kan tegne, blokerer rækken, indtil teksten rettes."
       ]
     },

@@ -1024,6 +1024,8 @@
       ],
       "steps": [
         "Abre Salida -> Grabar nombre (o escribe ENGRAVETEXT / ENGRAVE). Selecciona primero una pieza para limitar el texto a esa pieza; de lo contrario se usa el contorno cerrado más grande del dibujo abierto.",
+        "Un texto por pieza — Escriba un nombre por fila o pegue una columna. Pulse una pieza en la vista previa para editar su nombre. Las flechas cambian el orden.",
+        "El orden va de izquierda a derecha y de arriba abajo. Elija la altura máxima o escriba una común. Deshacer quita todos los nombres en un paso. El dibujo recuerda la altura, la posición, la fuente y el tipo de salida.",
         "En Reglas y salida elige la capa de grabado, número de plumilla (color), fuente de trazo único, regla de colocación (Auto o cualquier esquina/borde como Inferior-Izquierda), altura de texto, altura mínima, % de sublínea, margen y giro. Guárdalo como ajuste preestablecido para la próxima vez.",
         "Usa las reglas de nombre de archivo (+ Recortar izquierda, + Recortar derecha, + Reemplazar) para extraer parte de cada nombre — p. ej. 1_1234-rev3_dex2.dxf → 1234-rev3 recortando a la izquierda en el 1.º «_» desde la izquierda y a la derecha en el 1.º «_» desde la derecha. Usa «Añadir a todos los archivos» para anteponer, añadir detrás o apilar texto común del lote (p. ej. «lote 41235»), o personaliza la plantilla con tokens como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Haz clic en + Añadir archivos o + Añadir carpeta (o suelta archivos) para cargar un lote. Cada fila muestra el nombre de archivo, el texto que se grabará (editable en el sitio), la sublínea, la altura, el encaje y advertencias.",
@@ -1034,7 +1036,7 @@
         "El texto que no cabe a la altura mínima o no tiene contorno cerrado se marca como «Por revisar» y no se guarda hasta que usted lo mueva o cambie los ajustes. Las filas marcadas que no se pueden guardar se muestran con su motivo tanto antes de Guardar (con el botón Mostrar primero) como después de Guardar.",
         "Elige «Líneas descompuestas» cuando el software láser/CAM no lea entidades TEXT. TEXT utiliza la fuente SHX de trazo único correspondiente (simplex.shx, romans.shx …).",
         "Reemplazar grabado anterior elimina texto y trazos de grabado identificados de Desk2D dentro de la pieza. Las líneas y polilíneas sin etiquetar se conservan, incluidos los trazos de exportaciones antiguas.",
-        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa.",
+        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa. Un marco en una capa cuyo nombre indica grabado (ENGRAVE, GRABADO …) es una marca, no un corte, y no bloquea la fila. El grabado toma el color de una capa existente, salvo que usted escriba un número de plumilla. El campo H muestra la altura que el texto tiene realmente, y la fila indica si Guardar escribe texto o líneas.",
         "Las fuentes integradas de trazo único solo tienen mayúsculas, por lo que el texto se muestra y escribe en mayúsculas. Los caracteres que la fuente no puede trazar bloquean la fila hasta editar el texto."
       ]
     },

@@ -1016,6 +1016,8 @@
       ],
       "steps": [
         "Otwórz Wyjście -> Graweruj nazwę (lub wpisz ENGRAVETEXT / ENGRAVE). Zaznacz najpierw część, aby ograniczyć tekst do niej; w przeciwnym razie użyty zostanie największy zamknięty kontur otwartego rysunku.",
+        "Jeden tekst na część — Wpisz nazwę w każdym wierszu lub wklej jedną kolumnę. Kliknij część na podglądzie, aby zmienić nazwę. Strzałki zmieniają kolejność.",
+        "Kolejność od lewej do prawej i od góry do dołu. Wybierz maksymalną wysokość lub podaj wspólną wysokość. Jedno cofnięcie usuwa wszystkie nazwy. Rysunek zapamiętuje wysokość, położenie, czcionkę i format wyjściowy.",
         "W sekcji Reguły i wyjście wybierz warstwę grawerowania, numer pisaka (kolor), czcionkę jednośladową, regułę położenia (Auto lub dowolny narożnik/krawędź, np. Lewy dolny), wysokość tekstu, wysokość minimalną, % wiersza pomocniczego, margines i obrót. Zapisz jako preset na przyszłość.",
         "Użyj Reguł nazwy pliku (+ Przytnij z lewej, + Przytnij z prawej, + Zamień), aby wyodrębnić fragment każdej nazwy pliku — np. 1_1234-rev3_dex2.dxf → 1234-rev3 przez przycięcie z lewej na 1. „_” od lewej i z prawej na 1. „_” od prawej. Użyj „Dodaj do wszystkich plików”, aby dopisać wspólny tekst seryjny (np. „partia 41235”) przed, po lub pod tekstem, albo dostosuj szablon tokenami jak {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Kliknij + Dodaj pliki lub + Dodaj folder (albo upuść pliki), aby dodać partię. Każdy wiersz pokazuje nazwę pliku, tekst do wygrawerowania (edytowalny w miejscu), wiersz pomocniczy, wysokość, dopasowanie i ostrzeżenia.",
@@ -1026,7 +1028,7 @@
         "Tekst, który nie mieści się przy minimalnej wysokości lub nie ma zamkniętego konturu, ma status „Do sprawdzenia” i nie zostanie zapisany, dopóki go nie przesuniesz lub nie zmienisz ustawień. Zaznaczone wiersze, których nie można zapisać, są wymienione z powodem zarówno przed Zapisz (z przyciskiem Pokaż pierwszy), jak i po Zapisz.",
         "Wybierz „Rozbite linie”, gdy oprogramowanie lasera/CAM nie czyta obiektów TEXT. TEXT używa odpowiedniej jednośladowej czcionki SHX (simplex.shx, romans.shx …).",
         "Zastąp stary grawer usuwa tekst oraz rozpoznane kreski grawerowania Desk2D w części. Nieoznaczone linie i polilinie pozostają nienaruszone, w tym kreski ze starszych eksportów.",
-        "Warstwa grawerowania jest oddzielona od warstwy cięcia, dzięki czemu maszyna może przypisać ją do pisaka znakującego. Jeśli rysunek ma już kontur cięcia na tej warstwie, wiersz jest blokowany do czasu wyboru innej warstwy.",
+        "Warstwa grawerowania jest oddzielona od warstwy cięcia, dzięki czemu maszyna może przypisać ją do pisaka znakującego. Jeśli rysunek ma już kontur cięcia na tej warstwie, wiersz jest blokowany do czasu wyboru innej warstwy. Ramka na warstwie, której nazwa wskazuje grawerowanie (ENGRAVE, GRAWER …), to oznaczenie, nie cięcie, i nie blokuje wiersza. Grawer przejmuje kolor istniejącej warstwy, chyba że wpiszesz numer pióra. Pole H pokazuje wysokość, jaką tekst naprawdę ma, a wiersz mówi, czy Zapisz zapisuje tekst, czy linie.",
         "Wbudowane czcionki jednośladowe zawierają wyłącznie wielkie litery, więc tekst jest wyświetlany i zapisywany wielkimi literami. Znaki nieobsługiwane przez czcionkę blokują wiersz do czasu edycji tekstu."
       ]
     },

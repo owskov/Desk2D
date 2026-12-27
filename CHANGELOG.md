@@ -121,6 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
 - Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
 - **Quick Bar (Preview).** With Preview features on, a row of icon buttons right below the Ribbon shows Recently used, Most used and Suggested next. Every button has exactly the icon of its Ribbon button; its name, how to type it and why it is suggested show on hover and keyboard focus. Suggested next follows a fixed rule first, your own habit after three times, and with objects selected the right-click menu's commands; it can be turned off on its own. The buttons hold still while you point at them. Hide or show the bar with one click in View › Quick Bar or with `QUICKBAR`; hidden it takes no space. The history stays on this computer only, is not part of the usage statistics, and Settings › Clear history empties it.
+- Engrave several signs at once. Paste one name per part, check the numbered preview and use the largest text height that fits them all.
 
 ### Fixed
 
@@ -293,6 +294,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
 - Closing a large drawing now frees its memory so there is room to open the next one.
+- Engrave Name on a drawing prepared for laser. A frame on the engraving layer (ENGRAVE, GRAVERING …) is a mark, not a cut, so it no longer stops the text with a layer clash. Holes and shapes on other layers still ask. The text takes the colour of the engraving layer, so the layer has one colour in the laser program; a pen number you type is kept. The H field shows the height the text really gets and says why when there is no room for the height you asked for. The row says if Save writes text or lines. After Export DXF on the Ribbon, a drawing prepared for laser gets one line that points to the laser file.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

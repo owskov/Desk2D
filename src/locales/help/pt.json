@@ -1041,6 +1041,8 @@
       ],
       "steps": [
         "Abra Saída -> Gravar nome (ou digite ENGRAVETEXT / ENGRAVE). Selecione uma peça primeiro para limitar o texto a ela; caso contrário, será usado o maior contorno fechado do desenho aberto.",
+        "Um texto por peça — Escreva um nome por linha ou cole uma coluna. Clique numa peça na pré-visualização para mudar o nome. As setas alteram a ordem.",
+        "A ordem é da esquerda para a direita e de cima para baixo. Escolha a altura máxima ou indique uma altura comum. Uma única anulação remove todos os nomes. O desenho memoriza a altura, a posição, o tipo de letra e o formato de saída.",
         "Em Regras e saída, escolha a camada de gravação, o número da pena (cor), a fonte de linha única, a regra de posicionamento (Automático ou qualquer canto/borda, como Inferior esquerdo), altura do texto, altura mínima, % da sublinha, margem e rotação. Salve como predefinição para reutilizar depois.",
         "Use Regras de nome de arquivo (+ Cortar à esquerda, + Cortar à direita, + Substituir) para extrair parte de cada nome de arquivo — por exemplo, 1_1234-rev3_dex2.dxf → 1234-rev3 cortando à esquerda no 1º \"_\" e à direita no 1º \"_\" a partir da direita. Use \"Adicionar a todos os arquivos\" para acrescentar antes, depois ou empilhar um texto para todo o lote (ex.: \"lote 41235\") após ou abaixo do texto, ou personalize o modelo com marcadores como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Clique em + Adicionar arquivos ou + Adicionar pasta (ou solte arquivos) para adicionar um lote. Cada linha exibe o nome do arquivo, o texto que será gravado (edite diretamente ali), a sublinha, a altura, o ajuste e os avisos.",
@@ -1051,7 +1053,7 @@
         "O texto que não cabe na altura mínima ou não tem contorno fechado fica marcado como \"Verificar\" e não é salvo até você movê-lo ou mudar as configurações. Linhas marcadas que não podem ser salvas aparecem listadas com o motivo tanto antes de Salvar (com o botão Mostrar primeiro) quanto depois de Salvar.",
         "Escolha \"Linhas explodidas\" quando o software de laser/CAM não lê entidades TEXT. TEXT usa a fonte SHX de linha única correspondente (simplex.shx, romans.shx …).",
         "Substituir gravação antiga remove textos e traços de gravação identificados do Desk2D na peça. Linhas e polilinhas sem etiqueta são mantidas, incluindo traços de exportações antigas.",
-        "A camada de gravação é mantida separada da camada de corte para que a máquina possa mapeá-la para uma pena de marcação. Se um desenho já tiver seu contorno de corte nessa camada, a linha fica bloqueada até você escolher outra camada.",
+        "A camada de gravação é mantida separada da camada de corte para que a máquina possa mapeá-la para uma pena de marcação. Se um desenho já tiver seu contorno de corte nessa camada, a linha fica bloqueada até você escolher outra camada. Uma moldura em uma camada cujo nome indica gravação (ENGRAVE, GRAVURA …) é uma marcação, não um corte, e não bloqueia a linha. A gravação usa a cor de uma camada existente, a menos que você digite um número de caneta. O campo H mostra a altura que o texto realmente tem, e a linha diz se Salvar grava texto ou linhas.",
         "As fontes de linha única integradas possuem apenas letras maiúsculas, portanto o texto é exibido e gravado em maiúsculas. Caracteres que a fonte não consegue desenhar bloqueiam a linha até o texto ser editado."
       ]
     },

@@ -68,7 +68,11 @@ export interface BatchColumn<R> {
    * otherwise `value(item)` (e.g. the template result). Typing stores `fields[id]` and re-processes the
    * item; the ↺ button clears the per-file value again. ↑/↓ move between rows like the note column.
    */
-  editable?: { placeholder?: string; ariaLabel?: string; maxLength?: number };
+  editable?: {
+    placeholder?: string; ariaLabel?: string; maxLength?: number;
+    readOnly?: (item: BatchItem<R>) => boolean;
+    paste?: (item: BatchItem<R>, text: string) => Record<string, string | undefined> | undefined;
+  };
 }
 
 /** Callbacks handed to `renderPreview` / `renderDetails` so an operation can edit one item (e.g. drag to place). */
@@ -2138,6 +2142,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {it.error ? <span className="bfs-err-text">{shown(it.error)}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
           </td>
           {operation.columns.map((c) => {
+            if (c.editable?.readOnly?.(it)) {
+              return <td key={c.id} data-col={c.id}>{c.render?.(it)}</td>;
+            }
             if (c.editable) {
               const own = it.fields?.[c.id];
               return (
@@ -2150,6 +2157,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
                     placeholder={c.editable.placeholder ?? ''}
                     maxLength={c.editable.maxLength}
+                    onPaste={c.editable.paste && ((e) => {
+                      const patch = c.editable?.paste?.(it, e.clipboardData.getData('text/plain'));
+                      if (patch) {
+                        e.preventDefault();
+                        rowActionsRef.current.setFields(it.id, patch);
+                      }
+                    })}
                     value={own ?? String(c.value(it) ?? '')}
                     title={own ?? String(c.value(it) ?? '')}
                     onFocus={() => rowActionsRef.current.pick(it.id)}
