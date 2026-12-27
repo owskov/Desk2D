@@ -515,7 +515,9 @@ export function cutListTableToExcelCsv(table: TableEntity, format?: ExcelCsvForm
     const m = /^(-?\d+)[.,](\d+)(°?)$/.exec(c.trim());
     return m ? `${m[1]}${want}${m[2]}${m[3]}` : c;
   };
-  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells.map((row) => row.map((cell, i) => i < 2 ? cell : num(cell)))], f);
+  // Convert the measurements in the title too, without touching part names or material codes.
+  const title = table.title?.replace(/(\d+)[.,](\d+)(?= (?:\/ |mm\b|in\b|m²|ft²))/g, `$1${want}$2`);
+  return excelCsv([...(title ? [[title]] : []), ...table.cells.map((row) => row.map((cell, i) => i < 2 ? cell : num(cell)))], f);
 }
 
 /**

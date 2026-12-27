@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, NON_PART_LAYER_RE, type CadDocument, type TableEntity } from '@core/index';
+import { writtenHistoryLine } from '@core/historyMessage';
 import { commandPrompt } from '@core/commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi } from '@core/i18n';
 import { deserializeProject, serializeProject } from '@export/projectIO';
@@ -8,7 +9,7 @@ import { laserFileDocument } from '@dxf/laserFile';
 import { analyzeSplitParts, createDefaultSplitProfile, resolveSplitPartsForExport } from '@export/partSplitter';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
-import { cutListToExcelCsv, cutListToTableEntity, generateWoodworkingCutList } from './nicheOps';
+import { cutListTableToExcelCsv, cutListToExcelCsv, cutListToTableEntity, generateWoodworkingCutList } from './nicheOps';
 
 function outline(doc: CadDocument, points: number[][]) {
   const panel = { ...makeBaseProps(doc), type: 'polyline' as const, closed: true, vertices: points.map(([x, y]) => ({ x, y })) };
@@ -102,6 +103,32 @@ describe('Cut list for a labelled sheet', () => {
       expect(table.title).toContain(trUi('Net area', lang, 'cutListTable'));
       expect(table.cells.at(-1)?.at(-1)).toBe(['en','zh'].includes(lang) ? '0.0263' : '0,0263');
     }
+  });
+
+  it('uses the requested decimal mark in the saved title without rewriting names or material codes', () => {
+    const doc = sheet();
+    const report = generateWoodworkingCutList(doc, undefined, { material: 'MDF 1,2', thickness: 18.5 });
+    const table = cutListToTableEntity(report, doc, { x: 0, y: 0 }, 'da');
+    table.cells[1][0] = '10,55';
+    const csv = cutListTableToExcelCsv(table, 'comma');
+    expect(csv.split('\r\n')[0]).toContain('MDF 1,2 18.5 mm · 5 emner · Nettoareal 0.1751 m²');
+    expect(csv).toContain('"10,55","MDF 1,2",18.5');
+  });
+
+  it('shows a single selected panel and its decimal area in the command language', async () => {
+    const doc = sheet();
+    const start = startCommand('CUTLIST', doc, new Set([doc.entities[0].id]));
+    const place = handleCommandInput(start.nextState!, 'Oak 12', doc, null, 2).nextState!;
+    const placed = handleCommandPoint(place, { x: 0, y: -50 }, doc, 2);
+    for (const lang of ['da', 'pt'] as const) {
+      await loadAppLanguage(lang);
+      expect.soft(writtenHistoryLine(start.logs![0], lang)).not.toMatch(/pladerne|painéis/);
+      expect.soft(commandPrompt(start.nextState!, lang)).not.toMatch(/pladerne|painéis|holes/);
+      const log = writtenHistoryLine(placed.logs![0], lang);
+      expect.soft(log).toContain('0,0573 m²');
+      if (lang === 'pt') expect.soft(log).toContain('Lista de corte ');
+    }
+    expect(trUi('Open in Tabs', 'pt', 'splitParts')).toBe('Abrir em abas');
   });
 
   it('keeps table lines out of cutting files even after DXF turns the grid into ordinary lines', () => {

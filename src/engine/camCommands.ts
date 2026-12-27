@@ -336,7 +336,9 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   const u = doc.settings.units;
   const found = historyPart('{panels}{holes}', {
     panels: historyCount(report.panelCount, '1 panel', '{count} panels'),
-    holes: report.holeCount > 0 ? historyCount(report.holeCount, ' (+1 hole counted inside panels)', ' (+{count} holes counted inside panels)') : '',
+    holes: !report.holeCount ? '' : report.panelCount === 1
+      ? historyCount(report.holeCount, ', 1 hole', ', {count} holes')
+      : historyCount(report.holeCount, ' (+1 hole counted inside panels)', ' (+{count} holes counted inside panels)'),
   });
   const openPart = openIds.length > 0 ? historyPart(' · {note}', { note: openOutlineNote(openIds.length) }) : '';
   const exampleThickness = u === 'in' ? '0.5' : u === 'ft' ? '0.05' : u === 'cm' ? '0.9' : u === 'm' ? '0.009' : '9';
@@ -345,7 +347,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       name: 'CUTLIST',
       step: 0,
       mode: 'MATERIAL',
-      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${[stock.material, stock.thickness].filter((x) => x !== '').join(' ')}>, e.g. "Birch ${exampleThickness}":`,
+      prompt: `CUTLIST: ${historyWordText(found)}${openPart}.${borderNote} Material and thickness (${u}) <${[stock.material, stock.thickness].filter((x) => x !== '').join(' ')}>, e.g. "Birch ${exampleThickness}":`,
       options: [
         ...cutListStockOptions(u),
         ...(openIds.length > 0 ? [{ label: `Fix ${plural(openIds.length, 'open outline')} first`, keyword: 'FIX' }] : []),
@@ -480,6 +482,12 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
   return null;
 }
 
+// Store decimal parts separately so history can be rendered again after a language change.
+function cutListNumber(n: number) {
+  const [integer, fraction] = String(n).split('.');
+  return fraction ? historyPart('{integer}.{fraction}', { integer, fraction }) : integer;
+}
+
 function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult | null {
   if (state.mode !== 'PLACE') return null;
   const scopeIds = scopeOf(state);
@@ -504,9 +512,11 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
       historyLine('CUTLIST: Placed cut list ({panels}{holes}, {area}, {material} {thickness} {units}).{note}', {
         panels: historyCount(report.totalParts, '1 panel', '{count} panels'),
         holes: report.holeCount > 0 ? historyCount(report.holeCount, ', 1 hole', ', {count} holes') : '',
-        area: doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`,
+        area: doc.settings.units === 'in' || doc.settings.units === 'ft'
+          ? historyPart('{value} ft²', { value: cutListNumber(Number((report.totalAreaM2 * 10.7639).toFixed(2))) })
+          : historyPart('{value} m²', { value: cutListNumber(report.totalAreaM2) }),
         material,
-        thickness,
+        thickness: cutListNumber(thickness),
         units: doc.settings.units,
         note: openNote,
       }),
