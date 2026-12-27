@@ -11910,6 +11910,7 @@
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Hulplijnen bijgewerkt.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocirkel gemaakt.",
   "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Schakel ISODRAFT in en kies Isocirkel (I) in ELLIPSE.",
+  "Save to update dimensions on the drawing.": "Sla op om de maatvoering in de tekening bij te werken.",
   "Dimension format": "Maatnotatie",
   "Decimal": "Decimaal",
   "Engineering": "Voet en decimale inches",

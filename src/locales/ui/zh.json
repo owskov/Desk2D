@@ -11978,6 +11978,7 @@
   "DIMEDIT: Extension lines updated.": "DIMEDIT: 已更新尺寸界线。",
   "ELLIPSE: Isocircle created.": "ELLIPSE: 已创建等轴测圆。",
   "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "启用 ISODRAFT，然后在 ELLIPSE 中选择等轴测圆 (I)。",
+  "Save to update dimensions on the drawing.": "保存以更新图形中的标注。",
   "Dimension format": "标注格式",
   "Decimal": "十进制",
   "Engineering": "英尺和小数英寸",

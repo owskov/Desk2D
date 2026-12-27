@@ -50,6 +50,7 @@ import {
   readAskEachCopy,
   DimStyle,
   DrawingSettings,
+  type UnitChangeOptions,
   DwgCompareResult,
   EntityType,
   FEATURE_REGISTRY,
@@ -377,7 +378,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: UnitChangeOptions) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -3697,7 +3698,7 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: UnitChangeOptions) => void;
   onOpenDimStyles?: () => void;
   isEmptyDrawing?: boolean;
   hasExistingDims?: boolean;
@@ -3747,6 +3748,24 @@ const UnitsModal: React.FC<{
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
   const [convertDrawing, setConvertDrawing] = useState<boolean | undefined>(false);
   const imperialSwitch = !isEmptyDrawing && settings.units !== s.units && isImperialUnits(settings.units) && isImperialUnits(s.units);
+  const [convertedGrid, setConvertedGrid] = useState<NonNullable<UnitChangeOptions['convertedGrid']>>({});
+  const pendingChoice = imperialSwitch && convertDrawing === undefined;
+  const showConverted = imperialSwitch && convertDrawing === true;
+  const gridValue = (key: 'gridSpacing' | 'snapSpacing') => showConverted
+    ? convertedGrid[key] ?? (settings.units === 'in' ? s[key] / 12 : s[key] * 12)
+    : s[key];
+  const gridField = (key: 'gridSpacing' | 'snapSpacing', label: string) => {
+    return <label>{label} ({pendingChoice ? settings.units : s.units})
+      <NumberInput disabled={pendingChoice} min={0.001} max={1e9} step="any"
+        value={gridValue(key)} displayDigits={showConverted ? 8 : undefined} onChange={e => {
+          const n = Number(e.target.value);
+          if (!Number.isFinite(n)) return;
+          const spacing = Math.max(0.001, Math.min(1e9, n));
+          if (showConverted) setConvertedGrid(previous => ({ ...previous, [key]: spacing }));
+          else setS(previous => ({ ...previous, [key]: spacing }));
+        }} />
+    </label>;
+  };
   const unitsRef = useRef<HTMLSelectElement>(null);
   const conversionRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -3875,8 +3894,8 @@ const UnitsModal: React.FC<{
     const safeS = {
       ...s,
       precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
-      gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
-      snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
+      gridSpacing: s.gridSpacing === settings.gridSpacing && isImperialUnits(settings.units) ? s.gridSpacing : Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
+      snapSpacing: s.snapSpacing === settings.snapSpacing && isImperialUnits(settings.units) ? s.snapSpacing : Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
       ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
       pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
     };
@@ -3910,7 +3929,13 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
+    onSaveSettings(safeS, convertDrawing ? {
+      convertDrawing: true,
+      ...(showConverted ? { convertedGrid: {
+        gridSpacing: gridValue('gridSpacing'),
+        snapSpacing: gridValue('snapSpacing'),
+      } } : {}),
+    } : adaptUnitSizes ? { adaptSizes: true } : undefined);
     return true;
   };
 
@@ -4504,6 +4529,7 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
+              setConvertedGrid({});
               setConvertDrawing(!isEmptyDrawing && settings.units !== nextUnit &&
                 isImperialUnits(settings.units) && isImperialUnits(nextUnit) ? undefined : false);
             }}
@@ -4611,8 +4637,8 @@ const UnitsModal: React.FC<{
             </div>
           );
         })()}
-        <label>{__tr("Grid Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>{__tr("Grid Snap Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        {gridField('gridSpacing', __tr("Grid Spacing"))}
+        {gridField('snapSpacing', __tr("Grid Snap Spacing"))}
         <label>{__tr("Global LTSCALE")}<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
           {__tr("Point Marker Style (PDMODE)")}
@@ -4660,12 +4686,13 @@ const UnitsModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
+          disabled={pendingChoice}
           onClick={() => {
             if (!commitAllSettings()) return;
             onClose();
           }}
         >
-          {imperialSwitch && convertDrawing === undefined ? __tr("Choose how to change units") : __tr("Save Settings")}
+          {__tr("Save Settings")}
         </button>
       </div>
     </>

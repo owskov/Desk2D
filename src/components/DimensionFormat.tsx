@@ -39,7 +39,7 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
     </label>
     <DimensionZeros format={format} zin={zin} changeZero={changeZero} />
     <div className="span-2 prop-hint">
-      {tr('Preview')} · <strong data-testid="dimstyle-sample" aria-live="polite">
+      {tr('Preview')}{format === 5 && ((units === 'in' && factor === 1) || (units === 'ft' && factor === 12)) ? ' (in)' : ''} · <strong data-testid="dimstyle-sample" aria-live="polite">
         {[16.3125, 192, 0.3125].map((n, i) => <React.Fragment key={n}>
           {i > 0 && ' · '}<span style={{ whiteSpace: 'nowrap' }}>{sample(units === 'ft' ? n / 12 : n)}</span>
         </React.Fragment>)}

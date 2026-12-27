@@ -218,3 +218,25 @@ it('updates unnamed F2D dimensions when editing their current style in place', (
   expect(label(deserializeProject(serializeProject(edited)))).toBe("16'-0\"");
   expect(edited.dimStyles?.some(style => style.name.includes('-previous'))).toBe(false);
 });
+
+it('keeps grid, snap and drawing defaults through physical inch/foot conversion and F2D', () => {
+  const d = sample();
+  Object.assign(d.settings, { gridSpacing: 1, snapSpacing: 0.5, offsetDist: 5 / 16, filletRadius: 1 / 64 });
+  const switchWithSettings = (doc: CadDocument, units: 'ft' | 'in') =>
+    applyUnitChange(doc, { ...doc.settings, units }, { convertDrawing: true }).doc;
+  const feet = switchWithSettings(d, 'ft');
+  const stored = deserializeProject(serializeProject(feet));
+  const inches = switchWithSettings(stored, 'in');
+  const reopened = deserializeProject(serializeProject(inches));
+  for (const key of ['gridSpacing', 'snapSpacing', 'offsetDist', 'filletRadius'] as const) {
+    expect.soft(stored.settings[key], key).toBe(d.settings[key] / 12);
+    expect.soft(reopened.settings[key], key).toBe(d.settings[key]);
+    expect.soft(apply(d, 'UNITSWITCH', 'ft').settings[key], key).toBe(d.settings[key] / 12);
+  }
+  expect(applyUnitChange(d, { units: 'ft' }).doc.settings.gridSpacing).toBe(1);
+  const edited = applyUnitChange(d, { ...d.settings, units: 'ft' }, {
+    convertDrawing: true, convertedGrid: { gridSpacing: 1 },
+  }).doc;
+  expect(edited.settings.gridSpacing).toBe(1);
+  expect(edited.settings.snapSpacing).toBe(0.5 / 12);
+});

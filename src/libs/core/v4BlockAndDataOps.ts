@@ -645,8 +645,9 @@ export function switchDocumentUnits(
   const toScale = imperialPair ? (targetUnit === 'ft' ? 12 : 1) : UNIT_TO_MM[targetUnit];
   const factor = fromScale / toScale;
   const origin = pt(0, 0);
-  const scaleNum = (v: number) => Number((v * factor).toFixed(4));
   const scalePrecise = (v: number) => (v * fromScale) / toScale;
+  // Keep the full twelfth of an inch in the document. Four decimal places turn 1 in into 0.9996 in on return.
+  const scaleNum = imperialPair ? scalePrecise : (v: number) => Number((v * factor).toFixed(4));
   const factorStr = String(factor);
 
   // A definition with its own unit (standard parts, library symbols) keeps its numbers: its copies change scale instead.

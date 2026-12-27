@@ -11910,6 +11910,7 @@
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Hjälplinjerna har uppdaterats.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocirkeln har skapats.",
   "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Aktivera ISODRAFT och välj Isocirkel (I) i ELLIPSE.",
+  "Save to update dimensions on the drawing.": "Spara för att uppdatera måtten på ritningen.",
   "Dimension format": "Måttformat",
   "Decimal": "Decimal",
   "Engineering": "Fot och decimaltum",

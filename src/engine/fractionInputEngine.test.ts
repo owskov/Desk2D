@@ -109,3 +109,20 @@ describe.each(['in', 'ft'] as const)('marked lengths in %s', unit => {
     for (const text of ['0"', '-1"', '5/0"']) expect(runCmd('OFFSET', unit, [{ text }]).doc.settings.offsetDist).toBe(original);
   });
 });
+
+it('explains unmarked LINE subtraction and suggests explicit feet without changing arithmetic', () => {
+  const start = { pt: { x: 0, y: 0 } };
+  const entry = { text: '16-0', cursor: { x: 1, y: 0 } };
+  const inches = runCmd('LINE', 'in', [start, entry]);
+  expect(len(inches.added[0])).toBe(16);
+  expect(inches.logs.join(' ')).toContain(`16-0 = 16 in`);
+  expect(inches.logs.join(' ')).toContain(`16'-0" = 192 in`);
+  for (const text of ['16 ft', '16ft']) {
+    const bad = runCmd('LINE', 'in', [start, { ...entry, text }]);
+    expect(bad.added).toHaveLength(0);
+    expect(bad.logs.join(' ')).toContain(`16'-0"`);
+  }
+  const metric = runCmd('LINE', 'mm', [start, entry]);
+  expect(len(metric.added[0])).toBe(16);
+  expect(metric.logs.join(' ')).not.toContain('16 in');
+});

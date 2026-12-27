@@ -11910,6 +11910,7 @@
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Lignes d’attache mises à jour.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: Isocercle créé.",
   "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "Activez ISODRAFT puis choisissez Isocercle (I) dans ELLIPSE.",
+  "Save to update dimensions on the drawing.": "Enregistrez pour mettre à jour les cotes du dessin.",
   "Dimension format": "Format de cote",
   "Decimal": "Décimal",
   "Engineering": "Pieds et pouces décimaux",

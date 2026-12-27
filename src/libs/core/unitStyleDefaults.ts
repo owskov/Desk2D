@@ -178,6 +178,13 @@ export function adaptDrawingSizesToUnit(
   };
 }
 
+export interface UnitChangeOptions {
+  adaptSizes?: boolean;
+  convertDrawing?: boolean;
+  /** Values explicitly entered in target units, even if numerically equal to the old values. */
+  convertedGrid?: Partial<Pick<DrawingSettings, 'gridSpacing' | 'snapSpacing'>>;
+}
+
 export interface UnitChangeResult {
   doc: CadDocument;
   /** True when units changed on a drawing that already has dimensions and sizes were left untouched. */
@@ -215,7 +222,7 @@ export function matchUnitNotice(doc: CadDocument, from: CadUnit, to: CadUnit): C
 export function applyUnitChange(
   doc: CadDocument,
   patch: Partial<DrawingSettings>,
-  options?: { adaptSizes?: boolean; convertDrawing?: boolean },
+  options?: UnitChangeOptions,
 ): UnitChangeResult {
   if (patch.units === undefined || patch.units === doc.settings.units) {
     return {
@@ -238,7 +245,7 @@ export function applyUnitChange(
     const edits = Object.fromEntries(Object.entries(cleanPatch).filter(([key, value]) =>
       key !== 'units' && value !== cleanBase[key as keyof DrawingSettings]));
     const settings = { ...stripImportUnitProvenance(moved.settings),
-      ...(!convert ? unitSizedSettingsPatch(nextUnits, true) : {}), ...edits };
+      ...(!convert ? unitSizedSettingsPatch(nextUnits, true) : {}), ...edits, ...(convert ? options.convertedGrid : {}) };
     return { doc: { ...moved, settings }, needsStylePrompt: false, adapted: true };
   }
 

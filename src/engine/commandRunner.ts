@@ -214,6 +214,7 @@ import {
   withTypedCommaMode,
   type TypedCommaMode,
   lengthReadingLine,
+  isImperialUnits,
   parseAngleExpr,
   parseCommandNumber,
   withInputUnits,
@@ -9068,6 +9069,24 @@ export function handleCommandInput(
     state,
     withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
+  // Unmarked distances are arithmetic in drawing units. Show the difference at the point of entry.
+  if (state.name === 'LINE' && isImperialUnits(doc.settings.units)) {
+    const distance = /^([0-9]+)-([0-9]+)$/.exec(rawInput.trim());
+    const suffix = /^([0-9]+(?:[.,][0-9]+)?)\s*ft$/i.exec(rawInput.trim());
+    if (distance && out.docPatch) {
+      const [, feet, inches] = distance;
+      const units = doc.settings.units;
+      const marked = (Number(feet) * 12 + Number(inches)) / (units === 'ft' ? 12 : 1);
+      const difference = Number(feet) - Number(inches);
+      if (Number.isFinite(marked) && difference !== marked) {
+        const hint = `${distance[0]} = ${difference} ${units}  ·  ${feet}'-${inches}" = ${Number(marked.toPrecision(12))} ${units}`;
+        return { ...out, logs: [...(out.logs ?? []), hint] };
+      }
+    }
+    if (suffix && !out.docPatch && out.logs?.some(line => line.startsWith('Invalid input'))) {
+      return { ...out, logs: [...out.logs, `${suffix[0]} → ${suffix[1]}'  ·  ${suffix[1]}'-0"`] };
+    }
+  }
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }

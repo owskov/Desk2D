@@ -54,7 +54,7 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
-import { dimensionTextMovable } from '@core/entityOps';
+import { dimensionTextMovable, formatNumberWithDimStyle } from '@core/entityOps';
 import { trFmt } from '@core/i18n';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
@@ -374,6 +374,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const targetsLocked = allLocked;
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [invalidLength, setInvalidLength] = useState<string | null>(null);
+  const invalidLengthRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (invalidLength) invalidLengthRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [invalidLength]);
   // A new selection starts without the last edit's message.
   useEffect(() => { setNotice(null); setInvalidLength(null); }, [selectedIds]);
 
@@ -690,7 +694,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             onNotANumber={length ? () => setInvalidLength(label) : undefined} />
         </div>
         {invalidLength === label && (
-          <p role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
+          <p ref={invalidLengthRef} role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
             {trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
             {inInches && <span style={{ display: 'block' }}>16′ · 1′-4 5/16″ · 5/16″</span>}
           </p>
@@ -709,6 +713,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
 
   const metrics = single ? getEntityMetrics(single, doc) : null;
+  const lineInches = inInches && doc.activeSpace === 'model' && single?.type === 'line' && metrics?.length
+    ? metrics.length * (doc.settings.units === 'ft' ? 12 : 1) : 0;
 
   // A double-click on the drawing: the cursor goes into the object's field with its text selected, so typing replaces
   // it. Once per request; the panel may just have opened, so the field is looked for over a few frames.
@@ -1383,6 +1389,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
                         });
                       }, 0.125)}
+                    {lineInches > 0 && <div className="prop-hint" style={{ textAlign: 'right' }}>
+                      {Math.abs(lineInches * 64 - Math.round(lineInches * 64)) > 1e-8 && '≈ '}
+                      {formatNumberWithDimStyle(lineInches, { ...doc.dimStyle, unitFormat: 4, zeroSuppression: 1 }, 6)}
+                    </div>}
                   </>
                 )}
 

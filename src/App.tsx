@@ -177,6 +177,7 @@ import {
   bindOpenedDrawing,
   type SaveOrigin,
   DrawingSettings,
+  type UnitChangeOptions,
   DwgCompareResult,
   enterBlockEditorSession,
   describeBlockContents,
@@ -3354,6 +3355,13 @@ export const App: React.FC = () => {
           rightDockBeforeToolRef.current.layers = true;
         }
         setShowAiPanel(false);
+      } else if (id === 'styles' && layersTakesRightDock() && ['in', 'ft'].includes(liveDocRef.current.settings.units)) {
+        // Keep the measured span in view while comparing styles, without moving the camera.
+        const dockBefore = rightDockBeforeToolRef.current;
+        setShowLayersPanel(wasLayers => {
+          if (wasLayers) dockBefore.layers = true;
+          return false;
+        });
       }
       setToolPanel({ id, tab });
     },
@@ -13300,7 +13308,7 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => {
+    (patch: Partial<DrawingSettings>, opts?: UnitChangeOptions) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       const scaleChanged =

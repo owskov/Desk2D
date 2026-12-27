@@ -1653,7 +1653,7 @@ const StylesPanel: React.FC<{
       id="styles"
       title={tr('Text & Dim Styles', 'Tekst- & målstile')}
       commandBadge={tab === 'dim' ? 'DIMSTYLE' : tab === 'section' ? 'SECTIONSTYLE' : 'STYLE'}
-      subtitle={tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}
+      subtitle={tab === 'dim' ? __tr("Save to update dimensions on the drawing.") : tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}
       uiLang={uiLang}
       onClose={onClose}
     >
@@ -1885,6 +1885,7 @@ const StylesPanel: React.FC<{
                 const defaults = chooseLinearFormat(dsBase, doc.settings.units, format);
                 setDsFormat(format);
                 if (fractional(format) && !fractional(dsFormat)) setDsPrec(defaults.precision ?? dsBase.precision);
+                if (!fractional(format) && fractional(dsFormat) && !fractional(dsBase.unitFormat)) setDsPrec(dsBase.precision);
                 if (defaults.zeroSuppression !== undefined && dsZero === 0) setDsZero(defaults.zeroSuppression);
               }}
               changeZero={setDsZero}

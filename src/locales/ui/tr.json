@@ -11977,6 +11977,7 @@
   "DIMEDIT: Extension lines updated.": "DIMEDIT: Uzatma çizgileri güncellendi.",
   "ELLIPSE: Isocircle created.": "ELLIPSE: İzoçember oluşturuldu.",
   "Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.": "ISODRAFT modunu açıp ELLIPSE içinde İzoçember (I) seçin.",
+  "Save to update dimensions on the drawing.": "Çizimdeki ölçüleri güncellemek için kaydedin.",
   "Dimension format": "Ölçü biçimi",
   "Decimal": "Ondalık",
   "Engineering": "Fit ve ondalık inç",
