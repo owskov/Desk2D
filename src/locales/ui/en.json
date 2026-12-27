@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Fixed paper height: {v0}. Text following {v1}:{v2}: {v3}. Choose a scale or set paper height for text and dimensions.",
+  "option::Height on paper": "Height on paper",
   "Same height on paper at every scale": "Same height on paper at every scale",
   "Height on paper": "Height on paper",
   "Cut order": "Cut order",

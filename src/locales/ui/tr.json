@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Sabit kâğıt yüksekliği: {v0}. {v1}:{v2} ölçekli metinler: {v3}. Metin ve ölçüler için ölçek veya kâğıt yüksekliği seçin.",
+  "option::Height on paper": "Kâğıt üzerindeki yükseklik",
   "Same height on paper at every scale": "Tüm ölçeklerde kâğıt üzerinde aynı yükseklik",
   "Height on paper": "Kâğıt üzerindeki yükseklik",
   "Cut order": "Kesim sırası",

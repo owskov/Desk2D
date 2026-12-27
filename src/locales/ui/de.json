@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Feste Papierhöhe: {v0}. Texte mit {v1}:{v2}: {v3}. Wählen Sie Maßstab oder Papierhöhe für Texte und Maße.",
+  "option::Height on paper": "Höhe auf dem Papier",
   "Same height on paper at every scale": "Gleiche Höhe auf dem Papier in allen Maßstäben",
   "Height on paper": "Höhe auf dem Papier",
   "Cut order": "Schnittfolge",

@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Vaste papierhoogte: {v0}. Teksten op {v1}:{v2}: {v3}. Kies de schaal of papierhoogte voor tekst en maten.",
+  "option::Height on paper": "Hoogte op papier",
   "Same height on paper at every scale": "Dezelfde hoogte op papier bij elke schaal",
   "Height on paper": "Hoogte op papier",
   "Cut order": "Snijvolgorde",

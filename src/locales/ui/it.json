@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Altezza fissa su carta: {v0}. Testi in scala {v1}:{v2}: {v3}. Scegli la scala o l’altezza su carta per testi e quote.",
+  "option::Height on paper": "Altezza sulla carta",
   "Same height on paper at every scale": "Stessa altezza sulla carta a tutte le scale",
   "Height on paper": "Altezza sulla carta",
   "Cut order": "Ordine di taglio",

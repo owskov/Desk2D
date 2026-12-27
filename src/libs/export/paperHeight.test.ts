@@ -6,7 +6,7 @@ import { parseDwg } from '@dwg/reader';
 import { writeDwgR2000 } from '@dwg/r2000Writer';
 import { serializeProject, deserializeProject } from './projectIO';
 import { exportDocumentToPdf } from './pdfExporter';
-import { startCommand, handleCommandPoint } from '../../engine/commandRunner';
+import { startCommand, handleCommandPoint, handleCommandInput } from '../../engine/commandRunner';
 import { exportDocumentToGcode, analyzeCamContours } from '@cam/camOps';
 import { nestParts2D } from '@cam/nestingEngine';
 import { cloneEntity, createWBlockDocument } from '@core/index';
@@ -170,4 +170,15 @@ it('preserves nesting, contour areas, cutting SVG and machine instructions', () 
   const result = output(enabled);
   expect(result.contours).toEqual([4800]);
   expect(result).toEqual(output(ordinary));
+});
+
+it('separates fixed paper heights from text following CANNOSCALE and opens Properties for both kinds', () => {
+  const d = drawing();
+  const cmd = startCommand('CANNOSCALE', d, new Set()).nextState!;
+  expect(cmd.prompt).toContain('Fixed paper height: 2');
+  const pick = handleCommandInput(cmd,'PAPERHEIGHT',d,null,1);
+  expect(pick.togglePanel).toBe('properties');
+  expect(pick.selection).toEqual(new Set(['a','b']));
+  const one = startCommand('CANNOSCALE', d, new Set(['b'])).nextState!;
+  expect(handleCommandInput(one,'PAPERHEIGHT',d,null,1).selection).toEqual(new Set(['b']));
 });

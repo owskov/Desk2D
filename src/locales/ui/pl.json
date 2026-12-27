@@ -1,4 +1,6 @@
 {
+  "prompt.cannoscale.paperHeight": "Stała wysokość na papierze: {v0}. Teksty w skali {v1}:{v2}: {v3}. Wybierz skalę lub wysokość tekstu i wymiarów na papierze.",
+  "option::Height on paper": "Wysokość na papierze",
   "Same height on paper at every scale": "Ta sama wysokość na papierze w każdej skali",
   "Height on paper": "Wysokość na papierze",
   "Cut order": "Kolejność cięcia",
