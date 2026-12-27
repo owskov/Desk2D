@@ -10,6 +10,8 @@ const measure = (raw, doc = source) => measureDwgLossCategories(doc, raw);
 const view = (raw) => raw.rawEntities.find(e => e.type === 'VIEWPORT');
 const sheet = (raw) => raw.layouts.find(l => l.layoutName === 'Layout1');
 const paper = (raw) => raw.blocks.find(b => b.handle === sheet(raw).paperSpaceTableId);
+const model = (raw) => raw.blocks.find(b => b.name === '*Model_Space');
+const roundTrip = (doc) => readDwgRawDatabase(serializeDrawingDwg(doc).bytes);
 
 describe('AC1015 lossless drawing versus native paper space', () => {
   let baseline;
@@ -31,9 +33,73 @@ describe('AC1015 lossless drawing versus native paper space', () => {
     expect(raw.countsByType.VIEWPORT).toBe(2);
     raw.rawEntities.reverse();
     expect(measure(raw, doc).undeclaredLosses).toEqual([]);
+    const inverted = structuredClone(doc);
+    inverted.layouts.reverse();
+    expect(measure(raw, inverted).undeclaredLosses).toEqual([]);
+    for (const l of inverted.layouts) l.orientation = l.orientation === 'portrait' ? 'landscape' : 'portrait';
+    expect(measure(await roundTrip(inverted), doc).undeclaredLosses.length).toBeGreaterThan(0);
     expect(measure(raw).undeclaredLosses.length).toBeGreaterThan(0);
     sheet(raw).viewportId = raw.layouts.find(l => l.layoutName === 'Second').viewportId;
     expect(measure(raw, doc).undeclaredLosses.length).toBeGreaterThan(0);
+  });
+
+  it('cannot substitute a line in paper space for a missing model line or vice versa', async () => {
+    const doc = deserializeProject(fixture);
+    const [line] = doc.entities.splice(doc.entities.findIndex(e => e.id === 'e_line1'), 1);
+    doc.layouts[0].paperEntities = [line];
+    const moved = await roundTrip(doc);
+    expect(measure(moved).undeclaredLosses).toContainEqual(expect.stringContaining('e_line1'));
+    expect(measure(baseline, doc).undeclaredLosses).toContainEqual(expect.stringContaining('e_line1'));
+    expect(measure(moved, doc).undeclaredLosses).toEqual([]);
+    doc.entities.push({ ...line, id: 'copy' });
+    expect(measure(await roundTrip(doc), doc).undeclaredLosses).toEqual([]);
+    expect(measure(baseline, doc).undeclaredLosses).toContainEqual(expect.stringContaining('e_line1'));
+  });
+
+  it('checks paper geometry and multiplicity in the named sheet even with expanding model content', async () => {
+    const doc = deserializeProject(fixture);
+    const line = { ...doc.entities[0], id: 'onPaper', p1: { x: 10, y: 15 }, p2: { x: 77, y: 25 } };
+    doc.layouts[0].paperEntities = [line];
+    expect(measure(baseline, doc).undeclaredLosses).toContainEqual(expect.stringContaining('onPaper'));
+    doc.layouts.push({ ...doc.layouts[0], id: 'b', name: 'Second', paperEntities: [] });
+    const raw = await roundTrip(doc);
+    expect(measure(raw, doc).undeclaredLosses).toEqual([]);
+    doc.layouts[0].paperEntities.push({ ...line, id: 'duplicate' });
+    expect(measure(raw, doc).undeclaredLosses).toContainEqual(expect.stringContaining('duplicate'));
+    doc.layouts[0].paperEntities.pop();
+    line.p1.x++;
+    expect(measure(raw, doc).undeclaredLosses).toContainEqual(expect.stringContaining('onPaper'));
+    line.p1.x--;
+    doc.layouts[0].paperEntities = [];
+    doc.entities.push({ type: 'spline' });
+    expect(measure(raw, doc).undeclaredLosses).toContainEqual(expect.stringContaining('Unexpected extra entity "LINE"'));
+    doc.layouts[1].paperEntities = [line];
+    expect(measure(raw, doc).undeclaredLosses).toContainEqual(expect.stringContaining('onPaper'));
+  });
+
+  it.each(['A3', 'A2', 'A1', 'A0', 'ArchD', 'Letter', 'A4'])('checks %s against source size and orientation', async size => {
+    const doc = deserializeProject(fixture);
+    doc.layouts[0].paperSize = size;
+    doc.layouts[0].orientation = size === 'A4' ? 'portrait' : 'landscape';
+    const raw = await roundTrip(doc);
+    expect(measure(raw, doc).undeclaredLosses).toEqual([]);
+    expect(measure(raw).undeclaredLosses.length).toBeGreaterThan(0);
+    expect(measure(baseline, doc).undeclaredLosses.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { paperSize: 'custom' }, { orientation: 'sideways' }, { paperEntities: [{ type: 'insert' }] },
+    { paperEntities: {} }, { viewports: {} },
+  ])('explicitly rejects unsupported paper settings or content %j', change => {
+    const doc = structuredClone(source);
+    Object.assign(doc.layouts[0], change);
+    expect(measure(baseline, doc).undeclaredLosses).toContainEqual(expect.stringMatching(/unsupported/i));
+  });
+
+  it('does not silently ignore unsupported model content', () => {
+    const doc = structuredClone(source);
+    doc.entities.push({ type: 'unknown' });
+    expect(measure(baseline, doc).undeclaredLosses).toContainEqual(expect.stringContaining('Unsupported model'));
   });
 
   it('distinguishes an actual user viewport with identical paper geometry', async () => {
@@ -61,6 +127,18 @@ describe('AC1015 lossless drawing versus native paper space', () => {
     ['duplicate raw handle', r => r.rawEntities.push({ ...view(r) })],
     ['duplicate block entry', r => paper(r).entities.push(view(r))],
     ['duplicate layout', r => r.layouts.push({ ...sheet(r) })],
+    ['wrong paper minimum', r => { sheet(r).minLimit.x = 10; }],
+    ['model layout referencing paper view', r => { r.layouts.find(l => l.layoutName === 'Model').viewportId = view(r).handle; }],
+    ['missing zero coordinate', r => { delete model(r).entities[0].startPoint.x; }],
+    ['invalid arc radius', r => { r.rawEntities.find(e => e.type === 'ARC').radius = NaN; }],
+    ['orphan layout', r => r.layouts.push({ ...sheet(r), handle: 'EA', layoutName: 'Third', paperSpaceTableId: 'EB', viewportId: 'EC' })],
+    ['model-only viewport', r => model(r).entities.push({ ...view(r), handle: 'FF', ownerBlockRecordSoftId: model(r).handle })],
+    ['model-only line', r => model(r).entities.push({ ...model(r).entities[0], handle: 'FF' })],
+    ['wrong model owner', r => { model(r).entities[0].ownerBlockRecordSoftId = paper(r).handle; }],
+    ['missing model membership', r => model(r).entities.shift()],
+    ['broken model backlink', r => { model(r).layout = 'FFFF'; }],
+    ['duplicate membership across spaces', r => paper(r).entities.push(model(r).entities[0])],
+    ['cloned model line', r => { model(r).entities[0] = { ...model(r).entities[0] }; }],
     ['duplicate paper block', r => r.blocks.push({ ...paper(r) })],
     ['unproven paper role', r => { r.layouts = []; }],
     ['wrong file version', r => { r.header = 'AC1018'; }],

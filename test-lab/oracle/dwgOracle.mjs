@@ -91,12 +91,12 @@ function extractRawPolylineVertices(rawEnt) {
       y: Number(v.y ?? v.point?.y),
       // Preserve NaN/Infinity explicitly so non-finite raw bulges are rejected rather than coerced to 0!
       bulge: v.bulge === undefined || v.bulge === null ? 0 : Number(v.bulge),
-    }))
-    .filter((v) => Number.isFinite(v.x) && Number.isFinite(v.y));
+    }));
 }
 
 function polylineVerticesMatch(srcVerts, rawVerts, isClosed, tol = 1e-2, bulgeTol = 1e-3) {
   if (!Array.isArray(srcVerts) || !Array.isArray(rawVerts)) return false;
+  if (!rawVerts.every(v => Number.isFinite(v.x) && Number.isFinite(v.y))) return false;
   // Drop redundant closing duplicate vertex if present on closed polyline
   const trimClosing = (arr) => {
     if (isClosed && arr.length >= 2 && pointDistance(arr[0], arr[arr.length - 1]) <= tol) {
@@ -134,24 +134,26 @@ function polylineVerticesMatch(srcVerts, rawVerts, isClosed, tol = 1e-2, bulgeTo
   return false;
 }
 
+const finitePoint = p => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+
 function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
   const t = String(rawEnt.type || '').toUpperCase();
   if (srcEnt.type === 'line' && t === 'LINE') {
     const sp = rawEnt.startPoint || rawEnt.start || rawEnt.p1;
     const ep = rawEnt.endPoint || rawEnt.end || rawEnt.p2;
-    if (!sp || !ep) return false;
+    if (!finitePoint(sp) || !finitePoint(ep)) return false;
     const fwd = pointDistance(srcEnt.p1, sp) <= tol && pointDistance(srcEnt.p2, ep) <= tol;
     const rev = pointDistance(srcEnt.p1, ep) <= tol && pointDistance(srcEnt.p2, sp) <= tol;
     return fwd || rev;
   }
   if (srcEnt.type === 'circle' && t === 'CIRCLE') {
     const c = rawEnt.center;
-    if (!c || typeof rawEnt.radius !== 'number') return false;
+    if (!finitePoint(c) || !Number.isFinite(rawEnt.radius)) return false;
     return pointDistance(srcEnt.center, c) <= tol && Math.abs(rawEnt.radius - srcEnt.radius) <= tol;
   }
   if (srcEnt.type === 'arc' && t === 'ARC') {
     const c = rawEnt.center;
-    if (!c || typeof rawEnt.radius !== 'number') return false;
+    if (!finitePoint(c) || !Number.isFinite(rawEnt.radius)) return false;
     if (pointDistance(srcEnt.center, c) > tol || Math.abs(rawEnt.radius - srcEnt.radius) > tol) return false;
     // DWG arcs are always CCW; Desk2D clockwise arcs swap startAngle <-> endAngle on write
     const expStart = srcEnt.clockwise ? srcEnt.endAngle : srcEnt.startAngle;
@@ -161,13 +163,13 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
   }
   if (srcEnt.type === 'point' && t === 'POINT') {
     const p = rawEnt.position || rawEnt.point;
-    return Boolean(p && pointDistance(srcEnt.position, p) <= tol);
+    return finitePoint(p) && pointDistance(srcEnt.position, p) <= tol;
   }
   if (srcEnt.type === 'text' && t === 'TEXT') {
     const txt = String(rawEnt.text ?? rawEnt.string ?? '').trim();
     if (txt !== String(srcEnt.text ?? '').trim()) return false;
     const pos = rawEnt.startPoint || rawEnt.position || rawEnt.insertionPoint;
-    if (!pos || pointDistance(srcEnt.position, pos) > tol) return false;
+    if (!finitePoint(pos) || pointDistance(srcEnt.position, pos) > tol) return false;
     const rawH = rawEnt.textHeight ?? rawEnt.height;
     if (typeof srcEnt.height === 'number' && srcEnt.height > 0) {
       if (typeof rawH !== 'number' || !Number.isFinite(rawH) || Math.abs(rawH - srcEnt.height) > tol) {
@@ -193,73 +195,147 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
   return false;
 }
 
+// Nominal short and long edges in mm, independent of the product's paper helpers.
+const PAPER_MM = new Map([
+  ['A4', [210, 297]], ['A3', [297, 420]], ['A2', [420, 594]],
+  ['A1', [594, 841]], ['A0', [841, 1189]], ['Letter', [215.9, 279.4]], ['ArchD', [609.6, 914.4]],
+]);
+
+function sheetError(sheet, layout) {
+  const edges = PAPER_MM.get(sheet.paperSize);
+  if (!edges || !['portrait', 'landscape'].includes(sheet.orientation)) {
+    return `Unsupported paper format or orientation for "${sheet.name}"`;
+  }
+  const [short, long] = edges;
+  const portrait = sheet.orientation === 'portrait';
+  if (layout.minLimit?.x !== 0 || layout.minLimit?.y !== 0 ||
+      layout.maxLimit?.x !== (portrait ? short : long) || layout.maxLimit?.y !== (portrait ? long : short)) {
+    return `Paper limits disagree with source layout "${sheet.name}"`;
+  }
+  if (!Array.isArray(sheet.paperEntities ?? []) || !Array.isArray(sheet.viewports ?? [])) {
+    return `Unsupported paper content for "${sheet.name}"`;
+  }
+}
+
 function isOverallView(view, layout) {
-  const { x, y } = layout.maxLimit ?? {};
+  const { x, y } = layout.maxLimit;
   const centered = p => p?.x === x / 2 && p?.y === y / 2;
   return layout.viewportId === view.handle && view.xdata?.length === 0 &&
-    Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 &&
     view.width === x && view.height === y && view.viewHeight === y &&
     centered(view.viewportCenter) && centered(view.displayCenter);
 }
 
-// AC1015: LAYOUT.viewportId is a handle. VIEWPORT.viewportId is a number
-// assigned by the decoder across sheets, so testing for 1 loses later sheets.
-// Check the reciprocal links and the native paper block, independently of
-// db.entities order. Keep the complete raw inventory for all other checks.
-function matchPaperViews(doc, raw, used, undeclared, measured) {
-  const { rawEntities = [], blocks = [], layouts = [] } = raw;
-  const sheets = doc.layouts ?? [];
-  const paper = blocks.filter(b => /^\*Paper_Space\d*$/i.test(b.name));
-  const isView = e => e.type === 'VIEWPORT';
-  if (!sheets.length && !paper.length && !rawEntities.some(isView)) return;
+const isView = e => e.type === 'VIEWPORT';
+const isPrimitive = e => LOSS_SPEC.neverAllowedLossTypes.includes(String(e.type || '').toLowerCase());
+// These model types have a separate, category-level loss check below.
+const modelCategories = new Set(['insert', 'spline', 'ellipse', 'mtext', 'hatch', 'xline', 'ray', 'image', 'tolerance']);
 
-  const handles = new Map();
-  for (const obj of [...layouts, ...blocks, ...rawEntities]) {
-    handles.set(obj.handle, (handles.get(obj.handle) ?? 0) + 1);
-  }
-  const unique = id => typeof id === 'string' && /^[1-9A-F][0-9A-F]*$/.test(id) && handles.get(id) === 1;
-  const memberships = new Map();
-  for (const block of blocks) {
-    for (const e of block.entities ?? []) {
-      memberships.set(e.handle, (memberships.get(e.handle) ?? 0) + 1);
-    }
-  }
-  const rawIndex = new Map(rawEntities.map((e, i) => [e.handle, i]));
-  const matchedBlocks = new Set();
-  for (const sheet of sheets) {
-    const matches = layouts.filter(l => l.layoutName === sheet.name);
-    const layout = matches[0];
-    const block = paper.find(b => b.handle === layout?.paperSpaceTableId);
-    const entries = block?.entities ?? [];
-    // convert() shares entity instances between the block and the flat list.
-    const owned = e => unique(e.handle) && e.ownerBlockRecordSoftId === block.handle &&
-      memberships.get(e.handle) === 1 && rawEntities[rawIndex.get(e.handle)] === e;
-    // R2000 puts the overall view first in its own block. The LAYOUT
-    // reference, ownership and absence of user data must agree with that role.
-    const overall = entries[0];
-    if (raw.header !== 'AC1015' || !sheet.name || matches.length !== 1 || !unique(layout.handle) || !block ||
-        !unique(block.handle) || matchedBlocks.has(block) || block.layout !== layout.handle ||
-        layouts.filter(l => l.paperSpaceTableId === block.handle).length !== 1 ||
-        !overall || !isView(overall) || !isOverallView(overall, layout) ||
-        layouts.filter(l => l.viewportId === overall.handle).length !== 1 ||
-        !entries.filter(isView).every(owned)) {
-      undeclared.push(`Invalid or ambiguous overall VIEWPORT for layout "${sheet.name}"`);
-      if (sheet.viewports?.length) measured.add('mview_omitted');
+function matchPrimitives(expected, members, used, undeclared, space) {
+  for (const src of expected) {
+    if (!isPrimitive(src)) {
+      if (space !== 'Model') undeclared.push(`Unsupported paper entity "${src.type}" on "${space}"`);
+      else if (!modelCategories.has(src.type)) undeclared.push(`Unsupported model entity "${src.type}"`);
       continue;
     }
-    matchedBlocks.add(block);
-    used.add(rawIndex.get(overall.handle));
-    const users = entries.slice(1).filter(isView);
+    const match = members.find(e => !used.has(e) && matchesRawPrimitive(src, e));
+    if (match) used.add(match);
+    else undeclared.push(`Primitive "${src.type}" (${src.id || 'unnamed'}) geometry missing from raw DWG readback in "${space}"`);
+  }
+}
+
+// convert() shares entity instances between BLOCK_RECORD and the flat list.
+// Require a bijection before using either list to prove geometry or ownership.
+function validateMembership({ rawEntities, layouts, blocks }, undeclared) {
+  const handles = new Set();
+  for (const obj of [...layouts, ...blocks, ...rawEntities]) {
+    const id = obj.handle;
+    if (typeof id !== 'string' || !/^[1-9A-F][0-9A-F]*$/.test(id) || handles.has(id)) {
+      undeclared.push(`Invalid or duplicate DWG handle "${id}"`);
+      return false;
+    }
+    handles.add(id);
+  }
+  const unowned = new Set(rawEntities);
+  for (const block of blocks) {
+    for (const e of block.entities ?? []) {
+      if (e.ownerBlockRecordSoftId !== block.handle || !unowned.delete(e)) {
+        undeclared.push(`Invalid DWG block membership for "${e.handle}" in "${block.name}"`);
+        return false;
+      }
+    }
+  }
+  if (unowned.size) undeclared.push('Raw DWG entities missing from block membership');
+  return !unowned.size;
+}
+
+// AC1015: LAYOUT.viewportId is a handle. VIEWPORT.viewportId is a number
+// assigned by the decoder across sheets, so testing for 1 loses later sheets.
+function matchSpaces(doc, entities, raw, used, undeclared, measured) {
+  const { rawEntities = [], blocks = [], layouts = [] } = raw;
+  const sheets = doc.layouts ?? [];
+  // The standalone geometry probes supply no DWG database or layout data.
+  if (!raw.header && !raw.blocks && !raw.layouts && !sheets.length && !rawEntities.some(isView)) {
+    matchPrimitives(entities, rawEntities, used, undeclared, 'Model');
+    return rawEntities;
+  }
+  if (raw.header !== 'AC1015' || !sheets.length || layouts.length !== sheets.length + 1 ||
+      blocks.length !== layouts.length) {
+    undeclared.push('Unsupported or incomplete DWG layout and block inventory');
+    return [];
+  }
+  if (!validateMembership({ rawEntities, layouts, blocks }, undeclared)) return [];
+
+  const remaining = new Set(blocks);
+  function takeBlock(name, pattern) {
+    const matches = layouts.filter(l => l.layoutName === name);
+    if (!name || matches.length !== 1) return;
+    const [layout] = matches;
+    const block = blocks.find(b => b.handle === layout.paperSpaceTableId);
+    if (!block || block.layout !== layout.handle || !pattern.test(block.name) || !remaining.delete(block)) return;
+    return { layout, members: block.entities ?? [] };
+  }
+
+  const model = takeBlock('Model', /^\*Model_Space$/i);
+  if (!model || rawEntities.some(e => e.handle === model.layout.viewportId)) {
+    undeclared.push('Missing or ambiguous DWG model space');
+    return [];
+  }
+  matchPrimitives(entities, model.members, used, undeclared, 'Model');
+
+  for (const sheet of sheets) {
+    const space = takeBlock(sheet.name, /^\*Paper_Space\d*$/i);
+    if (!space) {
+      undeclared.push(`Missing or ambiguous DWG paper block for "${sheet.name}"`);
+      continue;
+    }
+    const { layout, members } = space;
+    const error = sheetError(sheet, layout);
+    if (error) {
+      undeclared.push(error);
+      continue;
+    }
+    matchPrimitives(sheet.paperEntities ?? [], members, used, undeclared, sheet.name);
+    // R2000 puts the overall view first in its own block. The LAYOUT
+    // reference, ownership and absence of user data must agree with that role.
+    const overall = members[0];
+    if (!overall || !isView(overall) || !isOverallView(overall, layout) ||
+        layouts.filter(l => l.viewportId === overall.handle).length !== 1) {
+      undeclared.push(`Invalid or ambiguous overall VIEWPORT for layout "${sheet.name}"`);
+      continue;
+    }
+    used.add(overall);
+    const users = members.slice(1).filter(isView);
     for (const expected of sheet.viewports ?? []) {
-      const actual = users.find(v => !used.has(rawIndex.get(v.handle)) &&
+      const actual = users.find(v => !used.has(v) &&
         v.width === expected.width && v.height === expected.height &&
         v.viewportCenter?.x === expected.x + expected.width / 2 &&
         v.viewportCenter?.y === expected.y + expected.height / 2);
-      if (actual) used.add(rawIndex.get(actual.handle));
+      if (actual) used.add(actual);
       else measured.add('mview_omitted');
     }
   }
-  if (matchedBlocks.size !== paper.length) undeclared.push('Unmatched DWG paper space block');
+  if (remaining.size) undeclared.push('Unmatched DWG block');
+  return model.members;
 }
 
 /**
@@ -275,34 +351,13 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
   const rawEntities = rawReadback.rawEntities || [];
   const rawCounts = rawReadback.countsByType || {};
 
-  // 1. 1-to-1 coordinate-level verification of never-allowed primitive drops (catches M09_DWG_UNDECLARED_DROP!)
-  const usedRawIdx = new Set();
-  for (const srcEnt of entities) {
-    const prim = String(srcEnt.type || '').toLowerCase();
-    if (!LOSS_SPEC.neverAllowedLossTypes.includes(prim)) continue;
-    let foundIdx = -1;
-    for (let i = 0; i < rawEntities.length; i++) {
-      if (usedRawIdx.has(i)) continue;
-      if (matchesRawPrimitive(srcEnt, rawEntities[i])) {
-        foundIdx = i;
-        break;
-      }
-    }
-    if (foundIdx >= 0) {
-      usedRawIdx.add(foundIdx);
-    } else {
-      undeclared.push(`Primitive "${prim}" (${srcEnt.id || 'unnamed'}) geometry missing from raw DWG readback`);
-    }
-  }
-
-  matchPaperViews(doc, rawReadback, usedRawIdx, undeclared, measured);
-  // Expanding primitives cannot account for an unexpected viewport.
-  const nonExpandingOnly = entities.every((e) => LOSS_SPEC.neverAllowedLossTypes.includes(String(e.type || '').toLowerCase()));
-  if (usedRawIdx.size < rawEntities.length) {
-    for (let i = 0; i < rawEntities.length; i++) {
-      if (!usedRawIdx.has(i) && (nonExpandingOnly || rawEntities[i]?.type === 'VIEWPORT')) {
-        undeclared.push(`Unexpected extra entity "${String(rawEntities[i]?.type || 'UNKNOWN')}" at raw index ${i}`);
-      }
+  // Expansion can only explain extra entities within model space, never on a sheet.
+  const used = new Set();
+  const model = matchSpaces(doc, entities, rawReadback, used, undeclared, measured);
+  const expanded = new Set(entities.every(isPrimitive) ? [] : model);
+  for (const [i, e] of rawEntities.entries()) {
+    if (!used.has(e) && (!expanded.has(e) || isView(e))) {
+      undeclared.push(`Unexpected extra entity "${e.type || 'UNKNOWN'}" at raw index ${i}`);
     }
   }
 
