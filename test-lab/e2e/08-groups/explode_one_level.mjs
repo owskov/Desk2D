@@ -117,6 +117,24 @@ export default {
         return 'One Ctrl+Z restores Y; Ctrl+Y explodes it again';
       });
 
+      await recordStep('Explode feedback', 'Pick a loose line > Home > Explode > Esc, then Explode > line', 'Both selection orders', async () => {
+        const warning = page.locator('[data-outcome-cmd="EXPLODE"]');
+        const before = (await getActiveDoc(page)).entities;
+        for (const pickFirst of [true, false]) {
+          await key('Escape');
+          if (pickFirst) await clickAt(yEdge);
+          await clickRibbonTool(page, /^Explode$/i);
+          if (!pickFirst) await clickAt(yEdge);
+          await waitRaf(page);
+          assert(await warning.isVisible() && /simple objects.*block or polyline/i.test(await warning.innerText()),
+            'A loose line needs a visible reason and next step');
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'Refusal must leave the drawing intact');
+          await key('Escape');
+          assert(!await warning.isVisible(), 'Esc must clear the EXPLODE notice');
+        }
+        return 'Both selection orders explain the line, preserve geometry and clear on Esc';
+      });
+
       await recordStep('Explode one level', 'Home > Explode (nothing selected) > click block I', 'Verb-first (mouse)', async () => {
         await key('Escape');
         await key('Escape');

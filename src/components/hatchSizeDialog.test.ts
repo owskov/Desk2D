@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { PropertiesPanel } from './PropertiesPanel';
+import { createBlankDocument, makeBaseProps } from '@core/index';
 import { HatchModal } from './Dialogs';
 import { UiLanguageProvider } from './UiLanguageContext';
 import { createDefaultSettings, type CadUnit, type DrawingSettings } from '@core/types';
@@ -23,6 +25,12 @@ beforeAll(async () => {
 });
 
 describe('hatch dialog size readout (skravering-maal-i-mm-01)', () => {
+  it('exposes the document gap tolerance in drawing units even for solid hatches', () => {
+    const html = render('mm', { hatchPattern: 'SOLID', hatchGapTolerance: 1.25 }, 'da');
+    expect(html).toContain('Gabtolerance (mm)');
+    expect(html).toMatch(/<input(?=[^>]*data-testid="hatch-gap-tolerance")(?=[^>]*value="1.25")/);
+  });
+
   it('shows the line spacing of the default hatch in mm, m and inch drawings', () => {
     expect(readout(render('mm'))).toBe('Lines 5 mm apart');
     expect(readout(render('m'))).toBe('Lines 0.25 m apart');
@@ -138,4 +146,34 @@ describe('a readable scale for the area just hatched (skravering-maal-i-mm-01)',
     expect(suggestionText(renderArea('mm', { hatchPattern: 'AR-CONC' }, { w: 4000, h: 3000 }))).toMatch(/: Pattern scale \d/);
     expect(renderArea('mm', { hatchPattern: 'SOLID' }, { w: 4000, h: 3000 })).not.toContain('hatch-scale-suggestion');
   });
+});
+
+it('offers a searchable gallery with every material and all existing names', async () => {
+  await loadAppLanguage('da');
+  const html = render('mm', {}, 'da');
+  expect(html.match(/data-hatch-pattern=/g)).toHaveLength(24);
+  for (const word of ['Byggematerialer', 'mineraluld', 'Træ på langs', 'Gips', '.PAT-filer i SECTIONSTYLE', 'ANSI31', 'AR-BRICK']) expect(html).toContain(word);
+  expect(html).toContain('type="search"');
+});
+
+it('lets a builder enter the repeat directly, including on paper', () => {
+  for (const [pattern, mm] of [['D2_WOOL', 100], ['D2_GRAIN', 60], ['D2_END', 80], ['D2_GYPSUM', 12]] as const) {
+    const html = renderMode('mm', { hatchPattern: pattern, hatchScale: 1 }, 'paper', 20);
+    expect(html).toContain('data-testid="hatch-paper-scale"');
+    expect(Number(fieldValue(html))).toBeCloseTo(mm / 20);
+  }
+  expect(render('mm', {}, 'da')).toContain('Mursten');
+});
+
+it('shows editable drawing and paper sizes for selected material hatches', () => {
+  const doc = createBlankDocument('wall', 'mm');
+  doc.entities = [{ ...makeBaseProps(doc), type: 'hatch', pattern: 'D2_WOOL', angle: 0, scale: 1.45,
+    loops: [[{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 145 }, { x: 0, y: 145 }]] }];
+  const html = renderToStaticMarkup(createElement(PropertiesPanel, {
+    doc, selectedIds: new Set([doc.entities[0].id]),
+    onUpdateEntities() {}, onSelectIds() {}, onClose() {},
+  }));
+  expect(html.includes('data-shared-field="Size in the drawing"')).toBe(true);
+  expect(html.includes('data-shared-field="Size on paper"')).toBe(true);
+  expect(html.includes('value="145"')).toBe(true);
 });

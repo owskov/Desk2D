@@ -19,6 +19,7 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
+  'Check manual dimension text. It was left unchanged.',
   'This message will not be shown again on this device.',
   'Your choice could not be saved. The message is hidden until the next start.',
   // F5: share for review and import the reviewer's notes. "Nothing is uploaded" is a privacy promise.
@@ -194,6 +195,9 @@ const TEMPLATES: readonly Template[] = [
     'IMPORTREDLINES: Could not read {file}. Choose the .json file saved from the review page.', ['file']],
   [/^PREEXPORTAUDIT: (.+) Ctrl\+Z to undo\.$/s, 'PREEXPORTAUDIT: {summary} Ctrl+Z to undo.', ['summary']],
   // F6.
+  [/^Smart Dimension: (\d+) dimensions?\. Check references and other features\. Ctrl\+Z undoes\.$/,
+    (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}. Check references and other features. Ctrl+Z undoes.`,
+    ['count']],
   [/^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/,
     (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}, ${one(m[2], '1 centre line', '{lines} centre lines')}. Check references and other features. Ctrl+Z undoes.`,
     ['count', 'lines']],
@@ -235,10 +239,10 @@ const TEMPLATES: readonly Template[] = [
   [/^SYMBOLS: Click on the canvas to place (".*") \(live preview & OSNAP · R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
     'SYMBOLS: Click on the canvas to place {name} (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', ['name']],
   [/^Settings: Default new drawing file type set to (\.[a-z0-9]+ \([A-Z0-9]+\))\.$/, 'Settings: Default new drawing file type set to {format}.', ['format']],
-  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout']],
-  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout', 'cmd']],
+  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout']],
+  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout', 'cmd']],
   [/^IMAGEATTACH error: Could not decode image (".*")\.$/s, 'IMAGEATTACH error: Could not decode image {file}.', ['file']],
   [/^RENAMEDWG: Renamed drawing to (".*")\.$/s, 'RENAMEDWG: Renamed drawing to {name}.', ['name']],
   [/^DUPLICATETAB: The copy excludes the unsaved edit of block (".*")\. Save the block \(BSAVE\), then duplicate again\.$/s,

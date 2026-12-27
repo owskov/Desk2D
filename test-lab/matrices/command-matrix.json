@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
-    "featureRegistry.ts": "08a792784ea0921047e2d0116a16d51729636853772d65ebfc172eb9d2340363"
+    "commands.ts": "05be63b631826935023211a1cdcc0c94cd5282b3bf822be2b2ca17cdbd912259",
+    "featureRegistry.ts": "10320644433e0febf44af9e668fac61658daed1ebac63569ac101859d2a559df"
   },
   "cleanGroups": [
     {
@@ -127,9 +127,14 @@
     },
     {
       "id": "academy_mode",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "quick_band",
       "graduated": false,
       "previewCommands": [
-        "ACADEMY"
+        "QUICKBAR"
       ]
     },
     {
@@ -146,10 +151,8 @@
     },
     {
       "id": "laser_box_maker",
-      "graduated": false,
-      "previewCommands": [
-        "FINGERBOX"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_heal",
@@ -159,11 +162,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T21:44:44.426Z",
+  "generatedAt": "2026-12-27T02:19:23.577Z",
   "totals": {
-    "declared": 308,
-    "v1Active": 305,
-    "v2Active": 308,
+    "declared": 309,
+    "v1Active": 306,
+    "v2Active": 309,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -171,7 +174,7 @@
       "annotate": 37,
       "blocks": 24,
       "inquiry": 15,
-      "view": 23,
+      "view": 24,
       "settings": 33,
       "layers": 16,
       "file": 34,
@@ -180,7 +183,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 247,
+      "L1": 248,
       "L2": 33,
       "L3": 25
     }
@@ -6151,6 +6154,33 @@
         "LEARNINGMODE"
       ],
       "label": "Academy Mode",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "QUICKBAR",
+      "aliases": [
+        "QUICKBAND"
+      ],
+      "label": "Quick Bar",
       "category": "view",
       "v1Active": true,
       "v2Active": true,

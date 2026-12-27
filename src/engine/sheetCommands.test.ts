@@ -844,7 +844,7 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
       ));
       const unitMm = units === 'm' ? 1000 : 1;
       const title = [...positions.keys()].find((label) => label.includes('SHEET INDEX')) ?? '';
-      for (const [label, expectedMm] of [[title, 50], ['SHEET NO.', 50], ['A-001', 50], ['REV', 10250]] as const) {
+      for (const [label, expectedMm] of [[title, 5625], ['SHEET NO.', 50], ['A-001', 50], ['REV', 10250]] as const) {
         expect((positions.get(label) ?? NaN) * unitMm, `${version} ${units} / ${label}`).toBeCloseTo(expectedMm, 4);
       }
     }

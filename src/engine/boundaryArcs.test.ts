@@ -343,10 +343,13 @@ describe('BOUNDARY with true arcs (boundary-buer-01)', () => {
     expect(dxfHatch).toBeDefined();
     expect(getEntityMetrics(dxfHatch, dxfBack).area!).toBeCloseTo(expectedArea, 0);
 
-    // DWG roundtrip: patterned hatch is exported cleanly as clipped hatch lines inside the rounded contour
+    // DWG roundtrip: the pattern remains editable inside the rounded contour
     const dwgBytes = writeDwgR2000WithReport(after).bytes;
     const dwgBack = (await parseDwg(dwgBytes, 'hatch-arc.dwg')).doc;
-    expect(dwgBack.entities.length).toBeGreaterThan(after.entities.length);
+    expect(dwgBack.entities).toHaveLength(after.entities.length);
+    const dwgHatch = dwgBack.entities.find(e => e.type === 'hatch')!;
+    expect(dwgHatch.pattern).toBe(dxfHatch.pattern);
+    expect(getEntityMetrics(dwgHatch, dwgBack).area!).toBeCloseTo(expectedArea, 0);
     // And BOUNDARY polyline itself survives DWG roundtrip with exact 5 vertices & true R=20 arc!
     const bDoc = runBoundary(doc, { x: 100, y: 50 }).docPatch!(doc);
     const bDwgBack = (await parseDwg(writeDwgR2000WithReport(bDoc).bytes, 'boundary-arc.dwg')).doc;

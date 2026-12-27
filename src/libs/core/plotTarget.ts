@@ -1,3 +1,4 @@
+import { formatDrawingScale } from './drawingScale';
 /**
  * Plot target resolution (Model vs Paper Space sheets), honest scale labels for logs/notices,
  * selection area recall guards, and 1:1 tiled sheet-count warnings.
@@ -142,13 +143,13 @@ export function formatPlotScaleLabel(
 ): string {
   if (layout.tiledPrint) {
     const s = layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1;
-    return `1:${Number(s.toFixed(2))}`;
+    return formatDrawingScale(s);
   }
   if ((layout.viewports?.length ?? 0) > 0) {
     return viewportScalesSummary(layout, lang);
   }
   if (layout.scale > 0) {
-    return `1:${Number(layout.scale.toFixed(2))}`;
+    return formatDrawingScale(layout.scale);
   }
   return trUi('Fit', lang);
 }

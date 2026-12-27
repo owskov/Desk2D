@@ -47,6 +47,11 @@ export default {
         await openPlot();
         await scaleBox().fill('1:1');
         await warning().waitFor({ state: 'visible', timeout: 3000 });
+        const download = page.getByRole('button', { name: /Download Vector PDF/ });
+        const consent = page.getByTestId('plot-crop-consent');
+        assert(await download.isDisabled(), 'A cropped PDF requires a deliberate choice');
+        await consent.check();
+        assert(await download.isEnabled(), 'Confirmed crop must allow export');
         const text = await warning().innerText();
         assert.match(text, /needs 300 × 160 mm/, `Warning does not give the size the flange needs: ${text}`);
         assert.match(text, /title block/, `Warning does not mention the title block: ${text}`);
@@ -57,6 +62,7 @@ export default {
         assert.equal(await warning().count(), 0, 'Warning still shown on A3 at 1:1');
         await paper().selectOption('A4');
         await warning().waitFor({ state: 'visible', timeout: 3000 });
+        assert(await download.isDisabled(), 'Changing paper must discard earlier crop consent');
         await page.getByTestId('plot-fit-scale').click();
         assert.equal(await scaleBox().inputValue(), '2', 'Smaller scale did not set 1:2');
         assert.equal(await warning().count(), 0, 'Warning still shown at 1:2');

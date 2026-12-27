@@ -118,8 +118,8 @@ export interface ScriptConsolePanelProps {
   onClose: (forResult?: boolean) => void;
   /** Show AI script help (desktop, Preview features and AI enabled). */
   aiAssist?: boolean;
-  /** Increases each time AISCRIPT is started. */
-  aiOpenSignal?: number;
+  /** Most recent explicit request to open the console. */
+  aiOpenSignal?: { withAi: boolean };
 }
 
 export function commitScriptMutationAndReportSuccess(params: {
@@ -400,6 +400,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiLang, localeRev]);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (props.aiAssist && props.aiOpenSignal?.withAi === false) taRef.current?.focus();
+  }, [props.aiAssist, props.aiOpenSignal]);
   const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
   useLayoutEffect(() => {
     const loaded = pendingFile.current;
@@ -550,7 +553,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const paperSpaceProblem = (): string | null => {
     if (doc.activeSpace === 'model') return null;
     const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
+    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.`;
   };
 
   /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */
@@ -1038,7 +1041,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               buffer={buf}
               doc={doc}
               selectedIds={selectedIds}
-              openSignal={props.aiOpenSignal ?? 0}
+              openSignal={props.aiOpenSignal}
               busy={jsBusy || scrRun !== null}
               lastError={aiError}
               onProposal={applyAiProposal}
@@ -1046,6 +1049,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
                 if (!jsBusy && !scrRun) run();
               }}
               onEdit={editAiProposal}
+              onFocusEditor={() => taRef.current?.focus()}
               onDiscard={discardAiProposal}
               onOpenHelp={props.onOpenHelp}
             />

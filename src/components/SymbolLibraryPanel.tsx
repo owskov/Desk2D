@@ -1,3 +1,4 @@
+import { weldBlock, weldOptions } from '@core/tradeSymbols';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CommitNumberInput, NumberInput } from './NumberInput';
@@ -780,6 +781,8 @@ export interface SymbolPalettePanelProps {
   /** Active PLACEBLOCK info (null when not placing) */
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
   placing: { relayTag?: string; blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; scale?: number; flipped: boolean } | null;
+  onWeldChange?: (block: BlockDefinition, values: Record<string, string>) => void;
+  weldValues?: Record<string, string>;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
@@ -804,6 +807,8 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   doc,
   placing,
   onRelayTagChange,
+  onWeldChange,
+  weldValues = {},
   onPlaceSymbol,
   onActiveSizeChange,
   onOpenStandardParts,
@@ -817,6 +822,15 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   const { tr, lang } = useUiI18n();
   const symbol = placing?.sourceName;
   const relays = useMemo(() => symbol && isAuxiliaryContact(symbol) ? relayReferences(doc) : [], [doc, symbol]);
+  const weld = weldOptions(symbol);
+  const sizeTag = weld?.id === 'WELD-FILLET' ? 'A' : 'S';
+  const sizePrefix = sizeTag.toLowerCase();
+  const updateWeld = (size: string, length: string, both: boolean, around: boolean) => {
+    if (!weld || !onWeldChange) return;
+    const values = { [sizeTag]: size, LENGTH: length };
+    if (both) Object.assign(values, { [sizeTag + '_OTHER']: size, LENGTH_OTHER: length });
+    onWeldChange(weldBlock(weld.id, both, around), values);
+  };
   const door = useMemo(() => {
     if (symbol !== 'DOOR-SINGLE-90' && symbol !== 'DOOR-DOUBLE-180') return null;
     const block = getAllBuiltInSymbols().find(item => item.id === symbol)?.block;
@@ -850,6 +864,28 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
                 {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}
               </select>
             </label>
+          )}
+          {weld && onWeldChange && (
+            <div className="symbol-weld-fields">
+              <label>{sizeTag === 'A' ? tr('Throat a') : tr('Weld size s')}
+                <input data-testid="weld-size" inputMode="decimal" maxLength={5}
+                  value={(weldValues[sizeTag] ?? '').replace(/^[as]/, '')}
+                  onChange={e => {
+                    const value = e.target.value.replace(/^[as]/i, '');
+                    if (/^\d*(?:[.,]\d*)?$/.test(value)) updateWeld(value && sizePrefix + value, weldValues.LENGTH ?? '', weld.both, weld.around);
+                  }} />
+              </label>
+              <label>{tr('Length')}
+                <input data-testid="weld-length" inputMode="decimal" maxLength={6} value={weldValues.LENGTH ?? ''}
+                  onChange={e => {
+                    if (/^\d*(?:[.,]\d*)?$/.test(e.target.value)) updateWeld(weldValues[sizeTag] ?? '', e.target.value, weld.both, weld.around);
+                  }} />
+              </label>
+              <label><input type="checkbox" data-testid="weld-both" checked={weld.both}
+                onChange={e => updateWeld(weldValues[sizeTag] ?? '', weldValues.LENGTH ?? '', e.target.checked, weld.around)} />{tr('Both sides')}</label>
+              <label><input type="checkbox" data-testid="weld-around" checked={weld.around}
+                onChange={e => updateWeld(weldValues[sizeTag] ?? '', weldValues.LENGTH ?? '', weld.both, e.target.checked)} />{tr('All around')}</label>
+            </div>
           )}
           {door && placing.scale && onActiveSizeChange && (
             <div className="symbol-door-sizes" key={symbol}>
@@ -894,7 +930,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         doc={doc}
         docked
         autoFocusSearch
-        activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
+        activeBlockName={placing ? (weld?.id ?? placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
         activeScale={placing?.scale}
         previewRotationDeg={placing?.rotDeg ?? 0}
         onPlaceSymbol={onPlaceSymbol}

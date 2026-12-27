@@ -1465,15 +1465,14 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(docLayer0, 210, -18, 'Plade_B 304 4mm 6 stk');
 
     const a0 = analyzeSplitParts(docLayer0, profile);
-    expect(a0.frames.length).toBe(1);
-    expect(a0.frames[0].autoSuggested).toBe(true);
-    expect(a0.frames[0].ignored).toBe(false);
-    const a0Peeled = analyzeSplitParts(docLayer0, profile, {
-      overrides: { frameIgnoreOverrides: { [a0.frames[0].id]: true } },
+    // Order-sheet double border around production-labelled parts with holes is held out by default (1-click reversible!)
+    expect(a0.frames.length).toBe(2);
+    expect(a0.frames.every((f) => f.ignored)).toBe(true);
+    expect(a0.parts.length).toBe(2);
+    const a0Restored = analyzeSplitParts(docLayer0, profile, {
+      overrides: { frameIgnoreOverrides: { [a0.frames[0].id]: false } },
     });
-    expect(a0Peeled.frames.length).toBe(2);
-    expect(a0Peeled.frames.every((f) => f.ignored)).toBe(true);
-    expect(a0Peeled.parts.length).toBe(2);
+    expect(a0Restored.frames[0].ignored).toBe(false);
   });
 
   it('R1-P0 regression: preserves bend lines, strips internal text, and avoids duplicating geometry in multi-part blocks (polylines & chained LINEs)', () => {
@@ -2347,10 +2346,10 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     });
     const a3Res = analyzeSplitParts(a3Doc, profile);
     expect(a3Res.frames.length).toBe(1);
-    expect(a3Res.frames[0].autoSuggested).toBe(true);
-    expect(a3Res.frames[0].ignored).toBe(false);
+    expect(a3Res.frames[0].ignored).toBe(true);
+    expect(a3Res.parts.length).toBe(4);
 
-    // 3. Opt-in ignore -> Clean Active Drawing removes texts -> re-analysis with frozen frameIgnoreOverrides STILL splits into 4 parts!
+    // 3. Clean Active Drawing removes texts -> re-analysis with frozen frameIgnoreOverrides STILL splits into 4 parts!
     const frozenOverrides = { frameIgnoreOverrides: { [a3Res.frames[0].id]: true } };
     const optedIn = analyzeSplitParts(a3Doc, profile, { overrides: frozenOverrides });
     expect(optedIn.parts.length).toBe(4);
@@ -2361,7 +2360,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(afterClean.frames[0]?.ignored).toBe(true);
     expect(['manual', 'sparse-layout']).toContain(afterClean.frames[0]?.reasonCode);
 
-    // 4. Concentric circular flanges inside a layer-0 border -> surfaces opt-in frame
+    // 4. Concentric circular flanges inside a layer-0 border -> held out by default and reversible in 1 click
     const flangeSheet = createBlankDocument('FlangeSheet', 'mm');
     addRect(flangeSheet, 0, 0, 500, 300);
     addCircle(flangeSheet, 120, 150, 50);
@@ -2372,11 +2371,12 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(flangeSheet, 350, 80, 'Pos F2 - 304L 6mm - 4 stk');
     const flangeRes = analyzeSplitParts(flangeSheet, profile);
     expect(flangeRes.frames.length).toBe(1);
-    expect(flangeRes.frames[0].autoSuggested).toBe(true);
-    const flangeSplit = analyzeSplitParts(flangeSheet, profile, {
-      overrides: { frameIgnoreOverrides: { [flangeRes.frames[0].id]: true } },
+    expect(flangeRes.frames[0].ignored).toBe(true);
+    expect(flangeRes.parts.length).toBe(2);
+    const flangeIncluded = analyzeSplitParts(flangeSheet, profile, {
+      overrides: { frameIgnoreOverrides: { [flangeRes.frames[0].id]: false } },
     });
-    expect(flangeSplit.parts.length).toBe(2);
+    expect(flangeIncluded.frames[0].ignored).toBe(false);
   });
 
   it('keeps concentric circular part nested inside a ring cutout as a separate part with its own label', () => {
@@ -3191,12 +3191,12 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     addText(borderOverZero, 210, -18, 'Plade_B 304 4mm 6 stk');
     const bzRes = analyzeSplitParts(borderOverZero, profile);
     expect(bzRes.frames.length).toBe(2);
-    const innerChip = bzRes.frames.find((f) => f.autoSuggested && !f.ignored);
-    expect(innerChip).toBeDefined();
-    const bzOpted = analyzeSplitParts(borderOverZero, profile, {
-      overrides: { frameIgnoreOverrides: { [innerChip!.id]: true } },
+    expect(bzRes.frames.every((f) => f.ignored)).toBe(true);
+    expect(bzRes.parts.length).toBe(2);
+    const bzIncluded = analyzeSplitParts(borderOverZero, profile, {
+      overrides: { frameIgnoreOverrides: { [bzRes.frames[1].id]: false } },
     });
-    expect(bzOpted.parts.length).toBe(2);
+    expect(bzIncluded.frames[1].ignored).toBe(false);
 
     // 2. Sol P1-1: Selecting ONLY a nested 40x40 part inside a 240x240 CUT plate's 80x80 cutout
     //    MUST NOT steal or delete the outer plate's `Pos O` label!

@@ -1,3 +1,4 @@
+import { prepareSplitTransfer } from './splitTransfer';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -84,6 +85,7 @@ import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
+  joinedEntityStyle,
   cloneEntity,
   createId,
   entityBBox,
@@ -293,6 +295,57 @@ function buildSplineCoarseSegments(spline: SplineEntity, segsPerSpan = 64): Arra
   return segs;
 }
 
+/** True when `entity` is one of the 6 curve types supported by TRIM (and open curves by EXTEND). */
+export function isTrimmableCurve(entity: CadEntity): boolean {
+  return (
+    entity.type === 'line' ||
+    entity.type === 'arc' ||
+    entity.type === 'circle' ||
+    entity.type === 'polyline' ||
+    entity.type === 'ellipse' ||
+    entity.type === 'spline'
+  );
+}
+
+/** True when `entity` is a closed curve with no open endpoints (cannot be extended, needs 2 cuts to trim). */
+export function isClosedCurveEntity(entity: CadEntity): boolean {
+  if (entity.type === 'circle') return true;
+  if (entity.type === 'polyline') return Boolean(entity.closed);
+  if (entity.type === 'spline') return Boolean(entity.closed);
+  if (entity.type === 'ellipse') return ellipseSpanInfo(entity).isFull;
+  return false;
+}
+
+/**
+ * Called only after `trimEntityAtPoint` returns null on a closed curve: returns true when at least one cutting
+ * intersection exists (so trimming failed specifically because a closed curve needs two cutting intersections).
+ */
+export function closedCurveHasSingleCut(
+  doc: CadDocument,
+  target: CadEntity,
+  cuttingEdgeIds?: ReadonlySet<string>,
+): boolean {
+  if (!isClosedCurveEntity(target)) return false;
+  const cutters = doc.entities.filter((e) => {
+    if (e.id === target.id) return false;
+    if (!isEntityVisible(e, doc)) return false;
+    if (cuttingEdgeIds && cuttingEdgeIds.size > 0) return cuttingEdgeIds.has(e.id);
+    return e.type !== 'pdfunderlay';
+  });
+  const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
+  if (cutterPrims.length === 0) return false;
+  if (target.type === 'ellipse') {
+    return intersectEllipseWithPrimitives(target, cutterPrims, false).length === 1;
+  }
+  const targetPrims = entityToPrimitives(target, doc);
+  for (const tp of targetPrims) {
+    for (const cp of cutterPrims) {
+      if (intersectPrimitives(tp, cp, false).length > 0) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
  * Returns `{ removeIds, addEntities }` or null if nothing can be trimmed.
@@ -317,20 +370,8 @@ export function trimEntityAtPoint(
 
   // Preserve full entity metadata (colorAci, colorTrueColor, linetypeName, plotStyleName, transparency, groupId, url, annotative) across TRIM!
   const style = {
-    layer: target.layer,
-    color: target.color,
-    ...(target.colorAci !== undefined ? { colorAci: target.colorAci } : {}),
-    ...(target.colorTrueColor !== undefined ? { colorTrueColor: target.colorTrueColor } : {}),
-    linetype: target.linetype,
-    ...(target.linetypeName !== undefined ? { linetypeName: target.linetypeName } : {}),
-    lineweight: target.lineweight,
-    ltscale: target.ltscale,
-    visible: target.visible,
-    ...(target.transparency !== undefined ? { transparency: target.transparency } : {}),
-    ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
-    ...(target.url !== undefined ? { url: target.url } : {}),
-    ...(target.annotative !== undefined ? { annotative: target.annotative } : {}),
-    ...(target.plotStyleName !== undefined ? { plotStyleName: target.plotStyleName } : {}),
+    ...joinedEntityStyle(target),
+    ...(target.cutListMeta ? { cutListMeta: { ...target.cutListMeta } } : {}),
   };
 
   if (target.type === 'line') {
@@ -406,7 +447,7 @@ export function trimEntityAtPoint(
     if (!rem) return null;
     return {
       removeIds: [target.id],
-      addEntities: rem.map((a, idx) => ({
+      addEntities: (target.clockwise ? rem.reverse() : rem).map((a, idx) => ({
         ...style,
         id: idx === 0 ? target.id : createId(),
         type: 'arc' as const,
@@ -1510,27 +1551,22 @@ function slicePolylinePiecesToVerts(
   return verts;
 }
 
+/** Compare projected cuts by distance around the loop, including across its seam. */
+function sameClosedCut(gap: number, length: number, tolerance: number): boolean {
+  return Math.min(gap, length - gap) <= Math.max(1e-4, tolerance);
+}
+
 /** Break a line, circle, arc, polyline, ellipse, or spline between two points (or split at a single point if p1 ~= p2) */
 export function breakEntityAtPoints(
   entity: CadEntity,
   p1: Point2D,
   p2: Point2D,
+  // BREAK requires distinct cuts after projection. Omit for single-point splits (BREAKATPOINT).
+  closedPointTolerance?: number,
 ): CadEntity[] | null {
   const style = {
-    layer: entity.layer,
-    color: entity.color,
-    ...(entity.colorAci !== undefined ? { colorAci: entity.colorAci } : {}),
-    ...(entity.colorTrueColor !== undefined ? { colorTrueColor: entity.colorTrueColor } : {}),
-    linetype: entity.linetype,
-    ...(entity.linetypeName !== undefined ? { linetypeName: entity.linetypeName } : {}),
-    lineweight: entity.lineweight,
-    ltscale: entity.ltscale,
-    visible: entity.visible,
-    ...(entity.transparency !== undefined ? { transparency: entity.transparency } : {}),
-    ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
-    ...(entity.url !== undefined ? { url: entity.url } : {}),
-    ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
-    ...(entity.plotStyleName !== undefined ? { plotStyleName: entity.plotStyleName } : {}),
+    ...joinedEntityStyle(entity),
+    ...(entity.cutListMeta ? { cutListMeta: { ...entity.cutListMeta } } : {}),
   };
 
   if (entity.type === 'line') {
@@ -1553,6 +1589,7 @@ export function breakEntityAtPoints(
     const a2 = normalizeAngle(angleBetweenPoints(entity.center, p2));
     const diff = normalizeAngle(a1 - a2);
     if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+    if (closedPointTolerance && 2 * entity.radius * Math.sin(diff / 2) <= closedPointTolerance) return null;
     // Remove CCW arc from a1 to a2, keep CCW arc from a2 to a1
     return [
       {
@@ -1576,7 +1613,7 @@ export function breakEntityAtPoints(
     const o2 = normalizeAngle(closestPointOnArc(p2, entity).angle - start);
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
-    const out: CadEntity[] = [];
+    const out: ArcEntity[] = [];
     if (lo > 1e-4 && lo < total) {
       out.push({
         ...style,
@@ -1601,6 +1638,13 @@ export function breakEntityAtPoints(
         clockwise: false,
       });
     }
+    if (entity.clockwise) {
+      out.reverse();
+      for (const arc of out) {
+        [arc.startAngle, arc.endAngle] = [arc.endAngle, arc.startAngle];
+        arc.clockwise = true;
+      }
+    }
     return out;
   }
 
@@ -1619,6 +1663,7 @@ export function breakEntityAtPoints(
     const widthProp = entity.width !== undefined ? { width: entity.width } : {};
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       if (hi - lo < 1e-4) {
         // Single-point break on closed polyline opens it into a single open polyline starting/ending at `lo`
         const verts = sliceRangesToVerts(lo > 1e-4 ? [[lo, totalLen], [0, lo]] : [[0, totalLen]]);
@@ -1661,6 +1706,7 @@ export function breakEntityAtPoints(
     if (isFull) {
       const diff = normalizeAngle(t1 - t2);
       if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+      if (closedPointTolerance && dist(pointOnEllipse(entity, t1), pointOnEllipse(entity, t2)) <= closedPointTolerance) return null;
       return [
         {
           ...style,
@@ -1722,6 +1768,7 @@ export function breakEntityAtPoints(
     const out: SplineEntity[] = [];
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       const keepRanges: Array<[number, number]> =
         hi - lo < 1e-4
           ? lo > 1e-4
@@ -1801,6 +1848,11 @@ export function cloneEntitySetWithRemap(
         openings: openings?.length ? openings : undefined,
       };
     }
+    if (e.type === 'leader' && e.arrowRef) {
+      const entityId = idMap.get(e.arrowRef.entityId);
+      return { ...e, arrowRef: entityId ? { ...e.arrowRef, entityId } : undefined };
+    }
+    if (e.type === 'line' && e.centerMarkOf) return { ...e, centerMarkOf: idMap.get(e.centerMarkOf) };
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;
@@ -2985,6 +3037,7 @@ export function createCenterMark(target: CircleEntity | ArcEntity, doc: CadDocum
   const layer = doc.layers.some((l) => l.name === 'CENTER') ? 'CENTER' : doc.currentLayer;
   const ext = target.radius * 1.18;
   const base = {
+    ...(doc.entities.includes(target) ? { centerMarkOf: target.id } : {}),
     layer,
     color: 'BYLAYER' as const,
     linetype: 'CENTER' as const,
@@ -3137,6 +3190,7 @@ export function createCenterLineBetweenLines(
 }
 
 export interface PowerTrimOptions {
+  resolvePair?: Parameters<typeof prepareSplitTransfer>[3];
   /** When true (e.g. Shift held during TRIM drag), extends crossed entities instead of trimming. */
   extendMode?: boolean;
   /** Optional restricted set of cutting/boundary edge IDs (default: all visible entities). */
@@ -3144,6 +3198,8 @@ export interface PowerTrimOptions {
 }
 
 export interface PowerTrimResult {
+  removed?: number;
+  detached?: number;
   doc: CadDocument;
   modifiedCount: number;
   affectedIds: string[];
@@ -3163,6 +3219,7 @@ export function powerTrimAlongStroke(
     return { doc, modifiedCount: 0, affectedIds: [] };
   }
 
+  let removed = 0, detached = 0;
   let curDoc = doc;
   let modifiedCount = 0;
   const affectedIds: string[] = [];
@@ -3261,16 +3318,15 @@ export function powerTrimAlongStroke(
         const trimRes = trimEntityAtPoint(curDoc, ent, item.hit, options.cuttingEdgeIds);
         if (!trimRes) continue;
         handledInStep.add(item.entId);
-        const removeSet = new Set(trimRes.removeIds);
-        curDoc = {
-          ...curDoc,
-          entities: [...curDoc.entities.filter((e) => !removeSet.has(e.id)), ...trimRes.addEntities],
-        };
+        const cut = prepareSplitTransfer(curDoc, ent, trimRes.addEntities, options.resolvePair);
+        curDoc = cut.next;
+        removed += cut.removed;
+        detached += cut.detached;
       }
       modifiedCount++;
       affectedIds.push(item.entId);
     }
   }
 
-  return { doc: curDoc, modifiedCount, affectedIds };
+  return { doc: curDoc, modifiedCount, affectedIds, removed, detached };
 }

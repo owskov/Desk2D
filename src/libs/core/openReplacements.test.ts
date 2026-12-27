@@ -142,6 +142,10 @@ describe('what reading a DWG replaced (dxf-besked-erstattet-01)', () => {
     expect(dwg.replaced?.linetypes).toEqual(dxf.replaced.linetypes);
     expect(dwg.replaced?.hatchPatterns).toEqual(dxf.replaced.hatchPatterns);
     expect(dwg.replaced?.solidFills).toEqual(dxf.replaced.solidFills);
+    for (const doc of [dxf.doc, dwg.doc]) {
+      const names = doc.customHatchPatterns?.filter(p => p.lines.length).map(p => p.name);
+      expect(names).toEqual(expect.arrayContaining(['HSBDR3E0', 'HSHP21E0', 'HSHP31E0', 'HVEGE100']));
+    }
     const dashedLines = dwg.doc.entities.filter((e) => e.linetype === 'DASHED');
     expect(dashedLines.length).toBeGreaterThanOrEqual(8);
   });
@@ -161,13 +165,13 @@ const FACIT: Record<string, string | null> = {
   'dxf/r2004-ac1018-example.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
   'dxf/r2018-ac1032-uncommon.dxf': '1 SOLID object → solid-fill hatch; 2 3D meshes → polylines',
   'dxf/r2018-ac1032-wipeout-door.dxf': 'linetype 1mm DASH → DASHED (3 objects)',
-  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern AR-PARQ1 → ANSI31 (1 hatch)',
   'dxf/r2013-ac1027-nested-block-dims.dxf': null,
   'regressions/ai-plan-ezdxf-dstyle-mm.dxf': '1 SOLID object → solid-fill hatch',
   'dwg/r11-ac1009-entities-2d.dwg': '2 SOLID/TRACE objects → solid-fill hatches',
   'dwg/r13-ac1012-example.dwg': '4 SOLID/3DFACE objects → solid-fill hatches',
   'dwg/r2000-ac1015-example.dwg': '3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern AR-PARQ1 → ANSI31 (1 hatch)',
   'dxf/r2000-ac1015-apartment.dxf': null,
   'dxf/r2013-ac1027-flange.dxf': null,
   'dxf/r2018-ac1032-curved-hatches.dxf': null,

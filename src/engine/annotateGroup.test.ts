@@ -650,7 +650,7 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(done.selection).toEqual(new Set(['note']));
     expect(marked.entities.find((e) => e.id === 'note')?.annotative).toBe(true);
     expect(marked.entities.find((e) => e.id === 'd160')?.annotative).toBeUndefined();
-    expect(done.nextState?.prompt).toContain('1 annotative object follows');
+    expect(done.nextState?.prompt).toContain('Fixed paper height: 0. Text following 1:1: 1.');
     expect(apply(marked, handleCommandInput(done.nextState!, '1:2', marked, null, 1)).settings.annotativeScale).toBe(2);
   });
 

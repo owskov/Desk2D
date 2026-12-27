@@ -1,4 +1,5 @@
 import { PAPER_SIZES_MM, plotExtents, resolvePlotArea, type CadDocument, type LayoutConfig, type PaperSizeName, type PlotAreaChoice } from '@core/index';
+import { DRAWING_SCALES } from '@core/drawingScale';
 import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm } from './multiPagePdf';
 
 // Before a sheet is exported at a fixed scale: does the drawing fit inside the border and above the
@@ -27,8 +28,8 @@ export interface SheetFitIssue {
 
 const ISO: PaperSizeName[] = ['A4', 'A3', 'A2', 'A1', 'A0'];
 const IMPERIAL: PaperSizeName[] = ['Letter', 'ANSI B', 'ANSI C', 'ANSI D', 'ArchD'];
-/** 1:N, ascending N. Below 1 are enlargements (5:1 … 2:1). */
-const STANDARD_SCALES = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000];
+/** 1:N, ascending N: the shared list of every scale picker (below 1 are enlargements, 50:1 … 2:1). */
+const STANDARD_SCALES = DRAWING_SCALES;
 /** Half a millimetre of slack: what the eye cannot see at the sheet edge is not worth a warning. */
 const SLACK_MM = 0.5;
 

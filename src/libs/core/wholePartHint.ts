@@ -51,6 +51,23 @@ export function newPartBounds<E extends { id: string }>(
   return box;
 }
 
+/**
+ * Fit the visible drawing unless the new detail would shrink below eight screen pixels.
+ * Use the same 20% margin per side and 92% canvas fit as the zoom window, in any drawing unit.
+ */
+export function wholePartTarget(part: PartBox, drawing: PartBox, width: number, height: number) {
+  const span = Math.max(part.maxX - part.minX, part.maxY - part.minY);
+  if (finiteBox(drawing)) {
+    const bounds = {
+      minX: Math.min(part.minX, drawing.minX), minY: Math.min(part.minY, drawing.minY),
+      maxX: Math.max(part.maxX, drawing.maxX), maxY: Math.max(part.maxY, drawing.maxY),
+    };
+    const scale = Math.min(width / (bounds.maxX - bounds.minX), height / (bounds.maxY - bounds.minY));
+    if (span * scale * 0.92 / 1.4 >= 8) return { bounds, newOnly: false };
+  }
+  return { bounds: part, newOnly: true };
+}
+
 interface HintStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

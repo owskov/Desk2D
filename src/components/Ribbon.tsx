@@ -29,6 +29,7 @@ import {
   tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { formatDrawingScale } from '@core/drawingScale';
 import { constraintKindHelp, constraintKindName } from '@parametric/parametricText';
 import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
@@ -378,6 +379,9 @@ interface RibbonProps {
   quickMeasureActive: boolean;
   /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
   academyMode?: boolean;
+  onToggleAcademy?: () => void;
+  /** The Quick Bar (Preview) is shown below the Ribbon. */
+  quickBandShown?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
@@ -1131,7 +1135,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {!l.visible ? '(Off)' : ''}
+                        ● {l.name} {l.locked ? '🔒' : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>
@@ -1244,6 +1248,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
+                  <ToolBtn cmd="HATCHLEAKS" label="Hatch Leaks" icon="HATCH" title="Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)" />
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
@@ -1411,7 +1416,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${getActiveAnnotationScale(doc)}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={formatDrawingScale(getActiveAnnotationScale(doc))} icon="SCALE" />
                   )}
                 </div>
               </div>
@@ -1698,13 +1703,32 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="ACADEMY"
                     large
                     open={Boolean(props.academyMode)}
+                    onClick={props.onToggleAcademy}
                     desc={trBi(
                       props.academyMode
                         ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
-                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right.',
                       props.academyMode
                         ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
-                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre.',
+                      props.uiLang,
+                    )}
+                  />
+                )}
+                {feat('quick_band') && (
+                  <ToolBtn
+                    cmd="QUICKBAR"
+                    label={trBi('Quick Bar', 'Hurtigbånd', props.uiLang)}
+                    icon="QUICKBAR"
+                    large
+                    open={Boolean(props.quickBandShown)}
+                    desc={trBi(
+                      props.quickBandShown
+                        ? 'The Quick Bar is shown below the Ribbon. Click to hide it.'
+                        : 'Show the Quick Bar below the Ribbon: your recently used and most used commands and suggestions for the next one.',
+                      props.quickBandShown
+                        ? 'Hurtigbåndet vises under båndet. Klik for at skjule det.'
+                        : 'Vis hurtigbåndet under båndet: dine senest og mest brugte kommandoer og forslag til den næste.',
                       props.uiLang,
                     )}
                   />
@@ -1723,8 +1747,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <RibbonHintButton
                   hintCmd="MEASUREGEOM"
-                  hintLabel="Quick Measure"
+                  hintLabel="Quick Meas"
                   suppressHintOnClick={props.quickMeasureActive}
+                  aria-pressed={props.quickMeasureActive}
                   className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}
                   onClick={props.onToggleQuickMeasure}
                 >
@@ -1765,7 +1790,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
+                      label={COMPILE_ENABLE_AI ? tr("AI Chat") : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1832,7 +1857,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             {feat('compare_data_qa') && (
               <div className="ribbon-group">
-                <div className="ribbon-group-body">
+                <div className={aiEnabled ? 'ribbon-col' : 'ribbon-group-body'}>
                   <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
                   <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
                   <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />

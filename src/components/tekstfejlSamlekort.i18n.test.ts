@@ -105,7 +105,7 @@ describe('tekstfejl-samlekort (#327)', () => {
   });
 
   it('(4) Paper Space and other Desk2D run errors in the Scripts panel follow the UI language', () => {
-    const js = 'Paper Space is active ("Layout1"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.';
+    const js = 'Paper Space is active ("Layout1"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.';
     const lisp = 'Line 3: Paper Space is active ("Layout1"): (command "LINE") targets Model Space geometry. Switch to Model Space (MSPACE) first.';
     const ranBefore = 'Macro failed. (2 command(s) ran before the error)';
     for (const lang of OTHER_LANGS) {

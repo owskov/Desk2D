@@ -195,7 +195,7 @@
         "label": "CNC, laser & sheet metal",
         "kicker": "Sheet metal, laser & CNC",
         "title": "Clean contours and nested sheets for the cutting table.",
-        "body": "Import multiple DXF, DWG, SVG or .f2d parts directly into the built-in 2D Nesting Studio (NEST), set quantities, rotations and grain lock in an Excel-style parts spreadsheet, and export clean per-sheet DXF cut files for LightBurn, laser, plasma or CNC — plus optional Preview tools for GEOMDOCTOR cleanup, KERFCOMP, circular DOGBONE reliefs and basic 2D GRBL/ISO G-code (GCODEOUT).",
+        "body": "Import multiple DXF, DWG, SVG or .f2d parts directly into the built-in 2D Nesting Studio (NEST), set quantities, rotations and grain lock in an Excel-style parts spreadsheet, and export clean per-sheet DXF cut files for LightBurn, laser, plasma or CNC — plus optional Preview tools for GEOMDOCTOR cleanup, KERFCOMP, circular DOGBONE reliefs and basic 2D GRBL/ISO G-code (GCODEOUT). Box Maker in the standard workspace is planned for the next release.",
         "imgThumb": "/media/ind-sheet-960.webp",
         "imgFull": "/media/ind-sheet-1440.webp",
         "imgW": 1440,
@@ -747,7 +747,7 @@
   "videosPage": {
     "tag": "Video guides",
     "title": "Video guides.",
-    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command.",
+    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command. The View → Academy button is planned for the standard workspace in the next release.",
     "filterAria": "Filter video guides by category",
     "searchVisibleLabel": "Search videos or CAD commands",
     "searchHelp": "Examples: nesting, DWG, PDF, laser, HATCH, XREF, BLOCK",
@@ -854,7 +854,7 @@
     "tag": "Cookie & Privacy Policy",
     "title": "Cookie & Privacy Policy.",
     "lede": "We keep measurement minimal and transparent on the desk2d.com website: cookie-free daily totals on the server, and more detailed statistics only with your consent. The Desk2D app has its own anonymous usage counts, described below. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
-    "updatedLabel": "Last updated: 2026-12-26",
+    "updatedLabel": "Last updated: 2026-12-27",
     "backHome": "← Back to overview",
     "statusHeading": "Your current cookie setting",
     "statusPending": "Not chosen yet — optional analytics is currently OFF.",
@@ -907,7 +907,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), plus local UTC calendar markers (day/week/month) and aggregated local feature/command/format/Help counters (cleared immediately if turned off). Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), local UTC calendar markers (day/week/month) and aggregated local feature/command/format/Help counters (cleared immediately if turned off), as well as the Quick Bar’s local list of your most recently and most frequently used commands (it never leaves your device; clear it in Settings). Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",

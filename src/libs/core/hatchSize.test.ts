@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HATCH_DEFINITIONS, generateHatchSegments, type HatchPatternName } from '@geom/index';
 import {
+  materialLimited, materialUnitScale, placedHatch,
   formatHatchLength,
   hatchDrawingToPaper,
   hatchFieldNumber,
@@ -180,4 +181,26 @@ describe('hatchAreaOf', () => {
     expect(hatchAreaOf([{ loops: [[{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }]] }])).toEqual({ w: 4000, h: 3000 });
     expect(hatchAreaOf([])).toBeNull();
   });
+});
+
+it('fits a single row of wool to a stud bay and respects manual overrides', () => {
+  for (const units of ['mm', 'cm', 'm', 'in'] as const) {
+    const s = materialUnitScale(units);
+    const loops = [[{ x: 0, y: 0 }, { x: 140 * s, y: 0 }, { x: 140 * s, y: 800 * s }, { x: 0, y: 800 * s }]];
+    const { angle, scale } = placedHatch('D2_WOOL', loops, units, s, 0);
+    expect(angle).toBe(90);
+    expect(scale).toBeCloseTo(1.4 * s, 10);
+    const lines = generateHatchSegments(loops, 'D2_WOOL', angle, scale);
+    const xs = lines.flatMap(l => [l.p1.x, l.p2.x]);
+    expect((Math.max(...xs) - Math.min(...xs)) / s).toBeCloseTo(137.2);
+    expect(placedHatch('D2_WOOL', loops, units, 2 * s, 15)).toEqual({ scale: 2 * s, angle: 15 });
+    expect(materialLimited({ pattern: 'D2_WOOL', loops, scale })).toBe(false);
+    expect(materialLimited({ pattern: 'D2_WOOL', loops, scale: scale / 1000 })).toBe(true);
+  }
+});
+
+it('fits end grain across a narrow stud without changing a manually chosen pitch', () => {
+  const loops = [[{ x: 0, y: 0 }, { x: 45, y: 0 }, { x: 45, y: 145 }, { x: 0, y: 145 }]];
+  expect(placedHatch('D2_END', loops, 'mm', 1, 0).scale * 80).toBe(45);
+  expect(placedHatch('D2_END', loops, 'mm', 0.8, 0).scale * 80).toBe(64);
 });

@@ -12,7 +12,7 @@ export const VARIES = '*VARIES*' as const;
 export type Shared<T> = T | typeof VARIES;
 
 /** The group of objects that share editable size fields, or null when the selection mixes unrelated types. */
-export type SharedKind = 'round' | 'text' | 'dimension' | 'insert' | 'polyline' | 'hatch';
+export type SharedKind = 'round' | 'text' | 'dimension' | 'insert' | 'polyline' | 'hatch' | 'leader';
 
 const KIND_OF: Record<string, SharedKind> = {
   circle: 'round',
@@ -23,6 +23,7 @@ const KIND_OF: Record<string, SharedKind> = {
   insert: 'insert',
   polyline: 'polyline',
   hatch: 'hatch',
+  leader: 'leader',
 };
 
 export function sharedKindOf(types: Iterable<string>): SharedKind | null {

@@ -21,6 +21,11 @@ serde_json = "1"
 toml = "1"
 tauri = { version = "2", features = [] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Use the same AppKit bindings as Tauri's event loop.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+
 [target.'cfg(windows)'.dependencies]
 # Already used by Tauri/wry: read the folder of user-dropped File objects in WebView2, and ask WebView2 for
 # a garbage collection. Keep these on the same minor versions wry uses (check `cargo tree -i webview2-com`

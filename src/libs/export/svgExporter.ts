@@ -1,4 +1,11 @@
+import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
+import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
+import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
+import { isEntityPlotted, lowerLayerSet, plotExtents } from '@core/plotExtents';
+import { viewportDocument } from '@core/xrefLayerTable';
+import type { LayoutConfig, PaperViewport } from '@core/types';
 import {
+  bboxCenter,
   angleBetweenPoints,
   arcEndpoints,
   arcSweepCCW,
@@ -36,7 +43,9 @@ import {
   dimensionLinePieces,
   computeDimensionTicks,
   wallSegments,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
@@ -79,7 +88,6 @@ import {
   ARIAL_CAP_EM,
   CJK_SVG_FACE_EM,
   CJK_TEXT_RE,
-  leaderTextOrigin,
   MTEXT_STACK_BOTTOM,
   MTEXT_STACK_CAP,
   MTEXT_STACK_TOP,
@@ -682,12 +690,15 @@ function renderEntitySvg(
           }
         }
       } else {
-        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, strokeScale * 0.5) : entity.scale;
+        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale);
         if (segs.length > 0) {
           const d = segs
             .map((s) => `M ${fmt(s.p1.x)} ${Y(s.p1.y)} L ${fmt(s.p2.x)} ${Y(s.p2.y)}`)
             .join(' ');
-          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw * 0.75)}" fill="none"/>`);
+          const width = dots ? Math.min(lw * 0.75, scale * 0.8) : lw * 0.75;
+          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(width)}"${dots ? ' stroke-linecap="round"' : ''} fill="none"/>`);
         }
       }
       break;
@@ -821,16 +832,41 @@ function renderEntitySvg(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity);
         const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
-        const placed = leaderTextPlacement(entity);
-        const at = placed?.position ?? leaderTextOrigin(last, entity.textHeight);
-        const rot = placed?.rotation ?? 0;
+        const { position: at, rotation: rot } = leaderTextPlacement(entity, effH)!;
         const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
-        out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
-        );
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(lText, at, effH, rot, rs.strokeFont, rs.widthFactor, 'left');
+          if (strokes.length > 0) {
+            const d = strokes
+              .filter((s) => s.length >= 2)
+              .map((s) => `M ${fmt(s[0].x)} ${Y(s[0].y)} ` + s.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' '))
+              .join(' ');
+            if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+          }
+          break;
+        }
+        const { family: svgFont, capEm } = svgFontOf(rs.fontFamily);
+        const fontSize = effH / capEm;
+        const weightAttr = rs.bold ? ' font-weight="700"' : '';
+        const italicAttr = rs.italic ? ' font-style="italic"' : '';
+        const hasWf = Math.abs(rs.widthFactor - 1) > 1e-4;
+        const hasObl = Math.abs(rs.obliqueDeg) > 1e-3;
+        if (hasWf || hasObl) {
+          const tfParts = [`translate(${fmt(at.x)} ${Y(at.y)})`];
+          if (rot) tfParts.push(`rotate(${fmt(-rot * (180 / Math.PI))})`);
+          if (hasObl) tfParts.push(`skewX(${fmt(-rs.obliqueDeg)})`);
+          if (hasWf) tfParts.push(`scale(${fmt(rs.widthFactor)} 1)`);
+          out.push(
+            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
+          );
+        } else {
+          out.push(
+            `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
+          );
+        }
       }
       break;
     }
@@ -849,7 +885,7 @@ function renderEntitySvg(
       const childSvg: string[] = [];
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        childSvg.push(...renderEntitySvg(ch, doc, opts, strokeScale, color, clipDefs, depth + 1));
+        childSvg.push(...renderEntitySvg(paperBlockChild(doc, ch), doc, opts, strokeScale, color, clipDefs, depth + 1));
       }
       if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
         const clipId = `clip-${clipDefs.length + 1}`;
@@ -1125,7 +1161,56 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
 /**
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
+function paperSvg(doc: CadDocument, sheet: LayoutConfig, options: SvgExportOptions): string {
+  const { pw, ph } = paperSheetSizeMm(sheet);
+  const defs: string[] = [];
+  const content: string[] = [];
+  const opts: RenderOptions = {
+    theme: options.theme ?? 'light', monochrome: options.monochrome ?? sheet.monochrome,
+    padding: 0, background: options.background ?? true,
+  };
+  if (opts.background) content.push(`<rect width="${pw}" height="${ph}" fill="white"/>`);
+  const area = paperDrawingArea(sheet);
+  const box = plotExtents(doc, doc.entities);
+  const center = box ? bboxCenter(box) : { x: 0, y: 0 };
+  const views: PaperViewport[] = sheet.viewports?.length ? sheet.viewports : [{
+    ...area, id: 'default', scale: sheet.scale, camera: { ...center, zoom: 1 }, locked: false, frozenLayers: [],
+  }];
+  for (const [i, source] of views.entries()) {
+    const vp = fitPlotViewport(sheet, source);
+    if (!(vp.width > 0 && vp.height > 0)) continue;
+    const local = viewportDocument(doc, vp);
+    const t = viewTransform(local, vp);
+    const ratio = t.paperMmPerModelUnit;
+    const view = forPaper(local, ratio);
+    const frozen = lowerLayerSet(vp.frozenLayers);
+    const boundary = vp.clipPolygon && vp.clipPolygon.length >= 3
+      ? `<polygon points="${vp.clipPolygon.map(p => fmt(p.x)+','+fmt(ph-p.y)).join(' ')}"/>`
+      : `<rect x="${fmt(vp.x)}" y="${fmt(ph-vp.y-vp.height)}" width="${fmt(vp.width)}" height="${fmt(vp.height)}"/>`;
+    defs.push(`<clipPath id="view-${i}">${boundary}</clipPath>`);
+    const transform = `translate(${t.paperCx} ${ph-t.paperCy}) rotate(${-t.twistRad * RAD2DEG}) scale(${ratio}) translate(${-t.modelCx} ${t.modelCy})`;
+    content.push(`<g clip-path="url(#view-${i})"><g transform="${transform}">`);
+    for (const e of view.entities) {
+      if (isEntityPlotted(e, view, frozen)) content.push(...renderEntitySvg(e, view, opts, 1 / ratio, undefined, defs));
+    }
+    content.push('</g></g>');
+  }
+  const paper = paperSpaceView(doc);
+  if (paper) {
+    content.push(`<g transform="translate(0 ${ph})">`);
+    for (const e of paper.entities) {
+      if (isEntityPlotted(e, paper)) content.push(...renderEntitySvg(e, paper, opts, 1, undefined, defs));
+    }
+    content.push('</g>');
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}"><defs>${defs.join('')}</defs>${content.join('\n')}</svg>`;
+}
+
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  // Model previews and manufacturing exports must retain their original 1:1 coordinate space.
+  const layout = activePaperLayout(doc);
+  if (layout && !options.cutFile && options.constructionLines !== false && !options.viewportBBox &&
+      !options.underlays && hasPaperHeight(doc)) return paperSvg(doc, layout, options);
   // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
   if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
     return exportDocumentToSvg({

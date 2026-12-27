@@ -1532,6 +1532,8 @@ const StylesPanel: React.FC<{
   const [tsStroke, setTsStroke] = usePanelState<NonNullable<TextStyle['strokeFont']>>('none');
   const [tsWf, setTsWf] = usePanelState(1);
   const [tsObl, setTsObl] = usePanelState(0);
+  const [tsBold, setTsBold] = usePanelState(false);
+  const [tsItalic, setTsItalic] = usePanelState(false);
   const [applyMsg, setApplyMsg] = useState('');
 
   const loadTextStyleIntoForm = (ts: TextStyle) => {
@@ -1541,6 +1543,8 @@ const StylesPanel: React.FC<{
     setTsStroke(ts.strokeFont ?? 'none');
     setTsWf(ts.widthFactor);
     setTsObl(ts.obliqueDeg);
+    setTsBold(!!ts.bold);
+    setTsItalic(!!ts.italic);
   };
 
   // Dim Style state
@@ -1610,7 +1614,7 @@ const StylesPanel: React.FC<{
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeLabel = (n: number) => (selectedEnts.length
     ? trFmt('Apply to {count} selected', { count: n }, uiLang)
@@ -1703,6 +1707,16 @@ const StylesPanel: React.FC<{
               {__tr("Oblique (°)")}
               <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label">
+                <input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />
+                {__tr("Bold")}
+              </label>
+              <label className="check-label">
+                <input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />
+                {__tr("Italic")}
+              </label>
+            </div>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
@@ -1718,7 +1732,7 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke, bold: tsBold, italic: tsItalic };
                 const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
                 loadTextStyleIntoForm(st);
                 onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true, { undoLabel: `Text Style: ${st.name}` });
@@ -1739,7 +1753,7 @@ const StylesPanel: React.FC<{
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadTextStyleIntoForm(s)}
                     >
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
                     </button>
                     <button
                       type="button"
@@ -1765,8 +1779,16 @@ const StylesPanel: React.FC<{
                           (d) => ({
                             ...d,
                             entities: d.entities.map((e) =>
-                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                                ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                                ? {
+                                    ...e,
+                                    styleName: s.name,
+                                    fontFamily: s.fontFamily,
+                                    bold: Boolean(s.bold),
+                                    italic: Boolean(s.italic),
+                                    annotative: s.annotative ? true : undefined,
+                                    ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                                  }
                                 : e,
                             ),
                           }),

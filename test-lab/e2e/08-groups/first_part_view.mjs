@@ -58,15 +58,28 @@ export default {
         return 'no offer';
       });
 
-      await ctx.recordStep('Practised user', 'Two more large parts, then a fourth', 'Keyboard', async () => {
-        for (let i = 2; i <= 3; i++) {
-          await zoomIn();
-          await cli('RECTANG', `0,${i * 300}`, `600,${i * 300 + 200}`);
-          await settle();
-          assert(await button.count() === 1, `Offer ${i} of 3 was not shown`);
-          await page.getByTestId('outcome-dismiss-btn').click();
-          await settle();
-        }
+      await ctx.recordStep('Last hole', 'Show whole object after a circle', 'Mouse', async () => {
+        await zoomIn();
+        await cli('CIRCLE', '575,175', '5');
+        await settle();
+        assert((await button.innerText()).trim() === 'Show whole object', 'The plate should fit');
+        await button.click();
+        await settle();
+        assert(await inside(0, 0, 600, 200), 'The last hole hid the plate');
+        return 'plate and hole visible';
+      });
+
+      await ctx.recordStep('Distant detail', 'Show new object', 'Mouse', async () => {
+        await cli('CIRCLE', '50000,175', '5');
+        await settle();
+        assert((await button.innerText()).trim() === 'Show new object', 'The label should name only the new detail');
+        await button.click();
+        await settle();
+        assert(await inside(49995, 170, 50005, 180) && !await inside(0, 0, 600, 200), 'Expected only the new detail');
+        return 'new circle visible';
+      });
+
+      await ctx.recordStep('Practised user', 'A fourth part', 'Keyboard', async () => {
         await zoomIn();
         await cli('RECTANG', '0,1200', '600,1400');
         await settle();
