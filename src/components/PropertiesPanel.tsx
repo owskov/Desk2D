@@ -44,7 +44,7 @@ import {
   PROPERTIES_TABLE_ROWS,
   resizeTableForTextHeight,
   sanitizeCustomProperties,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
@@ -1052,7 +1052,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   onChange={(e) => {
                     const lt = e.target.value as LinetypeName;
                     if ((lt as string) === '*VARIES*') return;
-                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
+                    // The user's choice wins over the file's own linetype name (linjetyper-bevares-01).
+                    updateUnlockedSelected((ent) => {
+                      const { linetypeName: _fileName, ...rest } = ent;
+                      return { ...rest, linetype: lt } as CadEntity;
+                    });
                   }}
                 >
                   {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
@@ -1099,7 +1103,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="-1">{tr("ByLayer")}</option>
                   <option value="-2">{tr("ByBlock")}</option>
                   {commonVal((e) => e.lineweight) === -3 && <option value="-3">{tr("Default")}</option>}
-                  {STANDARD_LINEWEIGHTS.map((w) => (
+                  {lineweightChoices(commonVal((e) => e.lineweight)).map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
                 </select>

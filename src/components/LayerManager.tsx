@@ -6,7 +6,7 @@ import {
   CadDocument,
   Layer,
   LinetypeName,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   findTableName,
   sameTableName,
   isValidTableName,
@@ -367,7 +367,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   <select
                     value={layer.linetype}
                     onChange={(e) =>
-                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
+                      // The user's choice wins over the file's own linetype name (linjetyper-bevares-01).
+                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'>, linetypeName: undefined })
                     }
                     title={tr("Layer Linetype")}
                   >
@@ -377,10 +378,10 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   </select>
                   <select
                     value={layer.lineweight}
-                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
+                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value), lineweightDefault: undefined })}
                     title={tr("Layer Lineweight")}
                   >
-                    {STANDARD_LINEWEIGHTS.map((w) => (
+                    {lineweightChoices(layer.lineweight).map((w) => (
                       <option key={w} value={w}>{w.toFixed(2)} mm</option>
                     ))}
                   </select>
