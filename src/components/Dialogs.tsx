@@ -358,6 +358,8 @@ interface DialogsProps {
   usageCounterEnabled?: boolean;
   hasUnsavedWork?: boolean;
   hasActiveBedit?: boolean;
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onUpdateTelemetryConsent?: (enabled: boolean) => void;
   onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
@@ -937,6 +939,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <HelpModal
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
+            hasDrawingVersions={props.hasDrawingVersions}
+            hasAutosave={props.hasAutosave}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -4098,7 +4102,7 @@ const UnitsModal: React.FC<{
               </div>
             </div>
           )}
-          {__DESK2D_ENABLE_MCP__ && (
+          {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && (
             <p className="prop-hint" data-testid="settings-preview-ai">
               {__tr("AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.")}
             </p>
@@ -4890,9 +4894,25 @@ function moveHelpRowFocus(from: HTMLElement, key: string): boolean {
   return true;
 }
 
+const COMMAND_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  annotate: 'Annotate',
+  blocks: 'Blocks',
+  draw: 'Draw',
+  express: 'Express',
+  file: 'File',
+  inquiry: 'Inquiry',
+  layers: 'Layers',
+  modify: 'Modify',
+  parametric: 'Parametric',
+  settings: 'Settings',
+  view: 'View',
+};
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
@@ -4902,6 +4922,8 @@ const HelpModal: React.FC<{
 }> = ({
   showPreviewFeatures,
   hiddenRibbonTabs,
+  hasDrawingVersions,
+  hasAutosave,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -4946,8 +4968,15 @@ const HelpModal: React.FC<{
   // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
   const narrow = useNarrowHelpRibbon();
   const placeCtx = useMemo<HelpPlaceContext>(
-    () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
-    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
+    () => ({
+      lang: helpLang,
+      showPreviewFeatures,
+      hiddenTabs: hiddenRibbonTabs ?? [],
+      narrow,
+      hasDrawingVersions,
+      hasAutosave,
+    }),
+    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow, hasDrawingVersions, hasAutosave],
   );
   const functions = useMemo(() => getHelpFunctions(placeCtx), [placeCtx, helpLocaleRev]);
   const fnById = useMemo(() => new Map(functions.map((f) => [f.id, f])), [functions]);
@@ -5366,7 +5395,7 @@ const HelpModal: React.FC<{
                     </section>
                   ) : previewHits.length === 0 && (
                     <div className="help-empty">
-                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{trFmt('No function matched "{q}".', { q }, helpLang)}</p>
                       <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
                     </div>
                   )}
@@ -5564,7 +5593,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${cmdCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setCmdCategory('all')}
                 >
-                  {__tr("All (")}{COMMAND_CATALOG.length})
+                  {__tr("All (")}{results.commands.length})
                 </button>
                 {commandCategories.map((cat) => (
                   <button
@@ -5573,7 +5602,7 @@ const HelpModal: React.FC<{
                     className={`help-filter-pill ${cmdCategory === cat ? 'active' : ''}`}
                     onClick={() => setCmdCategory(cat)}
                   >
-                    {cat}
+                    {__tr(COMMAND_CATEGORY_LABELS[cat] ?? cat)}
                   </button>
                 ))}
               </div>

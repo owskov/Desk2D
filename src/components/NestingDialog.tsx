@@ -3708,7 +3708,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       setShowAdvanced(false);
                       window.requestAnimationFrame(() => optionsBtnRef.current?.focus());
                     }}
-                    aria-label={__tr("Close Options")}
                   >
                     {__tr("Done")}
                   </button>

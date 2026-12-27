@@ -3904,6 +3904,7 @@ function startCommandInner(
             { label: 'Island: Normal', keyword: 'NORMAL' },
             { label: 'Island: Outer', keyword: 'OUTER' },
             { label: 'Island: Ignore', keyword: 'IGNORE' },
+            { label: 'Pattern', keyword: 'P' },
           ],
           points: [],
         },

@@ -999,7 +999,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   />
                   {formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : l.name, l.paperSize)}
                   {!modelOnly && isPristineDefaultLayout(l) && (
-                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— default sheet', '— standardark')}</span>
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}> {t('— default sheet', '— standardark')}</span>
                   )}
                 </label>
               ))}

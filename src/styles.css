@@ -31,7 +31,7 @@
   --red-strong: #983434;
   --info: #c2b3ef;
   --font-sans: 'IBM Plex Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', monospace;
 }
 
 .cad-app[data-theme='light'] {
@@ -2262,6 +2262,10 @@ body {
   color: var(--accent);
   white-space: nowrap;
 }
+:lang(zh) .cli-prompt {
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
 .cli-options {
   display: flex;
   gap: 4px;
@@ -3496,10 +3500,11 @@ body {
   margin-top: 1px;
 }
 .help-face-menu {
-  display: inline-flex;
-  align-items: center;
-  max-width: 150px;
+  display: inline-block;
+  max-width: 190px;
   min-height: 20px;
+  line-height: 18px;
+  vertical-align: middle;
   padding: 1px 7px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
@@ -3509,6 +3514,9 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.help-card-top .help-face-menu {
+  max-width: 240px;
 }
 .help-face-cmd {
   display: inline-flex;
@@ -3819,6 +3827,7 @@ body {
 .help-reveal-flash {
   position: relative;
   z-index: 5;
+  opacity: 1 !important;
   outline: 2px solid var(--amber) !important;
   outline-offset: 1px;
   animation: helpRevealFlash 0.9s ease-in-out 4;
@@ -12722,6 +12731,9 @@ body {
 .bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
 .bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
+.bom-footer { flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.bom-footer .inline-label { max-width: 100%; min-width: 0; }
+.bom-footer .inline-label select { max-width: 100%; min-width: 0; }
 .bom-footer button { white-space: nowrap; }
 .inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }

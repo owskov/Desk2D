@@ -8347,7 +8347,7 @@ export const App: React.FC = () => {
         if (reloadId) {
           const group = xrefLayerGroups(liveDocRef.current).find(g => g.ids.includes(reloadId));
           if (!group) return;
-          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
+          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc, file.name), true);
           const target = group.name === file.name ? file.name : `${group.name} (${file.name})`;
           appendLogs([`XREF: Reloaded "${target}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
@@ -16592,6 +16592,8 @@ export const App: React.FC = () => {
         }}
         onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
+        hasDrawingVersions={Boolean(getTauriInvoke())}
+        hasAutosave={hasAutosave}
         onCommitDoc={commitDocChange}
         onUndo={handleUndo}
         onLog={appendLogs}

@@ -509,7 +509,7 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
 export const BomDialog: React.FC<CompareDataDialogProps> = ({
   doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow, onUxOverlayChange,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang: uiLang } = useUiI18n();
   const hasSelection = selectedIds.size > 0;
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   const [useSelection, setUseSelection] = useState(hasSelection);
@@ -532,10 +532,11 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
       includeHidden,
       groupBy,
       nested: countNested,
+      lang: uiLang,
       ...(blocksOnlyChoice !== null ? { blocksOnly: blocksOnlyChoice } : {}),
       ...(blockFilter ? { blockNames: blockFilter } : {}),
     }),
-    [doc, scopeIds, includeHidden, groupBy, countNested, blocksOnlyChoice, blockFilter],
+    [doc, scopeIds, includeHidden, groupBy, countNested, uiLang, blocksOnlyChoice, blockFilter],
   );
   const [tableHeight, setTableHeight] = useState(String(doc.settings.textHeight));
   const blocksOnly = blocksOnlyChoice ?? bom.hasBlocks;
@@ -559,8 +560,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
     bom.skipped.otherBlock > 0 ? `${bom.skipped.otherBlock} other blocks` : '',
   ].filter(Boolean);
   const totalQty = bom.rows.reduce((n, r) => n + Number(r.values.qty || 0), 0);
-  // The new column is shown in the UI language; the others keep their names as before (CSV and table stay English).
-  const columnLabel = (label: string) => (label === 'Inside other blocks' ? __tr('Inside other blocks') : label);
+  const columnLabel = (label: string) => label;
   const fileBase = doc.name.replace(/[\\/:*?"<>|]+/g, '_');
 
   return (
@@ -764,7 +764,7 @@ export const TraceDialog: React.FC<{
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
 }> = ({ doc, modeless, onClose, onCommitDoc, onLog }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang: uiLang } = useUiI18n();
   const traces = doc.traces ?? [];
   const [name, setName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);

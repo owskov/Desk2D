@@ -15,6 +15,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
+import { foldSearchText, foldSearchVariants } from './helpButtons';
 import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -1995,30 +1996,31 @@ export function getVideosForHelpArticle(
   return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
-// Turkish dotted and dotless i fold together after lowercasing, so ızgara, Izgara and İzometrik find their entries.
-const foldTurkish = (text: string): string => text.replace(/\u0307/g, '').replace(/ı/g, 'i');
-
 function scoreTokens(
   tokens: string[],
   weightedFields: Array<{ text: string; weight: number }>,
-  fold?: (text: string) => string,
+  fold: (text: string) => string = foldSearchText,
 ): number {
   if (tokens.length === 0) return 1;
-  if (fold) {
-    tokens = tokens.map(fold);
-    weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
-  }
+  tokens = tokens.map(fold).filter(Boolean);
+  if (tokens.length === 0) return 1;
+  const expanded = weightedFields.map((field) => ({
+    variants: fold === foldSearchText ? foldSearchVariants(field.text) : [fold(field.text)],
+    weight: field.weight,
+  }));
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
-    for (const field of weightedFields) {
-      if (!field.text) continue;
-      if (field.text === tok) {
-        bestForToken = Math.max(bestForToken, field.weight * 3);
-      } else if (field.text.startsWith(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight * 2);
-      } else if (field.text.includes(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight);
+    for (const field of expanded) {
+      for (const text of field.variants) {
+        if (!text) continue;
+        if (text === tok) {
+          bestForToken = Math.max(bestForToken, field.weight * 3);
+        } else if (text.startsWith(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight * 2);
+        } else if (text.includes(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight);
+        }
       }
     }
     if (bestForToken === 0) return 0; // All search words must match (AND search)
@@ -2065,7 +2067,7 @@ export function searchHelpContent(
     };
   }
 
-  const fold = lang === 'tr' ? foldTurkish : undefined;
+  const fold = foldSearchText;
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
   for (const art of helpArticles) {
     const score = scoreTokens(tokens, [

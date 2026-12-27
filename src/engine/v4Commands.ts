@@ -327,7 +327,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, persistentSelection: next } }),
-        logs: [next ? 'PERSISTSEL: Rhino-style persistent selection is now ON.' : 'PERSISTSEL: Rhino-style persistent selection is now OFF.'],
+        logs: [next ? 'PERSISTSEL: Persistent selection is now ON.' : 'PERSISTSEL: Persistent selection is now OFF.'],
       };
     }
 

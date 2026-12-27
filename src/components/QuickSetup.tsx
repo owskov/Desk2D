@@ -1,5 +1,6 @@
 import { ProgressSettings } from './ProgressSettings';
 import React, { useEffect, useRef } from 'react';
+import { getTauriInvoke } from '@core/appPreferences';
 import {
   BLANK_DRAWING_TEMPLATES,
   SAMPLE_DRAWING_TEMPLATES,
@@ -335,7 +336,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         </div>
       )}
       {recent}
-      {__DESK2D_ENABLE_MCP__ && !(returning && !manual) && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
+      {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && !(returning && !manual) && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       <StartupFields
         compact
         value={value}

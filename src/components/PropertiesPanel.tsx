@@ -1248,7 +1248,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-section" style={{ marginTop: 6 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                    "{siteBlockLabel(single.blockName, tr('Scale bar'))}{tr("\" has no fields (e.g. a seat number) yet.")}
+                    {trFmt('"{name}" has no fields (e.g. a seat number) yet.', { name: siteBlockLabel(single.blockName, tr('Scale bar')) }, uiLang)}
                   </p>
                   <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
                     {tr("+ Add Field…")}

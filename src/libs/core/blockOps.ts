@@ -1935,6 +1935,7 @@ export function reloadXrefEntity(
   doc: CadDocument,
   xrefId: string,
   freshRefDoc: CadDocument,
+  newFileName?: string,
 ): CadDocument {
   // xref-lag-i-laglisten-01: every insertion of the Xref shows the file again. The host's settings of its layers
   // (`x|A`) are kept, as VISRETAIN 1 does; an Xref with `visRetain: false` takes the file's layers as they are.
@@ -1956,10 +1957,15 @@ export function reloadXrefEntity(
       freshLayerSpelling.set(tableNameKey(clean), clean);
     }
   }
+  const nextFile = newFileName?.trim();
+  let nextName: string | undefined;
   let targetXrefName: string | undefined;
   const oldQualified = new Set<string>();
   const next = mapXrefs(doc, (e: PlacedXref) => {
     if (!ids.has(e.id)) return e;
+    if (!targetXrefName && nextFile && e.name === extractXrefBaseName(e.fileName, '')) {
+      nextName = extractXrefBaseName(nextFile, e.name);
+    }
     targetXrefName ??= e.name;
     for (const ch of e.entities) {
       if (!isHostSharedLayer(ch.layer)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, ch.layer || '0')));
@@ -1994,6 +2000,7 @@ export function reloadXrefEntity(
       loaded: true,
       entities,
       layers,
+      ...(nextFile ? { fileName: nextFile } : {}),
     };
   });
   if (!targetXrefName) return { ...next, modifiedAt: new Date().toISOString() };
@@ -2030,7 +2037,7 @@ export function reloadXrefEntity(
   );
   const patterns = definition?.patterns;
   return {
-    ...synced,
+    ...(nextName ? renameXrefGroup(synced, xrefId, nextName) : synced),
     ...(patterns ? { settings: { ...synced.settings, linetypePatterns: { ...synced.settings.linetypePatterns, ...patterns } } } : {}),
     modifiedAt: new Date().toISOString(),
   };

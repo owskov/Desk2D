@@ -57,11 +57,20 @@ export function entityAnchorPoint(e: CadEntity, doc: CadDocument): Point2D | nul
 }
 
 /** Human description of an object, e.g. `Line on layer "Walls" at (1200, 300)` or `Block STOL on layer "0" at (…)`. */
-export function describeEntity(e: CadEntity, doc: CadDocument): string {
-  const name = e.type === 'insert' ? `Block ${e.blockName}` : friendlyEntityTypeName(e.type);
+export function describeEntity(e: CadEntity, doc: CadDocument, lang: AppLanguage = 'en'): string {
+  const name = e.type === 'insert'
+    ? trFmt('Block {name}', { name: e.blockName }, lang, 'audit')
+    : trUi(friendlyEntityTypeName(e.type), lang, 'auditType');
   const p = entityAnchorPoint(e, doc);
-  const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` at (${round2(p.x)}, ${round2(p.y)})` : '';
-  return `${name} on layer "${e.layer}"${at}`;
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+    return trFmt('{what} on layer "{layer}" at ({x}, {y})', {
+      what: name,
+      layer: e.layer,
+      x: round2(p.x),
+      y: round2(p.y),
+    }, lang, 'audit');
+  }
+  return trFmt('{what} on layer "{layer}"', { what: name, layer: e.layer }, lang, 'audit');
 }
 
 /** World-space window around a set of objects/points, padded so the result is easy to see. */
@@ -586,6 +595,8 @@ export interface BomOptions {
    * directly in the drawing.
    */
   nested?: boolean;
+  /** UI language for localized standard column headers (defaults to 'en'). */
+  lang?: AppLanguage;
 }
 
 export interface BomColumn {
@@ -752,19 +763,20 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     a.isBlock !== b.isBlock ? (a.isBlock ? -1 : 1) : a.name.localeCompare(b.name) || JSON.stringify(a.attrs).localeCompare(JSON.stringify(b.attrs)),
   );
   const unit = doc.settings.units ?? 'mm';
+  const lang: AppLanguage = opts.lang ?? 'en';
   const anyNonBlock = sorted.some((g) => !g.isBlock);
   const anyText = sorted.some((g) => g.text);
   const anyNested = sorted.some((g) => g.nested > 0);
   const columns: BomColumn[] = [
-    { key: 'item', label: 'Item', kind: 'standard' },
-    { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
-    { key: 'qty', label: 'Qty', kind: 'standard' },
-    ...(withNested && hasBlocks ? [{ key: 'nested', label: 'Inside other blocks', kind: 'standard' as const }] : []),
+    { key: 'item', label: trUi('Item', lang, 'bom'), kind: 'standard' },
+    { key: 'name', label: trUi(hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', lang, 'bom'), kind: 'standard' },
+    { key: 'qty', label: trUi('Qty', lang, 'bom'), kind: 'standard' },
+    ...(withNested && hasBlocks ? [{ key: 'nested', label: trUi('Inside other blocks', lang), kind: 'standard' as const }] : []),
     ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
-    { key: 'layer', label: 'Layer', kind: 'standard' },
-    { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
-    { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },
-    { key: 'text', label: 'Text', kind: 'standard' },
+    { key: 'layer', label: trUi('Layer', lang, 'bom'), kind: 'standard' },
+    { key: 'length', label: trFmt('Total length ({unit})', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'area', label: trFmt('Total area ({unit}²)', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'text', label: trUi('Text', lang, 'bom'), kind: 'standard' },
   ];
   const rows: BomRow[] = sorted.map((g, i) => {
     const values: Record<string, string | number> = {
