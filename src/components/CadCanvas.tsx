@@ -105,6 +105,7 @@ import {
   ActiveCommandState,
   CommandPointMeta,
   computeCommandPreview,
+  curveEditPreview,
   isObjectPickStep,
   isPickingRotationReference,
   isRectSizeStep,
@@ -432,6 +433,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   sizeRef.current = size;
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const curvePicker = useMemo(() =>
+    hoveredId && activeCommand && doc.activeSpace === 'model'
+      ? curveEditPreview(doc, activeCommand, hoveredId) : null,
+    [doc, activeCommand, hoveredId]);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
@@ -440,7 +445,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const gripOwnerRef = useRef<CadEntity | null>(null);
   /** The last left press selected an object (so a second press of the same double-click must not pick up its grip). */
   const pressSelectedRef = useRef(false);
-  const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
+  const [selectionBox, setSelectionBox] = useState<(SelectionBoxState & { secondPress?: Point2D }) | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
   // Dynamic Constraint Workflow state: live inference preview, interactive canvas badge editing, and Quick-Constrain HUD
@@ -1606,9 +1611,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
+    const edit = curvePicker && cursorWorld && !powerTrimRef.current ? curvePicker(cursorWorld) : null;
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
-      hoveredId,
+      hoveredId: edit ? null : hoveredId,
+      curveEdit: edit,
       hoveredGrip,
       activeGrip,
       previewEntities,
@@ -2301,13 +2308,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Selection box drag update
     if (selectionBox) {
-      const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
+      // A fresh drag supersedes a pending click-click box, including its direction.
+      const { secondPress } = selectionBox;
+      const restart = secondPress && dist(sp, paneWorldToScreen(secondPress, pane)) > 12;
+      const startWorld = restart ? secondPress : selectionBox.startWorld;
+      const startSp = paneWorldToScreen(startWorld, pane);
       const crossing = startingPartWindow
         ? activeCommand.mode === 'SELECT_C'
         : startingStretchWindow
           ? true
           : sp.x < startSp.x;
-      setSelectionBox({ ...selectionBox, endWorld: wp, crossing });
+      setSelectionBox({ startWorld, endWorld: wp, crossing, secondPress: restart ? undefined : secondPress });
       onCursorMove(wp);
       return;
     }
@@ -2327,7 +2338,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
-      setHoveredId(draggingStretchBox ? null : findEntityAtWorld(wp, paneCam.zoom));
+      const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
+      setHoveredId(draggingStretchBox ? null : curvePick
+        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+        : findEntityAtWorld(wp, paneCam.zoom));
       return;
     }
 
@@ -2873,14 +2887,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
-    // Idle mode: check if finishing a click-click selection box (supports full groups + Shift group toggle!)
+    // Wait for release: this could be the second corner, a part pick or the start of a new drag.
     if (selectionBox) {
-      const box = bboxFromRect(selectionBox.startWorld, wp);
-      const startSp = paneWorldToScreen(selectionBox.startWorld, targetPane);
-      const freshCrossing = sp.x < startSp.x;
-      const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !freshCrossing : freshCrossing;
-      applyBoxSelection(box, effCrossing, e.shiftKey);
-      setSelectionBox(null);
+      setSelectionBox({ ...selectionBox, secondPress: wp });
       return;
     }
 
@@ -3113,22 +3122,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (selectionBox && e.button === 0) {
       const sp = getLocalScreenPt(e);
       const pane = getActivePane();
-      const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
-      if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
-        const wp = paneScreenToWorld(sp, pane);
-        const box = bboxFromRect(selectionBox.startWorld, wp);
+      const press = selectionBox.secondPress ?? selectionBox.startWorld;
+      const dragged = dist(sp, paneWorldToScreen(press, pane)) > 12;
+      if (!dragged) {
+        // A pick on a packed part must not complete a crossing box from a stray click on another sheet.
+        const tol = selectionBox.secondPress ? 8 / Math.max(getPaneCamera(pane).zoom, MIN_CAMERA_ZOOM) : 0;
+        const hit = pickBestEntity(doc, press, tol,
+          (ent) => ent.nestCopy?.role === 'part' || (!selectionBox.secondPress && ent.type === 'insert'), true);
+        if (hit) {
+          selectHit(hit.id, e.shiftKey);
+          setSelectionBox(null);
+          return;
+        }
+      }
+      if (dragged || selectionBox.secondPress) {
+        const start = dragged ? press : selectionBox.startWorld;
+        const end = dragged ? paneScreenToWorld(sp, pane) : press;
+        const box = bboxFromRect(start, end);
         // Compute crossing freshly from release point so fast same-frame drags never read stale RAF state (fixes DEFECT-03!)
-        const freshCrossing = sp.x < startSp.x;
+        const freshCrossing = end.x < start.x;
         const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !freshCrossing : freshCrossing;
         applyBoxSelection(box, effCrossing, e.shiftKey);
         setSelectionBox(null);
-      } else {
-        // Defer interior picking until release so dragging from inside a block still selects a window.
-        const block = pickBestEntity(doc, selectionBox.startWorld, 0, (ent) => ent.type === 'insert', true);
-        if (block) {
-          selectHit(block.id, e.shiftKey);
-          setSelectionBox(null);
-        }
       }
     }
   };

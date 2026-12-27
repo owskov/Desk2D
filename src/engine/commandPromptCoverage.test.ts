@@ -23,7 +23,7 @@ const SOURCES = import.meta.glob<string>(['./**/*.ts', '!./**/*.test.ts', '../Ap
 /** The file name from src/, e.g. "engine/commandRunner.ts". */
 const fileName = (key: string) => key.replace(/^\.\//, 'engine/').replace(/^\.\.\//, '');
 
-const NUMERIC = /\.length\b|toFixed|Math\.|\bcount\b|Count\b|Index\b|\bn\b|\bi\b|\bm\b|sides|Sides|\+ 1|num|deg|Deg|angle|Angle|radius|Radius|\bdist|Dist|width|Width|height|Height|scale|Scale|percent|factor|turns|placed|step|total|Total|\bd[12]\b|\br[12]?\b|\bsx\b|\bsy\b|rot|size|gap|spacing|offset|Inner|Outer|Ø|len|Len|\bk\b|areas|sum|value|measured|true|default|cur|before|after|qty|copies|rows|cols/;
+const NUMERIC = /\.length\b|toFixed|Math\.|\bcount\b|Count\b|Index\b|\bn\b|\bi\b|\bm\b|sides|Sides|\+ 1|num|deg|Deg|angle|Angle|radius|Radius|\bdist|Dist|width|Width|height|Height|scale|Scale|percent|factor|turns|placed|step|total|Total|\bd[12]\b|\br[12]?\b|\bsx\b|\bsy\b|rot|size|gap|hatchGapTolerance|spacing|offset|Inner|Outer|Ø|len|Len|\bk\b|areas|sum|value|measured|true|default|cur|before|after|qty|copies|rows|cols/;
 
 /** The initializer text of the local `const` or `let` an identifier names, if any. */
 function declaredAs(id: ts.Identifier): string | undefined {

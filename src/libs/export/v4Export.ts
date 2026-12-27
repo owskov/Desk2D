@@ -1,3 +1,4 @@
+import { strokeEntities } from './strokeEntities';
 import {
   booleanLoops2D,
   polygonArea,
@@ -112,6 +113,8 @@ export function vectorizeRasterMaskToDocument(
 }
 
 export interface ImageTraceOptions {
+  mode?: 'contour' | 'sketch';
+  filterText?: boolean;
   /** Grayscale luminance threshold 0..255 (default 128). Pixels darker than threshold become foreground (unless invert=true). */
   threshold?: number;
   /** Invert foreground/background selection (trace bright lines on dark background). */
@@ -220,17 +223,18 @@ export function traceImageUnderlayEntity(
   image: ImageEntity,
   pixels?: { width: number; height: number; rgba: Uint8ClampedArray | Uint8Array } | null,
   options?: ImageTraceOptions,
-): { doc: CadDocument; createdIds: string[]; createdEntities: CadEntity[]; contourCount: number } {
+): { doc: CadDocument; createdIds: string[]; createdEntities: CadEntity[]; contourCount: number; skipped?: number } {
   const source = pixels ?? decodeRasterDataUrlToRgbaSync(image.dataUrl);
   if (!source || source.width < 2 || source.height < 2) {
     return { doc, createdIds: [], createdEntities: [], contourCount: 0 };
   }
 
-  const mask = rgbaToBinaryMask(source.rgba, source.width, source.height, options);
+  const sketch = options?.mode === 'sketch';
+  const mask = rgbaToBinaryMask(source.rgba, source.width, source.height, sketch ? { ...options, despeckle: false } : options);
   const eps = Math.max(0.1, options?.simplifyEpsilon ?? 1.0);
   const minAreaPx = Math.max(0, options?.minAreaPx ?? 4);
-  const rawPolys = traceBinaryMaskToPolygons(source.width, source.height, mask, 1, eps);
-  if (rawPolys.length === 0) {
+  const rawPolys = sketch ? [] : traceBinaryMaskToPolygons(source.width, source.height, mask, 1, eps);
+  if (!sketch && rawPolys.length === 0) {
     return { doc, createdIds: [], createdEntities: [], contourCount: 0 };
   }
 
@@ -258,6 +262,16 @@ export function traceImageUnderlayEntity(
   const rot = image.rotation || 0;
   const createdEntities: CadEntity[] = [];
   const createdIds: string[] = [];
+
+  if (sketch) {
+    const layer = nextLayers.find(l => l.name.toLowerCase() === targetLayer.toLowerCase())!.name;
+    const { entities, skipped } = strokeEntities(image, source.width, source.height, mask, options?.filterText ?? true,
+      eps, { ...base, layer });
+    return {
+      doc: entities.length ? { ...doc, layers: nextLayers, entities: [...doc.entities, ...entities] } : doc,
+      createdIds: entities.map(e => e.id), createdEntities: entities, contourCount: entities.length, skipped,
+    };
+  }
 
   for (const loop of rawPolys) {
     if (loop.length < 3) continue;

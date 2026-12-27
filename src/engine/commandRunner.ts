@@ -1,3 +1,4 @@
+import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
 import { isMaterial } from '@geom/index';
 import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
 import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
@@ -82,8 +83,13 @@ import {
 import {
   formatGapDistance,
   getDesignatorPrefix,
+  resolveBlockAttributeTexts,
+  isAuxiliaryContact,
+  relayReferences,
+  schematicRotation,
   nextFreeDesignator,
   detectFillArea,
+  pointInLoops,
   insertFillInDrawOrder,
   resolveBuiltInHatchPattern,
   groupSelectedFillAreas,
@@ -194,6 +200,8 @@ import {
   closedCurveHasSingleCut,
   isClosedCurveEntity,
   isTrimmableCurve,
+  getEntityById,
+  prepareCurveEdit,
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
@@ -237,6 +245,7 @@ import {
 } from '@core/offsetLayer';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
+import { canSkew, dimEdit, finishIso, isoEllipse, skewDimensions } from './isometric';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { historyJoin, historyLine, historyLineCount, historyPart, historyWordText } from '@core/historyMessage';
 import { layerNameMatches } from '@core/layerFilter';
@@ -387,6 +396,8 @@ export interface CommandOptionChip {
 }
 
 export interface CommandUndoProgress {
+  lastHatchId?: string;
+  pendingHatchGap?: HatchGapRepairOffer;
   step?: number;
   points?: Point2D[];
   basePoint?: Point2D | null;
@@ -438,6 +449,8 @@ export interface ActiveCommandState {
   entityIds?: string[];
   /** HATCH: the last hatch this run made, so its settings can suggest a scale for that area (skravering-maal-i-mm-01). */
   lastHatchId?: string;
+  /** A repair belongs to this HATCH run, independently of the most recent outcome banner. */
+  pendingHatchGap?: HatchGapRepairOffer;
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -457,6 +470,8 @@ export interface ActiveCommandState {
   textCentered?: boolean;
   textHeightEntered?: boolean;
   offsetLayer?: OffsetLayerMode;
+  /** Editable preselection waiting for a distance, consumed once on entering side pick. */
+  offsetPreselection?: string[];
   /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
   offsetLayerPersist?: boolean;
   /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
@@ -478,6 +493,8 @@ export interface ActiveCommandState {
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /** Optional shared reference for an auxiliary contact on the cursor. */
+  relayTag?: string;
   /**
    * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
    * the last ones typed), and whether the value box asks for them at each further copy.
@@ -668,6 +685,29 @@ function formatScaleLabel(sx: number, sy: number): string {
 
 export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
+function northDirection(origin: Point2D, cursor: Point2D) {
+  return Math.atan2(origin.x - cursor.x, cursor.y - origin.y);
+}
+
+// Turn the library TAG about its own centre without turning the pins. An ordinary world-space
+// ATTRIB also keeps the position and reading direction in exchange files. Only mutate fresh inserts.
+function orientLibraryTag(ins: InsertEntity, block: BlockDefinition): void {
+  if (!ins.blockName.startsWith('ELEC-') || block.attDefs?.[0]?.tag !== 'TAG' || !getDesignatorPrefix(block)) return;
+  // Mirrored text is already made readable by the attribute renderer. Skip the common upright preview.
+  if (ins.scaleX * ins.scaleY < 0) return;
+  const angle = normalizeAngle(ins.rotation + (ins.scaleX < 0 ? Math.PI : 0));
+  if (angle <= Math.PI / 2 + 1e-8 || angle > 3 * Math.PI / 2 + 1e-8) return;
+  const [tag] = resolveBlockAttributeTexts(ins, block);
+  if (!tag) return;
+  ins.attributeOverrides = {
+    TAG: {
+      position: polarPoint(tag.position, tag.height, tag.rotation + Math.PI / 2),
+      rotation: normalizeAngle(tag.rotation + Math.PI),
+      align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
+    },
+  };
+}
+
 export function createPlaceBlockCommandState(
   blockName: string,
   scaleX = 1,
@@ -689,7 +729,7 @@ export function createPlaceBlockCommandState(
     numbers: [sx, sy, rot],
     points: [],
     prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
-    options: PLACEBLOCK_OPTIONS,
+    options: blockName.startsWith('D2D-SCALE-') ? PLACEBLOCK_OPTIONS.filter(o => !['F','S'].includes(o.keyword)) : PLACEBLOCK_OPTIONS,
   };
 }
 
@@ -781,10 +821,10 @@ export function rescalePlaceBlockState(state: ActiveCommandState, change: { scal
 }
 
 function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
-  return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
+  return `PLACEBLOCK "${siteBlockLabel(blockName)}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${displayNorthAngle(blockName, rot)}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
-// A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
+// Re-selecting the active tile keeps its complete transform.
 export function switchPlaceBlockSymbol(
   state: ActiveCommandState,
   blockName: string,
@@ -794,9 +834,10 @@ export function switchPlaceBlockSymbol(
   scaleY = scale,
 ): ActiveCommandState {
   const same = state.pendingText === blockName;
-  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,rotation];
+  const angle = schematicRotation(state.pendingText, blockName, state.numbers?.[2] ?? rotation, rotation);
+  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,angle];
   const next = createPlaceBlockCommandState(blockName, sx, sy, rot, pendingBlockDef);
-  return same ? { ...next, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
+  return same ? { ...next, relayTag: state.relayTag, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
 }
 
 export function createConstrainPickCommandState(
@@ -1325,6 +1366,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
+  if (state.name === 'DIMEDIT') return state.step === 0;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
@@ -1675,6 +1717,20 @@ function isBoundaryOptionInput(raw: string): boolean {
   return TRIM_BOUNDARY_KEYWORDS.has(folded);
 }
 
+export function curveEditPreview(doc: CadDocument, state: ActiveCommandState, id: string) {
+  if ((state.name !== 'TRIM' && state.name !== 'EXTEND') || (state.mode && state.mode !== 'LIMITED')) return null;
+  const target = getEntityById(doc, id);
+  if (!target || !isTrimmableCurve(target) || !isEntityVisible(target, doc) || isEntityLocked(target, doc) ||
+      doc.constraints?.some(c => isWholeEntityFix(c) && c.entityIds.includes(id))) return null;
+  const edges = state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined;
+  return edges?.has(id) ? null : prepareCurveEdit(doc, target, state.name, edges);
+}
+
+function blockPick(state: ActiveCommandState): CommandActionResult {
+  const summary = `${state.name}: This is a block. Edit the block or use EXPLODE first.`;
+  return { nextState: state, logs: [summary], outcome: { cmd: state.name, summary, tone: 'warn', zero: true } };
+}
+
 function trimExtendRefusal(state: ActiveCommandState, cmd: 'TRIM' | 'EXTEND', summary: string): CommandActionResult {
   return {
     nextState: state,
@@ -1696,6 +1752,22 @@ function extendPickState(step = 0): ActiveCommandState {
     name: 'EXTEND', step, points: [],
     prompt: 'EXTEND Click near an open end to extend right away (all objects are boundaries, or type x,y) · [Boundary]:',
     options: [{ label: 'Pick boundary', labelDa: 'Vælg grænse', keyword: 'Boundary' }],
+  };
+}
+
+function limitedCurvePick(state: ActiveCommandState, entityIds: string[]): ActiveCommandState {
+  const trim = state.name === 'TRIM';
+  const prompt = entityIds.length === 1
+    ? trim ? 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):'
+      : 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'
+    : trim ? `TRIM Selected boundaries: ${entityIds.length}. Click the segment to trim (or type x,y):`
+      : `EXTEND Selected boundaries: ${entityIds.length}. Click near an open end (or type x,y):`;
+  return {
+    ...state, mode: 'LIMITED', entityIds, prompt,
+    options: [
+      { label: 'Add boundary', keyword: 'Boundary', labelDa: trim ? 'Tilføj skærekant' : 'Tilføj grænse' },
+      { label: 'All edges', keyword: 'All', labelDa: trim ? 'Alle skærekanter' : 'Alle grænser' },
+    ],
   };
 }
 
@@ -1758,6 +1830,13 @@ function offsetLayerOptions(active: OffsetLayerMode) {
   ];
 }
 
+function offsetSideState(base: ActiveCommandState, distance: number, entityIds: string[]): ActiveCommandState {
+  return {
+    ...base, step: 1, mode: undefined, entityIds, offsetPreselection: undefined, numbers: [distance],
+    prompt: `OFFSET (Dist=${distance}) Click side to offset:`, options: [],
+  };
+}
+
 function offsetStep0State(
   base: ActiveCommandState,
   distVal: number,
@@ -1765,8 +1844,12 @@ function offsetStep0State(
   kind: 'start' | 'selectOrDistance' | 'select' | 'next',
 ): ActiveCommandState {
   const layerText = mode === 'Source' ? 'Source' : 'Current';
-  const prompt =
-    kind === 'start'
+  if (kind === 'select' && base.offsetPreselection?.length) {
+    return offsetSideState(base, distVal, base.offsetPreselection);
+  }
+  const prompt = base.offsetPreselection?.length
+    ? `OFFSET Specify distance <${distVal}> · Layer: ${layerText} [Source/Current]:`
+    : kind === 'start'
       ? `OFFSET Specify distance <${distVal}> or click object · Layer: ${layerText} [Source/Current]:`
       : kind === 'selectOrDistance'
         ? `OFFSET (Dist=${distVal}) Select object or enter distance · Layer: ${layerText} [Source/Current]:`
@@ -2482,6 +2565,8 @@ function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: bo
 export interface StartCommandOptions {
   /** True when started from a `.scr` script or AutoLISP so interactive UI preferences do not override script defaults. */
   fromScript?: boolean;
+  /** F5 cycles only the three drawing planes during isocircle placement. */
+  keepIsometric?: boolean;
 }
 
 export function startCommand(
@@ -2514,6 +2599,12 @@ function startCommandInner(
   lockedCount = 0,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  if (name === 'SCALEBAR' || name === 'NORTHARROW') {
+    if (name === 'SCALEBAR' && !siteScale(doc)) return { nextState: null, openDialog: 'palettes' };
+    const { block, scale } = siteAnnotation(doc, name === 'SCALEBAR' ? 'SITE-BAR' : 'NORTH-ARROW');
+    const def = availableSiteBlock(doc.blocks, block);
+    return { nextState: { ...createPlaceBlockCommandState(def.name, scale, scale, 0, def), fromSymbolLibrary: true } };
+  }
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
@@ -2536,7 +2627,7 @@ function startCommandInner(
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
-  const v3Start = tryStartV3Command(name, doc, selectedIds);
+  const v3Start = tryStartV3Command(name, doc, selectedIds, opts?.keepIsometric);
   if (v3Start) return v3Start;
   if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
   if (name === ARRAY_CLI_CMD) return startArrayPrompts(doc, selectedIds);
@@ -2553,6 +2644,8 @@ function startCommandInner(
   );
 
   switch (name) {
+    case 'DIMEDIT':
+      return dimEdit(selEntities.filter(e => canSkew(e, doc)).map(e => e.id));
     // ---- IMMEDIATE / DIALOG / VIEW COMMANDS ----
     case 'UNDO':
       return { nextState: null, undoRedo: 'undo' };
@@ -3598,8 +3691,8 @@ function startCommandInner(
         nextState: {
           name: 'ELLIPSE',
           step: 0,
-          prompt: 'ELLIPSE Specify center point:',
-          options: [],
+          prompt: doc.settings.isometricSnap ? 'ELLIPSE Specify center point or [Isocircle]:' : 'ELLIPSE Specify center point:',
+          options: doc.settings.isometricSnap ? [{ label: 'Isocircle', keyword: 'I' }] : [],
           points: [],
         },
       };
@@ -3832,30 +3925,42 @@ function startCommandInner(
       const distVal = doc.settings.offsetDist || defaultOffsetDistance(doc.settings.units);
       const fromScript = Boolean(opts?.fromScript);
       const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
-      return {
-        nextState: offsetStep0State(
-          {
-            name: 'OFFSET',
-            step: 0,
-            numbers: [distVal],
-            offsetLayer: layerMode,
-            offsetLayerPersist: !fromScript,
-            prompt: '',
-            options: [],
-            points: [],
-          },
-          distVal,
-          layerMode,
-          'start',
-        ),
-      };
+      const selected = !fromScript && selectedIds.size
+        ? doc.entities.filter(e => selectedIds.has(e.id) && isEntityVisible(e, doc)) : [];
+      const curves = selected.filter(isTrimmableCurve);
+      const editable = curves.filter(e => !isEntityLocked(e, doc));
+      const nextState = offsetStep0State(
+        {
+          name: 'OFFSET',
+          step: 0,
+          numbers: [distVal],
+          offsetLayer: layerMode,
+          offsetLayerPersist: !fromScript,
+          offsetPreselection: editable.length ? editable.map(e => e.id) : undefined,
+          prompt: '',
+          options: [],
+          points: [],
+        },
+        distVal,
+        layerMode,
+        'start',
+      );
+      if (selected.some(e => e.type === 'insert')) return blockPick(nextState);
+      if (curves.length && !editable.length) return lockedPick(nextState, 'OFFSET', curves[0], doc);
+      return { nextState, logs: curves.length > editable.length ? [lockedSkippedLine('OFFSET', curves.length - editable.length)] : undefined };
     }
 
     case 'TRIM':
-      return { nextState: trimPickState() };
-
-    case 'EXTEND':
-      return { nextState: extendPickState() };
+    case 'EXTEND': {
+      const initial = name === 'TRIM' ? trimPickState() : extendPickState();
+      if (opts?.fromScript || !selectedIds.size) return { nextState: initial };
+      // A boundary is a reference, so it may be on a locked layer just as for a manual pick.
+      const ids = doc.entities.filter(e => selectedIds.has(e.id) && e.type !== 'insert' &&
+        isEntityVisible(e, doc) && entityToPrimitives(e, doc).length).map(e => e.id);
+      if (!ids.length) return { nextState: initial };
+      // Let the command highlight the boundaries only while they are in use.
+      return { nextState: limitedCurvePick(initial, ids), selection: new Set() };
+    }
 
     case 'FILLET':
       return {
@@ -4272,6 +4377,7 @@ export type CursorValueKind = 'factor' | 'angle' | 'width' | 'count';
 export function cursorValueKind(state: ActiveCommandState | null | undefined): CursorValueKind | null {
   if (!state || state.pointModifier) return null;
   if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
+  if (state.name === 'DIMEDIT' && state.step === 1) return 'angle';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
   if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
@@ -4815,6 +4921,8 @@ function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: stri
 
 function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress {
   switch (state.name) {
+    case 'HATCH':
+      return { lastHatchId: state.lastHatchId, pendingHatchGap: state.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         points: state.points.slice(),
@@ -4873,6 +4981,8 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
 
 function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress): ActiveCommandState {
   switch (state.name) {
+    case 'HATCH':
+      return { ...state, lastHatchId: p.lastHatchId, pendingHatchGap: p.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         ...state,
@@ -5153,6 +5263,8 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
 /** True when a repeating command just finished setting a sticky option and returned to its idle step-0 loop. */
 function returnedToRepeatingIdleStep(prev: ActiveCommandState, next: ActiveCommandState): boolean {
   if (!isRepeatingUndoCommand(next)) return false;
+  if ((prev.name === 'TRIM' || prev.name === 'EXTEND') &&
+      (prev.mode === 'BOUNDARY' || prev.mode === 'LIMITED') && !next.mode) return true;
   if (next.step !== 0 || next.mode || (next.entityIds?.length ?? 0) > 0 || next.points.length > 0) return false;
   if (prev.name === 'FILLET' && prev.mode === 'R') return true;
   if (prev.name === 'CHAMFER' && (prev.mode === 'D1' || prev.mode === 'D2')) return true;
@@ -5245,15 +5357,17 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
-  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
-  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
-  const entry: CommandUndoEntry = { before, after };
+  const next = state.name === 'TRIM' || state.name === 'EXTEND'
+    ? { ...state, step: state.step + 1 }
+    : state.name === 'HATCH' && repairedHatchId
+      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
+      : state;
+  const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
-    ...state,
-    step: nextStep,
+    ...next,
     commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
     commandRedoHistory: undefined,
   };
@@ -5654,6 +5768,16 @@ function handleCommandPointInner(
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
     const blockName = state.pendingText ?? '';
+    if (state.mode === 'NORTH_BASE') {
+      return { nextState: { ...state, mode: 'NORTH_DIRECTION', basePoint: worldPt, points: [worldPt] } };
+    }
+    if (state.mode === 'NORTH_DIRECTION' && state.basePoint) {
+      const base = state.basePoint;
+      if (base.x === worldPt.x && base.y === worldPt.y) return { nextState: state };
+      const angle = northDirection(base, worldPt) - ucsRotation(doc.ucs);
+      const numbers = [state.numbers![0], state.numbers![1], angle / DEG2RAD];
+      return handleCommandPoint({ ...state, mode: 'PLACE', points: [], numbers }, base, doc, pickTol);
+    }
     const blockDef = state.pendingBlockDefs?.[blockName] ?? doc.blocks[blockName] ?? state.pendingBlockDef;
     if (!blockName || !blockDef) {
       return { nextState: null, logs: [`PLACEBLOCK: Block "${blockName}" no longer exists in drawing.`] };
@@ -5687,7 +5811,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
+    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
@@ -5700,6 +5825,7 @@ function handleCommandPointInner(
       rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
       ...(attributes ? { attributes } : {}),
     };
+    if (state.fromSymbolLibrary && designator) orientLibraryTag(ins, blockDef);
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
@@ -5742,7 +5868,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -6694,7 +6820,25 @@ function handleCommandPointInner(
       };
     }
 
+    case 'DIMEDIT': {
+      if (state.step === 0) {
+        const hit = pickEntityAt(doc, worldPt, pickTol, e => canSkew(e, doc));
+        return hit ? dimEdit([hit.id], true) : { nextState: state, logs: [state.prompt] };
+      }
+      if (!state.points.length) return {
+        nextState: { ...state, step: 2, basePoint: worldPt, points: [worldPt], options: [], prompt: 'DIMEDIT Specify second point:' },
+      };
+      if (dist(state.points[0], worldPt) < 1e-9) return { nextState: state, logs: [state.prompt] };
+      return skewDimensions(state, doc, angleBetweenPoints(state.points[0], worldPt));
+    }
     case 'ELLIPSE': {
+      if (state.mode === 'ISO' || state.mode === 'ISO_D') {
+        if (!state.points.length) return {
+          nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt,
+            prompt: 'ELLIPSE (ISO) Specify radius or [Diameter]:', options: [{ label: 'Diameter', keyword: 'D' }] },
+        };
+        return finishIso(state, isoEllipse(doc, state.points[0], worldPt, state.mode === 'ISO_D'));
+      }
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
@@ -6836,8 +6980,17 @@ function handleCommandPointInner(
               })
           : 'No closed boundary found around click point.';
         const markerPts = roomGaps.length > 0 ? roomGaps.map((g) => g.point) : detected.leakPoints.slice(0, 12);
+        const hatchGapRepair: HatchGapRepairOffer = {
+          command: 'HATCH',
+          point: worldPt,
+          measuredGap: detected.measuredGap ?? null,
+          suggestedTol: detected.suggestedTol ?? null,
+          canAutoBridge: Boolean(detected.canAutoBridge),
+          gaps: roomGaps,
+          ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
+        };
         return {
-          nextState: state,
+          nextState: hatchGapRepair.canAutoBridge ? { ...state, pendingHatchGap: hatchGapRepair } : state,
           logs: [`HATCH: ${summary}`],
           outcome: {
             cmd: 'HATCH',
@@ -6847,15 +7000,7 @@ function handleCommandPointInner(
             persistent: markerPts.length > 0,
             gapPoints: markerPts,
             boundaryGaps: roomGaps,
-            hatchGapRepair: {
-              command: 'HATCH',
-              point: worldPt,
-              measuredGap: detected.measuredGap ?? null,
-              suggestedTol: detected.suggestedTol ?? null,
-              canAutoBridge: Boolean(detected.canAutoBridge),
-              gaps: roomGaps,
-              ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
-            },
+            hatchGapRepair,
           },
         };
       }
@@ -6882,7 +7027,13 @@ function handleCommandPointInner(
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
-        nextState: { ...state, lastHatchId: ent.id },
+        nextState: {
+          ...state,
+          lastHatchId: ent.id,
+          // A larger tolerance may have allowed an ordinary pick in the previously open room.
+          pendingHatchGap: state.pendingHatchGap && pointInLoops(state.pendingHatchGap.point, loops)
+            ? undefined : state.pendingHatchGap,
+        },
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
@@ -7062,52 +7213,43 @@ function handleCommandPointInner(
     case 'OFFSET': {
       const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
-      if (!state.entityIds || state.entityIds.length === 0) {
+      const ids = state.offsetPreselection ?? state.entityIds;
+      if (!ids?.length) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
-        // Refuses objects on locked layers, matching COPY/MOVE/TRIM/EXTEND/FILLET/LENGTHEN.
+        if (hit.type === 'insert') return blockPick(state);
         if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
-        return {
-          nextState: {
-            ...state,
-            step: 1,
-            mode: undefined,
-            entityIds: [hit.id],
-            prompt: `OFFSET (Dist=${distance}) Click side to offset:`,
-            options: [],
-          },
-        };
+        return { nextState: offsetSideState(state, distance, [hit.id]) };
       }
-      const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!target) return { nextState: offsetStep0State(state, distance, layerMode, 'next') };
-      if (isEntityLocked(target, doc)) {
-        return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
-      }
-      const res = offsetEntityDetailed(target, distance, worldPt);
-      if (res.status !== 'ok' || res.entities.length === 0) {
-        const msg =
-          res.status === 'self-intersecting'
+      const next = offsetStep0State({ ...state, offsetPreselection: undefined }, distance, layerMode, 'next');
+      const copies: CadEntity[] = [];
+      let hiddenLayer: string | null = null;
+      for (const id of ids) {
+        const target = getEntityById(doc, id);
+        if (!target) return { nextState: next };
+        if (target.type === 'insert') return blockPick(next);
+        if (isEntityLocked(target, doc)) return lockedPick(next, 'OFFSET', target, doc);
+        const res = offsetEntityDetailed(target, distance, worldPt);
+        if (res.status !== 'ok' || !res.entities.length) {
+          const msg = res.status === 'self-intersecting'
             ? 'OFFSET: Source shape crosses itself — offset skipped.'
             : res.status === 'no-room'
               ? 'OFFSET: No room left at this distance.'
               : 'OFFSET: Cannot offset this entity or distance too large.';
-        return {
-          nextState: offsetStep0State(state, distance, layerMode, 'next'),
-          logs: [msg],
-        };
+          return { nextState: next, logs: [msg], outcome: { cmd: 'OFFSET', summary: msg, tone: 'warn', zero: true } };
+        }
+        hiddenLayer ??= hiddenOffsetLayerName(doc, resolveOffsetTargetLayerName(target, layerMode, doc));
+        for (const part of res.entities) copies.push(part);
       }
-      const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
-      const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
-      const createdLog =
-        res.entities.length === 1
-          ? `OFFSET: Created offset copy at distance ${distance}.`
-          : `OFFSET: Created ${res.entities.length} offset parts at distance ${distance}.`;
+      const createdLog = copies.length === 1
+        ? `OFFSET: Created offset copy at distance ${distance}.`
+        : `OFFSET: Created ${copies.length} offset parts at distance ${distance}.`;
       return {
-        nextState: offsetStep0State(state, distance, layerMode, 'next'),
+        nextState: next,
         docPatch: (d) => ({
           ...d,
-          entities: [...d.entities, ...res.entities.map((ent) => applyOffsetLayer(ent, layerMode, d))],
+          entities: [...d.entities, ...copies.map((ent) => applyOffsetLayer(ent, layerMode, d))],
           settings: { ...d.settings, offsetDist: distance },
         }),
         pushUndo: true,
@@ -7127,21 +7269,18 @@ function handleCommandPointInner(
             : 'TRIM: No object here — click a segment to trim.',
         );
       }
+      if (hit.type === 'insert') return blockPick(state);
       if (state.mode === 'BOUNDARY') {
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'TRIM', 'TRIM: Pick a curve as the cutting boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['TRIM: Cutting boundary set — click the segment to trim.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'TRIM', 'TRIM: Click a different object to trim against the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
@@ -7203,21 +7342,18 @@ function handleCommandPointInner(
             : 'EXTEND: No object here — click near the end of an open curve to extend.',
         );
       }
+      if (hit.type === 'insert') return blockPick(state);
       if (state.mode === 'BOUNDARY') {
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Pick a curve as the boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['EXTEND: Boundary set — click near an open end to extend.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Click a different object to extend to the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
@@ -9181,9 +9317,9 @@ function handleCommandInputInner(
     }
     return handleMeasureGeomInput(state, rawInput, doc, resolvedPt, pickTol);
   }
-  // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
   if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
-    return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircle] };
+    if (!doc.settings.isometricSnap) return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircleWord] };
+    return { nextState: { ...state, mode: 'ISO', prompt: 'ELLIPSE (ISO) Specify center point:', options: [] } };
   }
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
@@ -9198,13 +9334,16 @@ function handleCommandInputInner(
       ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
       : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.'] };
   }
-  if (state.name === 'TRIM' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...trimPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'TRIM Click the cutting boundary to use for the next cut (or type x,y):' } };
-  }
-  if (state.name === 'EXTEND' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...extendPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+  if (state.name === 'TRIM' || state.name === 'EXTEND') {
+    if (state.entityIds?.length && /^(?:ALL|A)$/i.test(rawInput.trim())) {
+      return { nextState: state.name === 'TRIM' ? trimPickState(state.step) : extendPickState(state.step) };
+    }
+    if (isBoundaryOptionInput(rawInput)) {
+      return { nextState: { ...state, mode: 'BOUNDARY', options: [],
+        prompt: state.name === 'TRIM'
+          ? 'TRIM Click the cutting boundary to use for the next cut (or type x,y):'
+          : 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+    }
   }
   if (state.name === 'OFFSET' && state.step === 0) {
     const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
@@ -9939,22 +10078,23 @@ function handleCommandInputInner(
         // Symbol Library stamping: leave nothing selected so the next tool (e.g. WALLOPENING) starts verb-first,
         // not on the last stamp. A plain Insert Block keeps the last copy selected (ATTDEF/Properties use it).
         ...(state.fromSymbolLibrary ? { selection: new Set<string>() } : {}),
-        logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${blockName}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
+        logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${siteBlockLabel(blockName)}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
       };
     }
     if (upper === 'R90' || upper === 'R' || upper === 'R-90' || upper === 'R270') {
       const nextRot = (((rotDeg + (upper === 'R-90' || upper === 'R270' ? 270 : 90)) % 360) + 360) % 360;
       return {
         nextState: { ...state, numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
-        logs: [`PLACEBLOCK: Rotated to ${nextRot}°.`],
+        logs: [`PLACEBLOCK: Rotated to ${displayNorthAngle(blockName, nextRot)}°.`],
       };
     }
     if (upper === 'A' || upper === 'ANGLE' || upper === 'ROTATE') {
       return {
-        nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${rotDeg}>:` },
+        nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${displayNorthAngle(blockName, rotDeg)}>:` },
         expectText: true,
       };
     }
+    if (blockName.startsWith('D2D-SCALE-') && ['S', 'SCALE', 'F', 'FLIP'].includes(upper)) return { nextState: state };
     if (upper === 'S' || upper === 'SCALE') {
       return {
         nextState: { ...state, mode: 'SCALE_INPUT', prompt: `PLACEBLOCK: Enter uniform scale factor <${Math.abs(sx)}>:` },
@@ -10079,21 +10219,20 @@ function handleCommandInputInner(
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
     // K6 (trim-extend-01): CAD switchers often type TR + Enter (or EX + Enter) expecting "select all cutting edges".
-    // Before the first edit, Enter stays in TRIM/EXTEND and says all objects are already edges; after ≥1 edit, Enter finishes as before.
-    if (state.name === 'TRIM' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
-      const msg = 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).';
+    // Enter confirms any edges already picked, including when waiting for one more.
+    if ((state.name === 'TRIM' || state.name === 'EXTEND') &&
+        (state.mode === 'BOUNDARY' || state.mode === 'LIMITED' || (!state.mode && state.step === 0))) {
+      const trim = state.name === 'TRIM';
+      const ids = state.entityIds;
+      const msg = ids?.length
+        ? trim ? 'TRIM: Selection confirmed. Click the segment to trim.'
+          : 'EXTEND: Selection confirmed. Click near an open end.'
+        : trim ? 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).'
+          : 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
       return {
-        nextState: state.mode === 'BOUNDARY' ? trimPickState(state.step) : state,
+        nextState: ids?.length ? limitedCurvePick(state, ids) : trim ? trimPickState(state.step) : extendPickState(state.step),
         logs: [msg],
-        outcome: { cmd: 'TRIM', summary: msg, tone: 'info', zero: true },
-      };
-    }
-    if (state.name === 'EXTEND' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
-      const msg = 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
-      return {
-        nextState: state.mode === 'BOUNDARY' ? extendPickState(state.step) : state,
-        logs: [msg],
-        outcome: { cmd: 'EXTEND', summary: msg, tone: 'info', zero: true },
+        outcome: { cmd: state.name, summary: msg, tone: 'info', zero: true },
       };
     }
     if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
@@ -10295,6 +10434,25 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  if (state.name === 'DIMEDIT') {
+    if (/^(O|OBLIQUE)$/.test(upper)) return dimEdit(state.entityIds ?? [], true);
+    if (state.step > 0) {
+      if (/^(P|PERPENDICULAR)$/.test(upper)) return skewDimensions(state, doc, null);
+      if (parsed.kind === 'number') return skewDimensions(state, doc, parsed.value * DEG2RAD + (doc.ucs?.rotation ?? 0));
+    }
+    if (parsed.kind !== 'point') return { nextState: state, logs: [state.prompt] };
+  }
+  if (state.name === 'ELLIPSE' && state.step === 1 && (state.mode === 'ISO' || state.mode === 'ISO_D')) {
+    if (/^(D|DIAMETER)$/.test(upper)) {
+      return { nextState: { ...state, mode: 'ISO_D', prompt: 'ELLIPSE (ISO) Specify diameter of circle:', options: [] } };
+    }
+    if (parsed.kind === 'number') {
+      const e = isoEllipse(doc, state.points[0], parsed.value, state.mode === 'ISO_D');
+      if (e && inspect) return inspect({ entity: e, point: polarPoint(e.center, e.rx, e.rotation) });
+      return finishIso(state, e);
+    }
+  }
 
   // DIMANGULAR step 0: Enter or V/VERTEX switches directly to 3-point vertex mode (allows reflex angles > 180°).
   if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
@@ -12093,8 +12251,15 @@ export function computeCommandPreview(
       }
       break;
 
+    case 'DIMEDIT':
+      if (state.points.length) rubberBands.push({ p1: state.points[0], p2: cursor });
+      break;
     case 'ELLIPSE':
       if (state.points.length === 1) {
+        if (state.mode === 'ISO' || state.mode === 'ISO_D') {
+          const e = isoEllipse(doc, state.points[0], cursor, state.mode === 'ISO_D');
+          if (e) entities.push(e);
+        }
         rubberBands.push({ p1: state.points[0], p2: cursor });
       } else if (state.points.length === 2) {
         const center = state.points[0];
@@ -12189,16 +12354,15 @@ export function computeCommandPreview(
       break;
 
     case 'OFFSET':
-      if (state.entityIds && state.entityIds.length === 1) {
-        const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-        if (target && !isEntityLocked(target, doc)) {
-          const preview = offsetEntityDetailed(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview.status === 'ok') {
-            for (const ent of preview.entities) {
-              entities.push(applyOffsetLayer(ent, state.offsetLayer, doc));
-            }
-          }
+      for (const id of state.entityIds ?? []) {
+        const target = getEntityById(doc, id);
+        const preview = target && !isEntityLocked(target, doc)
+          ? offsetEntityDetailed(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor) : null;
+        if (preview?.status !== 'ok' || !preview.entities.length) {
+          entities.length = 0;
+          break;
         }
+        for (const part of preview.entities) entities.push(applyOffsetLayer(part, state.offsetLayer, doc));
       }
       break;
 
@@ -12469,16 +12633,18 @@ export function computeCommandPreview(
         // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
         const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
         const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
+        const pivot = state.mode === 'NORTH_DIRECTION' ? state.basePoint : undefined;
         const ghost: InsertEntity = {
           ...base(),
           type: 'insert',
           blockName,
-          position: { x: cursor.x, y: cursor.y },
+          position: pivot ?? { x: cursor.x, y: cursor.y },
           scaleX: sx,
           scaleY: sy,
-          rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
+          rotation: pivot ? northDirection(pivot, cursor) : rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
         };
+        if (state.fromSymbolLibrary && blockDef) orientLibraryTag(ghost, blockDef);
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;

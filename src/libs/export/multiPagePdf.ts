@@ -47,6 +47,7 @@ import {
   effectiveTextHeight,
   resolveLeaderTextStyle,
   entityBBox,
+  entityMatchesBox,
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
@@ -109,7 +110,7 @@ import {
   leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
-import { truncateTextByWidth } from '@cam/nestSheetTitle';
+import { printedNestPartName, truncateTextByWidth } from '@cam/nestSheetTitle';
 import {
   CJK_PDF_FACE_EM,
   HELVETICA_CAP_EM,
@@ -2910,7 +2911,10 @@ function renderNestSheetSummaryLine(
   pageW: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  area?: PlotAreaChoice,
 ): void {
+  const selected = area?.kind === 'selection' ? new Set(area.ids) : undefined;
+  const { windowBox } = area?.kind === 'window' ? resolvePlotArea(doc, area) : {};
   const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
   const perMatCount = new Map<string, number>();
   for (const e of doc.entities) {
@@ -2933,9 +2937,12 @@ function renderNestSheetSummaryLine(
     } else if (!entry.material && tag.material) {
       entry.material = tag.material;
     }
+    // Number all sheets before filtering, so plotting just the second one keeps its number.
+    if ((selected && !selected.has(e.id)) || !isEntityPlotted(e, doc) ||
+        (windowBox && !entityMatchesBox(e, windowBox, true, doc))) continue;
     const placeKey = `${tag.run}:${tag.place ?? e.id}`;
     if (!entry.places.has(placeKey)) {
-      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+      entry.places.set(placeKey, printedNestPartName(tag, lang) || `#${entry.places.size + 1}`);
     }
   }
   if (perSheet.size === 0) return;
@@ -2943,11 +2950,13 @@ function renderNestSheetSummaryLine(
   const sheetWord = trUi('Sheet', lang, 'nest');
   const segments: string[] = [];
   for (const entry of perSheet.values()) {
+    if (!entry.places.size) continue;
     const counts = new Map<string, number>();
     for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
     segments.push(entry.material ? `${entry.material} · ${sheetWord} ${entry.sheetNum}: ${items}` : `${sheetWord} ${entry.sheetNum}: ${items}`);
   }
+  if (!segments.length) return;
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
   const sizePt = 7.5;
@@ -3044,7 +3053,7 @@ function renderLayoutPage(
   }
   if (layout.showTitleBlock) {
     renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
-    renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything

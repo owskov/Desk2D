@@ -3183,6 +3183,19 @@ export function computeDimensionGeometry(
       ang = rot;
     }
 
+    // Intersect each extension ray with the original dimension line. Each end has its
+    // own perpendicular offset (the measured points need not have the same height).
+    if (dim.extensionAngle !== undefined && Math.abs(Math.sin(dim.extensionAngle)) > 1e-8) {
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const slope = 1 / Math.tan(dim.extensionAngle);
+      const skew = (anchor: Point2D, foot: Point2D): Point2D => {
+        const shift = ((foot.y - anchor.y) * ux - (foot.x - anchor.x) * uy) * slope;
+        return { x: foot.x + shift * ux, y: foot.y + shift * uy };
+      };
+      dStart = skew(dim.p1, dStart);
+      dEnd = skew(dim.p2, dEnd);
+    }
+
     // Keep text upright
     let textAngle = normalizeAngle(ang);
     if (textAngle > Math.PI * 0.5 + 0.01 && textAngle <= Math.PI * 1.5 + 0.01) {
@@ -6251,7 +6264,7 @@ export function pickBestEntity(
   worldPt: Point2D,
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
-  pickBlockInterior = false,
+  pickInterior = false,
 ): CadEntity | null {
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
@@ -6311,7 +6324,12 @@ export function pickBestEntity(
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.
-    if (pickBlockInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.nestCopy?.role === 'part' && !e.nestCopy.mark &&
+      ((e.type === 'polyline' && e.closed && pointInBulgePolyline(worldPt, e.vertices)) ||
+       (e.type === 'circle' && dist(worldPt, e.center) < e.radius))) {
+      interior = e;
+    }
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
       && (!e.clipPolygon?.length || pointInPolygon(worldPt, e.clipPolygon))) {
       const children = compiledIns?.leaves ?? resolveInsertEntities(e, doc);
       for (const child of children) {
@@ -6874,6 +6892,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      if (e.extensionAngle !== undefined) e.extensionAngle = Math.PI - e.extensionAngle;
       e.p1 = mr(e.p1);
       e.p2 = mr(e.p2);
       if (e.p3) e.p3 = mr(e.p3);

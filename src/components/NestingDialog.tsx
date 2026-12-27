@@ -62,6 +62,8 @@ import {
   nestParts2D,
   nestTimeBudgetMs,
   nestWorkerTimeoutMs,
+  highQualityProbeOptions,
+  savesWholeSheet,
   parseSpreadsheetPaste,
   parseStrictQtyToken,
   parseTypedQty,
@@ -862,7 +864,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // in a cutting file without seeing the tick.
   const [remnantOutlineInDxf, setRemnantOutlineInDxf] = useState(false);
   const [includeFramesInDxf, setIncludeFramesInDxf] = usePanelState(
-    restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? false,
+    restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? true,
   );
   const [includeLabelsInDxf, setIncludeLabelsInDxf] = usePanelState(
     restored?.includeLabelsInDxf ?? recalled?.includeLabelsInDxf ?? false,
@@ -1592,6 +1594,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const {
     nestOptions: baseNestOptions,
     configSignature: baseConfigSignature,
+    highSignature,
     requestedQtyByPart,
   } = useMemo(() => {
     const quantities: Record<string, number> = {};
@@ -1661,7 +1664,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     };
 
     const extToken = externalSources.map((s) => `${s.sourceId}:${s.fileName}`).join(',');
-    const sig = [
+    const layoutKey = [
       doc.id,
       doc.modifiedAt,
       doc.settings.units,
@@ -1676,7 +1679,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       kerfAllowance,
       rotationPreset,
       grainByPartId.size > 0 ? `grain:${sheetGrain}` : '-',
-      quality,
       gravity,
       allowPartInHole,
       groupHoles,
@@ -1697,7 +1699,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partKeyTokens.join('|'),
     ].join('#');
 
-    return { nestOptions: opts, configSignature: sig, requestedQtyByPart: reqMap };
+    return { nestOptions: opts, configSignature: `${quality}#${layoutKey}`, highSignature: `high#${layoutKey}`, requestedQtyByPart: reqMap };
   }, [
     activeRemnantMaterial,
     allowPartInHole,
@@ -1766,6 +1768,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     for (const q of requestedQtyByPart.values()) sum += q;
     return sum;
   }, [requestedQtyByPart]);
+
+  const [saving, setSaving] = useState<{ signature: string; result: NestResult } | null>(null);
+  const acceptedHigh = useRef<typeof saving>(null);
 
   // Execute nesting preview in dedicated Web Worker
   const runPreview = useCallback(() => {
@@ -1840,16 +1845,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         : __tr('Computing 2D true-shape nesting in background worker...'),
     );
 
-    void dispatchWorkerOrFallback(
-      { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
-      () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
-      {
-        timeoutMs: nestWorkerTimeoutMs(nestOptions),
-        signal: ctrl.signal,
-        dedicatedWorker: true,
-        allowFallbackOnError: !hw.workerSupported,
-      },
-    )
+    // Reuse only the exact preview the user accepted. Any intervening edit invalidates it.
+    const accepted = acceptedHigh.current;
+    acceptedHigh.current = null;
+    setSaving(null);
+    const preview = accepted?.signature === snapSig
+      ? Promise.resolve({ result: accepted.result, usedWorker: true })
+      : dispatchWorkerOrFallback(
+          { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
+          () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
+          {
+            timeoutMs: nestWorkerTimeoutMs(nestOptions),
+            signal: ctrl.signal,
+            dedicatedWorker: true,
+            allowFallbackOnError: !hw.workerSupported,
+          },
+        );
+    void preview
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
         const over100 =
@@ -1901,6 +1913,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           if (relabeledResult.sheetsUsed === 0) return 0;
           return prev >= relabeledResult.sheetsUsed ? 0 : prev;
         });
+
+        // Never delay the first preview, or fall back to doing speculative work on the UI thread.
+        const probe = usedWorker && snapCompositeDoc.entities.length <= 512
+          ? highQualityProbeOptions(nestOptions, res, totalRequestedCopies)
+          : null;
+        if (probe) {
+          void dispatchWorkerOrFallback<NestResult>(
+            { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: probe },
+            () => res,
+            { timeoutMs: 800, signal: ctrl.signal, dedicatedWorker: true, allowFallbackOnError: false },
+          ).then(({ result }) => {
+            if (mountedRef.current && jobIdRef.current === jobId && savesWholeSheet(res, result)) {
+              setSaving({ signature: highSignature, result });
+            }
+          }).catch(() => { /* The original preview remains usable on timeout or cancellation. */ });
+        }
 
         // A Fill Sheet that stopped early says so in its own notice with a Continue button (see `fillStopNotice`).
         const fillNote = '';
@@ -1966,6 +1994,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     composite.skipped,
     composite.sourceEntityIds,
     configSignature,
+    highSignature,
+    totalRequestedCopies,
     doc.entities,
     doc.id,
     doc.modifiedAt,
@@ -2594,7 +2624,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               }
             }
             const custom = customNameByEntityId.get(e.id);
-            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom } };
+            if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom, customPartName: true } };
             return e;
           });
 
@@ -2678,13 +2708,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Normalize export scope cleanly against current preview sheets and material groups
   const exportSheetCount = previewResult?.sheets.length ?? 0;
-  const exportMaterialScopeName =
-    typeof exportScope === 'string' && exportScope.startsWith('mat:')
-      ? (() => {
-          const wanted = exportScope.slice(4);
-          return previewMaterialSheets.some((g) => g.name === wanted) ? wanted : null;
-        })()
-      : null;
+  const exportMaterial = typeof exportScope === 'string' && exportScope.startsWith('mat:')
+    ? previewMaterialSheets.find((group) => group.name === exportScope.slice(4))
+    : undefined;
+  const exportMaterialScopeName = exportMaterial?.name;
   const exportScopeNow: NestExportScope = exportMaterialScopeName
     ? 'each'
     : normalizeNestExportScope(
@@ -2726,6 +2753,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const withRemnantOutline = Boolean(previewResult.remnant) && remnantOutlineInDxf;
     const opts = {
       includeFrames: includeFramesInDxf,
+      includeSheetNumber: includeFramesInDxf,
       includeLabels: includeLabelsInDxf,
       includeRemnantOutline: withRemnantOutline,
       lang,
@@ -3709,14 +3737,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <input type="checkbox" checked={zoomOnApply} onChange={(e) => setZoomOnApply(e.target.checked)} />
                     <span>{__tr("Zoom Extents on apply")}</span>
                   </label>
-                  <label className="nest-check" title={__tr('Include sheet boundary rectangle on its own NEST_SHEET layer in exported DXF')}>
+                  <label className="nest-check" title="NEST_SHEET · NEST_LABELS">
                     <input
                       type="checkbox"
                       data-testid="nest-opt-dxf-frames"
                       checked={includeFramesInDxf}
                       onChange={(e) => setIncludeFramesInDxf(e.target.checked)}
                     />
-                    <span>{__tr('Sheet frame in DXF (NEST_SHEET)')}</span>
+                    <span>{__tr('Frame and sheet number in DXF')}</span>
                   </label>
                   <label className="nest-check" title={__tr('Include sheet titles and part labels on their own NEST_LABELS layer in exported DXF')}>
                     <input
@@ -4767,6 +4795,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
           {/* RIGHT PANE: Live KPI Bar + Interactive Sheet Preview */}
           <section className="nest-preview-pane" aria-label={__tr("Nested Sheet Preview")}>
+            {isPreviewFresh && previewResult && saving && saving.signature === highSignature && quality !== 'high' && (
+              <div className="nest-sheet-saving" role="status">
+                <strong>{__tr('Sheets Used')} {previewResult.sheetsUsed} → {saving.result.sheetsUsed}</strong>
+                <button type="button" className="mini-btn accent" data-testid="nest-use-high" onClick={() => {
+                  acceptedHigh.current = saving;
+                  setQuality('high');
+                }}>
+                  {__tr('Use High quality', 'nestQuality')}
+                </button>
+              </div>
+            )}
             {/* KPI Bar */}
             <div className="nest-kpi-bar">
               <div className="nest-kpi">
@@ -5661,12 +5700,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   : __tr('Download the sheets zeroed at (0, 0) as clean DXF', 'nestFiles')
               }
             >
-              {exportMaterialScopeName
-                ? __trFmt(
-                    'Export DXF ({material})',
-                    { material: exportMaterialScopeName },
-                    'nestMat',
-                  )
+              {exportMaterial
+                ? exportMaterial.sheetIndices.length > 1
+                  ? `ZIP · ${exportMaterial.name}`
+                  : __trFmt('Export DXF ({material})', { material: exportMaterial.name }, 'nestMat')
                 : nestExportButtonLabel(exportScopeNow, exportSheetCount, lang)}
             </button>
             <button

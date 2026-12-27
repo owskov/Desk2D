@@ -25,7 +25,7 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToClosestAci,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
   layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
@@ -984,8 +984,8 @@ function nameCatToRule(cat: NameCategory): LaserRuleId {
 /** Type- and name-based classification (pass 1). */
 function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory | null {
   const e = item.e;
-  // Saved comparison marks are never machining geometry, even with Keep * or a batch layer override.
-  if (isRevisionCloudLayer(e.layer) || item.insLayers?.some(isRevisionCloudLayer)) return 'construction';
+  // Drawing notes are never machining geometry, even with Keep * or a batch layer override.
+  if (isDrawingNoteLayer(e.layer) || item.insLayers?.some(isDrawingNoteLayer)) return 'construction';
   const { rules } = ctx;
   switch (e.type) {
     case 'text':

@@ -1187,7 +1187,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('symbol_library') && (
-                  <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                  <>
+                    <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="SCALEBAR" label="Scale bar" />
+                      <ToolBtn cmd="NORTHARROW" label="North arrow" />
+                    </div>
+                  </>
                 )}
                 {feat('advanced_blocks_xref') ? (
                   <>
@@ -1345,15 +1351,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
-                {feat('advanced_annotate_gdt') ? (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
-                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
-                  </div>
-                ) : (
-                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                  <ToolBtn cmd="DIMEDIT" label="Oblique" icon="DIMALIGNED" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
@@ -1790,7 +1792,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
+                      label={COMPILE_ENABLE_AI ? tr("AI Chat") : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1857,7 +1859,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             {feat('compare_data_qa') && (
               <div className="ribbon-group">
-                <div className="ribbon-group-body">
+                <div className={aiEnabled ? 'ribbon-col' : 'ribbon-group-body'}>
                   <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
                   <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
                   <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />

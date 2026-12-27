@@ -180,6 +180,7 @@ import {
 } from '@core/hatchSize';
 import {
   getHelpFunctions,
+  helpVideoPath,
   groupHelpFunctions,
   type HelpFunction,
   type HelpPlace,
@@ -188,7 +189,7 @@ import {
   searchHelpFunctionsWithPreview,
   withoutEndStop,
 } from '@core/helpButtons';
-import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
+import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath, HelpVideoPath, useNarrowHelpRibbon } from './HelpButtonsView';
 import { requestRibbonReveal } from './ribbonReveal';
 
 export interface BlockCreateDraft {
@@ -1426,13 +1427,16 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
+  // The sheets-only copy has a download suffix. Freeze the dialog title for preview and output,
+  // keeping automatic titles live in the saved page setup.
+  const printCfg = useMemo(() => plotSheetsOnly ? { ...effectiveCfg, autoTitle: undefined } : effectiveCfg, [effectiveCfg, plotSheetsOnly]);
   const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
       cssH,
       plotDoc,
-      effectiveCfg,
+      printCfg,
       tileGrid
         ? {
             cols: tileGrid.cols,
@@ -1446,7 +1450,7 @@ const PlotModal: React.FC<{
         : null,
       effectivePlotArea,
     );
-  }, [plotDoc, effectiveCfg, tileGrid, effectivePlotArea, rasterImageRev]);
+  }, [plotDoc, printCfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -2266,7 +2270,7 @@ const PlotModal: React.FC<{
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
           // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
+          onExportPdf(printCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -2918,6 +2922,7 @@ export const HatchModal: React.FC<{
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [gapTolerance, setGapTolerance] = usePanelState(settings.hatchGapTolerance ?? 0);
   const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
     ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
   const choosePattern = (next: HatchPatternName) => {
@@ -3057,6 +3062,14 @@ export const HatchModal: React.FC<{
             </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
+          <label>
+            {tr('Gap tolerance')}{unitsKnown ? ' (' + settings.units + ')' : ''} · HPGAPTOL
+            <NumberInput data-testid="hatch-gap-tolerance" min={0} step={0.1} value={gapTolerance} aria-invalid={gapTolerance < 0}
+              onChange={(e) => setGapTolerance(Number(e.target.value))} />
+            {gapTolerance < 0 && (
+              <span className="hatch-size-problem" role="alert">{tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history')}</span>
+            )}
+          </label>
           {suggestion !== null && area && (
             <div className="hatch-scale-suggestion" data-testid="hatch-scale-suggestion">
               <span>
@@ -3114,6 +3127,8 @@ export const HatchModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
+          disabled={gapTolerance < 0}
+          title={gapTolerance < 0 ? tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history') : undefined}
           onClick={() => {
             // Save both tabs: edits on the tab not shown are never lost.
             if (patternSize) hatchSizeMemory.mode = sizeMode;
@@ -3122,6 +3137,7 @@ export const HatchModal: React.FC<{
               hatchPattern: pattern,
               hatchScale: Math.max(0.001, scale),
               hatchAngle: angle,
+              hatchGapTolerance: gapTolerance,
               ...(showGradient
                 ? {
                     gradientStyle: gStyle,
@@ -4904,7 +4920,7 @@ const HelpModal: React.FC<{
   }, [initialArticleId]);
 
   // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
-  const narrow = useMemo(() => typeof window !== 'undefined' && window.innerWidth < 1400, []);
+  const narrow = useNarrowHelpRibbon();
   const placeCtx = useMemo<HelpPlaceContext>(
     () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
     [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
@@ -4931,6 +4947,22 @@ const HelpModal: React.FC<{
   const previewHits = fnSearch.previewHits;
   const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
   const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
+
+  const videoPath = (video: typeof allVideos[number]) => (
+    <HelpVideoPath video={video} ctx={placeCtx} buttons={fnById} />
+  );
+  const videoLink = (video?: typeof allVideos[number]) => video && (
+    <div key={video.slug} className="help-video-link-group">
+      <a href={video.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
+        onClick={(e) => handleExternalLinkClick(e, video.url)}
+        aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: video.title, duration: video.duration }, helpLang)}>
+        <HelpPlayIcon />
+        <span>{video.title}</span>
+        <span className="help-link-time">{video.duration} ↗</span>
+      </a>
+      {videoPath(video)}
+    </div>
+  );
 
   const visibleSections = useMemo(() => sections.filter((s) => {
     if (fnFilter === 'all') return true;
@@ -5033,11 +5065,11 @@ const HelpModal: React.FC<{
   const pickFunction = (fn: HelpFunction, place?: HelpPlace) => {
     setPicked({ id: fn.id, place });
   };
-  const pickCommand = (cmd: string) => {
+  const pickCommand = (cmd: string, place?: HelpPlace) => {
     const fn = fnById.get(cmd.toUpperCase());
     if (!fn) return;
     setActiveTab('functions');
-    setPicked({ id: fn.id });
+    setPicked({ id: fn.id, place });
     requestAnimationFrame(() => showBtnRef.current?.focus());
   };
 
@@ -5122,22 +5154,7 @@ const HelpModal: React.FC<{
         <p className="help-article-summary">{art.summary}</p>
         {artVideos.length > 0 && (
           <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
-            {artVideos.map((vid) => (
-              <a
-                key={vid.slug}
-                href={vid.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="help-video-inline-link"
-                onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
-              >
-                <HelpPlayIcon />
-                <span>{vid.title}</span>
-                <span className="help-link-time">{vid.duration} ↗</span>
-              </a>
-            ))}
+            {artVideos.map(videoLink)}
           </div>
         )}
         {isOpen && (
@@ -5358,15 +5375,7 @@ const HelpModal: React.FC<{
                     <details className="help-fold">
                       <summary>{trFmt('Videos ({n})', { n: results.videos.length }, helpLang)}</summary>
                       <div className="help-article-videos help-fold-videos">
-                        {results.videos.slice(0, 8).map((vid) => (
-                          <a key={vid.slug} href={vid.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
-                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                            aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}>
-                            <HelpPlayIcon />
-                            <span>{vid.title}</span>
-                            <span className="help-link-time">{vid.duration} ↗</span>
-                          </a>
-                        ))}
+                        {results.videos.slice(0, 8).map(videoLink)}
                       </div>
                     </details>
                   )}
@@ -5394,13 +5403,12 @@ const HelpModal: React.FC<{
                   fn={cardFn}
                   ctx={cardCtx}
                   badge={isSearching && !picked && fnSearch.best?.fn.id === cardFn.id ? __tr("Best answer") : undefined}
-                  video={videoFor(cardFn.id)}
+                  video={videoLink(videoFor(cardFn.id))}
                   canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
                   previewOff={cardIsPreviewOnly}
                   onEnablePreview={onEnablePreview}
                   onShow={showOnRibbon}
                   onRun={(fn) => fn.command && launchCmd(fn.command.name)}
-                  onVideo={handleExternalLinkClick}
                   showRef={showBtnRef}
                 />
               )}
@@ -5487,6 +5495,7 @@ const HelpModal: React.FC<{
                   </div>
                   <strong className="help-video-title">{vid.title}</strong>
                   <p className="help-video-summary">{vid.summary}</p>
+                  {videoPath(vid)}
                   <div className="help-video-meta-row">
                     <span className="help-video-lang">{vid.langNote}</span>
                   </div>
@@ -5497,7 +5506,7 @@ const HelpModal: React.FC<{
                           key={cmd}
                           type="button"
                           className="help-cmd-chip"
-                          onClick={() => pickCommand(cmd)}
+                          onClick={() => pickCommand(cmd, helpVideoPath(vid, placeCtx, fnById)?.place)}
                           title={__tr("Show where the button is")}
                         >
                           {fnById.get(cmd)?.name ?? cmd}
@@ -5510,8 +5519,7 @@ const HelpModal: React.FC<{
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
                       onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                      aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
-                      title={`Watch "${vid.title}" on YouTube`}
+                      aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}
                     >
                       <HelpPlayIcon /> {__tr("Watch on YouTube ↗")}
                     </a>

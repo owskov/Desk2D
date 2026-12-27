@@ -74,6 +74,14 @@ describe('Academy Mode', () => {
     }
   });
 
+  it('shows the short nesting tutorial, not a workflow or the longer deep dive', () => {
+    for (const preview of [false, true]) {
+      const film = pickAcademyFilm('NEST', preview, 'da');
+      expect(film?.slug).toBe('nest');
+      expect(film?.relatedCommands).toEqual(['NEST']);
+    }
+  });
+
   it('picks the film by its academyCommand field, not by the order of related commands (F-043)', () => {
     // The working drawing film lists SMARTDIM first, but it is not the Smart Dimension guide.
     const workingDrawing = HELP_VIDEO_TUTORIALS.find((v) => v.slug === 'cmd-workingdrawing');
@@ -130,7 +138,7 @@ describe('Academy Mode', () => {
     for (const cmd of commands) {
       const film = pickAcademyFilm(cmd, true);
       if (!film) continue;
-      expect(film.slug, `${cmd} → ${film.slug}`).toMatch(/^cmd-/);
+      expect(film.slug, `${cmd} → ${film.slug}`).toMatch(cmd === 'NEST' ? /^nest$/ : /^cmd-/);
       expect(film.academyCommand).toBe(cmd);
     }
   });

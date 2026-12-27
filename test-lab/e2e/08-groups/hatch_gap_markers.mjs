@@ -116,7 +116,9 @@ export default {
           if (/Gap|Gab/i.test(str)) {
             const m = c2d.measureText(str);
             const rect = ov.getBoundingClientRect();
-            window.__gapLabelCalls.push({ text: str, x, y, w: m.width, canvasW: rect.width, canvasH: rect.height });
+            const dock = document.querySelector('.layers-dock.right-dock')?.getBoundingClientRect();
+            const visibleRight = dock ? Math.min(rect.right, dock.left) : rect.right;
+            window.__gapLabelCalls.push({ text: str, x, y, w: m.width, canvasW: visibleRight - rect.left, canvasH: rect.height });
           }
           return origFillText(text, x, y, ...rest);
         };
@@ -209,7 +211,10 @@ export default {
         const bridgeBtn = page.getByTestId('outcome-hatch-bridge-btn');
         await bridgeBtn.waitFor({ state: 'visible', timeout: 4000 });
         const btnText = await bridgeBtn.innerText();
-        assert(!/tol\.\s*5\b/i.test(btnText), `Suggested tolerance must fit 2.2 mm tightly, not 5 mm (got: ${btnText})`);
+        assert(btnText.includes('2.2 mm'), `Repair must identify the 2.2 mm opening (got: ${btnText})`);
+        await clickWorld(25, 20);
+        assert((await getActiveDoc(page)).entities.filter(e => e.type === 'hatch').length === 1, 'Neighbour should be hatched');
+        assert(await page.locator('.cli-options').getByTestId('outcome-hatch-bridge-btn').isVisible(), 'Keep the repair in the active prompt');
 
         const undoBefore = (await state()).undoDepth;
         const countBefore = (await state()).entityCount;
@@ -217,7 +222,8 @@ export default {
         await waitRaf(page);
         assert((await state()).undoDepth === undoBefore + 1, 'Close gap & hatch must be exactly 1 Undo step');
         const docAfterClose = await getActiveDoc(page);
-        assert(docAfterClose.entities.some((e) => e.type === 'hatch'), 'Right room should now be hatched');
+        assert(docAfterClose.entities.filter((e) => e.type === 'hatch').length === 2, 'Both rooms should now be hatched');
+        assert(!await bridgeBtn.isVisible(), 'A completed repair must leave the prompt');
 
         // Verify left room 0.9 mm gap is STILL open via HATCHLEAKS
         await key('Escape');

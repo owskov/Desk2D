@@ -426,6 +426,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
   /** Optional material/layer group name when nested per material (nesting-materialer-01). */
   material?: string;
   /**
@@ -809,6 +811,8 @@ export interface DimensionAssocRef {
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** Extension line angle relative to the dimension line, in radians (DXF 52). Omitted for perpendicular. */
+  extensionAngle?: number;
   /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
   blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center

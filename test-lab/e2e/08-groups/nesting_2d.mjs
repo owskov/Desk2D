@@ -274,6 +274,67 @@ export default {
         return 'Studio started on Sheets only (6); All parts showed the warning and one click went back';
       });
 
+      await recordStep('Plot one packed sheet', 'NEST › Export DWG › Whole drawing › Open › Window selection › Plot PDF',
+        'An earlier blank click must not extend the selection to the other sheet', async () => {
+          await startBlankViaRibbon(page);
+          for (const token of ['RECTANG', '0,0', '100,50']) await submitCli(page, token);
+          await page.keyboard.press('Escape');
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^2D Nesting$/i);
+          for (const [field, value] of [
+            [page.getByTestId('nest-sheet-w'), '250'], [page.getByTestId('nest-sheet-h'), '200'],
+            [page.getByTestId('nest-gap'), '5'], [page.locator('label[title="Border clearance around outer edges of sheet"] input'), '5'],
+            [page.getByTestId('nest-part-qty'), '10'],
+          ]) {
+            await field.fill(value);
+            await field.press('Tab');
+          }
+          await page.getByTestId('nest-apply-btn').filter({ hasText: /Apply 10 Part/i }).click();
+          await page.getByTestId('file-notice-nest-sheets').waitFor();
+          await page.keyboard.press('Escape');
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^Export DWG$/i);
+          const [dwg] = await Promise.all([page.waitForEvent('download'), page.getByTestId('confirm-dialog-secondary').click()]);
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'TwoPlates.dwg', mimeType: 'application/octet-stream', buffer: await readFile(await dwg.path()),
+          });
+          await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('TwoPlates'));
+          await page.keyboard.press('Escape');
+          await submitCli(page, 'ZOOM');
+          await submitCli(page, 'E');
+          await waitRaf(page);
+          const doc = await getActiveDoc(page);
+          const parts = doc.entities.filter(e => e.nestCopy?.role === 'part');
+          const first = parts.filter(e => e.nestCopy.sheet === 0);
+          assert(parts.length === 10 && first.length === 6, 'Expected 6 + 4 parts across two sheets');
+          const { x, y } = first[0].nestCopy.sheetBox;
+          const at = (dx, dy) => ctx.worldToPagePoint(page, x + dx, y + dy);
+          const blank = await at(360, -20);
+          const start = await at(-12, 180);
+          const end = await at(225, -12);
+          await page.mouse.click(blank.x, blank.y);
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+          await page.mouse.move(end.x, end.y, { steps: 6 });
+          await page.mouse.up();
+          await waitRaf(page);
+          const ids = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+          assert(ids.length === 6 && first.every(e => ids.includes(e.id)), `Expected just sheet 1, got ${ids.length} objects`);
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^Plot PDF$/i);
+          await page.getByTestId('plot-area-selection').click();
+          await page.getByTestId('plot-title-block').check();
+          await page.getByRole('combobox', { name: /Paper Size/ }).selectOption('A4');
+          await page.getByRole('combobox', { name: /Orientation/ }).selectOption('landscape');
+          const scale = page.getByRole('textbox', { name: /Plot Scale/ });
+          await scale.fill('1:1');
+          await scale.press('Tab');
+          const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download Vector PDF/ }).click()]);
+          const raw = (await readFile(await pdf.path())).toString('latin1');
+          assert(raw.includes('(TwoPlates)') && raw.includes('Sheet 1:') && !raw.includes('Sheet 2:'), 'Wrong title or sheets in PDF');
+          return 'First sheet only, six parts at 1:1, original drawing title';
+        });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {

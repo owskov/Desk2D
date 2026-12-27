@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "05be63b631826935023211a1cdcc0c94cd5282b3bf822be2b2ca17cdbd912259",
-    "featureRegistry.ts": "10320644433e0febf44af9e668fac61658daed1ebac63569ac101859d2a559df"
+    "commands.ts": "b61f986c2b8cd4ed3533cc635f9f83c3f15b3790cc2dc6d2f4b3997025a6b68d",
+    "featureRegistry.ts": "1f6d1ff0289d6682c9a61eaa016a2599c438c1a5bd9909380eacce9ec8544a96"
   },
   "cleanGroups": [
     {
@@ -162,17 +162,17 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T02:19:23.577Z",
+  "generatedAt": "2026-12-27T07:56:42.906Z",
   "totals": {
-    "declared": 309,
-    "v1Active": 306,
-    "v2Active": 309,
+    "declared": 312,
+    "v1Active": 309,
+    "v2Active": 312,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 47,
-      "annotate": 37,
-      "blocks": 24,
+      "annotate": 38,
+      "blocks": 26,
       "inquiry": 15,
       "view": 24,
       "settings": 33,
@@ -183,7 +183,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 248,
+      "L1": 251,
       "L2": 33,
       "L3": 25
     }
@@ -1597,6 +1597,34 @@
         "cli_coords",
         "raw_pick",
         "osnap_pick"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMEDIT",
+      "aliases": [
+        "DED",
+        "DIMOBLIQUE"
+      ],
+      "label": "Oblique",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
       ],
       "oracleFamily": "annotate",
       "maturity": {
@@ -5846,6 +5874,56 @@
         "PCLIP"
       ],
       "label": "Clip PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SCALEBAR",
+      "aliases": [],
+      "label": "Scale bar",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "NORTHARROW",
+      "aliases": [],
+      "label": "North arrow",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

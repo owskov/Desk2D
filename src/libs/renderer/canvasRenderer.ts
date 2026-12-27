@@ -258,6 +258,7 @@ export interface StretchCommandOverlay {
 export interface RenderOverlayState {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
+  curveEdit?: import('@core/modifyOps').CurveEditPreview | null;
   hoveredGrip: EntityGrip | null;
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
@@ -2154,6 +2155,30 @@ function renderModelPaneOverlay(
     }
   }
 
+  if (overlay.curveEdit && isActivePane) {
+    const { piece, stop } = overlay.curveEdit;
+    const accent = stop ? (isDark ? '#34e6be' : '#007a61') : (isDark ? '#ff5757' : '#cb1515');
+    drawEntity(ctx, piece, doc, {
+      toScreen, zoom: camera.zoom, theme: overlay.theme, selected: false, hovered: false,
+      ghost: true, editStroke: accent, viewDiagWorld, modelHeightPx: height,
+    });
+    if (stop) {
+      const p = toScreen(stop);
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = accent;
+      ctx.fillStyle = isDark ? '#101820' : '#fff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+      ctx.restore();
+    }
+  }
+
   // 4. Ghost Preview Entities (during active Draw / Modify command)
   const ghostDoc = overlay.previewDimStyles ? {...doc, ...overlay.previewDimStyles} : doc;
   for (const ghost of overlay.previewEntities) {
@@ -2621,6 +2646,7 @@ interface DrawCtx {
   /** A highlight on the overlay canvas: a raster image draws only its frame, so it never covers the lines below. */
   highlightOnly?: boolean;
   solidGhost?: boolean;
+  editStroke?: string;
   referenceDirection?: boolean;
   viewDiagWorld: number;
   monochrome?: boolean;
@@ -2881,7 +2907,12 @@ function drawEntity(
   ctx.lineJoin = 'round';
 
   if (dc.ghost) {
-    if (dc.referenceDirection) {
+    if (dc.editStroke) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = dc.editStroke;
+      ctx.lineWidth = Math.max(4, strokeWidth);
+      ctx.setLineDash([9, 5]);
+    } else if (dc.referenceDirection) {
       // Keep the result distinct from the dashed selection and the thin polar ray.
       ctx.globalAlpha = 1;
       ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#38bdf8';
@@ -2952,7 +2983,7 @@ function drawEntity(
     case 'polyline': {
       const pieces = getCachedPolylinePieces(entity);
       if (pieces.length === 0) break;
-      if (entity.width && entity.width > 0) {
+      if (!dc.editStroke && entity.width && entity.width > 0) {
         ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
       }
       const trace = (sink: PathSink) => {
