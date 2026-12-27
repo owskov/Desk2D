@@ -89,12 +89,16 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   // TRIM, EXTEND
   ['prompt.trim.segment', 'Click trims right away (all objects are cutting edges, or type x,y) · {o0}:'],
   ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut (or type x,y):'],
+  ['prompt.trim.edges', 'Selected boundaries: {v0}. Click the segment to trim (or type x,y):'],
+  ['prompt.extend.edges', 'Selected boundaries: {v0}. Click near an open end (or type x,y):'],
   ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (or type x,y · Esc cancels):'],
   ['prompt.trim.atIntersections', 'Click object segment to trim at intersections (Esc/Enter to finish):'],
   ['prompt.extend.end', 'Click near an open end to extend right away (all objects are boundaries, or type x,y) · {o0}:'],
   ['prompt.extend.boundary', 'Click the boundary edge to extend to (or type x,y):'],
   ['prompt.extend.oneEdge', 'Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'],
   // OFFSET. "Current" and "Source" are the option keywords of [Source/Current]; each layer choice has its own key.
+  ['prompt.offset.preselected', 'Specify distance <{v0}> · Layer: Current {o0}:'],
+  ['prompt.offset.preselectedSource', 'Specify distance <{v0}> · Layer: Source {o0}:'],
   ['prompt.offset.distance', 'Specify distance <{v0}> or click object · Layer: Current {o0}:'],
   ['prompt.offset.distanceSource', 'Specify distance <{v0}> or click object · Layer: Source {o0}:'],
   ['prompt.offset.selectOrDistance', '(Dist={v0}) Select object or enter distance · Layer: Current {o0}:'],

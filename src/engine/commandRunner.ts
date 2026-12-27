@@ -198,6 +198,8 @@ import {
   closedCurveHasSingleCut,
   isClosedCurveEntity,
   isTrimmableCurve,
+  getEntityById,
+  prepareCurveEdit,
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
@@ -466,6 +468,8 @@ export interface ActiveCommandState {
   textCentered?: boolean;
   textHeightEntered?: boolean;
   offsetLayer?: OffsetLayerMode;
+  /** Editable preselection waiting for a distance, consumed once on entering side pick. */
+  offsetPreselection?: string[];
   /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
   offsetLayerPersist?: boolean;
   /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
@@ -1711,6 +1715,20 @@ function isBoundaryOptionInput(raw: string): boolean {
   return TRIM_BOUNDARY_KEYWORDS.has(folded);
 }
 
+export function curveEditPreview(doc: CadDocument, state: ActiveCommandState, id: string) {
+  if ((state.name !== 'TRIM' && state.name !== 'EXTEND') || (state.mode && state.mode !== 'LIMITED')) return null;
+  const target = getEntityById(doc, id);
+  if (!target || !isTrimmableCurve(target) || !isEntityVisible(target, doc) || isEntityLocked(target, doc) ||
+      doc.constraints?.some(c => isWholeEntityFix(c) && c.entityIds.includes(id))) return null;
+  const edges = state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined;
+  return edges?.has(id) ? null : prepareCurveEdit(doc, target, state.name, edges);
+}
+
+function blockPick(state: ActiveCommandState): CommandActionResult {
+  const summary = `${state.name}: This is a block. Edit the block or use EXPLODE first.`;
+  return { nextState: state, logs: [summary], outcome: { cmd: state.name, summary, tone: 'warn', zero: true } };
+}
+
 function trimExtendRefusal(state: ActiveCommandState, cmd: 'TRIM' | 'EXTEND', summary: string): CommandActionResult {
   return {
     nextState: state,
@@ -1732,6 +1750,22 @@ function extendPickState(step = 0): ActiveCommandState {
     name: 'EXTEND', step, points: [],
     prompt: 'EXTEND Click near an open end to extend right away (all objects are boundaries, or type x,y) · [Boundary]:',
     options: [{ label: 'Pick boundary', labelDa: 'Vælg grænse', keyword: 'Boundary' }],
+  };
+}
+
+function limitedCurvePick(state: ActiveCommandState, entityIds: string[]): ActiveCommandState {
+  const trim = state.name === 'TRIM';
+  const prompt = entityIds.length === 1
+    ? trim ? 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):'
+      : 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'
+    : trim ? `TRIM Selected boundaries: ${entityIds.length}. Click the segment to trim (or type x,y):`
+      : `EXTEND Selected boundaries: ${entityIds.length}. Click near an open end (or type x,y):`;
+  return {
+    ...state, mode: 'LIMITED', entityIds, prompt,
+    options: [
+      { label: 'Add boundary', keyword: 'Boundary', labelDa: trim ? 'Tilføj skærekant' : 'Tilføj grænse' },
+      { label: 'All edges', keyword: 'All', labelDa: trim ? 'Alle skærekanter' : 'Alle grænser' },
+    ],
   };
 }
 
@@ -1794,6 +1828,13 @@ function offsetLayerOptions(active: OffsetLayerMode) {
   ];
 }
 
+function offsetSideState(base: ActiveCommandState, distance: number, entityIds: string[]): ActiveCommandState {
+  return {
+    ...base, step: 1, mode: undefined, entityIds, offsetPreselection: undefined, numbers: [distance],
+    prompt: `OFFSET (Dist=${distance}) Click side to offset:`, options: [],
+  };
+}
+
 function offsetStep0State(
   base: ActiveCommandState,
   distVal: number,
@@ -1801,8 +1842,12 @@ function offsetStep0State(
   kind: 'start' | 'selectOrDistance' | 'select' | 'next',
 ): ActiveCommandState {
   const layerText = mode === 'Source' ? 'Source' : 'Current';
-  const prompt =
-    kind === 'start'
+  if (kind === 'select' && base.offsetPreselection?.length) {
+    return offsetSideState(base, distVal, base.offsetPreselection);
+  }
+  const prompt = base.offsetPreselection?.length
+    ? `OFFSET Specify distance <${distVal}> · Layer: ${layerText} [Source/Current]:`
+    : kind === 'start'
       ? `OFFSET Specify distance <${distVal}> or click object · Layer: ${layerText} [Source/Current]:`
       : kind === 'selectOrDistance'
         ? `OFFSET (Dist=${distVal}) Select object or enter distance · Layer: ${layerText} [Source/Current]:`
@@ -3786,30 +3831,42 @@ function startCommandInner(
       const distVal = doc.settings.offsetDist || defaultOffsetDistance(doc.settings.units);
       const fromScript = Boolean(opts?.fromScript);
       const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
-      return {
-        nextState: offsetStep0State(
-          {
-            name: 'OFFSET',
-            step: 0,
-            numbers: [distVal],
-            offsetLayer: layerMode,
-            offsetLayerPersist: !fromScript,
-            prompt: '',
-            options: [],
-            points: [],
-          },
-          distVal,
-          layerMode,
-          'start',
-        ),
-      };
+      const selected = !fromScript && selectedIds.size
+        ? doc.entities.filter(e => selectedIds.has(e.id) && isEntityVisible(e, doc)) : [];
+      const curves = selected.filter(isTrimmableCurve);
+      const editable = curves.filter(e => !isEntityLocked(e, doc));
+      const nextState = offsetStep0State(
+        {
+          name: 'OFFSET',
+          step: 0,
+          numbers: [distVal],
+          offsetLayer: layerMode,
+          offsetLayerPersist: !fromScript,
+          offsetPreselection: editable.length ? editable.map(e => e.id) : undefined,
+          prompt: '',
+          options: [],
+          points: [],
+        },
+        distVal,
+        layerMode,
+        'start',
+      );
+      if (selected.some(e => e.type === 'insert')) return blockPick(nextState);
+      if (curves.length && !editable.length) return lockedPick(nextState, 'OFFSET', curves[0], doc);
+      return { nextState, logs: curves.length > editable.length ? [lockedSkippedLine('OFFSET', curves.length - editable.length)] : undefined };
     }
 
     case 'TRIM':
-      return { nextState: trimPickState() };
-
-    case 'EXTEND':
-      return { nextState: extendPickState() };
+    case 'EXTEND': {
+      const initial = name === 'TRIM' ? trimPickState() : extendPickState();
+      if (opts?.fromScript || !selectedIds.size) return { nextState: initial };
+      // A boundary is a reference, so it may be on a locked layer just as for a manual pick.
+      const ids = doc.entities.filter(e => selectedIds.has(e.id) && e.type !== 'insert' &&
+        isEntityVisible(e, doc) && entityToPrimitives(e, doc).length).map(e => e.id);
+      if (!ids.length) return { nextState: initial };
+      // Let the command highlight the boundaries only while they are in use.
+      return { nextState: limitedCurvePick(initial, ids), selection: new Set() };
+    }
 
     case 'FILLET':
       return {
@@ -5112,6 +5169,8 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
 /** True when a repeating command just finished setting a sticky option and returned to its idle step-0 loop. */
 function returnedToRepeatingIdleStep(prev: ActiveCommandState, next: ActiveCommandState): boolean {
   if (!isRepeatingUndoCommand(next)) return false;
+  if ((prev.name === 'TRIM' || prev.name === 'EXTEND') &&
+      (prev.mode === 'BOUNDARY' || prev.mode === 'LIMITED') && !next.mode) return true;
   if (next.step !== 0 || next.mode || (next.entityIds?.length ?? 0) > 0 || next.points.length > 0) return false;
   if (prev.name === 'FILLET' && prev.mode === 'R') return true;
   if (prev.name === 'CHAMFER' && (prev.mode === 'D1' || prev.mode === 'D2')) return true;
@@ -7061,52 +7120,43 @@ function handleCommandPointInner(
     case 'OFFSET': {
       const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
-      if (!state.entityIds || state.entityIds.length === 0) {
+      const ids = state.offsetPreselection ?? state.entityIds;
+      if (!ids?.length) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
-        // Refuses objects on locked layers, matching COPY/MOVE/TRIM/EXTEND/FILLET/LENGTHEN.
+        if (hit.type === 'insert') return blockPick(state);
         if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
-        return {
-          nextState: {
-            ...state,
-            step: 1,
-            mode: undefined,
-            entityIds: [hit.id],
-            prompt: `OFFSET (Dist=${distance}) Click side to offset:`,
-            options: [],
-          },
-        };
+        return { nextState: offsetSideState(state, distance, [hit.id]) };
       }
-      const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!target) return { nextState: offsetStep0State(state, distance, layerMode, 'next') };
-      if (isEntityLocked(target, doc)) {
-        return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
-      }
-      const res = offsetEntityDetailed(target, distance, worldPt);
-      if (res.status !== 'ok' || res.entities.length === 0) {
-        const msg =
-          res.status === 'self-intersecting'
+      const next = offsetStep0State({ ...state, offsetPreselection: undefined }, distance, layerMode, 'next');
+      const copies: CadEntity[] = [];
+      let hiddenLayer: string | null = null;
+      for (const id of ids) {
+        const target = getEntityById(doc, id);
+        if (!target) return { nextState: next };
+        if (target.type === 'insert') return blockPick(next);
+        if (isEntityLocked(target, doc)) return lockedPick(next, 'OFFSET', target, doc);
+        const res = offsetEntityDetailed(target, distance, worldPt);
+        if (res.status !== 'ok' || !res.entities.length) {
+          const msg = res.status === 'self-intersecting'
             ? 'OFFSET: Source shape crosses itself — offset skipped.'
             : res.status === 'no-room'
               ? 'OFFSET: No room left at this distance.'
               : 'OFFSET: Cannot offset this entity or distance too large.';
-        return {
-          nextState: offsetStep0State(state, distance, layerMode, 'next'),
-          logs: [msg],
-        };
+          return { nextState: next, logs: [msg], outcome: { cmd: 'OFFSET', summary: msg, tone: 'warn', zero: true } };
+        }
+        hiddenLayer ??= hiddenOffsetLayerName(doc, resolveOffsetTargetLayerName(target, layerMode, doc));
+        for (const part of res.entities) copies.push(part);
       }
-      const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
-      const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
-      const createdLog =
-        res.entities.length === 1
-          ? `OFFSET: Created offset copy at distance ${distance}.`
-          : `OFFSET: Created ${res.entities.length} offset parts at distance ${distance}.`;
+      const createdLog = copies.length === 1
+        ? `OFFSET: Created offset copy at distance ${distance}.`
+        : `OFFSET: Created ${copies.length} offset parts at distance ${distance}.`;
       return {
-        nextState: offsetStep0State(state, distance, layerMode, 'next'),
+        nextState: next,
         docPatch: (d) => ({
           ...d,
-          entities: [...d.entities, ...res.entities.map((ent) => applyOffsetLayer(ent, layerMode, d))],
+          entities: [...d.entities, ...copies.map((ent) => applyOffsetLayer(ent, layerMode, d))],
           settings: { ...d.settings, offsetDist: distance },
         }),
         pushUndo: true,
@@ -7126,21 +7176,18 @@ function handleCommandPointInner(
             : 'TRIM: No object here — click a segment to trim.',
         );
       }
+      if (hit.type === 'insert') return blockPick(state);
       if (state.mode === 'BOUNDARY') {
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'TRIM', 'TRIM: Pick a curve as the cutting boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['TRIM: Cutting boundary set — click the segment to trim.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'TRIM', 'TRIM: Click a different object to trim against the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
@@ -7202,21 +7249,18 @@ function handleCommandPointInner(
             : 'EXTEND: No object here — click near the end of an open curve to extend.',
         );
       }
+      if (hit.type === 'insert') return blockPick(state);
       if (state.mode === 'BOUNDARY') {
         if (!entityToPrimitives(hit, doc).length) {
           return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Pick a curve as the boundary.');
         }
+        const ids = state.entityIds ?? [];
         return {
-          nextState: {
-            ...state,
-            mode: 'LIMITED',
-            entityIds: [hit.id],
-            prompt: 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):',
-          },
+          nextState: limitedCurvePick(state, ids.includes(hit.id) ? ids : [...ids, hit.id]),
           logs: ['EXTEND: Boundary set — click near an open end to extend.'],
         };
       }
-      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+      if (state.mode === 'LIMITED' && state.entityIds?.includes(hit.id)) {
         return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Click a different object to extend to the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
@@ -9197,13 +9241,16 @@ function handleCommandInputInner(
       ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
       : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.'] };
   }
-  if (state.name === 'TRIM' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...trimPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'TRIM Click the cutting boundary to use for the next cut (or type x,y):' } };
-  }
-  if (state.name === 'EXTEND' && isBoundaryOptionInput(rawInput)) {
-    return { nextState: { ...extendPickState(state.step), mode: 'BOUNDARY', options: [],
-      prompt: 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+  if (state.name === 'TRIM' || state.name === 'EXTEND') {
+    if (state.entityIds?.length && /^(?:ALL|A)$/i.test(rawInput.trim())) {
+      return { nextState: state.name === 'TRIM' ? trimPickState(state.step) : extendPickState(state.step) };
+    }
+    if (isBoundaryOptionInput(rawInput)) {
+      return { nextState: { ...state, mode: 'BOUNDARY', options: [],
+        prompt: state.name === 'TRIM'
+          ? 'TRIM Click the cutting boundary to use for the next cut (or type x,y):'
+          : 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
+    }
   }
   if (state.name === 'OFFSET' && state.step === 0) {
     const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
@@ -10079,21 +10126,20 @@ function handleCommandInputInner(
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
     // K6 (trim-extend-01): CAD switchers often type TR + Enter (or EX + Enter) expecting "select all cutting edges".
-    // Before the first edit, Enter stays in TRIM/EXTEND and says all objects are already edges; after ≥1 edit, Enter finishes as before.
-    if (state.name === 'TRIM' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
-      const msg = 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).';
+    // Enter confirms any edges already picked, including when waiting for one more.
+    if ((state.name === 'TRIM' || state.name === 'EXTEND') &&
+        (state.mode === 'BOUNDARY' || state.mode === 'LIMITED' || (!state.mode && state.step === 0))) {
+      const trim = state.name === 'TRIM';
+      const ids = state.entityIds;
+      const msg = ids?.length
+        ? trim ? 'TRIM: Selection confirmed. Click the segment to trim.'
+          : 'EXTEND: Selection confirmed. Click near an open end.'
+        : trim ? 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).'
+          : 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
       return {
-        nextState: state.mode === 'BOUNDARY' ? trimPickState(state.step) : state,
+        nextState: ids?.length ? limitedCurvePick(state, ids) : trim ? trimPickState(state.step) : extendPickState(state.step),
         logs: [msg],
-        outcome: { cmd: 'TRIM', summary: msg, tone: 'info', zero: true },
-      };
-    }
-    if (state.name === 'EXTEND' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
-      const msg = 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
-      return {
-        nextState: state.mode === 'BOUNDARY' ? extendPickState(state.step) : state,
-        logs: [msg],
-        outcome: { cmd: 'EXTEND', summary: msg, tone: 'info', zero: true },
+        outcome: { cmd: state.name, summary: msg, tone: 'info', zero: true },
       };
     }
     if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
@@ -12225,16 +12271,15 @@ export function computeCommandPreview(
       break;
 
     case 'OFFSET':
-      if (state.entityIds && state.entityIds.length === 1) {
-        const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-        if (target && !isEntityLocked(target, doc)) {
-          const preview = offsetEntityDetailed(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview.status === 'ok') {
-            for (const ent of preview.entities) {
-              entities.push(applyOffsetLayer(ent, state.offsetLayer, doc));
-            }
-          }
+      for (const id of state.entityIds ?? []) {
+        const target = getEntityById(doc, id);
+        const preview = target && !isEntityLocked(target, doc)
+          ? offsetEntityDetailed(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor) : null;
+        if (preview?.status !== 'ok' || !preview.entities.length) {
+          entities.length = 0;
+          break;
         }
+        for (const part of preview.entities) entities.push(applyOffsetLayer(part, state.offsetLayer, doc));
       }
       break;
 
