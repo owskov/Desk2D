@@ -63,6 +63,7 @@ import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
 import { entityTypeLabel } from './entityTypeLabel';
 import {
+  lineEndAtLength,
   applyMultiEdit,
   countReverted,
   NumberRule,
@@ -478,7 +479,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     options: ReadonlyArray<{ value: string; label: string }>,
     set: (e: CadEntity, v: string) => CadEntity,
   ) => {
-    const shown = tr(label);
+    const shown = label === 'Dimension format' ? tr('Format for selection') : tr(label);
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     const known = varies || options.some((o) => o.value === val);
@@ -691,6 +692,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
         {invalidLength === label && (
           <p role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
             {trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
+            {inInches && <span style={{ display: 'block' }}>16′ · 1′-4 5/16″ · 5/16″</span>}
           </p>
         )}
       </React.Fragment>
@@ -1374,6 +1376,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Start Y', single.p1.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p1.y = v; }))}
                     {numField('End X', single.p2.x, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.x = v; }))}
                     {numField('End Y', single.p2.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.y = v; }))}
+                    {inInches && doc.activeSpace === 'model' && metrics?.length !== undefined && metrics.length > 0 &&
+                      numField('Length', metrics.length, (value) => {
+                        if (!lineEndAtLength(single, value)) { setInvalidLength('Length'); return; }
+                        updateSingle(c => {
+                          if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
+                        });
+                      }, 0.125)}
                   </>
                 )}
 

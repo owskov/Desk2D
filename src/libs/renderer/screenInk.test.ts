@@ -17,7 +17,7 @@ import { renderCadOverlay, renderCadScene, renderPlotPreview, SCREEN_IMAGE_DIM }
 // sort-paa-moerkt-01: black and very dark colours show on the dark canvas, white and very light ones on the light
 // canvas. Only the Model Space screen changes; the drawing, the paper sheet, the plot preview and the files do not.
 
-interface Call { name: string; args: unknown[]; stroke: string; fill: string; alpha: number; width: number }
+interface Call { font: string; name: string; args: unknown[]; stroke: string; fill: string; alpha: number; width: number }
 
 function recorder() {
   const calls: Call[] = [];
@@ -35,7 +35,7 @@ function recorder() {
       if (key === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
       if (key === 'createLinearGradient' || key === 'createRadialGradient' || key === 'createPattern') return () => ({ addColorStop: () => undefined });
       return (...args: unknown[]) => {
-        calls.push({ name: key, args, stroke: String(state.strokeStyle), fill: String(state.fillStyle), alpha: Number(state.globalAlpha), width: Number(state.lineWidth) });
+        calls.push({ font: String(state.font), name: key, args, stroke: String(state.strokeStyle), fill: String(state.fillStyle), alpha: Number(state.globalAlpha), width: Number(state.lineWidth) });
       };
     },
     set(_t, key: string, value) { state[key] = value; return true; },
@@ -244,4 +244,31 @@ describe('image: underlay or full strength', () => {
     const old = deserializeProject(serializeProject(withImage()));
     expect((old.entities[0] as ImageEntity).underlay).toBeUndefined();
   });
+});
+
+describe('inch and foot dimensions at drawing extents', () => {
+  for (const units of ['in', 'ft', 'mm'] as const) {
+    it(`keeps long spans readable on the model screen only in imperial units (${units})`, () => {
+      const doc = createBlankDocument('Frame', units);
+      const n = units === 'ft' ? 16 : 192;
+      doc.camera = { x: n / 2, y: 0, zoom: 480 / n };
+      doc.entities = [{
+        ...props('span', '#ffffff'), type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 0 },
+        p2: { x: n, y: 0 }, textPos: { x: n / 2, y: n / 10 },
+        styleOverrides: { textHeight: n / 1536, unitFormat: 4, precision: 4, linearFactor: 192 / n, zeroSuppression: 1 },
+      }];
+      const label = `16'-0"`;
+      const fonts = (plot = false) => {
+        const { ctx, calls } = recorder();
+        if (plot) renderPlotPreview(ctx, 800, 600, doc, { ...doc.layouts[0], scale: 0 });
+        else renderCadScene(ctx, 800, 600, doc, view('dark'));
+        return calls.filter(c => c.name === 'fillText' && c.args[0] === label)
+          .map(c => Number(c.font.match(/([.0-9]+)px/)?.[1]));
+      };
+      expect(fonts()).toEqual(units === 'mm' ? [] : [15]);
+      expect(fonts(true).every(px => px < 15)).toBe(true);
+      doc.camera.zoom /= 100;
+      expect(fonts()).toEqual([]);
+    });
+  }
 });

@@ -3473,8 +3473,18 @@ function drawEntity(
 
       // The dimension text height is the height of the capitals.
       const dimFontPx = cadFontPx(ctx, th * zoom, CAD_SANS, '600');
-      const fontSize = dc.isPaperSpace ? (entity.paperHeightMm ? dimFontPx : Math.max(2.5, dimFontPx)) : Math.max(6, dimFontPx);
-      const tp = toScreen(computeDimensionTextPos(g, th));
+      // A 1/8-inch label can be subpixel even when its 16-foot span fills the screen.
+      // Keep the model-space reading aid off sheets, plots, moved text and crowded short spans.
+      const readableSpan = dimFontPx < 15 && !dc.isPaperSpace && !dc.plotCtx &&
+        (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+        (entity.dimType === 'linear' || entity.dimType === 'aligned') &&
+        !entity.inspection && !entity.userTextPos && !entity.paperHeightMm &&
+        !ds.multilineWrapWidth && !g.label.includes('\n') &&
+        Math.hypot(g.dimLineEnd.x - g.dimLineStart.x, g.dimLineEnd.y - g.dimLineStart.y) * zoom >=
+          Math.max(96, 12 * g.label.length + 24);
+      const fontSize = dc.isPaperSpace ? (entity.paperHeightMm ? dimFontPx : Math.max(2.5, dimFontPx))
+        : readableSpan ? 15 : Math.max(6, dimFontPx);
+      const tp = toScreen(computeDimensionTextPos(g, readableSpan ? Math.max(th, 10 / zoom) : th));
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
       const lineStepPx = (fontSize / dimFontPx) * th * zoom * TEXT_LINE_PITCH;
@@ -3531,7 +3541,7 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      if (dc.ghost || dc.isPaperSpace || dc.selected || dc.hovered || dimFontPx >= 1.4) {
+      if (dc.ghost || dc.isPaperSpace || dc.selected || dc.hovered || readableSpan || dimFontPx >= 1.4) {
         if (dc.ghost && entity.dimType === 'angular') {
           const previewPx = Math.max(12, fontSize);
           const isReflex = g.value > 180 + 1e-3;

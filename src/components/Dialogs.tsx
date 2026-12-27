@@ -1,3 +1,4 @@
+import { isImperialUnits } from '@core/coords';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
@@ -3744,9 +3745,14 @@ const UnitsModal: React.FC<{
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
-  const [convertDrawing, setConvertDrawing] = useState(false);
-  const [startupDraft, setStartupDraft] = useState(startup);
+  const [convertDrawing, setConvertDrawing] = useState<boolean | undefined>(false);
+  const imperialSwitch = !isEmptyDrawing && settings.units !== s.units && isImperialUnits(settings.units) && isImperialUnits(s.units);
   const unitsRef = useRef<HTMLSelectElement>(null);
+  const conversionRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (imperialSwitch) unitsRef.current?.scrollIntoView({ block: 'center' });
+  }, [imperialSwitch]);
+  const [startupDraft, setStartupDraft] = useState(startup);
   useEffect(() => {
     if (focusUnits) unitsRef.current?.scrollIntoView({block:'center'});
   }, [focusUnits]);
@@ -3860,6 +3866,12 @@ const UnitsModal: React.FC<{
   };
 
   const commitAllSettings = () => {
+    // Relabelling inches as feet makes a drawing twelve times larger. Don't guess which change was intended.
+    if (imperialSwitch && convertDrawing === undefined) {
+      conversionRef.current?.focus();
+      conversionRef.current?.scrollIntoView({ block: 'center' });
+      return false;
+    }
     const safeS = {
       ...s,
       precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
@@ -3899,6 +3911,7 @@ const UnitsModal: React.FC<{
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
     onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
+    return true;
   };
 
   return (
@@ -4213,7 +4226,7 @@ const UnitsModal: React.FC<{
                       className="mini-btn accent"
                       data-testid="settings-check-updates-btn"
                       onClick={() => {
-                        commitAllSettings();
+                        if (!commitAllSettings()) return;
                         onOpenUpdateDialog();
                       }}
                     >
@@ -4491,7 +4504,8 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
-              setConvertDrawing(false);
+              setConvertDrawing(!isEmptyDrawing && settings.units !== nextUnit &&
+                isImperialUnits(settings.units) && isImperialUnits(nextUnit) ? undefined : false);
             }}
           >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
@@ -4526,29 +4540,52 @@ const UnitsModal: React.FC<{
                 gap: 6,
               }}
             >
-              <div>
-                <strong>{settings.units} → {s.units}</strong> ·{' '}
-                {isEmptyDrawing
-                  ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
-                  : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
-              </div>
-              {!isEmptyDrawing && (
-                <label className="check-inline" style={{ margin: 0 }}>
-                  <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
-                    onChange={(e) => {
-                      setConvertDrawing(e.target.checked);
-                      if (e.target.checked) setAdaptUnitSizes(false);
-                    }} />
-                  <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
-                </label>
+              {imperialSwitch ? (
+                <div role="radiogroup" aria-label={__tr("Choose how to change units")} className="unit-conversion-options">
+                  <strong>{__tr("Choose how to change units")}</strong>
+                  {[true, false].map(convert => {
+                    const before = settings.units === 'in' ? 12 : 1;
+                    const after = convert ? (s.units === 'in' ? 12 : 1) : before;
+                    return (
+                      <label key={String(convert)}>
+                        <input type="radio" name="unit-conversion" required
+                          ref={convert ? conversionRef : undefined}
+                          data-testid={convert ? 'settings-convert-drawing' : 'settings-keep-coordinates'}
+                          checked={convertDrawing === convert}
+                          onChange={() => { setConvertDrawing(convert); setAdaptUnitSizes(false); }} />
+                        <span>{convert ? __tr("Convert drawing and keep physical size") : __tr("Keep coordinates and change physical size")}</span>
+                        <strong>{before} {settings.units} → {after} {s.units}</strong>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <strong>{settings.units} → {s.units}</strong> ·{' '}
+                    {isEmptyDrawing
+                      ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
+                      : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
+                  </div>
+                  {!isEmptyDrawing && (
+                    <label className="check-inline" style={{ margin: 0 }}>
+                      <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
+                        onChange={(e) => {
+                          setConvertDrawing(e.target.checked);
+                          if (e.target.checked) setAdaptUnitSizes(false);
+                        }} />
+                      <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
+                    </label>
+                  )}
+                </>
               )}
               {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
-              {hasExistingDims && !convertDrawing && (
+              {hasExistingDims && convertDrawing === false && (
                 <div>{__tr("SCALE leaves tolerances unchanged. Match converts them.")}</div>
               )}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {hasExistingDims && !convertDrawing && (
+                  {hasExistingDims && convertDrawing === false && (
                     <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
                       <input
                         type="checkbox"
@@ -4559,7 +4596,7 @@ const UnitsModal: React.FC<{
                       <span>{__tr("Match dimension styles, tolerances, text and grid only (after SCALE)")}</span>
                     </label>
                   )}
-                  {!matchesTypical && !adaptUnitSizes && !convertDrawing && (
+                  {!matchesTypical && !adaptUnitSizes && convertDrawing === false && (
                     <button
                       type="button"
                       className="btn-secondary"
@@ -4608,7 +4645,7 @@ const UnitsModal: React.FC<{
               className="btn-secondary"
               data-testid="settings-open-dimstyle-btn"
               onClick={() => {
-                commitAllSettings();
+                if (!commitAllSettings()) return;
                 onClose();
                 onOpenDimStyles();
               }}
@@ -4624,11 +4661,11 @@ const UnitsModal: React.FC<{
           type="button"
           className="btn-primary"
           onClick={() => {
-            commitAllSettings();
+            if (!commitAllSettings()) return;
             onClose();
           }}
         >
-          {__tr("Save Settings")}
+          {imperialSwitch && convertDrawing === undefined ? __tr("Choose how to change units") : __tr("Save Settings")}
         </button>
       </div>
     </>

@@ -31,7 +31,7 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
   };
   return <>
     <label className="span-2">
-      {tr('Dimension format')}
+      {tr('Dimension format')} · {tr('Style')}
       <select data-testid="dimstyle-format" value={format} onChange={e => changeFormat(Number(e.target.value))}>
         {(format < 2 || format > 5) && <option value={format}>DIMLUNIT {format}</option>}
         {formatOptions(tr).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -64,6 +64,7 @@ export function DimensionZeros({ format, zin, changeZero, disabled }: {
     <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       <input style={{ width: 'auto' }} type="checkbox" disabled={disabled} checked={checked} onChange={() => changeZero(zin ^ mask)} />
       {label}
+      {format === 4 && <small>{mask === 2 ? (checked ? '0′-5″' : '5″') : (checked ? '1′-0″' : '1′')}</small>}
     </label>
   );
   return <>

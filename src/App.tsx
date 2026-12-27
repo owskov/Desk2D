@@ -13319,7 +13319,7 @@ export const App: React.FC = () => {
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
-          'Units set to {units}. Existing dimensions were kept unchanged.',
+          'Units set to {units}. Coordinates are unchanged.',
           { units: targetUnit },
           uiLang,
         );
