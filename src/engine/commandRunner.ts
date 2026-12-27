@@ -1518,6 +1518,7 @@ export interface CommandActionResult {
     | 'oops'
     | 'toggleQuickMeasure'
     | 'toggleAcademy'
+    | 'toggleQuickBar'
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'

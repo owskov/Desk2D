@@ -674,6 +674,7 @@
         "zip"
       ],
       "steps": [
+        "Use + junto a Modelo para añadir una hoja. Haga clic en una ventana para elegir la escala. Haga doble clic dentro o use MSPACE y arrastre o desplace la rueda para encuadrar sin cambiar la escala. Para salir, haga doble clic fuera, pulse Esc o use PSPACE. Edite la geometría en Modelo. Confirme el recorte antes de descargar el PDF.",
         "Cambia de Modelo a una pestaña de Presentación (por ejemplo, Layout1 / Layout2) en la Barra de estado inferior para previsualizar tu hoja con márgenes y cajetín.",
         "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
         "Pulse Ctrl+P o ejecute PLOT para exportar un PDF vectorial nítido y buscable. Elija Área de trazado (Todo el dibujo, Selección o Elegir ventana en el dibujo; Esc cancela solo la ventana y vuelve conservando sus opciones) y Márgenes (Estándar 10 mm o Página completa 0 mm para planos 1:1 hasta el borde sin el marco exterior de Desk2D). La vista previa sigue su tabla de plumillas CTB/STB activa, Monocromo y Escala de grises. Oscurecer colores claros solo afecta a líneas, textos y sombreados de líneas (los rellenos sólidos y degradados conservan su claridad, salvo el Color 7), y Monocromo imprime los rellenos en escala de grises; sus reglas CTB y STB siempre prevalecen. Con escala fija, el diálogo avisa si el dibujo se corta y ofrece soluciones en un clic: Página completa (margen 0 mm), girar la hoja, formato mayor o escala menor. Elija Ajustar o una escala estándar (1:1, 1:10, 1:20, 1:50, 1:100), o escriba una escala personalizada. Al abrir Plot desde el espacio Modelo, la vista previa muestra siempre su dibujo aunque una hoja importada tenga una ventana diminuta, vacía o fuera del papel, y ofrece Ajustar vista a la hoja (un Ctrl+Z la restaura). Si el texto de cota ya es legible y solo las flechas son pequeñas, la corrección agranda solo las flechas con Deshacer en el propio cuadro. Al abrir Trazar desde Modelo, la ventana siempre comienza en Modelo con Área de impresión (Todo el dibujo, Selección o Elegir ventana en el lienzo) y escala, incluso cuando el dibujo tiene hojas con ventanas gráficas; el selector superior cambia entre Modelo y hojas sin cerrar la ventana. Puede cambiar o abrir la tabla de plumillas CTB/STB en un clic y volver sin perder sus opciones, y la impresión en mosaico 1:1 avisa cuando se necesitan muchas hojas con un botón de un clic para ajustar a una sola hoja. Al descargar un PDF se recuerdan sus opciones sin modificar el dibujo. Use «Actualizar hoja de presentación» para guardarlas en el dibujo.",
@@ -1102,6 +1103,32 @@
       "tips": [
         "El panel nunca toma el teclado: Esc en el dibujo cancela primero el comando en curso, y los objetos que seleccionó antes siguen seleccionados.",
         "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando. LASERCLEAN y NESTREMNANT están en Salida. Al guardar el DXF para láser, elija si desea incluir las cotas."
+      ]
+    },
+    "quick-band": {
+      "title": "Barra rápida: sus comandos recientes y más usados a un clic (QUICKBAR)",
+      "summary": "Una fila de botones de icono en vista previa justo debajo de la cinta, en tres grupos: Usados recientemente, Más usados y Sugeridos a continuación. Cada botón tiene el mismo icono que en la cinta; señálelo para ver su nombre.",
+      "keywords": [
+        "barra rápida",
+        "quickbar",
+        "recientes",
+        "más usados",
+        "favoritos",
+        "sugerencias",
+        "siguiente",
+        "quick bar"
+      ],
+      "steps": [
+        "Active Ajustes → Mostrar funciones preliminares / experimentales y haga clic en Guardar: la barra rápida aparece justo debajo de la cinta. Haga clic en Vista → Barra rápida, o escriba QUICKBAR, para ocultarla y volver a mostrarla. Su elección se recuerda.",
+        "Usados recientemente muestra los comandos que inició por última vez, el más nuevo primero. En una pantalla estrecha muestra menos botones en lugar de botones más pequeños. Un comando que ya está en Más usados o Sugeridos a continuación no se muestra aquí una segunda vez.",
+        "Más usados empieza con los comandos que más gente usa y cambia a los suyos cuando ha usado un comando cinco veces. Se calcula cuando aparece la barra, así los botones nunca cambian de sitio mientras trabaja.",
+        "Sugeridos a continuación, en su propio marco, muestra cuatro comandos que suelen venir después: tras una línea, por ejemplo Desfase, Recortar, Cota y Empalme. Cuando ha hecho lo mismo tres veces después de un comando, su propio hábito va primero. Con objetos seleccionados muestra los mismos comandos que el menú contextual. Un comando que ya está en Más usados se marca allí con un marco discontinuo en lugar de mostrarse dos veces.",
+        "Señale un botón, o llegue a él con Tab y las flechas, para ver su nombre, cómo escribirlo y por qué se sugiere. Haga clic para iniciar el comando, como en la cinta.",
+        "El botón ⋯ del extremo derecho desactiva o activa Sugeridos a continuación y borra el historial; la flecha de al lado oculta la barra. Oculta no ocupa espacio."
+      ],
+      "tips": [
+        "Los botones se quedan quietos mientras el puntero está sobre la barra o un botón tiene el foco; cambian poco después de que se aleje.",
+        "El historial solo contiene nombres de comandos y recuentos y se queda en este equipo. Nunca se envía y no forma parte de las estadísticas de uso. Ajustes → Borrar historial lo vacía al instante."
       ]
     },
     "laser-heal": {

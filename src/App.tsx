@@ -5,6 +5,8 @@ import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
+import { QuickBand } from './components/QuickBand';
+import { QUICK_BAND_COMMAND, clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
 import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
   removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
@@ -584,6 +586,8 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
+import { newPaperSheet } from '@core/paperSheet';
+import { SheetViewContext, useSheetView } from './components/SheetViewport';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
@@ -636,7 +640,7 @@ import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentCo
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
-import { copySheet, moveSheet } from '@core/sheetOrder';
+import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -4441,6 +4445,8 @@ export const App: React.FC = () => {
     [currentTab.tabId, mutateTab],
   );
 
+  const sheetView = useSheetView(doc, currentTab.tabId, !!activeCommand, commitDocChange);
+
   const handleStartPlaceSymbol = useCallback(
     (
       block: BlockDefinition,
@@ -5205,6 +5211,52 @@ export const App: React.FC = () => {
     },
     [appendLogs, showPreviewFeatures, uiLang],
   );
+  // Quick Bar (Preview, quick_band): shown or hidden with one click; the choice is remembered on this computer.
+  const quickBandPrefs = useSyncExternalStore(subscribeQuickBand, getQuickBandPrefs, getQuickBandPrefs);
+  const quickBandOn = isFeatureEnabled('quick_band', showPreviewFeatures);
+  const quickBandShown = quickBandOn && quickBandPrefs.visible;
+  const quickBandOnRef = useRef(quickBandOn);
+  quickBandOnRef.current = quickBandOn;
+  const setQuickBandShown = useCallback(
+    (visible: boolean) => {
+      setQuickBandVisible(visible);
+      // Hidden: point at the way back (View › Quick Bar), not only in the history (User Test r1).
+      if (!visible) triggerCliRibbonSpotlight(QUICK_BAND_COMMAND);
+      appendLogs([
+        visible
+          ? 'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.'
+          : 'Quick Bar hidden. Show it again in View → Quick Bar.',
+      ]);
+    },
+    [appendLogs, uiLang],
+  );
+  const hideQuickBand = useCallback(() => setQuickBandShown(false), [setQuickBandShown]);
+  const toggleQuickBandRef = useRef<() => void>(() => {});
+  toggleQuickBandRef.current = () => {
+    if (!quickBandOn) {
+      appendLogs([
+        'QUICKBAR: The Quick Bar is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+      ]);
+      return;
+    }
+    setQuickBandShown(!quickBandPrefs.visible);
+  };
+  const quickBandIsVisible = useCallback((cmd: string) => isCommandVisibleInUi(cmd, showPreviewFeatures), [showPreviewFeatures]);
+  const handleQuickBandSuggestions = useCallback(
+    (on: boolean) => {
+      setQuickBandSuggestions(on);
+      appendLogs([
+        on
+          ? 'Quick Bar: Suggested next is shown.'
+          : 'Quick Bar: Suggested next is off. Turn it on again in the Quick Bar’s ⋯ menu or in Settings.',
+      ]);
+    },
+    [appendLogs, uiLang],
+  );
+  const handleClearQuickBandHistory = useCallback(() => {
+    clearQuickBandHistory();
+    appendLogs(['Quick Bar: history cleared on this computer.']);
+  }, [appendLogs, uiLang]);
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
     handleUpdateAcademyMode(!academyMode);
@@ -6393,7 +6445,7 @@ export const App: React.FC = () => {
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
-          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.`,
         ]);
         return;
       }
@@ -9191,6 +9243,7 @@ export const App: React.FC = () => {
         if (pending && pending.tabId === currentTab.tabId) pasteClipboardPayload(pending.payload, res.pastePlacement);
       }
       else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
+      else if (res.exportAction === 'toggleQuickBar') toggleQuickBandRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
         const nextVal = !quickMeasureActive;
         setQuickMeasureActive(nextVal);
@@ -9374,7 +9427,7 @@ export const App: React.FC = () => {
       clearRibbonHighlight();
       if (selectedIds.size > 0) setSelectedIds(new Set());
       const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`;
+      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model") first.`;
       appendLogs(opts?.logCmdHeader ? [`> ${cmd}`, msg] : [msg]);
       publishOutcome(
         {
@@ -9637,6 +9690,18 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Interactive MSPACE navigates a viewport, never the model drawing.
+      // Keep scripts' document-space semantics separate from this UI state.
+      if (sheetView && (resolved === 'MSPACE' || resolved === 'PSPACE')) {
+        if (resolved === 'MSPACE') {
+          setSelectedIds(new Set());
+          sheetView.enter(sheetView.vp?.id ?? sheetView.views[0].id);
+        }
+        else sheetView.leave();
+        return;
+      }
+      if (sheetView?.inside && !['LAYOUT', 'PROPERTIES', 'UNDO', 'REDO'].includes(resolved)) sheetView.leave();
+
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
@@ -9735,6 +9800,8 @@ export const App: React.FC = () => {
         setCommandOutcome((prev) => outcomeAfterCommandStart(prev));
         pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
+        // Quick Bar: only on this computer, never part of the usage statistics.
+        if (quickBandOnRef.current) noteQuickBandCommand(resolved);
         if (suspendedStack.length > 0) setSuspendedStack([]);
       }
 
@@ -10138,6 +10205,7 @@ export const App: React.FC = () => {
     },
     [
       activeCommand,
+      sheetView,
       currentTab.tabId,
       currentTab.beditSession,
       currentTab.undoStack,
@@ -10625,6 +10693,7 @@ export const App: React.FC = () => {
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
+    if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -10635,7 +10704,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -13576,6 +13645,7 @@ export const App: React.FC = () => {
 
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
+    <SheetViewContext.Provider value={sheetView}>
     <div
       className="cad-app"
       data-theme={theme}
@@ -14008,6 +14078,7 @@ export const App: React.FC = () => {
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
         onToggleAcademy={() => toggleAcademyModeRef.current()}
+        quickBandShown={quickBandShown}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}
@@ -14097,6 +14168,22 @@ export const App: React.FC = () => {
         appUpdate={appUpdate}
         onRibbonUpdateClick={handleRibbonUpdateClick}
       />
+
+      {quickBandShown && (
+        <QuickBand
+          uiLang={uiLang}
+          activeCommand={activeCommand?.name ?? null}
+          selectionCount={selectedIds.size}
+          paper={doc.activeSpace !== 'model'}
+          customAliases={effectiveAliases}
+          lispCommands={currentTab.lispCommands}
+          isVisible={quickBandIsVisible}
+          onRunCommand={stableRibbonRunCommand}
+          onHide={hideQuickBand}
+          onToggleSuggestions={handleQuickBandSuggestions}
+          onClearHistory={handleClearQuickBandHistory}
+        />
+      )}
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
       <div className="cad-doc-tabs">
@@ -15373,6 +15460,13 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={switchSpace}
+        onAddSheet={() => {
+          if (currentTab.beditSession) { appendLogs([finishBlockBeforeLayout]); return; }
+          clearAllCommands();
+          setSelectedIds(new Set());
+          const sheet = newPaperSheet(doc, uiLang, { withViewport: true });
+          commitDocChange(d => addPaperSheet(d, sheet), true);
+        }}
         onSheetAction={(id, to) => {
           if (currentTab.beditSession) {
             appendLogs([finishBlockBeforeLayout]);
@@ -16779,6 +16873,7 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+    </SheetViewContext.Provider>
     </UiLanguageProvider>
   );
 };

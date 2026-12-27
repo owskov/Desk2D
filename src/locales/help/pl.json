@@ -668,6 +668,7 @@
         "zip"
       ],
       "steps": [
+        "Dodaj arkusz przyciskiem + obok karty Model. Kliknij rzutnię, aby wybrać skalę. Kliknij dwukrotnie wewnątrz lub użyj MSPACE i przeciągaj lub przewijaj, aby przesunąć widok bez zmiany skali. Aby wyjść, kliknij dwukrotnie poza rzutnią, naciśnij Esc lub użyj PSPACE. Edytuj geometrię na karcie Model. Potwierdź przycięcie przed pobraniem PDF.",
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
         "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
         "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny plik PDF. Wybierz Obszar wydruku (Cały rysunek, Zaznaczenie lub Wskaż okno na rysunku — Esc anuluje tylko wybór okna i wraca z zachowanymi ustawieniami) oraz Marginesy (Standardowe 10 mm lub Pełna strona 0 mm dla arkuszy 1:1 do samej krawędzi bez zewnętrznej ramki Desk2D). Podgląd odwzorowuje aktywną tabelę pisaków CTB/STB, tryb Monochromatyczny i Skalę szarości. Przyciemnianie jasnych kolorów dotyczy tylko linii, tekstu i kreskowania liniowego (wypełnienia pełne i gradienty zachowują jasność poza Kolorem 7), a tryb Monochromatyczny drukuje wypełnienia w skali szarości; własne reguły CTB/STB zawsze mają pierwszeństwo. Przy stałej skali okno ostrzega przed przycięciem i naprawia jednym kliknięciem: Pełna strona (margines 0 mm), obrót arkusza, większy format lub mniejsza skala. Wybierz Dopasuj albo standardową skalę (1:1, 1:10, 1:20, 1:50, 1:100) lub wpisz własną. Otwarcie Plot z przestrzeni modelu zawsze pokazuje rysunek w podglądzie — nawet gdy arkusz ma bardzo małą, pustą lub wysuniętą rzutnię — i oferuje Dopasuj widok do arkusza (jedno Ctrl+Z przywraca stan). Gdy tekst wymiaru jest już czytelny, a małe są tylko groty, poprawka powiększa wyłącznie groty i pokazuje Cofnij w oknie. Otwarcie Drukuj z Modelu zawsze zaczyna od Modelu z Obszarem wydruku (Cały rysunek, Zaznaczenie lub Okno na płótnie) i skalą, nawet gdy rysunek ma arkusze z rzutniami; przełącznik u góry zmienia źródło między Modelem a arkuszami bez zamykania okna. Tabelę pisaków CTB/STB można przełączyć lub otworzyć jednym kliknięciem z powrotem, a wydruk kafelkowy 1:1 ostrzega przy dużej liczbie arkuszy i oferuje jedno kliknięcie na skalę dla 1 arkusza. Pobranie PDF zapamiętuje ustawienia bez zmiany rysunku. Aby zapisać je w rysunku, wybierz Aktualizuj arkusz układu.",
@@ -1093,6 +1094,32 @@
       "tips": [
         "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
         "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
+      ]
+    },
+    "quick-band": {
+      "title": "Szybki pasek — ostatnie i najczęściej używane polecenia o jedno kliknięcie (QUICKBAR)",
+      "summary": "Rząd przycisków z ikonami (podgląd) tuż pod wstążką, w trzech grupach: Ostatnio używane, Najczęściej używane i Sugerowane następne. Każdy przycisk ma tę samą ikonę co na wstążce; wskaż go, aby zobaczyć nazwę.",
+      "keywords": [
+        "szybki pasek",
+        "quickbar",
+        "ostatnio używane",
+        "najczęściej używane",
+        "ulubione",
+        "sugestie",
+        "następne",
+        "quick bar"
+      ],
+      "steps": [
+        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne i kliknij Zapisz: szybki pasek pojawi się tuż pod wstążką. Kliknij Widok → Szybki pasek albo wpisz QUICKBAR, aby go ukryć i pokazać ponownie. Wybór zostaje zapamiętany.",
+        "Ostatnio używane pokazuje ostatnio uruchomione polecenia, najnowsze najpierw. Na wąskim ekranie pokazuje mniej przycisków zamiast mniejszych. Polecenie, które już jest w Najczęściej używanych lub Sugerowanych następnych, nie pojawia się tu drugi raz.",
+        "Najczęściej używane zaczyna od poleceń, których używa najwięcej osób, i przechodzi na Twoje, gdy użyjesz polecenia pięć razy. Jest wyliczane, gdy pasek się pojawia, więc przyciski nigdy nie zmieniają miejsc podczas pracy.",
+        "Sugerowane następne, we własnej ramce, pokazuje cztery polecenia, które często następują potem: po linii na przykład Odsuń, Utnij, Wymiar i Zaokrąglenie. Gdy trzy razy zrobisz to samo po danym poleceniu, najpierw pojawi się Twój własny nawyk. Przy zaznaczonych obiektach pokazuje te same polecenia co menu kontekstowe. Polecenie, które już jest w Najczęściej używanych, jest tam oznaczone przerywaną ramką zamiast pokazywać się dwa razy.",
+        "Wskaż przycisk albo przejdź do niego klawiszem Tab i strzałkami, aby zobaczyć jego nazwę, sposób wpisania i powód sugestii. Kliknij, aby uruchomić polecenie, jak na wstążce.",
+        "Przycisk ⋯ na prawym końcu wyłącza lub włącza Sugerowane następne i czyści historię; strzałka obok ukrywa pasek. Ukryty nie zajmuje miejsca."
+      ],
+      "tips": [
+        "Przyciski stoją w miejscu, gdy wskaźnik jest nad paskiem lub przycisk ma fokus; zmieniają się chwilę po odsunięciu wskaźnika.",
+        "Historia zawiera tylko nazwy poleceń i liczby i zostaje na tym komputerze. Nigdy nie jest wysyłana i nie należy do statystyk użytkowania. Ustawienia → Wyczyść historię od razu ją opróżnia."
       ]
     },
     "laser-heal": {

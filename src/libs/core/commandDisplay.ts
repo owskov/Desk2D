@@ -505,6 +505,13 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  // Quick Bar (hurtigbaand-03): View → Quick Bar, its ⋯ menu and Clear history.
+  'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.',
+  'Quick Bar hidden. Show it again in View → Quick Bar.',
+  'QUICKBAR: The Quick Bar is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+  'Quick Bar: Suggested next is shown.',
+  'Quick Bar: Suggested next is off. Turn it on again in the Quick Bar’s ⋯ menu or in Settings.',
+  'Quick Bar: history cleared on this computer.',
   'COPYCLIP: No objects selected.',
   'STRETCH: Crossing window — specify first corner.',
   'STRETCH: Specify base point (click or type x,y · Esc to cancel).',

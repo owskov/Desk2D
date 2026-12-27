@@ -665,6 +665,7 @@
         "zip"
       ],
       "steps": [
+        "Model yanındaki + ile sayfa ekleyin. Ölçeği seçmek için görünüm penceresine tıklayın. İçine çift tıklayın veya MSPACE kullanın, ardından ölçeği değiştirmeden kaydırmak için sürükleyin veya tekerleği çevirin. Çıkmak için dışarıya çift tıklayın, Esc tuşuna basın veya PSPACE kullanın. Geometriyi Model sekmesinde düzenleyin. PDF indirmeden önce kırpmayı onaylayın.",
         "Paftanızı çerçeveler ve antetle önizlemek için alttaki durum çubuğunda Model'den bir Sayfa düzeni sekmesine (ör. Layout1 / Layout2) geçin.",
         "Kâğıt boyutunu (A4–A0, ANSI/Arch), yönlendirmeyi, ölçeği (1:1, 1:50, 1:100, Sığdır), tek renkli yazdırma stilini ve birden çok ölçekli görünüm penceresini yapılandırmak için LAYOUT ve MVIEW'i kullanın.",
         "Keskin, aranabilir bir vektör PDF dışa aktarmak için Ctrl+P tuşlarına basın veya PLOT komutunu çalıştırın. Çıktı alanı (Tüm çizim, Seçim veya Çizimde pencere seç — Esc yalnızca pencere seçimini iptal eder ve ayarlarınızı koruyarak geri döner) ve Kenar boşlukları (Standart 10 mm veya Desk2D dış çerçevesi olmadan kenardan kenara gerçek 1:1 sayfalar için Tam sayfa 0 mm) seçebilirsiniz. Canlı Sayfa Önizlemesi etkin CTB/STB kalem tablonuzu, Tek Renk ve Gri tonlama ayarlarını izler. Açık renkleri koyulaştırma yalnızca çizgi, metin ve çizgi taramalarına uygulanır (dolu dolgular ve geçişler Renk 7 hariç açıklığını korur); kendi CTB ve STB kurallarınız her zaman önceliklidir. Sabit ölçekte çizim kağıda sığmazsa tek tıkla düzeltme sunulur: Tam sayfa (0 mm kenar boşluğu), sayfayı çevir, daha büyük kağıt veya daha küçük ölçek. Sığdır ya da standart bir ölçek (1:1, 1:10, 1:20, 1:50, 1:100) seçin veya özel ölçek yazın. Model alanından Plot açıldığında çok küçük, boş veya kağıt dışı görünüm penceresi olsa bile önizleme çiziminizi gösterir ve Görünümü sayfaya sığdır sunar (tek Ctrl+Z geri alır). Ölçü metni okunabilirken yalnızca oklar küçükse düzeltme sadece okları büyütür ve pencerede Geri al gösterir. Model alanından Yazdır açıldığında pencere, çizimde görünüm pencereli paftalar olsa bile her zaman Model üzerinde Yazdırma alanı (Tüm çizim, Seçim veya Tuvalde pencere) ve ölçekle açılır; üstteki seçici pencereyi kapatmadan Model ve paftalar arasında geçiş yapar. CTB/STB kalem tablosu doğrudan seçilebilir veya tek tıkla açılıp geri dönülebilir; 1:1 parçalı yazdırma çok fazla sayfa gerektirdiğinde uyarır ve tek tıkla 1 sayfaya sığan ölçek sunar. PDF indirildiğinde çizim değişmeden tercihleriniz hatırlanır. Çizime kaydetmek için Sayfa düzeni paftasını güncelle seçeneğini kullanın.",
@@ -1092,6 +1093,32 @@
       "tips": [
         "Panel klavyeyi asla almaz: çizimde Esc önce çalışan komutu iptal eder ve önceden seçtiğiniz nesneler seçili kalır.",
         "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur. LASERCLEAN ve NESTREMNANT varsayılan olarak kullanılabilir. Lazer DXF dosyasını kaydederken ölçüleri dahil edip etmeyeceğinizi seçin."
+      ]
+    },
+    "quick-band": {
+      "title": "Hızlı çubuk — son ve en çok kullandığınız komutlar bir tık uzakta (QUICKBAR)",
+      "summary": "Şeridin hemen altında üç gruplu bir sıra simge düğmesi (önizleme): Son kullanılanlar, En çok kullanılanlar ve Sonraki öneriler. Her düğmenin şeritteki ile aynı simgesi vardır; adını görmek için üzerine gelin.",
+      "keywords": [
+        "hızlı çubuk",
+        "quickbar",
+        "son kullanılanlar",
+        "en çok kullanılanlar",
+        "favoriler",
+        "öneriler",
+        "sonraki",
+        "quick bar"
+      ],
+      "steps": [
+        "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açıp Kaydet'e tıklayın: hızlı çubuk şeridin hemen altında görünür. Gizlemek ve yeniden göstermek için Görünüm → Hızlı çubuk'a tıklayın veya QUICKBAR yazın. Seçiminiz hatırlanır.",
+        "Son kullanılanlar en son başlattığınız komutları en yenisi önce olacak şekilde gösterir. Dar bir ekranda daha küçük değil, daha az düğme gösterir. En çok kullanılanlar veya Sonraki öneriler içinde zaten olan bir komut burada ikinci kez gösterilmez.",
+        "En çok kullanılanlar çoğu kişinin kullandığı komutlarla başlar ve bir komutu beş kez kullandığınızda sizinkilere geçer. Çubuk göründüğünde hesaplanır, böylece düğmeler siz çalışırken asla yer değiştirmez.",
+        "Sonraki öneriler, kendi çerçevesinde, sık sık ardından gelen dört komutu gösterir: bir çizgiden sonra örneğin Ötele, Kırp, Ölçü ve Köşe yuvarlatma. Bir komuttan sonra aynı şeyi üç kez yaptığınızda kendi alışkanlığınız önce gelir. Seçili nesneler varken sağ tık menüsüyle aynı komutları gösterir. En çok kullanılanlar'da zaten olan bir komut iki kez gösterilmek yerine orada kesikli bir çerçeveyle işaretlenir.",
+        "Adını, nasıl yazılacağını ve neden önerildiğini görmek için bir düğmenin üzerine gelin veya Tab ve ok tuşlarıyla ona gidin. Komutu başlatmak için şeritteki gibi tıklayın.",
+        "Sağ uçtaki ⋯ düğmesi Sonraki önerileri kapatır veya açar ve geçmişi temizler; yanındaki ok çubuğu gizler. Gizliyken hiç yer kaplamaz."
+      ],
+      "tips": [
+        "İşaretçi çubuğun üzerindeyken veya bir düğmede odak varken düğmeler yerinde durur; uzaklaştıktan kısa süre sonra değişir.",
+        "Geçmiş yalnızca komut adlarını ve sayıları içerir ve bu bilgisayarda kalır. Asla gönderilmez ve kullanım istatistiklerinin parçası değildir. Ayarlar → Geçmişi temizle onu hemen boşaltır."
       ]
     },
     "laser-heal": {

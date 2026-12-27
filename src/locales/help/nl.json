@@ -723,6 +723,7 @@
         "zip"
       ],
       "steps": [
+        "Voeg met + naast Model een blad toe. Klik in een venster om de schaal te kiezen. Dubbelklik erin of gebruik MSPACE en sleep of scrol om de weergave te verschuiven bij een vaste schaal. Dubbelklik erbuiten, druk op Esc of gebruik PSPACE om af te sluiten. Bewerk geometrie in Model. Bevestig het bijsnijden vóór de PDF-download.",
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
         "Druk op Ctrl+P of start PLOT om direct een scherpe, doorzoekbare vector-PDF te exporteren. Kies Plotgebied (Hele tekening, Selectie of Kies venster op tekening — Esc annuleert alleen het venster en keert terug met je keuzes behouden) en Marges (Standaard 10 mm of Volledige pagina 0 mm voor echte 1:1-bladen tot aan de rand zonder buitenkader van Desk2D). Het voorbeeld volgt je actieve CTB/STB-pentabel, Monochroom en Grijstinten. Lichte kleuren donkerder maken geldt alleen voor lijnen, tekst en lijnarceringen (vlakvullingen en verlopen behouden hun lichtheid, behalve Kleur 7), en Monochroom drukt vlakken in grijstinten af; eigen CTB-/STB-regels winnen altijd. Bij vaste schaal waarschuwt het venster bij afsnijding met één-klik-oplossingen: Volledige pagina (0 mm marge), blad draaien, groter formaat of kleinere schaal. Kies Passend of een standaardschaal (1:1, 1:10, 1:20, 1:50, 1:100), of typ een vrije schaal. Open je Plot vanuit de modelruimte, dan toont het voorbeeld altijd je tekening — ook bij een te klein, leeg of verschoven venster — en biedt Weergave op blad passen (één Ctrl+Z herstelt het). Is de maattekst al leesbaar en zijn alleen de pijlen klein, dan vergroot de knop alleen de pijlen met direct Ongedaan maken in het venster. Wanneer je Afdrukken opent vanuit Model, start het venster altijd op Model met Afdrukgebied (Gehele tekening, Selectie of Venster op canvas) en schaal, ook als de tekening bladen met vensters heeft; bovenaan wissel je zonder sluiten tussen Model en bladen. De CTB/STB-pentabel schakel of open je met één klik heen en terug, en 1:1-tegelafdruk waarschuwt bij veel vellen met één klik naar een schaal op 1 vel. Bij het downloaden van de PDF worden uw keuzes onthouden zonder de tekening te wijzigen. Met Lay-outblad bijwerken slaat u ze in de tekening op.",
@@ -1161,6 +1162,32 @@
       "tips": [
         "Het paneel neemt nooit het toetsenbord over: Esc in de tekening annuleert eerst de lopende opdracht, en objecten die je eerst hebt geselecteerd, blijven geselecteerd.",
         "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo. LASERCLEAN en NESTREMNANT staan onder Uitvoer. Kies bij het opslaan van een laser-DXF of de maten meegaan."
+      ]
+    },
+    "quick-band": {
+      "title": "Snelbalk — je recente en meest gebruikte opdrachten één klik weg (QUICKBAR)",
+      "summary": "Een rij pictogramknoppen (voorvertoning) direct onder het lint, in drie groepen: Recent gebruikt, Meest gebruikt en Voorgesteld als volgende. Elke knop heeft hetzelfde pictogram als in het lint; wijs hem aan om de naam te zien.",
+      "keywords": [
+        "snelbalk",
+        "quickbar",
+        "recent",
+        "meest gebruikt",
+        "favorieten",
+        "voorstellen",
+        "volgende",
+        "quick bar"
+      ],
+      "steps": [
+        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan en klik op Opslaan: de snelbalk verschijnt direct onder het lint. Klik op Beeld → Snelbalk, of typ QUICKBAR, om hem te verbergen en weer te tonen. Je keuze wordt onthouden.",
+        "Recent gebruikt toont de opdrachten die je het laatst startte, de nieuwste eerst. Op een smal scherm toont hij minder knoppen in plaats van kleinere. Een opdracht die al bij Meest gebruikt of Voorgesteld als volgende staat, wordt hier niet nog een keer getoond.",
+        "Meest gebruikt begint met de opdrachten die de meeste mensen gebruiken en wisselt naar die van jou zodra je een opdracht vijf keer hebt gebruikt. Hij wordt bepaald wanneer de balk verschijnt, zodat de knoppen nooit van plaats wisselen terwijl je werkt.",
+        "Voorgesteld als volgende, in een eigen kader, toont vier opdrachten die vaak volgen: na een lijn bijvoorbeeld Offset, Trimmen, Maat en Afronden. Als je na een opdracht drie keer hetzelfde hebt gedaan, komt je eigen gewoonte eerst. Met geselecteerde objecten toont hij dezelfde opdrachten als het contextmenu. Een opdracht die al bij Meest gebruikt staat, wordt daar met een gestippeld kader gemarkeerd in plaats van twee keer getoond.",
+        "Wijs een knop aan, of ga erheen met Tab en de pijltoetsen, om de naam te zien, hoe je hem typt en waarom hij wordt voorgesteld. Klik om de opdracht te starten, zoals in het lint.",
+        "De knop ⋯ aan het rechteruiteinde zet Voorgesteld als volgende uit of aan en wist de geschiedenis; de pijl ernaast verbergt de balk. Verborgen neemt hij geen ruimte in."
+      ],
+      "tips": [
+        "De knoppen blijven staan zolang de aanwijzer boven de balk is of een knop de focus heeft; ze veranderen kort nadat je weggaat.",
+        "De geschiedenis bevat alleen opdrachtnamen en aantallen en blijft op deze computer. Ze wordt nooit verstuurd en hoort niet bij de gebruiksstatistieken. Instellingen → Geschiedenis wissen maakt haar meteen leeg."
       ]
     },
     "laser-heal": {

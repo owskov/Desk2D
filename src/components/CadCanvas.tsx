@@ -135,7 +135,9 @@ import {
   placeRectHud,
   rectLocalDelta,
 } from '../engine/cursorEntry';
-import { computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
+import { SheetViewContext, ViewOverlay } from './SheetViewport';
+import { panView, updateView } from './sheetView';
+import { viewAt, computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { focusNewField } from './focusNewField';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -492,6 +494,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const spacePanRef = useRef<{ dragged: boolean } | null>(null);
   const replayingSpaceRef = useRef(false);
   const [sheetHint, setSheetHint] = useState(false);
+  const sheetBanner = useRef<HTMLDivElement>(null);
   // A taken sheet grip lets go when the selection, the sheet or the command changes.
   useEffect(() => {
     setPaperGrip(null);
@@ -1366,7 +1369,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Model Space screen colours (black on the dark canvas, white on the light one) are set by the renderer itself
   // (`screenInkColor`), the same for the batched scene and the hover pass; the drawing keeps its colours.
-  const displayDoc = doc;
+  const sheetView = React.useContext(SheetViewContext);
+  const viewDrag = useRef<Point2D | null>(null);
+  const [panPreview, setPanPreview] = useState<CadDocument | null>(null);
+  useEffect(() => {
+    viewDrag.current = null;
+    setPanPreview(null);
+  }, [doc, sheetView?.inside]);
+  const displayDoc = sheetView?.inside && panPreview ? panPreview : doc;
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
@@ -2099,6 +2109,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   processMouseMoveRef.current = (clientX, clientY, rect, resize = false) => {
     const sp: Point2D = { x: clientX - rect.left, y: clientY - rect.top };
     setCursorScreen(sp);
+    // Reveal truncated instructions without making their text intercept drawing clicks.
+    const banner = sheetBanner.current;
+    if (banner && (sp.y < 60 || banner.hasAttribute('data-peek'))) {
+      const box = banner.firstElementChild?.getBoundingClientRect();
+      const bounds = banner.getBoundingClientRect();
+      banner.toggleAttribute('data-peek', !!box && clientX >= box.left && clientX <= box.right &&
+        clientY >= bounds.top && clientY <= bounds.bottom);
+    }
     if (rotateDegrees && !referenceDirection && doc.settings.dynInput) {
       // The live angle follows drafting motion, but leave a clear path to its
       // editor. Hold only the HUD, never the snap point or the rotation preview.
@@ -2350,7 +2368,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     lineEnd && doc.camera.zoom, lineEnd && doc.camera.x, lineEnd && doc.camera.y]);
 
   // Coalesce high-frequency (e.g. 1000 Hz) mousemove bursts to at most 1 hit-test / snap per display frame
+  const dragView = (pt: Point2D) => {
+    if (!viewDrag.current || !sheetView?.inside) return;
+    const { pxPerMm } = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+    const dx = pt.x - viewDrag.current.x, dy = pt.y - viewDrag.current.y;
+    if (Math.hypot(dx, dy) < 3) return;
+    return panView(doc, sheetView.vp, { x: dx / pxPerMm, y: -dy / pxPerMm });
+  };
+
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (viewDrag.current && sheetView?.inside) {
+      const next = dragView(getLocalScreenPt(e));
+      setPanPreview(next ? updateView(doc, doc.activeSpace, next, true) : null);
+      return;
+    }
     const modHeld = e.ctrlKey || e.metaKey;
     if (ctrlHeldRef.current !== modHeld) {
       ctrlHeldRef.current = modHeld;
@@ -2419,6 +2450,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Paper Space interaction: route ZW (Zoom Window) clicks to the active ZOOM command; otherwise pan!
     if (doc.activeSpace !== 'model' && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+      if (sheetView?.inside && (e.button === 0 || e.button === 1)) {
+        const tr = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+        const point = screenToPaperMm(sp, tr);
+        if (viewAt([sheetView.vp], point)) {
+          if (!sheetView.vp.locked) viewDrag.current = sp;
+        } else if (e.detail >= 2 && e.button === 0) sheetView.leave();
+        e.preventDefault();
+        return;
+      }
       if (e.button === 0 && activeCommand?.name === 'ZOOM') {
         onCommandPoint(sp, 1);
         return;
@@ -2815,6 +2855,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (viewDrag.current) {
+      const next = dragView(getLocalScreenPt(e));
+      viewDrag.current = null;
+      setPanPreview(null);
+      if (next) sheetView?.pan(next);
+      return;
+    }
     if (e.button === 0 && blockGripPress.current) {
       const { grip, screen, pane: startPane } = blockGripPress.current;
       blockGripPress.current = null;
@@ -2872,6 +2919,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       if (drag.moved) {
+        sheetView?.leave();
         setSelectionBox(null);
         onSelectChange(paperBoxSelection(doc, selectedIds, bboxFromRect(drag.startMm, mm), mm.x < drag.startMm.x, e.shiftKey || e.ctrlKey || e.metaKey));
         return;
@@ -2886,6 +2934,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onEditTitleBlock();
           return;
         }
+        if (!hit && !e.shiftKey && !e.ctrlKey && !e.metaKey && !onDesk2dTitleBlock(layout, mm)) {
+          const hitView = sheetView && viewAt(sheetView.views, mm);
+          if (hitView && e.detail >= 2) sheetView?.enter(hitView.id);
+          else sheetView?.pick(hitView?.id ?? null);
+        } else sheetView?.pick(null);
         // As in Model Space: a click adds the object, Shift+click (or Ctrl+click) adds or removes it, empty paper clears.
         onSelectChange(paperClickSelection(selectedIds, hit?.id ?? null, e.shiftKey || e.ctrlKey || e.metaKey));
       }
@@ -2967,6 +3020,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const sp = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
     if (doc.activeSpace !== 'model') {
+      if (sheetView?.inside) {
+        if (!viewDrag.current && !sheetView.vp.locked) {
+          const tr = computePaperSheetTransform(size.width, size.height, sheetView.layout, paperView);
+          const k = (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.height : 1) / tr.pxPerMm;
+          const dx = e.shiftKey ? -e.deltaY : -e.deltaX, dy = e.shiftKey ? 0 : e.deltaY;
+          sheetView.pan(panView(doc, sheetView.vp, { x: dx * k * 0.3, y: dy * k * 0.3 }));
+        }
+        return;
+      }
       const factor = computeWheelZoomFactor(e.deltaY, e.deltaX, e.deltaMode, 1.15);
       if (factor === null) return;
       setPaperView((prev) => ({
@@ -3642,7 +3704,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         lastPointerTypeRef.current = e.pointerType || 'mouse';
       }}
       onMouseDownCapture={() => syncViewport.current?.()}
-      onMouseUpCapture={() => syncViewport.current?.()}
+      onMouseUpCapture={e => {
+        syncViewport.current?.();
+        // A release over the scale card never bubbles back to the canvas.
+        if (viewDrag.current) {
+          e.stopPropagation();
+          handleMouseUp(e);
+        }
+      }}
       onMouseMove={handleMouseMove}
       onMouseDown={(e) => {
         handleMouseDown(e);
@@ -3650,6 +3719,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        sheetBanner.current?.removeAttribute('data-peek');
+        if (viewDrag.current) {
+          viewDrag.current = null;
+          setPanPreview(null);
+        }
         lastPointer.current = null;
         if (blockGripPress.current) {
           blockGripPress.current = null;
@@ -3710,6 +3784,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </svg>
       )}
 
+      {sheetView?.vp && <ViewOverlay {...size} paper={paperView} />}
       {paperGhost && (
         <svg
           className="paper-mview-ghost"
@@ -3899,16 +3974,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && (
-          <div className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
+          <div ref={sheetBanner} className={`canvas-command-banner paper-banner${!mviewLayout && !vplayerPickLayout ? ' sheet-tools' : ''}`} data-testid="sheet-banner">
             <span className="cmd-prompt" tabIndex={0}>
-              {mviewLayout
-                ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
-                : vplayerPickLayout
-                  ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+              {sheetView?.inside
+                ? sheetView.vp.locked ? __tr('Locked viewports keep their scale and position') + ' · Esc'
+                  : __tr('Inside viewport · Drag or scroll to pan · Esc to leave')
+                : mviewLayout
+                  ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
+                  : vplayerPickLayout
+                    ? __tr('Click a viewport to choose it · Scroll to zoom')
+                    : paperLayout?.viewports?.length
+                      ? __tr('Click a viewport for scale · Double-click to pan inside')
+                      : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
-            {sheetHint && !mviewLayout && !vplayerPickLayout && (
+            {sheetHint && !sheetView?.inside && !paperLayout?.viewports?.length && !mviewLayout && !vplayerPickLayout && (
               <span className="sheet-mouse-hint" tabIndex={0} data-testid="sheet-mouse-hint" role="status">
                 {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
               </span>

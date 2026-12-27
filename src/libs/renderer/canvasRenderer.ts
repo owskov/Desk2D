@@ -156,7 +156,7 @@ import {
   titleBlockColumns,
   viewportModelCullBounds,
 } from '@core/paperSheet';
-import type { AppLanguage } from '@core/i18n';
+import { trUi, type AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
@@ -4214,7 +4214,8 @@ export function renderPaperSpaceLayout(
 
   // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
   if (layout.viewports && layout.viewports.length > 0) {
-    for (const source of layout.viewports) {
+    for (let index = 0; index < layout.viewports.length; index++) {
+      const source = layout.viewports[index];
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
       // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
@@ -4290,7 +4291,11 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      ctx.fillText(vp.scale > 0 ? `VP 1:${vp.scale}` : 'VP FIT', vx + 4, vy + 11);
+      // A label helps pick the frame on the sheet. It is not printed.
+      if (paperView) {
+        const scale = vp.scale > 0 ? `1:${vp.scale}` : trUi('Fit (auto)', canvasLabelLang);
+        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      }
       ctx.restore();
     }
   } else {

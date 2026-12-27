@@ -1,3 +1,4 @@
+import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -293,6 +294,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     () => (selectedIds.size === 0 ? [] : spaceObjects.filter((e) => selectedIds.has(e.id))),
     [spaceObjects, selectedIds],
   );
+  const view = React.useContext(SheetViewContext);
   const single = selected.length === 1 ? selected[0] : null;
   // The selection is (part of) one linked iso view: say so and offer its actions.
   const isoLinkView = useMemo(() => {
@@ -720,7 +722,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       </div>
 
       <div className="dock-body">
-        {selected.length === 0 ? (
+        {view?.vp ? <ViewControls /> : selected.length === 0 ? (
           <div className="prop-empty">
             <div className="prop-section-title">{tr("Drawing Overview")}</div>
             <div className="prop-kv"><span>{tr("Drawing")}</span><strong>{doc.name}</strong></div>

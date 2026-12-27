@@ -665,6 +665,7 @@
         "zip"
       ],
       "steps": [
+        "Usa + accanto a Modello per aggiungere un foglio. Fai clic in una finestra per scegliere la scala. Fai doppio clic al suo interno o usa MSPACE e trascina o scorri per spostare la vista a scala fissa. Per uscire fai doppio clic fuori, premi Esc o usa PSPACE. Modifica la geometria in Modello. Conferma il ritaglio prima di scaricare il PDF.",
         "Passa da Modello a una scheda Layout (es. Layout1 / Layout2) nella Barra di stato in basso per visualizzare l'anteprima del foglio con squadratura e cartiglio.",
         "Usa LAYOUT e MVIEW per configurare formato carta (A4–A0, ANSI/Arch), orientamento, scala (1:1, 1:50, 1:100, Adatta), stile di stampa monocromatico e più finestre di layout in scala.",
         "Premi Ctrl+P o avvia PLOT per esportare un PDF vettoriale nitido e ricercabile. Scegli Area di stampa (Intero disegno, Selezione o Scegli finestra sul disegno — Esc annulla solo la finestra e torna mantenendo le tue scelte) e Margini (Standard 10 mm o Pagina intera 0 mm per fogli 1:1 fino al bordo senza il bordo esterno di Desk2D). L'anteprima segue la tabella penne CTB/STB attiva, Monocromatico e Scala di grigi. Scurisci colori chiari agisce solo su linee, testi e tratteggi a linee (riempimenti pieni e sfumature mantengono la luminosità, tranne il Colore 7), e Monocromatico stampa i riempimenti in scala di grigi; le tue regole CTB/STB hanno sempre la priorità. Con scala fissa, la finestra avvisa se il disegno viene tagliato e offre correzioni in un clic: Pagina intera (margine 0 mm), ruota foglio, formato più grande o scala minore. Scegli Adatta o una scala standard (1:1, 1:10, 1:20, 1:50, 1:100), oppure digita una scala libera. Aprendo Plot dallo spazio Modello l’anteprima mostra sempre il disegno anche se un foglio importato ha una finestra minuscola, vuota o fuori dal foglio, e offre Adatta vista al foglio (un Ctrl+Z la ripristina). Se il testo di quota è già leggibile e solo le frecce sono piccole, la correzione ingrandisce solo le frecce mostrando Annulla nella finestra. Aprendo Stampa da Modello, la finestra parte sempre da Modello con Area di stampa (Intero disegno, Selezione o Scegli finestra sul disegno) e scala, anche se il disegno ha fogli con finestre; il selettore in alto passa tra Modello e fogli senza chiudere la finestra. La tabella penne CTB/STB si sceglie o si apre in un clic con ritorno, e la stampa a tessere 1:1 avvisa quando servono molti fogli con un clic per adattare a 1 foglio. Il download del PDF ricorda le scelte senza modificare il disegno. Usa Aggiorna foglio di layout per salvarle nel disegno.",
@@ -1093,6 +1094,32 @@
       "tips": [
         "Il pannello non prende mai la tastiera: Esc nel disegno annulla prima il comando in corso e gli oggetti selezionati in precedenza restano selezionati.",
         "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi. Trovi LASERCLEAN e NESTREMNANT in Output. Quando salvi il DXF laser, scegli se includere le quote."
+      ]
+    },
+    "quick-band": {
+      "title": "Barra rapida — i comandi recenti e più usati a un clic (QUICKBAR)",
+      "summary": "Una fila di pulsanti a icona in anteprima subito sotto la barra multifunzione, in tre gruppi: Usati di recente, Più usati e Suggeriti dopo. Ogni pulsante ha la stessa icona della barra multifunzione; puntalo per vederne il nome.",
+      "keywords": [
+        "barra rapida",
+        "quickbar",
+        "recenti",
+        "più usati",
+        "preferiti",
+        "suggerimenti",
+        "successivo",
+        "quick bar"
+      ],
+      "steps": [
+        "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali e fai clic su Salva: la barra rapida compare subito sotto la barra multifunzione. Fai clic su Vista → Barra rapida, o digita QUICKBAR, per nasconderla e mostrarla di nuovo. La scelta viene ricordata.",
+        "Usati di recente mostra i comandi avviati per ultimi, il più nuovo per primo. Su uno schermo stretto mostra meno pulsanti invece di pulsanti più piccoli. Un comando che è già in Più usati o Suggeriti dopo non compare qui una seconda volta.",
+        "Più usati parte dai comandi che usano quasi tutti e passa ai tuoi quando hai usato un comando cinque volte. Viene calcolato quando la barra compare, così i pulsanti non cambiano mai posto mentre lavori.",
+        "Suggeriti dopo, nella propria cornice, mostra quattro comandi che spesso vengono dopo: dopo una linea per esempio Offset, Taglia, Quota e Raccordo. Quando hai fatto la stessa cosa tre volte dopo un comando, la tua abitudine viene prima. Con oggetti selezionati mostra gli stessi comandi del menu contestuale. Un comando già in Più usati è segnato lì con una cornice tratteggiata invece di comparire due volte.",
+        "Punta un pulsante, o raggiungilo con Tab e le frecce, per vederne il nome, come digitarlo e perché è suggerito. Fai clic per avviare il comando, come nella barra multifunzione.",
+        "Il pulsante ⋯ all’estremità destra disattiva o attiva Suggeriti dopo e cancella la cronologia; la freccia accanto nasconde la barra. Nascosta non occupa spazio."
+      ],
+      "tips": [
+        "I pulsanti restano fermi mentre il puntatore è sulla barra o un pulsante ha il fuoco; cambiano poco dopo che ti allontani.",
+        "La cronologia contiene solo nomi di comandi e conteggi e resta su questo computer. Non viene mai inviata e non fa parte delle statistiche d’uso. Impostazioni → Cancella cronologia la svuota subito."
       ]
     },
     "laser-heal": {

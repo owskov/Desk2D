@@ -550,7 +550,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const paperSpaceProblem = (): string | null => {
     if (doc.activeSpace === 'model') return null;
     const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
+    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.`;
   };
 
   /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */

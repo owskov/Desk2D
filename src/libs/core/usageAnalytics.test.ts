@@ -13,10 +13,11 @@ import {
   ALLOWED_USAGE_COMMANDS,
   ALLOWED_USAGE_EXPORT_FORMATS,
   ALLOWED_USAGE_FEATURE_GROUPS,
-  UNCOUNTED_FEATURE_GROUPS,
-  UNCOUNTED_HELP_ARTICLES,
   ALLOWED_USAGE_FRICTION_KEYS,
   ALLOWED_USAGE_HELP_ARTICLES,
+  UNCOUNTED_COMMANDS,
+  UNCOUNTED_FEATURE_GROUPS,
+  UNCOUNTED_HELP_ARTICLES,
   ALLOWED_USAGE_INPUT_SOURCES,
   ALLOWED_USAGE_OPEN_FORMATS,
   ALLOWED_USAGE_WORKFLOWS,
@@ -86,6 +87,13 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
     }
     for (const art of HELP_ARTICLES) {
       expect(ALLOWED_USAGE_HELP_ARTICLES.has(art.id)).toBe(!UNCOUNTED_HELP_ARTICLES.has(art.id));
+    }
+    // Both features stay out of statistics until measurement is approved.
+    expect(UNCOUNTED_FEATURE_GROUPS).toEqual(new Set(['quick_band', 'linked_iso_views']));
+    expect(UNCOUNTED_HELP_ARTICLES).toEqual(new Set(['quick-band', 'linked-iso-views']));
+    for (const command of ['QUICKBAR', 'ISOLINK']) {
+      expect(UNCOUNTED_COMMANDS.has(command)).toBe(true);
+      expect(ALLOWED_USAGE_COMMANDS.has(command)).toBe(false);
     }
 
     const eqSets = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {

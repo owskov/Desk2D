@@ -513,6 +513,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Prepare scaled print sheets in Paper Space and export crisp vector PDF, SVG, PNG, or eTransmit packages.',
     keywords: ['layout', 'paper space', 'pspace', 'mspace', 'mview', 'viewport', 'plot', 'print', 'pdf', 'publish', 'scale', 'monochrome', 'title block', 'svg', 'png', 'etransmit', 'zip'],
     steps: [
+      'Use + next to Model to add a sheet. Click a viewport to set its scale. Double-click inside or use MSPACE to pan by dragging or scrolling at a fixed scale. Double-click outside, press Esc or use PSPACE to leave. Edit geometry on the Model tab. Confirm any cropping before downloading a PDF.',
       'Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.',
       'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
       'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. Opening Plot from Model always starts on Model with Plot area (Whole drawing, Selection, or Pick window on canvas — Esc cancels only the window pick and returns with your choices kept), Fit or a standard scale (1:1, 1:10, 1:20, 1:50, 1:100) or any custom scale, and Margins (Standard 10 mm or Full page 0 mm for true 1:1 edge-to-edge sheets without Desk2D’s outer border), even when the drawing also has layout sheets with viewports. Opening Plot from a layout sheet starts on that sheet, and the Print source switcher at the top switches between Model and any sheet without closing the dialog while keeping your choices. Use Pen table (CTB/STB) in the same dialog to toggle your active pen table or jump to Plot Styles and back in one click. 1:1 Tiled / Poster Print shows the total sheet count before exporting, warns when a drawing would take many sheets, and offers a one-click scale that fits on one sheet. Opening Plot from Model also flags tiny, empty or off-paper sheet viewports with Fit view to sheet (one Ctrl+Z restores it). When dimension text is already legible and only arrowheads are tiny, the one-click fix enlarges the arrows alone with an Undo button right in the dialog. Live Page Preview follows your active CTB/STB pen table, Monochrome, and Grayscale settings. Auto-darken light colors only darkens pale lines, text and line hatch patterns (solid fills and gradients keep their lightness, except Color 7 which stays dark on paper), and Monochrome prints area fills as grayscale so room labels stay legible; your own CTB and STB rules always win. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: Full page (0 mm margin), turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept. Downloading a PDF remembers your choices without changing the drawing. Use Update Layout Sheet to save them in the drawing.',
@@ -790,6 +791,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The videos are the same as in F1 Help under Videos, so a search there finds every command video too. Laser Clean and Nest on Remnant are in Output. When saving a laser DXF, choose whether to include dimensions.',
     ],
     relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
+  },
+  {
+    id: 'quick-band',
+    requiresFeatures: ['quick_band'],
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Quick Bar — your recent and most used commands one click away (QUICKBAR)',
+    summary: 'A Preview row of icon buttons right below the Ribbon in three groups: Recently used, Most used and Suggested next. Each button has the same icon as in the Ribbon; point at it to see its name.',
+    keywords: ['quick bar', 'quickbar', 'recent', 'recently used', 'most used', 'favourites', 'suggestions', 'next', 'hurtigbånd', 'senest brugte', 'mest brugte', 'forslag'],
+    steps: [
+      'Turn on Settings → Show Preview / Experimental Features and click Save: the Quick Bar appears right below the Ribbon. Click View → Quick Bar, or type QUICKBAR, to hide it and show it again. Your choice is remembered.',
+      'Recently used shows the commands you started last, newest first. On a narrow screen it shows fewer buttons rather than smaller ones. A command that already stands in Most used or Suggested next is not shown here a second time.',
+      'Most used starts with the commands most people use and changes to your own once you have used a command five times. It is worked out when the bar appears, so the buttons never change places while you work.',
+      'Suggested next, in its own framed group, shows four commands that often come next: after a line for example Offset, Trim, Dim and Fillet. When you have done the same thing three times after a command, your own habit comes first. With objects selected it shows the same commands as the right-click menu. A command already in Most used is marked there with a dashed frame instead of being shown twice.',
+      'Point at a button, or move to it with Tab and the arrow keys, to see its name, how to type it and why it is suggested. Click it to start the command, as in the Ribbon.',
+      'The ⋯ button at the right end turns Suggested next off or on and clears the history; the arrow beside it hides the bar. When it is hidden it takes no space.',
+    ],
+    tips: [
+      'The buttons stay still while the pointer is over the bar or a button has focus; they change shortly after you move away.',
+      'The history holds only command names and counts and stays on this computer. It is never sent and is not part of the usage statistics. Settings → Clear history empties it at once.',
+    ],
+    relatedCommands: ['QUICKBAR', 'OPTIONS', 'HELP'],
   },
   {
     id: 'laser-heal',

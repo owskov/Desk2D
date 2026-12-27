@@ -713,6 +713,7 @@
         "zip"
       ],
       "steps": [
+        "Brug + ved Model til at oprette et ark. Klik i et visningsvindue for at vælge målestok. Dobbeltklik i vinduet eller brug MSPACE, og træk eller rul for at panorere i fast målestok. Dobbeltklik udenfor, tryk Esc eller brug PSPACE for at gå ud. Redigér geometrien på fanen Model. Bekræft eventuel afskæring før hentning af PDF.",
         "Skift fra Model til en Layout-fane (fx Layout1 / Layout2) på statuslinjen nederst for at forhåndsvise dit ark med rammer og tegnehoved.",
         "Brug LAYOUT og MVIEW til at indstille papirstørrelse (A4–A0, ANSI/Arch), retning, målestok (1:1, 1:50, 1:100, Tilpas), monokrom plotstil og flere skalerede visningsvinduer.",
         "Tryk Ctrl+P eller kør PLOT for at eksportere en skarp, søgbar vektor-PDF direkte fra browseren eller skrivebordsappen. Vælg Udsnit (Hele tegningen, Markering eller Tegn vindue på tegningen — Esc fortryder kun udsnittet og vender tilbage med dine valg i behold) og Margener (Standard 10 mm eller Fuld side 0 mm til ægte 1:1-ark helt til kant uden Desk2D’s yderramme). Forhåndsvisningen følger din aktive CTB/STB-pennetabel, Sort/hvid og Gråtoner. Automatisk mørkning af lyse farver mørkner kun lyse streger, tekst og linjeskravering (udfyldninger og farveforløb bevarer deres lyshed, bortset fra farve 7 som forbliver mørk på papir), og Sort/hvid udskriver udfyldninger i gråtoner så rumnavne kan læses; egne CTB- og STB-regler vinder altid. Ved fast målestok advarer vinduet, hvis tegningen ikke kan være på arket, og retter det med ét klik: Fuld side (0 mm margen), drej arket, større ark eller mindre målestok. Hvert punkt i kontrollen før eksport åbner det direkte, og ‹ Tilbage til PDF-vinduet bevarer dine valg. Vælg Vis alt eller en fast målestok (1:1, 1:10, 1:20, 1:50, 1:100), eller skriv et frit tal. Åbner du Plot fra Modelrum, viser forhåndsvisningen altid tegningen, selv hvis et importeret ark har en lille, tom eller fejlplaceret visningsramme, og tilbyder Tilpas visning til arket (ét Ctrl+Z gendanner den). Når målteksten allerede kan læses og kun pilene er små, gør rettelsen kun pilene større med Fortryd lige i dialogen. Åbnes PDF fra Model, starter vinduet altid på Model med Udskriftsområde (Hele tegningen, Markering eller Vælg udsnit på lærredet) og målestok, også når tegningen har ark med visningsfelter; vælgeren øverst skifter mellem Model og arkene uden at lukke vinduet. Pennetabel (CTB/STB) kan vælges direkte i vinduet eller redigeres med ét klik frem og tilbage, og 1:1 fliseudskrift advarer ved mange ark med ét klik til en målestok på ét ark. Når du henter en PDF, husker programmet dine valg uden at ændre tegningen. Vælg Opdatér layoutark for at gemme dem i tegningen.",
@@ -1146,6 +1147,33 @@
       "tips": [
         "Panelet tager aldrig tastaturet: Esc i tegningen annullerer først den kørende kommando, og objekter, du har markeret først, forbliver markeret.",
         "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm. Laserrens og Nest på pladerest ligger under Eksport. Vælg, om mål skal med, når du gemmer en laserfil i DXF."
+      ]
+    },
+    "quick-band": {
+      "title": "Hurtigbånd — dine senest og mest brugte kommandoer ét klik væk (QUICKBAR)",
+      "summary": "En række ikonknapper i Preview lige under båndet i tre grupper: Senest brugte, Mest brugte og Forslag til næste. Hver knap har samme ikon som i båndet; peg på den for at se dens navn.",
+      "keywords": [
+        "hurtigbånd",
+        "quickbar",
+        "senest brugte",
+        "mest brugte",
+        "favoritter",
+        "forslag",
+        "næste",
+        "quick bar",
+        "recent"
+      ],
+      "steps": [
+        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, og klik Gem: hurtigbåndet vises lige under båndet. Klik Visning → Hurtigbånd, eller skriv QUICKBAR, for at skjule det og vise det igen. Dit valg huskes.",
+        "Senest brugte viser de kommandoer, du startede sidst, nyeste først. På en smal skærm viser den færre knapper i stedet for mindre. En kommando, der allerede står i Mest brugte eller Forslag til næste, vises ikke her en gang til.",
+        "Mest brugte begynder med de kommandoer, flest bruger, og skifter til dine egne, når du har brugt en kommando fem gange. Den regnes ud, når båndet vises, så knapperne aldrig bytter plads, mens du arbejder.",
+        "Forslag til næste, i sin egen ramme, viser fire kommandoer, der ofte kommer bagefter: efter en linje fx Forskyd, Trim, Mål og Afrund. Når du har gjort det samme tre gange efter en kommando, kommer din egen vane først. Med valgte objekter viser den de samme kommandoer som højreklikmenuen. En kommando, der allerede står i Mest brugte, markeres dér med en stiplet ramme i stedet for at blive vist to gange.",
+        "Peg på en knap, eller gå til den med Tab og piletasterne, for at se dens navn, hvordan du skriver den, og hvorfor den foreslås. Klik for at starte kommandoen, som i båndet.",
+        "Knappen ⋯ i højre ende slår Forslag til næste fra eller til og rydder historikken; pilen ved siden af skjuler båndet. Når det er skjult, fylder det intet."
+      ],
+      "tips": [
+        "Knapperne står stille, mens markøren er over båndet, eller en knap har fokus; de skifter kort efter, at du flytter væk.",
+        "Historikken indeholder kun kommandonavne og antal og bliver på denne computer. Den sendes aldrig og er ikke en del af brugsstatistikken. Indstillinger → Ryd historik tømmer den med det samme."
       ]
     },
     "laser-heal": {

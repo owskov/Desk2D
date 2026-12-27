@@ -4,7 +4,7 @@
  */
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
-import type { Point2D } from '@geom/index';
+import { pointInPolygon, type Point2D } from '@geom/index';
 import {
   type CadDocument,
   type LayoutConfig,
@@ -346,6 +346,16 @@ export function normalizePaperRect(
   return { x: Math.round(x1 * 10) / 10, y: Math.round(y1 * 10) / 10, width, height };
 }
 
+export function viewportContains(v: PaperViewport, p: Point2D, slack = 0) {
+  if (v.clipPolygon && v.clipPolygon.length >= 3) return pointInPolygon(p, v.clipPolygon);
+  return p.x >= v.x - slack && p.y >= v.y - slack && p.x <= v.x + v.width + slack && p.y <= v.y + v.height + slack;
+}
+
+export function viewAt(views: readonly PaperViewport[], point: Point2D) {
+  for (let i = views.length - 1; i >= 0; i--) if (viewportContains(views[i], point)) return views[i];
+  return null;
+}
+
 /** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
 export function createViewportFromRect(
   rect: { x: number; y: number; width: number; height: number },
@@ -684,6 +694,19 @@ export function nextSheetName(
     const name = `${word} ${n} (${paperSize})`;
     if (!sheetNameTaken(layouts, name, undefined, reserved)) return name;
   }
+}
+
+export function newPaperSheet(doc: CadDocument, lang: AppLanguage, options: {
+  paperSize?: LayoutConfig['paperSize']; orientation?: LayoutConfig['orientation']; name?: string; withViewport?: boolean;
+} = {}): LayoutConfig {
+  const paperSize = options.paperSize ?? (doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3');
+  const name = options.name || nextSheetName(doc.layouts, trUi('Sheet', lang), paperSize);
+  const sheet: LayoutConfig = {
+    id: createId('layout'), name, autoName: !options.name, paperSize, orientation: options.orientation ?? 'landscape',
+    scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '',
+  };
+  if (options.withViewport) sheet.viewports = [createViewportFromRect(paperDrawingArea(sheet), doc, 0)];
+  return sheet;
 }
 
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';

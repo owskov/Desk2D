@@ -4,6 +4,10 @@ import { cloneEntitySetWithRemap } from './modifyOps';
 import { automaticSheetWord, nextSheetName, sheetNameTaken } from './paperSheet';
 import { refreshDocumentFields } from '../scripting/fieldsAndFormulas';
 
+export function addPaperSheet(doc: CadDocument, sheet: LayoutConfig): CadDocument {
+  return refreshDocumentFields({ ...doc, layouts: [...doc.layouts, sheet], activeSpace: sheet.id });
+}
+
 /** Insert and activate in one document change. Model objects and block definitions stay shared. */
 export function copySheet(doc: CadDocument, id: string, copyId = createId('layout')): CadDocument {
   const index = doc.layouts.findIndex(l => l.id === id);
