@@ -354,7 +354,7 @@
         "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Pulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J). JOIN indica se ogni polilinea è chiusa o aperta, elenca separatamente cerchi e oggetti non unibili, segnala sul disegno eventuali spazi reali e offre chiusura o unione con un clic fino a 5 mm.",
         "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; STRETCH sposta un’estremità di un arco mantenendo l’altra estremità e la freccia, e quote e tratteggi di quell’arco lo seguono; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali) e spline aperte.",
-        "Usa BREAKATPOINT per spezzare un oggetto in un singolo punto indicato.",
+        "Usa BREAKATPOINT per dividere una linea, polilinea, arco, arco di ellisse o spline in un punto esatto: seleziona un oggetto (o preselezionalo prima), quindi scegli il punto di divisione con OSNAP. In BREAK, scegli Primo punto (F) dopo aver selezionato un oggetto per posizionare entrambi i punti di interruzione con OSNAP.",
         "Dopo TRIM o BREAK le quote seguono le estremità originali. Se tagli un’estremità, la quota segue quella nuova. La distinta di taglio riporta la lunghezza di ogni pezzo rimasto.",
         "Crea geometrie parallele con OFFSET (O) — per impostazione predefinita le copie vengono posizionate sul layer dell'oggetto di origine (passa a Layer corrente nella riga di comando se necessario; la scelta viene ricordata) — oppure crea copie in serie con ARRAY (Rettangolare, Polare o Traiettoria). In ARRAY, Annulla, Ctrl+Z o U annulla le modifiche nel pannello e poi cancella la selezione. Chiudi il pannello per annullare il lavoro precedente.",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
@@ -393,12 +393,13 @@
       ],
       "steps": [
         "Apri Gestore proprietà layer (LA o pulsante Layer) per creare layer, impostare il layer corrente e assegnare colore, tipo di linea, spessore linea e visibilità di stampa predefiniti.",
-        "Usa i pulsanti del layer per attivare/disattivare (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO o Tutto acceso.",
+        "Usa i pulsanti dei layer per accendere/spegnere i layer (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO (o il pulsante Ripristina layer nella barra di stato): i layer già spenti restano spenti e il layer attivo precedente viene ripristinato, a meno che tu non abbia cambiato layer nel frattempo.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
         "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",
-        "Il layer corrente non può essere congelato; rendere corrente un layer congelato lo scongela. Il filtro nel pannello Layer trova i layer il cui nome inizia con il testo che digiti; * sta per qualsiasi carattere e ? per uno solo (E-* trova tutti i layer che iniziano con E-)."
+        "Il layer corrente non può essere congelato; rendere corrente un layer congelato lo scongela. Il filtro nel pannello Layer trova i layer il cui nome inizia con il testo che digiti; * sta per qualsiasi carattere e ? per uno solo (E-* trova tutti i layer che iniziano con E-).",
+        "I comandi dei layer (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funzionano in entrambi i modi: seleziona prima un oggetto oppure avvia il comando e fai clic sugli oggetti nel disegno (anche dentro blocchi e Xref). LAYFRZ e LAYOFF accettano più clic fino a Enter o Esc in un unico passaggio di Annulla. Il layer corrente non viene mai spento silenziosamente (LAYOFF chiede Sì/No) né congelato. LAYON accende solo i layer spenti senza scongelare quelli congelati; LAYTHW scongela solo i layer congelati."
       ]
     },
     "blocks-xrefs": {

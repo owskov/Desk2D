@@ -1131,7 +1131,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {!l.visible ? '(Off)' : ''}
+                        ● {l.name} {l.locked ? '🔒' : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>

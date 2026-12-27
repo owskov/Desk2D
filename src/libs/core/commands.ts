@@ -133,7 +133,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYER', aliases: ['LA'], label: 'Layers', category: 'layers', description: 'Open Layer Properties Manager' },
   { name: 'LAYISO', aliases: ['LI2'], label: 'Layer Isolate', category: 'layers', description: 'Isolate layer of selected object' },
   { name: 'LAYOFF', aliases: ['LOF'], label: 'Layer Off', category: 'layers', description: 'Turn off layer of selected object' },
-  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on and thaw all layers' },
+  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on all off layers (keeps frozen layers frozen)' },
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
@@ -180,7 +180,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // MODIFY v3
   { name: 'BLEND', aliases: ['BLD'], label: 'Blend Curves', category: 'modify', description: 'Create tangent-continuous blend spline between two open curves' },
-  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, arc, or circle into two at a single point' },
+  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, polyline, arc, ellipse arc, or spline at one point' },
   { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Edit Spline', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
   { name: 'OOPS', aliases: ['OOPS'], label: 'Unerase (Oops)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
   { name: 'REVERSE', aliases: ['REV'], label: 'Reverse Direction', category: 'modify', description: 'Reverse vertex direction on selected lines, polylines & splines' },

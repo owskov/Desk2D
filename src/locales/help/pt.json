@@ -372,7 +372,7 @@
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J). JOIN informa se cada polilinha ficou fechada ou aberta, cita separadamente círculos e outros objetos que não podem ser unidos, marca folgas reais no desenho e oferece fechar ou unir com um clique até 5 mm.",
         "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; STRETCH move uma extremidade de um arco mantendo a outra extremidade e a altura do arco, e as cotas e hachuras desse arco o acompanham; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas) e splines abertas.",
-        "Use BREAKATPOINT para dividir um objeto em um único ponto clicado.",
+        "Use BREAKATPOINT para dividir uma linha, polilinha, arco, arco de elipse ou spline em um ponto exato: selecione um objeto (ou pré-selecione-o antes) e indique o ponto de divisão com OSNAP. Em BREAK, escolha Primeiro ponto (F) após selecionar um objeto para posicionar ambos os pontos de quebra com OSNAP.",
         "Após TRIM ou BREAK, as cotas acompanham as extremidades originais. Se cortar uma extremidade, a cota acompanha a nova. A lista de corte considera o comprimento de cada peça restante.",
         "Crie geometria paralela com OFFSET (O) — as cópias são colocadas na camada de origem por padrão (mude para Camada atual na linha de comando se precisar; sua escolha é lembrada) — ou faça cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho). Em ARRAY, Desfazer, Ctrl+Z ou U desfaz as alterações no painel e depois limpa a seleção. Feche o painel para desfazer o trabalho anterior.",
         "Selecione qualquer entidade sem comando ativo para exibir as Alças (Grips) azuis; clique em uma alça para esticar extremidades, centros ou raios diretamente.",
@@ -412,12 +412,13 @@
       ],
       "steps": [
         "Abra o Gerenciador de propriedades de camada (LA ou botão Camadas) para criar camadas, definir a camada ativa e atribuir cor, tipo de linha, espessura de linha e visibilidade de plotagem padrão.",
-        "Use os controles da camada para Ligar/Desligar (☀), Congelar/Descongelar (❄), Bloquear/Desbloquear (🔒) ou Isolar uma única camada (◎ / LAYISO). Restaure camadas isoladas com LAYUNISO ou Ligar todas.",
+        "Use os botões de camada para ligar/desligar camadas (☀), congelar/descongelar (❄), bloquear/desbloquear (🔒) ou isolar uma única camada (◎ / LAYISO). Restaure camadas isoladas com LAYUNISO (ou o botão Restaurar camadas na barra de status) — camadas que já estavam desligadas permanecem desligadas e a camada ativa anterior é restaurada, a menos que você tenha trocado de camada nesse meio-tempo.",
         "Mantenha a cor, o tipo de linha e a espessura de linha das entidades definidos como BYLAYER para que alterar uma camada atualize todos os objetos nela de forma consistente.",
         "Ative LWT na Barra de status para visualizar na tela as espessuras reais de linha em milímetros.",
         "Execute PURGE para remover camadas, blocos e estilos não utilizados de desenhos importados pesados.",
         "Inserir › Renomear (RENAME) dá um novo nome a um bloco, camada, estilo de texto ou estilo de cota, e tudo o que o usa acompanha em uma única etapa de desfazer. Os nomes mantêm as letras que você digita: Paredes continua Paredes, e Paredes e PAREDES são o mesmo nome.",
-        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-)."
+        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-).",
+        "Os comandos de camada (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funcionam nos dois sentidos: selecione um objeto primeiro ou inicie o comando e clique nos objetos do desenho (inclusive dentro de blocos e Xrefs). LAYFRZ e LAYOFF aceitam vários cliques até Enter ou Esc em uma única etapa de Desfazer. A camada atual nunca é desligada silenciosamente (LAYOFF pergunta Sim/Não) nem congelada. LAYON liga apenas camadas desligadas sem descongelar camadas congeladas; LAYTHW descongela apenas camadas congeladas."
       ]
     },
     "blocks-xrefs": {

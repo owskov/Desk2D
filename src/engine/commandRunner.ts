@@ -135,6 +135,7 @@ import {
   isEntityVisible,
   isJoinableEntity,
   joinEntities,
+  unisolateLayersDoc,
   joinEntitiesForCommand,
   measureNearestOpenGap,
   measureSelfCloseGap,
@@ -176,8 +177,6 @@ import {
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
-  setAllXrefLayers,
-  xrefLayerSnapshot,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -302,6 +301,7 @@ import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayP
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
+import { isLayerPickStep, tryHandleLayerPickInput, tryHandleLayerPickPoint, tryStartLayerPickCommand } from './layerPickCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import { tryHandlePointStyleInput, tryStartPointStyleCommand } from './pointStyleCommand';
 import {
@@ -1280,6 +1280,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
+  if (isLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1308,7 +1309,6 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return true;
     case 'SUBTRACT':
       return state.mode === 'PICK_BASE';
-    case 'BREAKATPOINT':
     case 'DIMBREAK':
     case 'NCOPY':
     case 'SYMOFFSET':
@@ -1330,6 +1330,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'CHAMFER':
       return state.mode !== 'D1' && state.mode !== 'D2';
     case 'BREAK':
+    case 'BREAKATPOINT':
     case 'DIVIDE':
     case 'MEASURE':
     case 'EXPLODE':
@@ -2362,8 +2363,12 @@ function startCommandInner(
   if (layerMergeStart) return layerMergeStart;
   const pointStyleStart = tryStartPointStyleCommand(name, doc);
   if (pointStyleStart) return pointStyleStart;
-  const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
-  if (xrefLayerPick) return xrefLayerPick;
+  if (selectedIds.size) {
+    const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
+    if (xrefLayerPick) return xrefLayerPick;
+  }
+  const layerPickStart = tryStartLayerPickCommand(name, doc, selectedIds);
+  if (layerPickStart) return layerPickStart;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2649,59 +2654,17 @@ function startCommandInner(
       return { nextState: null, exportAction: 'pasteClip' };
     case 'PASTEORIG':
       return { nextState: null, exportAction: 'pasteOrig' };
-    case 'LAYON':
+    case 'LAYUNISO': {
+      const { doc: nextDoc, restoredFromSnapshot } = unisolateLayersDoc(doc);
       return {
         nextState: null,
-        // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
-        docPatch: (d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
+        docPatch: () => nextDoc,
         pushUndo: !doc.activeTraceId,
-        logs: ['LAYON: All layers turned On and Thawed.'],
-      };
-    case 'LAYISO':
-    case 'LAYOFF':
-    case 'LAYLCK':
-    case 'LAYULK': {
-      // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
-      // LAYULK takes the selected object on a locked layer (selEntities leaves those out; laast-lag-besked-01).
-      const pickedForLayer =
-        name === 'LAYULK'
-          ? splitLocked(doc, selectedIds).locked[0] ?? selEntities[0]
-          : selEntities[0];
-      const targetLayer = pickedForLayer ? getLayer(doc, pickedForLayer.layer).name : doc.currentLayer;
-      if (name === 'LAYISO') {
-        return {
-          nextState: null,
-          // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
-          docPatch: (d) => setAllXrefLayers({
-            ...d,
-            preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
-            currentLayer: targetLayer,
-            layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })),
-          }, { visible: false }),
-          pushUndo: !doc.activeTraceId,
-          logs: [`LAYISO: Isolated layer "${targetLayer}".`],
-        };
-      }
-      if (name === 'LAYOFF') {
-        return {
-          nextState: null,
-          docPatch: (d) => ({ ...d, layers: d.layers.map((l) => (l.name === targetLayer ? { ...l, visible: false } : l)) }),
-          pushUndo: !doc.activeTraceId,
-          logs: [`LAYOFF: Turned off layer "${targetLayer}".`],
-        };
-      }
-      if (doc.activeTraceId) {
-        return {
-          nextState: null,
-          logs: ['TRACE mode active: base drawing is protected (read-only). Exit Trace to lock or unlock base layers.'],
-        };
-      }
-      const lock = name === 'LAYLCK';
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => (l.name === targetLayer ? { ...l, locked: lock } : l)) }),
-        pushUndo: true,
-        logs: [`${name}: ${lock ? 'Locked' : 'Unlocked'} layer "${targetLayer}".`],
+        logs: [
+          restoredFromSnapshot
+            ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
+            : 'LAYUNISO: All layers turned On.',
+        ],
       };
     }
     case 'UCS':
@@ -3773,7 +3736,49 @@ function startCommandInner(
         selection: new Set(),
       };
 
-    case 'BREAK':
+    case 'BREAK': {
+      const visibleSel = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc));
+      if (visibleSel.length === 1) {
+        const ent = visibleSel[0];
+        if (isEntityLocked(ent, doc)) {
+          return lockedRefusal(
+            {
+              name: 'BREAK',
+              step: 0,
+              prompt: 'BREAK Select line, polyline, circle, arc, ellipse, or spline to break:',
+              options: [],
+              points: [],
+              entityIds: [],
+            },
+            'BREAK',
+            splitLocked(doc, [ent]),
+          );
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(ent.id))) {
+          return { nextState: null, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        if (
+          ent.type === 'line' ||
+          ent.type === 'polyline' ||
+          ent.type === 'circle' ||
+          ent.type === 'arc' ||
+          ent.type === 'ellipse' ||
+          ent.type === 'spline'
+        ) {
+          return {
+            nextState: {
+              name: 'BREAK',
+              step: 1,
+              mode: 'FIRST',
+              prompt: 'BREAK Specify first break point:',
+              options: [],
+              points: [],
+              entityIds: [ent.id],
+            },
+            selection: new Set([ent.id]),
+          };
+        }
+      }
       return {
         nextState: {
           name: 'BREAK',
@@ -3783,7 +3788,14 @@ function startCommandInner(
           points: [],
           entityIds: [],
         },
+        ...(visibleSel.length > 1
+          ? {
+              selection: new Set(),
+              logs: ['BREAK: Select one object at a time — click the object to break.'],
+            }
+          : {}),
       };
+    }
 
     case 'MATCHPROP':
       return {
@@ -5351,6 +5363,8 @@ function handleCommandPointInner(
   if (layerMergePt) return layerMergePt;
   const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
   if (xrefLayerPt) return xrefLayerPt;
+  const layerPickPt = tryHandleLayerPickPoint(state, worldPt, doc, pickTol);
+  if (layerPickPt) return layerPickPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -5749,7 +5763,7 @@ function handleCommandPointInner(
   if (bxPt) return bxPt;
   const sketchDimPt = tryHandleSketchDimPoint(state, worldPt, doc, pickTol);
   if (sketchDimPt) return sketchDimPt;
-  const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
+  const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v4Pt) return v4Pt;
@@ -7742,7 +7756,22 @@ function handleCommandPointInner(
             entityIds: [hit.id],
             points: [worldPt],
             basePoint: worldPt,
-            prompt: 'BREAK Specify second break point (or click same point to split):',
+            options: [{ label: 'First point', keyword: 'F' }],
+            prompt: 'BREAK Specify second break point or [First point]:',
+          },
+          selection: new Set([hit.id]),
+        };
+      }
+      if (state.mode === 'FIRST') {
+        return {
+          nextState: {
+            ...state,
+            mode: undefined,
+            step: 2,
+            points: [worldPt],
+            basePoint: worldPt,
+            options: [],
+            prompt: 'BREAK Specify second break point:',
           },
         };
       }
@@ -7770,6 +7799,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: d => d === doc ? next : prepareSplitTransfer(d, target, pieces, resolveSplitPair).next,
         pushUndo: true,
+        selection: new Set(),
         logs: [`BREAK: Resulting pieces: ${pieces.length}.`, ...splitWarnings(removed, detached)],
       };
     }
@@ -8849,6 +8879,8 @@ function handleCommandInputInner(
   if (pointStyleIn) return pointStyleIn;
   const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
   if (xrefLayerIn) return xrefLayerIn;
+  const layerPickIn = tryHandleLayerPickInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (layerPickIn) return layerPickIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
@@ -10725,6 +10757,20 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, chamferDist1: d1, chamferDist2: parsed.value } }),
       };
     }
+  }
+
+  // BREAK [First point] option — lets the user specify the first break point with full OSNAP
+  if (state.name === 'BREAK' && (state.entityIds?.length ?? 0) === 1 && state.mode !== 'FIRST' && (upper === 'F' || upper === 'FIRST')) {
+    return {
+      nextState: {
+        ...state,
+        mode: 'FIRST',
+        points: [],
+        basePoint: null,
+        options: [],
+        prompt: 'BREAK Specify first break point:',
+      },
+    };
   }
 
   // ROTATE Copy / Reference / angle in degrees

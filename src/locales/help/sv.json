@@ -387,7 +387,7 @@
         "I TRIM kan du använda Välj skärkant för att begränsa nästa snitt till en kontur. Det hjälper när originalet och en förskjuten kopia korsar samma cirkel.",
         "Rensa skärningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) och JOIN (J). JOIN anger om varje polylinje blev sluten eller öppen, nämner cirklar och andra icke-sammanfogbara objekt separat, markerar verkliga glapp på ritningen och erbjuder stängning eller sammanfogning med ett klick upp till 5 mm.",
         "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras, och måtten och skrafferingarna på bågen följer med; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
-        "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
+        "Använd BREAKATPOINT för att dela en linje, polylinje, båge, ellipsbåge eller spline i en exakt punkt: välj ett objekt (eller markera det i förväg) och ange sedan delningspunkten med OSNAP. I BREAK väljer du Första punkt (F) efter objektval för att placera båda brytpunkterna med OSNAP.",
         "Efter TRIM eller BREAK följer måtten de ursprungliga ändarna. Kapar du en ände följer måttet den nya änden. Kaplistan räknar varje kvarvarande bit med dess egen längd.",
         "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana). I ARRAY går Ångra, Ctrl+Z eller U tillbaka genom ändringarna i panelen och tar sedan bort markeringen. Stäng panelen för att ångra tidigare arbete.",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
@@ -425,12 +425,13 @@
       ],
       "steps": [
         "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
-        "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
+        "Använd lagerknapparna för att slå på/av lager (☀), frysa/tina (❄), låsa/låsa upp (🔒) eller isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO (eller knappen Återställ lager i statusfältet) — lager som redan var avstängda förblir avstängda och ditt tidigare aktiva lager återställs, om du inte själv har bytt lager under tiden.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",
         "Infoga › Byt namn (RENAME) ger ett block, ett lager, en textstil eller en måttstil ett nytt namn, och allt som använder det följer med i ett ångra-steg. Namn behåller bokstäverna du skriver: Väggar förblir Väggar, och Väggar och VÄGGAR är samma namn.",
-        "Det aktuella lagret kan inte frysas; gör du ett fryst lager aktuellt tinas det. Filtret i panelen Lager hittar de lager vars namn börjar med texten du skriver; * står för valfria tecken och ? för ett (E-* hittar alla lager som börjar med E-)."
+        "Det aktuella lagret kan inte frysas; gör du ett fryst lager aktuellt tinas det. Filtret i panelen Lager hittar de lager vars namn börjar med texten du skriver; * står för valfria tecken och ? för ett (E-* hittar alla lager som börjar med E-).",
+        "Lagerkommandona (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) fungerar åt båda hållen: markera ett objekt först eller starta kommandot och klicka på objekt i ritningen (även i block och Xrefs). LAYFRZ och LAYOFF tar flera klick i följd fram till Enter eller Esc i ett enda Ångra-steg. Det aktuella lagret slås aldrig av i tysthet (LAYOFF frågar Ja/Nej) och kan inte frysas. LAYON slår bara på avstängda lager utan att tina frysta lager; LAYTHW tinar bara frysta lager."
       ]
     },
     "blocks-xrefs": {

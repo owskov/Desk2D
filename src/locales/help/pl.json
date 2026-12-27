@@ -360,7 +360,7 @@
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J). JOIN informuje, czy każda polilinia jest zamknięta czy otwarta, osobno wymienia okręgi i inne niełączalne obiekty, zaznacza rzeczywiste szczeliny na rysunku oraz oferuje zamknięcie lub połączenie jednym kliknięciem do 5 mm.",
         "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku, a wymiary i kreskowania tego łuku podążają za nim; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
-        "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
+        "Użyj BREAKATPOINT, aby podzielić linię, polilinię, łuk, łuk eliptyczny lub splajn w jednym dokładnym punkcie: wybierz jeden obiekt (lub zaznacz go wcześniej), a następnie wskaż punkt podziału z OSNAP. W BREAK wybierz Pierwszy punkt (F) po wskazaniu obiektu, aby umieścić oba punkty przerwania z OSNAP.",
         "Po TRIM lub BREAK wymiary śledzą pierwotne końce. Po odcięciu końca wymiar śledzi nowy koniec. Lista cięcia uwzględnia długość każdego pozostałego elementu osobno.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania.",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
@@ -398,12 +398,13 @@
       ],
       "steps": [
         "Otwórz Menedżer właściwości warstw (LA lub przycisk Warstwy), aby tworzyć warstwy, ustawiać warstwę bieżącą oraz przypisywać domyślny kolor, rodzaj linii, szerokość linii i widoczność wydruku.",
-        "Używaj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywracaj odizolowane warstwy za pomocą LAYUNISO lub Włącz wszystkie.",
+        "Użyj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywróć izolowane warstwy poleceniem LAYUNISO (lub przyciskiem Przywróć warstwy na pasku stanu) — wcześniej wyłączone warstwy pozostają wyłączone, a poprzednia warstwa aktywna zostaje przywrócona, chyba że użytkownik zmienił ją w międzyczasie.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
         "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",
-        "Bieżącej warstwy nie można zamrozić; ustawienie zamrożonej warstwy jako bieżącej odmraża ją. Filtr w panelu Warstwy znajduje warstwy, których nazwa zaczyna się od wpisanego tekstu; * oznacza dowolne znaki, a ? jeden znak (E-* znajduje każdą warstwę zaczynającą się od E-)."
+        "Bieżącej warstwy nie można zamrozić; ustawienie zamrożonej warstwy jako bieżącej odmraża ją. Filtr w panelu Warstwy znajduje warstwy, których nazwa zaczyna się od wpisanego tekstu; * oznacza dowolne znaki, a ? jeden znak (E-* znajduje każdą warstwę zaczynającą się od E-).",
+        "Polecenia warstw (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) działają w obie strony: najpierw wybierz obiekt albo uruchom polecenie i klikaj obiekty na rysunku (także wewnątrz bloków i Xref). LAYFRZ i LAYOFF przyjmują wiele kliknięć aż do Enter lub Esc w jednym kroku Cofnij. Bieżąca warstwa nigdy nie jest wyłączana po cichu (LAYOFF pyta Tak/Nie) ani zamrażana. LAYON włącza tylko wyłączone warstwy bez rozmrażania zamrożonych; LAYTHW rozmraża tylko zamrożone warstwy."
       ]
     },
     "blocks-xrefs": {

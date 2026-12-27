@@ -357,7 +357,7 @@
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile kesişimleri düzenleyin. JOIN her çoklu çizginin kapalı mı açık mı olduğunu bildirir, çemberleri ve birleştirilemeyen diğer nesneleri ayrı belirtir, çizimde gerçek boşlukları işaretler ve 5 mm’ye kadar tek tıkla kapatma veya birleştirme sunar.",
         "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; bu yaydaki ölçüler ve taramalar da onu izler; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
-        "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
+        "Bir çizgiyi, çoklu çizgiyi, yayı, elips yayını veya spline eğrisini tek bir kesin noktadan bölmek için BREAKATPOINT kullanın: bir nesne seçin (veya önceden seçin), ardından OSNAP ile bölme noktasını belirtin. BREAK komutunda, nesneyi seçtikten sonra her iki bölme noktasını da OSNAP ile yerleştirmek için İlk nokta (F) seçeneğini seçin.",
         "TRIM veya BREAK sonrasında ölçüler özgün uçları izler. Bir ucu keserseniz ölçü yeni ucu izler. Kesim listesi kalan her parçayı kendi uzunluğuyla sayar.",
         "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
@@ -395,12 +395,13 @@
       ],
       "steps": [
         "Katman oluşturmak, etkin katmanı ayarlamak ve varsayılan renk, çizgi tipi, çizgi kalınlığı ile yazdırma görünürlüğü atamak için Katman Özellikleri Yöneticisi'ni (LA veya Katmanlar düğmesi) açın.",
-        "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidini açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman anahtarlarını kullanın. Yalıtılmış katmanları LAYUNISO veya Tümünü aç ile geri yükleyin.",
+        "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidi açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman düğmelerini kullanın. Yalıtılmış katmanları LAYUNISO (veya durum çubuğundaki Katmanları geri yükle düğmesi) ile geri yükleyin — önceden kapalı olan katmanlar kapalı kalır ve bu arada katman değiştirmediyseniz önceki etkin katman geri yüklenir.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",
         "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın.",
         "Ekle › Yeniden adlandır (RENAME) bir bloğa, katmana, metin stiline veya ölçü stiline yeni bir ad verir ve onu kullanan her şey tek bir geri alma adımında güncellenir. Adlar yazdığınız harfleri korur: Duvarlar, Duvarlar olarak kalır; Duvarlar ve DUVARLAR aynı ad sayılır.",
-        "Geçerli katman dondurulamaz; dondurulmuş bir katmanı geçerli yapmak onu çözer. Katmanlar panelindeki filtre, adı yazdığınız metinle başlayan katmanları bulur; * herhangi bir karakter dizisi, ? ise tek bir karakter yerine geçer (E-* E- ile başlayan tüm katmanları bulur)."
+        "Geçerli katman dondurulamaz; dondurulmuş bir katmanı geçerli yapmak onu çözer. Katmanlar panelindeki filtre, adı yazdığınız metinle başlayan katmanları bulur; * herhangi bir karakter dizisi, ? ise tek bir karakter yerine geçer (E-* E- ile başlayan tüm katmanları bulur).",
+        "Katman komutları (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) iki yönlü çalışır: önce bir nesne seçin veya komutu başlatıp çizimdeki nesnelere tıklayın (bloklar ve Xref içindekiler dahil). LAYFRZ ve LAYOFF tek bir Geri Al adımında Enter veya Esc tuşuna kadar birden fazla tıklama kabul eder. Geçerli katman asla sessizce kapatılmaz (LAYOFF Evet/Hayır diye sorar) ve dondurulmaz. LAYON yalnızca kapalı katmanları açar, dondurulmuş katmanları çözmez; LAYTHW yalnızca dondurulmuş katmanları çözer."
       ]
     },
     "blocks-xrefs": {

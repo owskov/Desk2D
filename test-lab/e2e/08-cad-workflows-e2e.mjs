@@ -1208,6 +1208,7 @@ export async function runCadWorkflowsSuite({
         await submitCli(page, '-50,40');
         await submitCli(page, '');
         await submitCli(page, 'LAYLCK');
+        await submitCli(page, '-50,20');
         await page.locator('.layer-dropdown').selectOption('0');
         await waitRaf(page);
 

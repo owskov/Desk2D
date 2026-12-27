@@ -150,6 +150,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BREAK: A closed circle or ellipse needs two different break points.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
   'BREAK: Could not break entity.',
+  'BREAK: Select one object at a time — click the object to break.',
   'AREA: Click a closed circle, polyline, ellipse, region or hatch.',
   'AREA: Object is not a closed boundary.',
   'AREA: Pick at least three corners before pressing Enter, or Esc to cancel.',

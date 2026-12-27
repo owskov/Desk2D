@@ -373,7 +373,7 @@
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
         "Rydd opp i skjæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J). JOIN opplyser om hver polylinje ble lukket eller åpen, nevner sirkler og andre objekter som ikke kan samles for seg, markerer reelle åpninger på tegningen og tilbyr lukking eller samling med ett klikk opptil 5 mm.",
         "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes, og mål og skraveringer på buen følger med; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
-        "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
+        "Bruk BREAKATPOINT til å dele en linje, polylinje, bue, ellipsebue eller spline i ett nøyaktig punkt: velg ett objekt (eller forhåndsvelg det), og velg deretter delepunktet med OSNAP. I BREAK velger du Første punkt (F) etter objektvalg for å plassere begge brytepunktene med OSNAP.",
         "Etter TRIM eller BREAK følger målene de opprinnelige endene. Kutter du av en ende, følger målet den nye enden. Kapplisten teller hvert gjenværende stykke med sin egen lengde.",
         "Lag parallell geometri med OFFSET (O) — kopier legges på kildeobjektets lag som standard (bytt til Gjeldende lag på kommandolinjen ved behov; valget ditt huskes) — eller lag mønsterkopier med ARRAY (rektangulær, polar eller langs bane). I ARRAY går Angre, Ctrl+Z eller U tilbake gjennom endringene i panelet og fjerner deretter markeringen. Lukk panelet for å angre tidligere arbeid.",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
@@ -413,12 +413,13 @@
       ],
       "steps": [
         "Åpne Lagegenskapsbehandling (LA eller Lag-knappen) for å opprette lag, velge aktivt lag og tilordne standard farge, linjetype, linjetykkelse og plottsynlighet.",
-        "Bruk lagbryterne til å slå lag På/Av (☀), Fryse/Tine (❄), Låse/Låse opp (🔒) eller isolere ett enkelt lag (◎ / LAYISO). Gjenopprett isolerte lag med LAYUNISO eller Alle på.",
+        "Bruk lagknappene for å slå lag på/av (☀), fryse/tine (❄), låse/låse opp (🔒) eller isolere ett enkelt lag (◎ / LAYISO). Gjenopprett isolerte lag med LAYUNISO (eller knappen Gjenopprett lag på statuslinjen) — lag som allerede var slått av forblir avslått, og det tidligere aktive laget gjenopprettes, med mindre du selv har byttet lag i mellomtiden.",
         "Hold objektenes farge, linjetype og linjetykkelse satt til BYLAYER, slik at endringer på et lag oppdaterer alle objekter på laget konsekvent.",
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
         "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",
-        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-)."
+        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-).",
+        "Lagkommandoene (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) fungerer begge veier: velg et objekt først, eller start kommandoen og klikk på objekter i tegningen (også inni blokker og Xref). LAYFRZ og LAYOFF tar flere klikk etter hverandre til Enter eller Esc i ett Angre-trinn. Gjeldende lag slås aldri av stille (LAYOFF spør Ja/Nei) og kan ikke fryses. LAYON slår bare på avslåtte lag uten å tine fryste lag; LAYTHW tiner bare fryste lag."
       ]
     },
     "blocks-xrefs": {

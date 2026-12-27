@@ -188,6 +188,8 @@ import {
   INSTANCE_AUTOSAVE_PREFIX,
   isEntityLocked,
   isEntityVisible,
+  isolateLayerDoc,
+  unisolateLayersDoc,
   isHeavyAutosaveDoc,
   getEffectiveRibbonTabs,
   getRibbonTabLabel,
@@ -212,10 +214,8 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerDeleteToZero,
-  restoreXrefLayerSnapshot,
   setAllXrefLayers,
   setXrefLayerProps,
-  xrefLayerSnapshot,
   xrefLayerGroups,
   planXrefReloads,
   XREF_LAYER_UNCHANGED_NOTE,
@@ -1600,13 +1600,20 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       : pointStyleAfterHistoryStep(tab.doc, previous, tab.doc.settings);
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
+  const isolationChanged = previous.layerIsolation !== tab.doc.layerIsolation;
+  const currentLayerStep =
+    previous.currentLayer !== tab.doc.currentLayer &&
+    previous.entities === tab.doc.entities &&
+    previous.blocks === tab.doc.blocks &&
+    previous.layouts === tab.doc.layouts &&
+    previous.constraints === tab.doc.constraints;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   const undone: DocTabState = {
       ...tab,
       doc: {
         ...previous,
         currentLayer:
-          granular && previous.layers.some((l) => l.name === tab.doc.currentLayer)
+          granular && !isolationChanged && !currentLayerStep && previous.layers.some((l) => l.name === tab.doc.currentLayer)
             ? tab.doc.currentLayer
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
@@ -4354,12 +4361,19 @@ export const App: React.FC = () => {
           : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
+      const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
+      const currentLayerStep =
+        next.currentLayer !== tab.doc.currentLayer &&
+        next.entities === tab.doc.entities &&
+        next.blocks === tab.doc.blocks &&
+        next.layouts === tab.doc.layouts &&
+        next.constraints === tab.doc.constraints;
       const redone: DocTabState = {
         ...tab,
         doc: {
           ...next,
           currentLayer:
-            granularRedo && next.layers.some((l) => l.name === tab.doc.currentLayer)
+            granularRedo && !isolationChanged && !currentLayerStep && next.layers.some((l) => l.name === tab.doc.currentLayer)
               ? tab.doc.currentLayer
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
@@ -9522,33 +9536,13 @@ export const App: React.FC = () => {
         appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
-        const savedLayers = doc.preIsolateLayers;
-        if (savedLayers) {
-          const prevByName = new Map(savedLayers.map((l) => [l.name.toLowerCase(), l]));
-          // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
-          commitDocChange(
-            (d) => restoreXrefLayerSnapshot({
-              ...d,
-              preIsolateLayers: undefined,
-              layers: d.layers.map((l) => {
-                const saved = prevByName.get(l.name.toLowerCase());
-                return saved
-                  ? {
-                      ...l,
-                      visible: saved.visible,
-                      frozen: saved.frozen,
-                      ...(isTrace ? {} : { locked: saved.locked }),
-                    }
-                  : l;
-              }),
-            }, savedLayers),
-            !isTrace,
-          );
-          appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
-        } else {
-          commitDocChange((d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
-          appendLogs(['LAYUNISO: All layers turned On.']);
-        }
+        const { restoredFromSnapshot } = unisolateLayersDoc(doc);
+        commitDocChange((d) => unisolateLayersDoc(d).doc, !isTrace);
+        appendLogs([
+          restoredFromSnapshot
+            ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
+            : 'LAYUNISO: All layers turned On.',
+        ]);
       }
 
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
@@ -15167,16 +15161,7 @@ export const App: React.FC = () => {
               ]);
             }}
             onIsolateLayer={(name) => {
-              // As LAYISO: the Xref layers (`x|A`) are turned off too (xref-lag-i-laglisten-01).
-              commitDocChange(
-                (d) => setAllXrefLayers({
-                  ...d,
-                  preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
-                  currentLayer: name,
-                  layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
-                }, { visible: false }),
-                !doc.activeTraceId,
-              );
+              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId);
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={() => {
@@ -15185,6 +15170,7 @@ export const App: React.FC = () => {
                   ...d,
                   preIsolateLayers: undefined,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+                  layerIsolation: undefined,
                 }, { visible: true, frozen: false }),
                 !doc.activeTraceId,
               );

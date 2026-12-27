@@ -516,6 +516,7 @@ export default {
         let before = (await ents()).length;
         await tool('BREAKATPOINT');
         await clickWorld(30, 0);
+        await clickWorld(30, 0);
         let lines = (await ents()).filter((e) => e.type === 'line' && near(e.p1.y, 0) && near(e.p2.y, 0));
         assert(lines.length === 2, 'Break at Point splits L1 in two');
         await undo();
@@ -859,7 +860,7 @@ export default {
         await esc();
         await cli('-LAYER', 'M', 'SPLINE_REF', '');
         await cli('SPLINE', '0,165', '30,185', '60,165', '');
-        await cli('LAYLCK');
+        await cli('LAYLCK', '0,165');
         const doc = await getActiveDoc(page);
         const spline = doc.entities.find((e) => e.type === 'spline' && e.layer === 'SPLINE_REF');
         assert(spline && doc.layers.some((l) => l.name === 'SPLINE_REF' && l.locked), 'locked spline fixture');

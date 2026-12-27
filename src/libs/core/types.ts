@@ -1469,6 +1469,15 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface LayerIsolationSnapshot {
+  /** Layer visibility/freeze/lock flags captured before the first LAYISO in this isolation session. */
+  layers: Layer[];
+  /** Active layer before the first LAYISO in this isolation session. */
+  previousCurrentLayer: string;
+  /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
+  isolatedCurrentLayer: string;
+}
+
 export interface CadDocument {
   id: string;
   name: string;
@@ -1488,6 +1497,7 @@ export interface CadDocument {
   layerStates?: LayerState[];
   /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
   preIsolateLayers?: Layer[];
+  layerIsolation?: LayerIsolationSnapshot;
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];

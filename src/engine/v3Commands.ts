@@ -100,14 +100,9 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
-  FREEZE_CURRENT_REFUSED,
-  setAllXrefLayers,
   layerDeleteForce,
   XREF_LAYER_UNCHANGED_NOTE,
   xrefHasLayer,
-  layerFreezeByEntity,
-  layerMakeCurrent,
-  layerThawAll,
   makeBaseProps,
   mmPerUnit,
   ParametricConstraint,
@@ -164,7 +159,8 @@ import {
   polylineSegmentArc,
   redundantRuleFeedback,
 } from '@parametric/index';
-import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
+import { lockedRefusalLine, splitLocked } from '@core/lockedLayers';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
@@ -2467,8 +2463,6 @@ export function tryStartV3Command(
       return { nextState: null, exportAction: 'toggleQuickMeasure' };
     case 'ACADEMY':
       return { nextState: null, exportAction: 'toggleAcademy' };
-    case 'LAYUNISO':
-      return { nextState: null, exportAction: 'layUniso' };
 
     // --- IMMEDIATE SPACE / VIEW / SETTING COMMANDS ---
     case 'MSPACE':
@@ -2667,15 +2661,7 @@ export function tryStartV3Command(
             'FLATTEN: Normalized {count} objects to clean 2D Z=0 plane (0 non-zero Z values).')],
       };
     }
-    case 'LAYTHW':
-      return {
-        nextState: null,
-        docPatch: (d) => setAllXrefLayers(layerThawAll(d), { frozen: false }),
-        pushUndo: true,
-        logs: ['LAYTHW: All frozen layers thawed.'],
-      };
-    case 'LAYFRZ':
-    case 'LAYMCUR':
+
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
@@ -2684,25 +2670,6 @@ export function tryStartV3Command(
       if (!ent) return { nextState: null };
       // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
       const layer = getLayer(doc, ent.layer).name;
-      if (cmd === 'LAYFRZ') {
-        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
-          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, layer),
-          pushUndo: true,
-          selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
-        };
-      }
-      if (cmd === 'LAYMCUR') {
-        return {
-          nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
-        };
-      }
       if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
@@ -3225,16 +3192,78 @@ export function tryStartV3Command(
           clickPoints: [],
         },
       };
-    case 'BREAKATPOINT':
-      return {
-        nextState: {
-          name: 'BREAKATPOINT',
-          step: 0,
-          prompt: 'BREAKATPOINT: Pick object and split point:',
-          options: [],
-          points: [],
-        },
-      };
+    case 'BREAKATPOINT': {
+      const visibleSel = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc));
+      const pickState = (): ActiveCommandState => ({
+        name: 'BREAKATPOINT',
+        step: 0,
+        prompt: 'BREAKATPOINT: Select object to split:',
+        options: [],
+        points: [],
+        entityIds: [],
+      });
+      if (visibleSel.length > 1) {
+        return {
+          nextState: pickState(),
+          selection: new Set(),
+          logs: ['BREAKATPOINT: Select one object at a time — click the object to split.'],
+        };
+      }
+      if (visibleSel.length === 1) {
+        const ent = visibleSel[0];
+        if (isEntityLocked(ent, doc)) {
+          const split = splitLocked(doc, [ent]);
+          const line = lockedRefusalLine('BREAKATPOINT', split);
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: [line],
+            outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: false, lockedLayers: [...split.layers] },
+          };
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(ent.id))) {
+          return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        const isClosedConic =
+          ent.type === 'circle' ||
+          (ent.type === 'ellipse' &&
+            (ent.startAngle === undefined ||
+              ent.endAngle === undefined ||
+              Math.abs(ent.endAngle - ent.startAngle) >= Math.PI * 2 - 1e-4));
+        if (isClosedConic) {
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: ['BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.'],
+          };
+        }
+        const canSplit =
+          ent.type === 'line' ||
+          ent.type === 'arc' ||
+          ent.type === 'polyline' ||
+          ent.type === 'spline' ||
+          ent.type === 'ellipse';
+        if (!canSplit) {
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: ['BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.'],
+          };
+        }
+        return {
+          nextState: {
+            name: 'BREAKATPOINT',
+            step: 1,
+            prompt: 'BREAKATPOINT: Specify split point:',
+            options: [],
+            points: [],
+            entityIds: [ent.id],
+          },
+          selection: new Set([ent.id]),
+        };
+      }
+      return { nextState: pickState() };
+    }
     case 'DIMJOGGED': {
       // Noun-first: a preselected circle/arc is the one dimensioned; the click only marks the rim point.
       const pre = [...selectedIds]
@@ -3350,6 +3379,7 @@ export function tryHandleV3CommandPoint(
   pt: Point2D,
   doc: CadDocument,
   pickTol: number,
+  pointMeta?: CommandPointMeta,
 ): CommandActionResult | null {
   switch (state.name) {
     case 'DELCONSTRAINT': {
@@ -3551,22 +3581,99 @@ export function tryHandleV3CommandPoint(
     }
 
     case 'BREAKATPOINT': {
-      const hit = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc))
-        .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-        .sort((a, b) => a.d - b.d)[0];
-      if (!hit || hit.d > pickTol * 2) return { nextState: state, logs: ['BREAKATPOINT: No line, arc, or circle at click point.'] };
-      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.e.id))) {
+      const isClosedConic = (ent: CadEntity) =>
+        ent.type === 'circle' ||
+        (ent.type === 'ellipse' &&
+          (ent.startAngle === undefined ||
+            ent.endAngle === undefined ||
+            Math.abs(ent.endAngle - ent.startAngle) >= Math.PI * 2 - 1e-4));
+      const canSplit = (ent: CadEntity) =>
+        ent.type === 'line' ||
+        ent.type === 'arc' ||
+        ent.type === 'polyline' ||
+        ent.type === 'spline' ||
+        (ent.type === 'ellipse' && !isClosedConic(ent));
+      if (!state.entityIds || state.entityIds.length === 0) {
+        const hit = doc.entities
+          .filter((e) => isEntityVisible(e, doc))
+          .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
+          .sort((a, b) => a.d - b.d)[0];
+        if (!hit || hit.d > pickTol * 2) {
+          return { nextState: state, logs: ['BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.'] };
+        }
+        if (isEntityLocked(hit.e, doc)) {
+          const split = splitLocked(doc, [hit.e]);
+          const line = lockedRefusalLine('BREAKATPOINT', split);
+          return {
+            nextState: state,
+            logs: [line],
+            outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: false, lockedLayers: [...split.layers] },
+          };
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.e.id))) {
+          return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        if (isClosedConic(hit.e)) {
+          return {
+            nextState: state,
+            logs: ['BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.'],
+          };
+        }
+        if (!canSplit(hit.e)) {
+          return {
+            nextState: state,
+            logs: ['BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.'],
+          };
+        }
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            entityIds: [hit.e.id],
+            prompt: 'BREAKATPOINT: Specify split point:',
+          },
+          selection: new Set([hit.e.id]),
+        };
+      }
+      const target = doc.entities.find((e) => e.id === state.entityIds![0]);
+      if (!target || !isEntityVisible(target, doc)) return { nextState: null };
+      if (isEntityLocked(target, doc)) {
+        const split = splitLocked(doc, [target]);
+        const line = lockedRefusalLine('BREAKATPOINT', split);
+        return {
+          nextState: null,
+          logs: [line],
+          outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: true, lockedLayers: [...split.layers] },
+        };
+      }
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(target.id))) {
         return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
       }
-      const parts = breakEntityAtPoints(hit.e, pt, pt);
-      if (!parts || parts.length === 0) return { nextState: null, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
-      const { next, removed, detached } = prepareSplitTransfer(doc, hit.e, parts, resolveSplitPair);
+      const offTol = pointMeta?.typedPoint ? 1e-2 : pickTol * 1.5;
+      if (entityDistanceToPoint(target, pt, doc) > offTol) {
+        return {
+          nextState: state,
+          logs: ['BREAKATPOINT: Split point is outside the selected object — pick a point on the object.'],
+        };
+      }
+      const parts = breakEntityAtPoints(target, pt, pt);
+      if (!parts || parts.length === 0) {
+        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
+      }
+      const isClosedCurve = (target.type === 'polyline' || target.type === 'spline') && Boolean(target.closed);
+      if (!isClosedCurve && parts.length < 2) {
+        return {
+          nextState: state,
+          logs: ['BREAKATPOINT: Pick a point between the endpoints of the object.'],
+        };
+      }
+      const { next, removed, detached } = prepareSplitTransfer(doc, target, parts, resolveSplitPair);
       return {
         nextState: null,
-        docPatch: d => d === doc ? next : prepareSplitTransfer(d, hit.e, parts, resolveSplitPair).next,
+        docPatch: d => d === doc ? next : prepareSplitTransfer(d, target, parts, resolveSplitPair).next,
         pushUndo: true,
-        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: hit.e.type.toUpperCase() }), ...splitWarnings(removed, detached)],
+        selection: new Set(),
+        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: target.type.toUpperCase() }), ...splitWarnings(removed, detached)],
       };
     }
 

@@ -431,6 +431,20 @@ export function remapLayerReferences(
     }
   }
 
+  let layerIsolation = doc.layerIsolation;
+  if (layerIsolation) {
+    const snapshot = remapLayerSnapshots(layerIsolation.layers, displayResolve, keepSource);
+    const previous = resolve(layerIsolation.previousCurrentLayer);
+    const isolated = resolve(layerIsolation.isolatedCurrentLayer);
+    if (snapshot !== layerIsolation.layers || previous !== undefined || isolated !== undefined) {
+      layerIsolation = {
+        layers: snapshot,
+        previousCurrentLayer: previous === null ? '0' : previous ?? layerIsolation.previousCurrentLayer,
+        isolatedCurrentLayer: isolated === null ? '0' : isolated ?? layerIsolation.isolatedCurrentLayer,
+      };
+      changed = true;
+    }
+  }
   let preIsolateLayers = doc.preIsolateLayers;
   if (doc.preIsolateLayers?.length) {
     const nextPre = remapLayerSnapshots(doc.preIsolateLayers, displayResolve, keepSource);
@@ -473,6 +487,7 @@ export function remapLayerReferences(
         settings,
         currentLayer,
         ...(layerStates !== undefined ? { layerStates } : {}),
+        ...(layerIsolation ? { layerIsolation } : {}),
         ...(preIsolateLayers !== undefined ? { preIsolateLayers } : {}),
       }
     : doc;

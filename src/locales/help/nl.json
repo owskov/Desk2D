@@ -397,7 +397,7 @@
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk snijpunten bij met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J). JOIN meldt of elke polylijn gesloten of open is, noemt cirkels en andere niet-samenvoegbare objecten apart, markeert echte openingen op de tekening en biedt met één klik sluiten of samenvoegen tot 5 mm.",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte, en maatlijnen en arceringen op die boog volgen mee; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
-        "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
+        "Gebruik BREAKATPOINT om een lijn, polylijn, boog, ellipsboog of spline op één exact punt te splitsen: selecteer één object (of selecteer het vooraf) en kies daarna het splitspunt met OSNAP. Kies in BREAK na het selecteren van een object Eerste punt (F) om beide breekpunten met OSNAP te plaatsen.",
         "Na TRIM of BREAK volgen de maten de oorspronkelijke uiteinden. Snijdt u een uiteinde af, dan volgt de maat het nieuwe uiteinde. De zaaglijst telt elk resterend stuk met zijn eigen lengte.",
         "Maak evenwijdige geometrie met OFFSET (O) — kopieën komen standaard op de bronlaag (schakel op de opdrachtregel zo nodig over naar Huidige laag; je keuze wordt onthouden) — of maak herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad). In ARRAY maakt u met Ongedaan maken, Ctrl+Z of U eerst de wijzigingen in het paneel en daarna de selectie ongedaan. Sluit het paneel om eerder werk ongedaan te maken.",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
@@ -437,12 +437,13 @@
       ],
       "steps": [
         "Open Laageigenschappen beheren (LA of de knop Lagen) om lagen aan te maken, de actieve laag te kiezen en standaardkleur, lijntype, lijndikte en plotzichtbaarheid in te stellen.",
-        "Gebruik de laagschakelaars om lagen Aan/Uit te zetten (☀), te Bevriezen/Ontdooien (❄), te Vergrendelen/Ontgrendelen (🔒) of één laag te Isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO of Alles aan.",
+        "Gebruik de laagknoppen om lagen aan/uit te zetten (☀), te bevriezen/ontdooien (❄), te vergrendelen/ontgrendelen (🔒) of één laag te isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO (of de knop Lagen herstellen op de statusbalk) — lagen die al uit stonden blijven uit, en je vorige actieve laag wordt hersteld, tenzij je intussen zelf van laag bent gewisseld.",
         "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
         "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",
         "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam.",
-        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint)."
+        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint).",
+        "Laagcommando’s (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) werken op beide manieren: selecteer eerst een object of start het commando en klik op objecten in de tekening (ook binnen blokken en Xrefs). LAYFRZ en LAYOFF accepteren meerdere klikken tot Enter of Esc in één Ongedaan maken-stap. De actieve laag wordt nooit stilzwijgend uitgeschakeld (LAYOFF vraagt Ja/Nee) of bevroren. LAYON schakelt alleen uitgeschakelde lagen in zonder bevroren lagen te ontdooien; LAYTHW ontdooit alleen bevroren lagen."
       ]
     },
     "blocks-xrefs": {

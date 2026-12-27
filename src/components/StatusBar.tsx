@@ -641,6 +641,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         entities={doc.entities}
         layers={doc.layers}
         activeSpace={doc.activeSpace}
+        currentLayer={doc.currentLayer}
+        layerIsolation={doc.layerIsolation}
+        activeTraceId={doc.activeTraceId}
         lang={uiLang}
         onRunCommand={onRunCommand}
       />

@@ -30,7 +30,7 @@ function commit(d: CadDocument, next: CadDocument) {
   return syncAssociativeHatches(syncAssociativeDimensions(repairDimensionVertexRefs(d, pruneOrphanedConstraints(next))), d);
 }
 function run(d: CadDocument, cmd: string, ...points: ReturnType<typeof p>[]) {
-  let state = startCommand(cmd, d, new Set()).nextState!;
+  let state = startCommand(cmd, d, new Set(cmd === 'BREAKATPOINT' ? [d.entities[0].id] : [])).nextState!;
   for (const pt of points) {
     const res = handleCommandPoint(state, pt, d, 0.1);
     if (res.docPatch) {
