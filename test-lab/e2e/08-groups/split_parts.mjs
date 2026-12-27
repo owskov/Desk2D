@@ -1696,15 +1696,15 @@ export default {
         assert(near(reset, before.map, 3), 'Double-clicking the splitter must restore the default split');
         await capture('33-closeup-layout');
 
-        // 10) Esc steps back: leave a text field, then return to all parts, then close the studio
+        // 10) Esc leaves the name field and its close-up together, keeping the studio open.
         const flangeName = page.locator('.split-part-card', { hasText: '100.0×50.0' }).locator('.split-input-name');
         await flangeName.click();
+        assert(await chip.isVisible() && await flangeName.evaluate((el) => document.activeElement === el),
+          'The name field must have focus with the part in view before Escape');
         await page.keyboard.press('Escape');
         assert(await page.getByTestId('split-parts-dialog').isVisible() &&
-          !(await flangeName.evaluate((el) => document.activeElement === el)), 'Esc in a text field must only leave the field');
-        await page.keyboard.press('Escape');
-        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await chip.isVisible()),
-          'Esc with a part in view must return to all parts');
+          !(await flangeName.evaluate((el) => document.activeElement === el)) && !(await chip.isVisible()),
+          'One Escape must leave the field and return to all parts without closing the studio');
         await settle();
         const escView = await readView();
         assert(near(escView.w, overview.w, overview.upp * 2) && near(escView.x, overview.x, overview.upp * 2),
