@@ -6390,6 +6390,15 @@ body {
   flex-direction: column;
   background: var(--bg-canvas);
 }
+.nest-sheet-saving {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 5px 10px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border);
+}
 .nest-kpi-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(84px, auto)) minmax(140px, 1.4fr) repeat(2, minmax(84px, auto));
