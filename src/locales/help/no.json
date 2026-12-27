@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Opprette, åpne og lagre tegninger (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Opprette, åpne og lagre tegninger (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Åpne binære .DWG-, .DXF-, .F2D-, .DWT-maler, vektor-PDF-er, Adobe Illustrator (.ai) eller SVG-filer, velg standard filformat og lagre ryddig.",
-      "coreTitle": "Opprette, åpne og lagre tegninger (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Åpne binære .DWG-, .DXF-, .F2D-, .DWT-maler, vektor-PDF-er eller SVG-filer, velg standard filformat og lagre ryddig.",
       "keywords": [
         "ny",
         "åpne",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai-import",
+        "illustrator-import",
+        ".ai",
         "svg",
         "laser",
         "dra",
@@ -84,7 +86,7 @@
         "Nye tegninger lagres som tapsfrie Desk2D-filer (.f2d), som beholder mål og skraveringer. Åpnede DWG- og DXF-filer beholder sitt eget format. Vil du starte nye tegninger som .dwg eller .dxf, velg Innstillinger (⚙ Innstillinger eller OPTIONS) -> Standard filtype for nye tegninger.",
         "Åpne eksisterende filer med Ctrl+O, Åpne filer…, Sett inn → PDF-import / SVG-import, eller ved å dra og slippe .dwg, .dxf, .f2d, .dwt, .pdf, .svg eller rasterbilder direkte på tegneflaten. Når du åpner eller importerer en PDF, spør et lite vindu om siden (eller alle sider ved siden av hverandre) og tegningens målestokk (1:1, 1:50 … eller en annen 1:N). Desk2D foreslår en tydelig angitt målestokk for tegningen. Hvis målestokken er uklar eller det vises flere, må du velge en før importen. Kontroller etterpå et kjent mål, og klikk på Kalibrer skala i meldingen for å rette den ut fra to punkter med kjent avstand.",
         "SVG-import leser prosent og enheter for hver verdi. Importmeldingen viser hvor mange objekter som ble hoppet over på grunn av uleselige mål.",
-        "Importer Adobe Illustrator-grafikk (.ai) via Sett inn → AI-import (AIIMPORT) eller dra-og-slipp.",
+        "Importer Adobe Illustrator-grafikk (.ai) via Sett inn → Illustrator-import (AIIMPORT) eller dra-og-slipp.",
         "På Windows kan Ctrl+S lagre en verifisert DXF, R2000 DWG eller F2D på stedet. Hvis konvertering kan forkaste data, bruk et nytt filnavn. Ctrl+Shift+S åpner Lagre som. Fil → Gjenopprett tidligere versjon åpner en lokal sikkerhetskopi i en ny fane. Eldre kopier ryddes ved lagring etter 30 dager eller når lagringsgrensen (4 GiB som standard) overskrides. Ta egne uavhengige sikkerhetskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Lagre beholde originalpostene intakte mens du redigerer enkel modellgeometri. Hvis en redigering ikke kan verifiseres, forblir originalen urørt. Velg Lagre som for å opprette en separat kopi.",
         "Trykk Ctrl+S (eller Lagre) for å lagre i tegningens aktive format, eller bruk DWGOUT, DXFOUT, SVGOUT, PNG og PLOT for eksplisitt eksport.",

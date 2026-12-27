@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels, des fichiers Adobe Illustrator (.ai) ou SVG, configurez votre format par défaut et enregistrez proprement.",
-      "coreTitle": "Créer, ouvrir et enregistrer des dessins (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Ouvrez des fichiers binaires .DWG, .DXF, .F2D, des gabarits .DWT, des PDF vectoriels ou des fichiers SVG, configurez votre format par défaut et enregistrez proprement.",
       "keywords": [
         "nouveau",
         "ouvrir",
@@ -70,6 +68,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import illustrator",
+        ".ai",
         "svg",
         "laser",
         "glisser",
@@ -85,7 +87,7 @@
         "Les nouveaux dessins sont enregistrés comme fichiers Desk2D sans perte (.f2d), qui conservent les cotes et les hachures. Les fichiers DWG et DXF ouverts gardent leur propre format. Pour commencer les nouveaux dessins en .dwg ou .dxf, choisissez Paramètres (⚙ Paramètres ou OPTIONS) → Type de fichier par défaut pour un nouveau dessin.",
         "Ouvrez des fichiers existants avec Ctrl+O, Ouvrir des fichiers…, Insertion → Importer PDF / Importer SVG, ou en glissant-déposant des fichiers .dwg, .dxf, .f2d, .dwt, .pdf, .svg ou des images raster directement sur la zone de dessin. Quand vous ouvrez ou importez un PDF, une petite fenêtre demande la page (ou toutes les pages côte à côte) et l'échelle du dessin (1:1, 1:50 … ou une autre 1:N). Desk2D propose l’échelle du dessin si elle est clairement indiquée. En cas de doute ou si plusieurs échelles figurent sur le plan, choisissez-en une avant l’importation. Vérifiez ensuite une longueur connue et cliquez sur Calibrer l'échelle dans le message pour la corriger à partir de deux points dont vous connaissez la distance.",
         "L’importation SVG lit les pourcentages et les unités de chaque valeur. Le message d’importation indique le nombre d’objets ignorés en raison de dimensions illisibles.",
-        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import AI (AIIMPORT) ou par glisser-déposer.",
+        "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import Illustrator (AIIMPORT) ou par glisser-déposer.",
         "Sous Windows, Ctrl+S peut enregistrer sur place un fichier DXF, DWG R2000 ou F2D vérifié. Si une conversion risque de supprimer des données, utilisez un nouveau nom. Ctrl+Shift+S ouvre Enregistrer sous. Fichier → Restaurer une version précédente ouvre une sauvegarde locale dans un nouvel onglet. Les anciennes copies sont purgées lors de l'enregistrement après 30 jours ou au-delà de la limite de stockage (4 Gio par défaut). Conservez des sauvegardes indépendantes.",
         "Pour les fichiers DXF contenant des tableaux ou des lignes de repère, Enregistrer peut préserver les enregistrements d'origine intacts pendant que vous modifiez une géométrie simple dans l'Espace objet. Si une modification ne peut pas être vérifiée, l'original reste intact. Choisissez Enregistrer sous pour créer une copie distincte.",
         "Appuyez sur Ctrl+S (ou Enregistrer) pour enregistrer dans le format actif du dessin, ou utilisez DWGOUT, DXFOUT, SVGOUT, PNG et PLOT pour des exports explicites.",

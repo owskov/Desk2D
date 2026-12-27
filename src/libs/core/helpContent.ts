@@ -5,7 +5,7 @@ import {
   POWER_EDIT_RIBBON_GROUPS,
   POWER_EDIT_TOOLS,
 } from './powerEditCatalog';
-import { localizeCommandMeta, type CommandMeta } from './commands';
+import { localizeCommandMeta, previousCommandLabels, type CommandMeta } from './commands';
 import {
   getRibbonTabLabel,
   getVisibleRibbonTabs,
@@ -159,20 +159,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'new-open-save',
-    coreTitle: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, SVG)',
-    coreSummary: 'Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, or SVG files, configure your default file format, and save cleanly.',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
-    title: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, AI, SVG)',
+    title: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)',
     summary: 'Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, Adobe Illustrator (.ai), or SVG files, configure your default file format, and save cleanly.',
-    keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'ai', 'illustrator', 'aiimport', 'svg', 'laser', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
+    keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'ai', 'illustrator', 'aiimport', 'ai import', 'illustrator import', '.ai', 'svg', 'laser', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
     steps: [
       'Create a blank drawing with +, + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command. Use the arrow next to + or File › New from Template to pick a blank template (such as the empty 1:50 floor plan sheet or the 1:1 parts and workshop template in mm), open a .dwt/.f2dt template file, or open a sample drawing. A drawing started from a template opens as a new untitled drawing and asks for a file name on first Save so the template is never overwritten. Each template shows its unit, scale, and intended use before you choose it. After you pick a template, Desk2D briefly shows the active scale and active layer, and the Status Bar scale (1:1, 1:50, …) stays in sync with dimensions and text.',
       'Quick setup lets you choose a blank template (including the empty 1:50 floor plan sheet in mm) or a sample drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.',
       'New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
       'Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas. When you open or import a PDF, a small window asks for the page (or all pages side by side) and the drawing scale (1:1, 1:50 … or another 1:N). Desk2D suggests a clearly labelled drawing scale. If the scale is unclear or several scales are shown, choose one before importing. Check a known length afterwards, and click Calibrate Scale in the message to correct it from two points whose distance you know.',
       'SVG import reads percentages and units on individual values. The import message counts objects skipped because a length could not be read.',
-      'Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.',
+      'Import Adobe Illustrator (.ai) artwork via Insert → Illustrator Import (AIIMPORT) or drag-and-drop.',
       'On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.',
       'For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.',
       'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
@@ -2022,6 +2020,7 @@ export function searchHelpContent(
     const score = scoreTokens(tokens, [
       { text: cmd.name.toLowerCase(), weight: 12 },
       ...aliasFields,
+      ...previousCommandLabels(cmd.name, lang).map(label => ({ text: label.toLowerCase(), weight: 8 })),
       { text: cmd.label.toLowerCase(), weight: 8 },
       { text: orig.label.toLowerCase(), weight: 7 },
       { text: cmd.category.toLowerCase(), weight: 4 },

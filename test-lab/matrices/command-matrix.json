@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
+    "commands.ts": "ccf2fb11c0b5f7efa0ab6c248e589377e3042e3a2fc64d9f874322464e499d6d",
     "featureRegistry.ts": "08a792784ea0921047e2d0116a16d51729636853772d65ebfc172eb9d2340363"
   },
   "cleanGroups": [
@@ -159,7 +159,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T21:44:44.426Z",
+  "generatedAt": "2026-12-27T00:53:02.317Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -7845,7 +7845,7 @@
         "AIIN",
         "ILLUSTRATOR"
       ],
-      "label": "Import Illustrator (.ai)",
+      "label": "Illustrator Import (.ai)",
       "category": "file",
       "v1Active": true,
       "v2Active": true,

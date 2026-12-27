@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri, Adobe Illustrator (.ai) veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
-      "coreTitle": "Çizim oluşturma, açma ve kaydetme (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "İkili .DWG, .DXF, .F2D dosyalarını, .DWT şablonlarını, vektör PDF'leri veya SVG dosyalarını açın, varsayılan dosya biçiminizi ayarlayın ve sorunsuz kaydedin.",
       "keywords": [
         "yeni",
         "aç",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai içe aktarma",
+        "illustrator içe aktar",
+        ".ai",
         "svg",
         "lazer",
         "sürükle",
@@ -84,7 +86,7 @@
         "Yeni çizimler, ölçüleri ve taramaları koruyan kayıpsız Desk2D dosyaları (.f2d) olarak kaydedilir. Açılan DWG ve DXF dosyaları kendi biçimlerini korur. Yeni çizimleri .dwg veya .dxf olarak başlatmak için Ayarlar (⚙ Ayarlar veya OPTIONS) -> Varsayılan yeni çizim dosya türü'nü seçin.",
         "Mevcut dosyaları Ctrl+O, Dosyaları aç…, Ekle → PDF içe aktarma / SVG içe aktarma ile ya da .dwg, .dxf, .f2d, .dwt, .pdf, .svg dosyalarını veya raster görüntüleri doğrudan çizim alanına sürükleyip bırakarak açın. Bir PDF açtığınızda veya içe aktardığınızda küçük bir pencere sayfayı (veya yan yana tüm sayfaları) ve çizim ölçeğini (1:1, 1:50 … veya başka bir 1:N) sorar. Desk2D, açıkça belirtilmiş çizim ölçeğini önerir. Ölçek belirsizse veya birden fazla ölçek varsa içe aktarmadan önce birini seçin. Ardından bilinen bir uzunluğu kontrol edin ve aradaki mesafeyi bildiğiniz iki noktayla düzeltmek için mesajdaki Ölçek kalibrasyonu'na tıklayın.",
         "SVG içe aktarımı her değerin yüzdesini ve birimini okur. İçe aktarma iletisi, ölçüleri okunamadığı için kaç nesnenin atlandığını gösterir.",
-        "Adobe Illustrator (.ai) çizimlerini Ekle → AI içe aktarma (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
+        "Adobe Illustrator (.ai) çizimlerini Ekle → Illustrator içe aktar (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
         "Windows'ta Ctrl+S, doğrulanmış bir DXF, R2000 DWG veya F2D dosyasını yerinde kaydedebilir. Dönüştürme veri kaybına yol açabilecekse yeni bir ad kullanın. Ctrl+Shift+S, Farklı kaydet'i açar. Dosya → Önceki sürümü geri yükle, yerel bir yedeği yeni bir sekmede açar. Eski kopyalar, 30 gün sonra veya depolama sınırı (varsayılan olarak 4 GiB) aşıldığında kaydetme sırasında silinir. Bağımsız yedekler tutun.",
         "Tablo veya kılavuz çizgi içeren DXF'lerde Kaydet, basit model geometrisini düzenlerken özgün kayıtları bozmadan koruyabilir. Bir düzenleme doğrulanamazsa özgün dosyaya dokunulmaz. Ayrı bir kopya oluşturmak için Farklı kaydet'i seçin.",
         "Çizimin etkin biçiminde kaydetmek için Ctrl+S'ye (veya Kaydet'e) basın ya da açıkça dışa aktarmak için DWGOUT, DXFOUT, SVGOUT, PNG ve PLOT komutlarını kullanın.",

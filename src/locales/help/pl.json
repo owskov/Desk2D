@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF, Adobe Illustrator (.ai) lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
-      "coreTitle": "Tworzenie, otwieranie i zapisywanie rysunków (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Otwieraj binarne pliki .DWG, .DXF, .F2D, szablony .DWT, wektorowe PDF lub SVG, skonfiguruj domyślny format pliku i zapisuj bez błędów.",
       "keywords": [
         "nowy",
         "otwórz",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "import ai",
+        "import z illustratora",
+        ".ai",
         "svg",
         "laser",
         "przeciągnij",
@@ -84,7 +86,7 @@
         "Nowe rysunki są zapisywane jako bezstratne pliki Desk2D (.f2d), które zachowują wymiary i kreskowania. Otwarte pliki DWG i DXF zachowują swój format. Aby zaczynać nowe rysunki jako .dwg lub .dxf, wybierz Ustawienia (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania. Gdy otwierasz lub importujesz plik PDF, małe okno pyta o stronę (lub wszystkie strony obok siebie) i skalę rysunku (1:1, 1:50 … lub inną 1:N). Desk2D proponuje wyraźnie oznaczoną skalę rysunku. Jeśli skala jest niejasna lub podano kilka skal, wybierz jedną przed importem. Następnie sprawdź znaną długość i kliknij Kalibracja skali w komunikacie, aby poprawić skalę na podstawie dwóch punktów o znanej odległości.",
         "Import SVG odczytuje procenty i jednostki poszczególnych wartości. Komunikat importu podaje liczbę obiektów pominiętych z powodu nieczytelnych wymiarów.",
-        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",
+        "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import z Illustratora (AIIMPORT) lub przeciągnij i upuść.",
         "W systemie Windows Ctrl+S może zapisać zweryfikowany plik DXF, DWG R2000 lub F2D bezpośrednio w miejscu. Jeśli konwersja mogłaby odrzucić dane, użyj nowej nazwy. Ctrl+Shift+S otwiera Zapisz jako. Plik → Przywróć poprzednią wersję otwiera lokalną kopię zapasową na nowej karcie. Starsze kopie są usuwane przy zapisie po 30 dniach lub po przekroczeniu limitu miejsca (domyślnie 4 GiB). Zachowuj niezależne kopie zapasowe.",
         "W przypadku plików DXF z tabelami lub liniami odniesienia Zapisz może zachować oryginalne rekordy w stanie nienaruszonym podczas edycji prostej geometrii modelu. Jeśli edycji nie można zweryfikować, oryginał pozostaje nietknięty. Wybierz Zapisz jako, aby utworzyć osobną kopię.",
         "Naciśnij Ctrl+S (lub Zapisz), aby zapisać w aktywnym formacie rysunku, lub użyj DWGOUT, DXFOUT, SVGOUT, PNG i PLOT do jawnego eksportu.",

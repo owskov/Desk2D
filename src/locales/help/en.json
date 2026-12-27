@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, Adobe Illustrator (.ai), or SVG files, configure your default file format, and save cleanly.",
-      "coreTitle": "Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, or SVG files, configure your default file format, and save cleanly.",
       "keywords": [
         "new",
         "open",
@@ -69,6 +67,9 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "illustrator import",
+        ".ai",
         "svg",
         "laser",
         "drag",
@@ -84,7 +85,7 @@
         "New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
         "Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas. When you open or import a PDF, a small window asks for the page (or all pages side by side) and the drawing scale (1:1, 1:50 … or another 1:N). Desk2D suggests a clearly labelled drawing scale. If the scale is unclear or several scales are shown, choose one before importing. Check a known length afterwards, and click Calibrate Scale in the message to correct it from two points whose distance you know.",
         "SVG import reads percentages and units on individual values. The import message counts objects skipped because a length could not be read.",
-        "Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.",
+        "Import Adobe Illustrator (.ai) artwork via Insert → Illustrator Import (AIIMPORT) or drag-and-drop.",
         "On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.",
         "For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.",
         "Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.",

@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er, Adobe Illustrator (.ai) eller SVG-filer, välj standardfilformat och spara säkert.",
-      "coreTitle": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er eller SVG-filer, välj standardfilformat och spara säkert.",
       "keywords": [
         "ny",
         "öppna",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "ai-import",
+        "illustrator-import",
+        ".ai",
         "svg",
         "laser",
         "dra",
@@ -84,7 +86,7 @@
         "Nya ritningar sparas som förlustfria Desk2D-filer (.f2d), som behåller mått och skrafferingar. Öppnade DWG- och DXF-filer behåller sitt eget format. Vill du starta nya ritningar som .dwg eller .dxf, välj Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
         "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → Importera PDF / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan. När du öppnar eller importerar en PDF frågar ett litet fönster efter sidan (eller alla sidor bredvid varandra) och ritningens skala (1:1, 1:50 … eller en annan 1:N). Desk2D föreslår en tydligt angiven ritningsskala. Om skalan är oklar eller flera skalor anges måste du välja en före importen. Kontrollera sedan ett känt mått och klicka på Kalibrera skala i meddelandet för att rätta den utifrån två punkter vars avstånd du känner till.",
         "SVG-import läser procent och enheter för enskilda värden. Importmeddelandet visar hur många objekt som hoppades över på grund av oläsliga mått.",
-        "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
+        "Importera Adobe Illustrator-filer (.ai) via Infoga → Illustrator-import (AIIMPORT) eller dra-och-släpp.",
         "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
         "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
         "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export.",

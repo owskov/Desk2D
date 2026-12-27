@@ -470,7 +470,7 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="INTERSECT"]').count() >= 1, 'Graduated Intersect missing on Insert in Core mode');
         assert(
           (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').count()) >= 1,
-          'Graduated AI Import missing on Insert in Core mode',
+          'Graduated Illustrator Import missing on Insert in Core mode',
         );
         await clickRibbonTab(page, 'Tools');
         assert(
@@ -479,11 +479,11 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. Illustrator Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
-      const SKIP_LABELS = /^(PDF Import|SVG Import|AI Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      const SKIP_LABELS = /^(PDF Import|SVG Import|Illustrator Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {
@@ -2365,7 +2365,7 @@ export async function runCadWorkflowsSuite({
         '<< /Type /OCG /Name (Engrave) >>',
       ]);
 
-      await recordStep('AI Import (Preview UI)', 'Insert -> AI Import -> Layers & Circle', 'AIIMPORT', async () => {
+      await recordStep('Illustrator Import (Preview UI)', 'Insert -> Illustrator Import -> Layers & Circle', 'AIIMPORT', async () => {
         await clickRibbonTab(page, 'Insert');
         const aiBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').first();
         assert((await aiBtn.count()) === 1, 'Insert tab missing AIIMPORT button when Preview features are enabled');

@@ -50,10 +50,8 @@
       ]
     },
     "new-open-save": {
-      "title": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, AI, SVG)",
+      "title": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, Illustrator (.ai), SVG)",
       "summary": "Apri file binari .DWG, .DXF, .F2D, modelli .DWT, PDF vettoriali, Adobe Illustrator (.ai) o SVG, imposta il formato file predefinito e salva in modo sicuro.",
-      "coreTitle": "Creazione, apertura e salvataggio di disegni (DWG, DXF, F2D, PDF, SVG)",
-      "coreSummary": "Apri file binari .DWG, .DXF, .F2D, modelli .DWT, PDF vettoriali o SVG, imposta il formato file predefinito e salva in modo sicuro.",
       "keywords": [
         "nuovo",
         "apri",
@@ -69,6 +67,10 @@
         "ai",
         "illustrator",
         "aiimport",
+        "ai import",
+        "importa ai",
+        "importa illustrator",
+        ".ai",
         "svg",
         "laser",
         "trascina",
@@ -84,7 +86,7 @@
         "I nuovi disegni vengono salvati come file Desk2D senza perdite (.f2d), che conservano quote e retini. I file DWG e DXF aperti mantengono il proprio formato. Per iniziare i nuovi disegni come .dwg o .dxf, scegli Impostazioni (⚙ Impostazioni o OPTIONS) -> Formato file predefinito per nuovi disegni.",
         "Apri file esistenti con Ctrl+O, Apri file…, Inserisci → Importa PDF / Importa SVG, oppure trascinando file .dwg, .dxf, .f2d, .dwt, .pdf, .svg o immagini raster direttamente sull'area grafica. Quando apri o importi un PDF, una piccola finestra chiede la pagina (o tutte le pagine affiancate) e la scala del disegno (1:1, 1:50 … o un'altra 1:N). Desk2D propone la scala del disegno se è indicata chiaramente. In caso di dubbi o se sono presenti più scale, scegline una prima di importare. Controlla poi una lunghezza nota e fai clic su Calibra scala nel messaggio per correggerla da due punti di cui conosci la distanza.",
         "L’importazione SVG legge le percentuali e le unità dei singoli valori. Il messaggio di importazione indica quanti oggetti sono stati ignorati a causa di misure illeggibili.",
-        "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa AI (AIIMPORT) o trascinamento.",
+        "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa Illustrator (AIIMPORT) o trascinamento.",
         "Su Windows, Ctrl+S può salvare sul posto un file DXF, DWG R2000 o F2D verificato. Se la conversione potesse scartare dati, usa un nuovo nome. Ctrl+Shift+S apre Salva con nome. File → Ripristina versione precedente apre un backup locale in una nuova scheda. Le copie più vecchie vengono eliminate al salvataggio dopo 30 giorni o al superamento del limite di spazio (4 GiB predefiniti). Conserva backup indipendenti.",
         "Per i DXF contenenti tabelle o direttrici, Salva può mantenere intatti i record originali mentre modifichi la geometria semplice del modello. Se una modifica non può essere verificata, l'originale resta intatto. Scegli Salva con nome per creare una copia separata.",
         "Premi Ctrl+S (o Salva) per salvare nel formato attivo del disegno, oppure usa DWGOUT, DXFOUT, SVGOUT, PNG e PLOT per esportazioni esplicite.",

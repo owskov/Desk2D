@@ -346,7 +346,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'FINDBLOCKS', aliases: [], label: 'Find Blocks', category: 'blocks', description: 'Select one copy of repeated geometry; every exact copy (moved or rotated) becomes an insert of one new block' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export R2000 (AC1015) with companion DXF. For a 2018 copy use Save As on Windows with a local CAD Core Console.' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
-  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Import Illustrator (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
+  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Illustrator Import (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
   { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Illustrator → Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
   { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
   { name: 'CALIBRATE', aliases: ['CAL2P', 'POWERSCALE'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
@@ -458,6 +458,14 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   return null;
 }
 
+// Keep former button names searchable without making them executable CLI aliases.
+const NO_PREVIOUS_LABELS: readonly string[] = [];
+export function previousCommandLabels(name: string, lang: AppLanguage): readonly string[] {
+  if (name !== 'AIIMPORT') return NO_PREVIOUS_LABELS;
+  const previous = trUi('AI Import', lang, 'search');
+  return previous === 'AI Import' ? [previous] : [previous, 'AI Import'];
+}
+
 export function searchCommands(
   query: string,
   limit = 8,
@@ -500,7 +508,10 @@ export function searchCommands(
     } else if (cmd.aliases.some(a => a.startsWith(q))) {
       // A partial alias such as POLYLINE should not outrank the name POLYGON.
       aliasStarts.push(cmd);
-    } else if (trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q)) {
+    } else if (
+      trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q) ||
+      previousCommandLabels(cmd.name, lang).some(label => label.toUpperCase().includes(q))
+    ) {
       labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||
