@@ -29,6 +29,11 @@ const ARRAY_NUMBER_MODES = new Set(['R_ROWS', 'R_COLS', 'R_ROWSP', 'R_COLSP', 'P
 
 const COMMA_LIST_CMDS = new Set(['TCOUNT', 'ARRAYEDIT']);
 
+/** Before the first pick FILLET accepts a radius without the R option. */
+export function acceptsDirectFilletRadius(state: ActiveCommandState): boolean {
+  return state.name === 'FILLET' && state.mode === undefined && state.step === 0 && !state.entityIds?.length;
+}
+
 /**
  * Determine whether `state` expects only one number (`number-only`), a number or a real point (`number-or-point`),
  * or a point/pick/list (`point`).
@@ -66,7 +71,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'point';
 
     case 'FILLET':
-      return mode === 'R' ? 'number-only' : 'point';
+      if (mode === 'R') return 'number-only';
+      return acceptsDirectFilletRadius(state) ? 'number-or-point' : 'point';
 
     case 'FILLETRAD':
       // Step 0 takes the radius of the next FILLET or a pick; a pick is a click, so a typed 8,5 is a number.

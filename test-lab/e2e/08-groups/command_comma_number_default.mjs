@@ -54,6 +54,69 @@ export default {
       return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     };
 
+    const filletChoice = async (choice) => {
+      await reloadCleanComma();
+      for (const text of ['LINE', '0;5', '100;5', '', 'LINE', '100;5', '100;105', '']) await submitCli(page, text);
+      await typeKeys('FILLET');
+      const snapshot = async () => {
+        const doc = await getActiveDoc(page);
+        const state = await summary();
+        return JSON.stringify([doc.entities, doc.settings.filletRadius, state.selectionIds, state.activeCommand, state.undoDepth]);
+      };
+      const before = await snapshot();
+      const initialRadius = (await getActiveDoc(page)).settings.filletRadius;
+      const button = choice === 'decimal' ? decBtn : sepBtn;
+      await typeKeys('12,5');
+      await dialog.waitFor({ state: 'visible', timeout: 3000 });
+      assert(await button.evaluate(el => el === document.activeElement), `FILLET should focus ${choice}`);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+      await waitRaf(page);
+      assert((await stored()) === null && (await cli.inputValue()) === '12,5', 'Esc must keep 12,5 without saving a choice');
+      assert(await snapshot() === before, 'Esc must preserve geometry, radius, selection, command and undo depth');
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'visible', timeout: 3000 });
+      assert(await button.evaluate(el => el === document.activeElement), 'Reopening must restore language-specific focus');
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+      await waitRaf(page);
+      assert((await stored()) === choice, `Enter must save ${choice}`);
+      const checkPick = async () => {
+        const cmd = (await summary()).activeCommand;
+        assert(cmd?.name === 'FILLET' && cmd.step === 1, '12,5 should pick the horizontal line');
+        assert(near((await getActiveDoc(page)).settings.filletRadius, initialRadius), 'A point must not change the radius');
+      };
+      if (choice === 'separator') {
+        await checkPick();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await typeKeys('12,5');
+        assert(!(await dialog.isVisible()), 'Stored separator must not ask again');
+        await checkPick();
+        return 'FILLET picked at (12,5) twice and kept the radius';
+      }
+      const checkRadius = async () => {
+        const cmd = (await summary()).activeCommand;
+        assert(cmd?.name === 'FILLET' && cmd.step === 0, 'A radius must not pick an object');
+        assert(near((await getActiveDoc(page)).settings.filletRadius, 12.5), 'Expected radius 12.5');
+      };
+      await checkRadius();
+      await typeKeys('12,5');
+      assert(!(await dialog.isVisible()), 'Stored decimal must not ask again');
+      await checkRadius();
+      await typeKeys('100;50');
+      assert((await summary()).activeCommand?.step === 1, 'First pick must select the vertical line');
+      const picked = await snapshot();
+      await typeKeys('12,5');
+      assert(!(await dialog.isVisible()) && (await cli.inputValue()) === '12,5', 'Second pick must keep the refused input');
+      assert((await summary()).lastLogs.some(l => /12;5/.test(l)), 'Second pick must explain 12;5');
+      assert(await snapshot() === picked, 'Refusal must preserve the first pick, command, radius, geometry and undo depth');
+      await typeKeys('12;5');
+      const arc = (await entities()).find(e => e.type === 'arc');
+      assert(arc && near(arc.radius, 12.5), 'Correcting the second pick must round the two lines at radius 12.5');
+      return 'FILLET kept the first pick after refusal and used radius 12.5';
+    };
+
     try {
       // === DANISH (DA) ===
       await selectLanguage(page, 'da');
@@ -87,11 +150,8 @@ export default {
         return 'DA: Enter accepted Decimal mark and created 80.5 x 45.25';
       });
 
-      // tastatur-valg-01 with Ole's comma rule (24/12): with the decimal mark on, 12,5 at OFFSET's first step is the
-      // distance 12.5; at a step that only picks an object (FILLET) it is refused with the comma explanation, and a
-      // point is typed 12;5. With nothing chosen yet, OFFSET asks the same one-time question as elsewhere.
-      await recordStep('DA: Decimal mark at pick steps', 'Decimal saved; LINE through 12,5; OFFSET 12,5; FILLET 12,5 then 12;5; reset; OFFSET 12,5',
-        'OFFSET takes 12.5 as distance; FILLET keeps 12,5 and explains 12;5, which picks; unset asks', async () => {
+      await recordStep('DA: Decimal mark at pick steps', 'Decimal saved; LINE through 12,5; OFFSET 12,5; FILLET 12;5; reset; OFFSET 12,5',
+        'OFFSET takes 12.5 as distance; FILLET picks at 12;5; unset OFFSET asks', async () => {
           assert((await stored()) === 'decimal', 'DA: decimal must still be saved');
           await submitCli(page, 'LINE'); await submitCli(page, '0;5'); await submitCli(page, '50;5'); await submitCli(page, '');
           await submitCli(page, 'LINE'); await submitCli(page, '12;-20'); await submitCli(page, '12;40'); await submitCli(page, '');
@@ -103,11 +163,6 @@ export default {
             `DA: decimal on, OFFSET 12,5 must be the distance 12.5: ${JSON.stringify(st.activeCommand)}`);
           await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await waitRaf(page);
           await typeKeys('FILLET');
-          await typeKeys('12,5');
-          st = await summary();
-          assert(st.activeCommand?.name === 'FILLET' && st.activeCommand?.step === 0, `DA: FILLET 12,5 must not pick with the decimal mark: ${JSON.stringify(st.activeCommand)}`);
-          assert((await cli.inputValue()) === '12,5', `DA: FILLET must keep 12,5 on the line, got "${await cli.inputValue()}"`);
-          assert(st.lastLogs.some((l) => /12;5/.test(l)), `DA: FILLET must explain the point as 12;5: ${st.lastLogs.slice(-3).join(' | ')}`);
           await typeKeys('12;5');
           st = await summary();
           assert(st.activeCommand?.name === 'FILLET' && st.activeCommand?.step === 1, `DA: FILLET 12;5 must pick the line there: ${JSON.stringify(st.activeCommand)}`);
@@ -122,8 +177,11 @@ export default {
           await dialog.waitFor({ state: 'hidden', timeout: 3000 });
           assert((await stored()) === null && (await cli.inputValue()) === '12,5', 'DA: unset OFFSET 12,5 must ask, and Esc keeps the text without a choice');
           await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await waitRaf(page);
-          return 'DA: decimal OFFSET 12,5 = distance 12.5; FILLET 12,5 explained, 12;5 picked; unset OFFSET asked';
+          return 'DA: decimal OFFSET 12,5 = distance 12.5; FILLET 12;5 picked; unset OFFSET asked';
         });
+
+      await recordStep('DA: FILLET decimal radius and second pick', '12,5 > Esc > Enter > Enter > 12,5 > 100;50 > 12,5 > 12;5',
+        'Decimal focused, first pick kept after refusal, arc radius 12.5', () => filletChoice('decimal'));
 
       await recordStep('DA: Separator refused on RECTANG & OFFSET', 'Choose separator on 80,5; OFFSET 12,5; CIRCLE 12,5', 'Number-only refused with text kept; OFFSET 12,5 picks the line; CIRCLE point works', async () => {
         await reloadCleanComma();
@@ -211,6 +269,9 @@ export default {
 
       // === ENGLISH (EN) ===
       await selectLanguage(page, 'en');
+
+      await recordStep('EN: FILLET coordinate separator', '12,5 > Esc > Enter > Enter > Esc > 12,5',
+        'Separator focused, two point picks with unchanged radius', () => filletChoice('separator'));
 
       await recordStep('EN: Separator default on EN & single-number commands & LISP/LINE unchanged', 'FILLET, CHAMFER, LENGTHEN, TEXT, LINE, LISP', 'EN focuses separator by default; decimal click still gives 80.5 x 45.25; all number-only steps refuse comma-pairs in separator mode', async () => {
         await reloadCleanComma();

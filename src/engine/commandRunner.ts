@@ -229,7 +229,7 @@ import {
   spacedFractionRefusal,
   withInputUnits,
 } from '@core/index';
-import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
+import { acceptsDirectFilletRadius, commandStepCommaRole, resolveCommandComma } from './commandStepComma';
 import { drawOrderOptionState, drawOrderSelectState, handleDrawOrderInput, handleDrawOrderPick, isDrawOrderRefStep } from './drawOrder';
 import {
   LENGTHEN_MESSAGES,
@@ -11832,8 +11832,7 @@ function handleCommandInputInner(
       };
     }
     // A number typed before the first pick sets the radius, exactly as R and then the number does.
-    const firstPrompt = state.mode === undefined && state.step === 0 && (state.entityIds?.length ?? 0) === 0;
-    if (state.mode === 'R' || (firstPrompt && parsed.kind === 'number')) {
+    if (state.mode === 'R' || (parsed.kind === 'number' && acceptsDirectFilletRadius(state))) {
       // The radius prompt takes only a radius: a typed point or word must not pick geometry or fall through.
       const value = filletRadiusValue(trimmed, parsed);
       if (value === null) return { nextState: state, logs: [FILLET_RADIUS_HINT] };
