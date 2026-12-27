@@ -1493,6 +1493,8 @@ export interface LayerIsolationSnapshot {
 export interface CadDocument {
   id: string;
   name: string;
+  /** File origin, independent of title or extension. Older exchange files can lack placement metadata. */
+  importedCadFormat?: 'dxf' | 'dwg';
   version: string;
   entities: CadEntity[];
   layers: Layer[];

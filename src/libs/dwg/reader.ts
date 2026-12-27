@@ -2554,6 +2554,7 @@ function convertDwgDatabase(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
+  doc.importedCadFormat = 'dwg';
   // When the file says it was last saved: DWG Compare uses it to tell older from newer (sammenlign-retning-01).
   const savedMs = dwgHeaderDateMs(hdr?.TDUPDATE);
   if (savedMs !== null) doc.sourceSavedAt = new Date(savedMs).toISOString();

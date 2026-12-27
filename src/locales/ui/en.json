@@ -10877,6 +10877,8 @@
   "nestSkip::wipeout": "wipeout",
   "nestSkip::xline": "xline",
   "nestMat::Check qty": "Check qty",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "{name} ({count}) may already be laid out. Each counts once.",
+  "nestMat::Use ×{qty} for each": "Use ×{qty} for each",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "The quantity in the drawing is ambiguous. Enter the quantity for this part.",
   "nestMat::from text": "from text",
   "nestMat::Change": "Change",

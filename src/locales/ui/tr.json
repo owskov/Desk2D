@@ -10944,6 +10944,8 @@
   "nestSkip::wipeout": "maske",
   "nestSkip::xline": "yapı çizgisi",
   "nestMat::Check qty": "Kontrol et",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "{name} ({count}) önceden yerleştirilmiş olabilir. Her parça bir kez sayılır.",
+  "nestMat::Use ×{qty} for each": "Her birine ×{qty} uygula",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "Çizimdeki adet belirsiz. Bu parçanın adedini girin.",
   "nestMat::from text": "metinden",
   "nestMat::Change": "Değiştir",

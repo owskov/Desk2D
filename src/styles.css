@@ -5740,6 +5740,10 @@ body {
 .nest-holes-off-banner .mini-btn {
   flex-shrink: 0;
 }
+.nest-repeated-qty {
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
 .nest-tag.warn {
   border-color: var(--amber);
   color: var(--amber);

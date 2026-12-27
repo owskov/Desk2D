@@ -10945,6 +10945,8 @@
   "nestSkip::wipeout": "遮罩",
   "nestSkip::xline": "构造线",
   "nestMat::Check qty": "核对数量",
+  "nestMat::{name} ({count}) may already be laid out. Each counts once.": "{name}（{count}）可能已排版。每个零件只计一次。",
+  "nestMat::Use ×{qty} for each": "每个零件按 ×{qty} 计算",
   "nestMat::The quantity in the drawing is ambiguous. Enter the quantity for this part.": "图纸中的数量不明确。请输入此零件的数量。",
   "nestMat::from text": "来自文本",
   "nestMat::Change": "更改",

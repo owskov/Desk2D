@@ -43,6 +43,7 @@ import {
   nestPartGeomSig,
   nestPartStableKey,
   reconcileRememberedParts,
+  repeatedQtyOffers,
   removeNestDuplicates,
   scaleDoubtfulLayersByQty,
   getDefaultCamParamsForUnits,
@@ -1083,6 +1084,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partOrderKeys.push(key);
       partStates[key] = {
         qty: Math.max(1, partQty[p.id] ?? defaultQtyForPart(p)),
+        automaticQty: partQty[p.id] === undefined && Boolean(p.suggestedQty || p.repeatedQty),
         enabled: isPartOn(p.id),
         rot: partRot[p.id] ?? 'auto',
         ...(partCustomNames[p.id]?.trim() ? { customName: partCustomNames[p.id].trim() } : {}),
@@ -2117,6 +2119,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [activeMaterialFilter, activeRemnantMaterial, composite.partMetaById, composite.parts, hasMultipleMaterials, materialDetection.materialByPartId, partCustomNames, partFilter]);
 
   const isFiltered = partFilter.trim().length > 0 || (hasMultipleMaterials && activeMaterialFilter !== 'all');
+  const qtyOffers = useMemo(() => repeatedQtyOffers(visibleParts, isPartOn, partQty), [visibleParts, isPartOn, partQty]);
 
   // Master select-all checkbox state
   const enabledVisibleCount = useMemo(
@@ -4208,6 +4211,33 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {/* Excel-Style Parts Spreadsheet */}
             {composite.parts.length > 0 ? (
               <div className="nest-grid-scroll">
+                {!fillSheetMode && qtyOffers.map(({ first, qty, values }) => {
+                  const source = composite.partMetaById.get(first.id);
+                  const name = first.partName ?? showPartLabel(first.label);
+                  return (
+                    <div className="nest-holes-off-banner nest-repeated-qty" key={first.id}>
+                      <span>{__trFmt('{name} ({count}) may already be laid out. Each counts once.', {
+                        name: externalSources.length && source ? `${source.sourceName} · ${name}` : name,
+                        count: Object.keys(values).length,
+                      }, 'nestMat')}</span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        data-testid="nest-use-text-qty"
+                        onClick={() => {
+                          setPartQty(prev => ({ ...prev, ...values }));
+                          setQtyDrafts(prev => {
+                            const next = { ...prev };
+                            for (const id of Object.keys(values)) delete next[id];
+                            return next;
+                          });
+                        }}
+                      >
+                        {__trFmt('Use ×{qty} for each', { qty }, 'nestMat')}
+                      </button>
+                    </div>
+                  );
+                })}
                 {visibleParts.length === 0 ? (
                   <div className="nest-empty-parts">
                     <p style={{ margin: 0 }}>{__tr("No parts match \"")}{partFilter}".</p>
