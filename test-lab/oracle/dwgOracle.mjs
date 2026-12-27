@@ -56,7 +56,11 @@ export async function readDwgRawDatabase(dwgBytes) {
     const dimStyles = Array.isArray(db?.tables?.DIMSTYLE?.entries)
       ? db.tables.DIMSTYLE.entries.map((d) => String(d.name || ''))
       : [];
-    return { header, entityCount: entities.length, countsByType, layers, dimStyles, rawEntities: entities };
+    return {
+      header, entityCount: entities.length, countsByType, layers, dimStyles, rawEntities: entities,
+      layouts: db.objects?.LAYOUT ?? [],
+      blocks: db.tables?.BLOCK_RECORD?.entries ?? [],
+    };
   } finally {
     lib.dwg_free(dwgPtr);
   }
@@ -189,6 +193,75 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
   return false;
 }
 
+function isOverallView(view, layout) {
+  const { x, y } = layout.maxLimit ?? {};
+  const centered = p => p?.x === x / 2 && p?.y === y / 2;
+  return layout.viewportId === view.handle && view.xdata?.length === 0 &&
+    Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 &&
+    view.width === x && view.height === y && view.viewHeight === y &&
+    centered(view.viewportCenter) && centered(view.displayCenter);
+}
+
+// AC1015: LAYOUT.viewportId is a handle. VIEWPORT.viewportId is a number
+// assigned by the decoder across sheets, so testing for 1 loses later sheets.
+// Check the reciprocal links and the native paper block, independently of
+// db.entities order. Keep the complete raw inventory for all other checks.
+function matchPaperViews(doc, raw, used, undeclared, measured) {
+  const { rawEntities = [], blocks = [], layouts = [] } = raw;
+  const sheets = doc.layouts ?? [];
+  const paper = blocks.filter(b => /^\*Paper_Space\d*$/i.test(b.name));
+  const isView = e => e.type === 'VIEWPORT';
+  if (!sheets.length && !paper.length && !rawEntities.some(isView)) return;
+
+  const handles = new Map();
+  for (const obj of [...layouts, ...blocks, ...rawEntities]) {
+    handles.set(obj.handle, (handles.get(obj.handle) ?? 0) + 1);
+  }
+  const unique = id => typeof id === 'string' && /^[1-9A-F][0-9A-F]*$/.test(id) && handles.get(id) === 1;
+  const memberships = new Map();
+  for (const block of blocks) {
+    for (const e of block.entities ?? []) {
+      memberships.set(e.handle, (memberships.get(e.handle) ?? 0) + 1);
+    }
+  }
+  const rawIndex = new Map(rawEntities.map((e, i) => [e.handle, i]));
+  const matchedBlocks = new Set();
+  for (const sheet of sheets) {
+    const matches = layouts.filter(l => l.layoutName === sheet.name);
+    const layout = matches[0];
+    const block = paper.find(b => b.handle === layout?.paperSpaceTableId);
+    const entries = block?.entities ?? [];
+    // convert() shares entity instances between the block and the flat list.
+    const owned = e => unique(e.handle) && e.ownerBlockRecordSoftId === block.handle &&
+      memberships.get(e.handle) === 1 && rawEntities[rawIndex.get(e.handle)] === e;
+    // R2000 puts the overall view first in its own block. The LAYOUT
+    // reference, ownership and absence of user data must agree with that role.
+    const overall = entries[0];
+    if (raw.header !== 'AC1015' || !sheet.name || matches.length !== 1 || !unique(layout.handle) || !block ||
+        !unique(block.handle) || matchedBlocks.has(block) || block.layout !== layout.handle ||
+        layouts.filter(l => l.paperSpaceTableId === block.handle).length !== 1 ||
+        !overall || !isView(overall) || !isOverallView(overall, layout) ||
+        layouts.filter(l => l.viewportId === overall.handle).length !== 1 ||
+        !entries.filter(isView).every(owned)) {
+      undeclared.push(`Invalid or ambiguous overall VIEWPORT for layout "${sheet.name}"`);
+      if (sheet.viewports?.length) measured.add('mview_omitted');
+      continue;
+    }
+    matchedBlocks.add(block);
+    used.add(rawIndex.get(overall.handle));
+    const users = entries.slice(1).filter(isView);
+    for (const expected of sheet.viewports ?? []) {
+      const actual = users.find(v => !used.has(rawIndex.get(v.handle)) &&
+        v.width === expected.width && v.height === expected.height &&
+        v.viewportCenter?.x === expected.x + expected.width / 2 &&
+        v.viewportCenter?.y === expected.y + expected.height / 2);
+      if (actual) used.add(rawIndex.get(actual.handle));
+      else measured.add('mview_omitted');
+    }
+  }
+  if (matchedBlocks.size !== paper.length) undeclared.push('Unmatched DWG paper space block');
+}
+
 /**
  * Measure loss categories STRICTLY by comparing `sourceDoc` against ACTUAL decoded `rawReadback`!
  * Also verifies 1-to-1 coordinate-level preservation of EVERY never-allowed primitive
@@ -222,11 +295,12 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
     }
   }
 
-  // Flag unexpected extra entities when source contains ONLY non-expanding never-allowed primitives
+  matchPaperViews(doc, rawReadback, usedRawIdx, undeclared, measured);
+  // Expanding primitives cannot account for an unexpected viewport.
   const nonExpandingOnly = entities.every((e) => LOSS_SPEC.neverAllowedLossTypes.includes(String(e.type || '').toLowerCase()));
-  if (nonExpandingOnly && usedRawIdx.size < rawEntities.length) {
+  if (usedRawIdx.size < rawEntities.length) {
     for (let i = 0; i < rawEntities.length; i++) {
-      if (!usedRawIdx.has(i)) {
+      if (!usedRawIdx.has(i) && (nonExpandingOnly || rawEntities[i]?.type === 'VIEWPORT')) {
         undeclared.push(`Unexpected extra entity "${String(rawEntities[i]?.type || 'UNKNOWN')}" at raw index ${i}`);
       }
     }
@@ -277,11 +351,6 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
   const rawDimCount = rawReadback.dimStyles?.length ?? 0;
   if (srcDimCount > 1 && rawDimCount < srcDimCount) {
     measured.add('extra_dimstyles_flattened');
-  }
-
-  const srcVps = (doc.layouts || []).reduce((acc, l) => acc + (l.viewports?.length ?? 0), 0);
-  if (srcVps > 0 && (rawCounts.VIEWPORT || 0) < srcVps) {
-    measured.add('mview_omitted');
   }
 
   // TrueColor / custom lineweight: check whether source uses non-ACI colors or custom lineweights AND raw DWG output lost trueColor/lineweight
