@@ -491,10 +491,6 @@ export default {
             assert(unnamedCells === 0, `F5: TABLE dialog still has ${unnamedCells} unnamed cell inputs`);
           }
 
-          if (cmd === 'DATAEXTRACTION') {
-            // Switch to Studio_FloorPlan if needed? Drawing1 has 1 line; let's check rows on Studio_FloorPlan below or check structure
-          }
-
           await page.keyboard.press('Escape');
           await waitRaf(page);
         }
@@ -511,11 +507,12 @@ export default {
         await page.keyboard.press('Escape');
         await waitRaf(page);
 
-        // Check F11 on Studio_FloorPlan (has blocks/entities in BOM)
-        const firstTab = page.locator('.cad-doc-tabs-scroll [role="tab"]').first();
-        await firstTab.focus();
-        await page.keyboard.press('Enter');
+        // F11 needs the sample's parts list. New users now start on a blank sheet.
+        await page.getByTestId('tabs-new-template-menu').press('Enter');
+        await page.getByTestId('new-template-floorplan').press('Enter');
+        await page.getByTestId('new-template-menu').waitFor({ state: 'detached' });
         await waitRaf(page);
+        assert((await ctx.getActiveDoc(page)).entities.length > 0, 'F11: The sample floor plan must contain geometry');
         await ctx.submitCli(page, 'DATAEXTRACTION');
         await waitRaf(page);
         await page.locator('[data-testid="bom-table"]').waitFor({ state: 'visible' });
