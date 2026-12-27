@@ -7,10 +7,11 @@
  * - CUTLIST asks for material/thickness and is placed on the canvas with a live ghost + OSNAP,
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
+import { decimalMarkForLang } from '@cam/nestSheetOverview';
 import { prepareContourTransfer, type ContourReplacement } from './contourTransfer';
 import { describeConstraint } from '@parametric/index';
 import { cross, dist, dot, len, midpoint, perp, Point2D, sampleArc, samplePolyline, scale, sub } from '@geom/index';
-import { CadDocument, entityBBox, isEntityLocked, type PolylineEntity, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, entityBBox, isEntityLocked, type PolylineEntity, parseCommandNumber, trUi, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   analyzeCamContours,
   applyDogBoneFillets,
@@ -31,6 +32,7 @@ import {
   type CamContourIssue,
 } from '@cam/index';
 import {
+  ensureNamedLayer,
   cutListCsvFileName,
   cutListToExcelCsv,
   excelCsvFormatFor,
@@ -265,21 +267,22 @@ function geometryDoctorPreview(state: ActiveCommandState, doc: CadDocument): Com
 // ============================================================================
 
 function cutListStockOptions(units: CadDocument['settings']['units']): Array<{ label: string; keyword: string }> {
+  const lang = readAppLanguage();
+  const plywood = trUi('Plywood', lang, 'cutListTable');
+  const acrylic = trUi('Acrylic', lang, 'cutListTable');
   const toDoc = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
   if (units === 'in') {
     return [
-      { label: 'Plywood 3/4"', keyword: 'Plywood 0.75' },
-      { label: 'Plywood 1/2"', keyword: 'Plywood 0.5' },
+      { label: `${plywood} 3/4"`, keyword: `${plywood} 0.75` },
+      { label: `${plywood} 1/2"`, keyword: `${plywood} 0.5` },
       { label: 'MDF 5/8"', keyword: 'MDF 0.625' },
-      { label: 'Acrylic 1/8"', keyword: 'Acrylic 0.125' },
+      { label: `${acrylic} 1/8"`, keyword: `${acrylic} 0.125` },
     ];
   }
-  return [
-    { label: `Plywood ${toDoc(18)} ${units}`, keyword: `Plywood ${toDoc(18)}` },
-    { label: `Plywood ${toDoc(12)} ${units}`, keyword: `Plywood ${toDoc(12)}` },
-    { label: `MDF ${toDoc(16)} ${units}`, keyword: `MDF ${toDoc(16)}` },
-    { label: `Acrylic ${toDoc(3)} ${units}`, keyword: `Acrylic ${toDoc(3)}` },
-  ];
+  const option = (name: string, mm: number) => ({
+    label: `${name} ${toDoc(mm)} ${units}`, keyword: `${name} ${toDoc(mm)}`,
+  });
+  return [option(plywood, 18), option(plywood, 12), option('MDF', 16), option(acrylic, 3)];
 }
 
 function openOutlineNote(n: number): HistoryText {
@@ -292,7 +295,10 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   // The default is the panels' own thickness when they all have one (a 6 mm box stays 6 mm, material left open);
   // the 18 mm plywood suggestion only stands for panels without a thickness of their own.
   const report = cutListReport(doc, scopeIds);
-  const stock = { material: report.material, thickness: report.thickness };
+  const stock = {
+    material: report.material === 'Plywood' ? trUi('Plywood', readAppLanguage(), 'cutListTable') : report.material,
+    thickness: report.thickness,
+  };
   const openIds = report.skippedOpenIds;
   const borders = findLikelySheetBorders(doc, scopeIds);
   const borderNote =
@@ -329,7 +335,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   }
   const u = doc.settings.units;
   const found = historyPart('{panels}{holes}', {
-    panels: historyCount(report.rows.length, '1 panel', '{count} panels'),
+    panels: historyCount(report.panelCount, '1 panel', '{count} panels'),
     holes: report.holeCount > 0 ? historyCount(report.holeCount, ' (+1 hole counted inside panels)', ' (+{count} holes counted inside panels)') : '',
   });
   const openPart = openIds.length > 0 ? historyPart(' · {note}', { note: openOutlineNote(openIds.length) }) : '';
@@ -351,13 +357,13 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     },
     logs: [
       historyLine('CUTLIST: Found {found}{open}.', { found, open: openPart }),
-      ...(report.ownThicknessCount === 0 ? [] : report.thicknessesMm.length >= 2 && report.ownThicknessCount >= report.rows.length
+      ...(report.ownThicknessCount === 0 ? [] : report.thicknessesMm.length >= 2 && report.ownThicknessCount >= report.panelCount
         ? [historyLine('CUTLIST: The panels have their own thicknesses ({thicknesses} {units}), and they are kept. A material you type goes to the panels of the thickness you type, e.g. "Birch {thickness}".', {
           thicknesses: report.thicknessesMm.map((mm) => Number((mm / UNIT_TO_MM[u]).toPrecision(4))).join(' / '), units: u, thickness: stock.thickness,
         })]
-        : report.ownThicknessCount >= report.rows.length
+        : report.ownThicknessCount >= report.panelCount
         ? [historyLine('CUTLIST: Every panel has its own thickness ({thickness} {units}), and it is kept. The material stays open unless you type one.', { thickness: stock.thickness, units: u })]
-        : [historyLine('CUTLIST: {count} panels keep their own thickness. The material and thickness you choose apply to the other {rest}.', { count: report.ownThicknessCount, rest: report.rows.length - report.ownThicknessCount })]),
+        : [historyLine('CUTLIST: {count} panels keep their own thickness. The material and thickness you choose apply to the other {rest}.', { count: report.ownThicknessCount, rest: report.panelCount - report.ownThicknessCount })]),
     ],
   };
 }
@@ -381,6 +387,11 @@ function parseStock(raw: string, units: CadDocument['settings']['units']): { mat
   return { ...(material ? { material } : {}), thickness };
 }
 
+// Keep the PC's Excel default and also offer semicolon-delimited files with local decimal points.
+function semicolonOption(language = readAppLanguage()) {
+  return decimalMarkForLang(language) === '.' ? [{ label: `${trUi('Save CSV', language)} (; 1.5)`, keyword: 'CSVSEMI' }] : [];
+}
+
 function placeCutListState(state: ActiveCommandState, material: string, thickness: number, units: string): ActiveCommandState {
   return {
     ...state,
@@ -390,7 +401,7 @@ function placeCutListState(state: ActiveCommandState, material: string, thicknes
     numbers: [thickness],
     cutListLanguage: readAppLanguage(),
     prompt: `CUTLIST (${[material, thickness, units].filter((x) => x !== '').join(' ')}): Click where to place the table (top-left corner) [Save CSV/Cancel]:`,
-    options: [{ label: 'Save CSV', keyword: 'CSV' }, { label: 'Cancel', keyword: 'CANCEL' }],
+    options: [{ label: 'Save CSV', keyword: 'CSV' }, ...semicolonOption(), { label: 'Cancel', keyword: 'CANCEL' }],
   };
 }
 
@@ -430,13 +441,14 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
   }
   if (state.mode === 'PLACE') {
     if (up === '') return { nextState: null, logs: ['CUTLIST: Cancelled (no table placed).'] };
-    if (up === 'CSV' || up === 'SAVE CSV' || up === 'S' || up === 'CSVOTHER') {
+    if (up === 'CSV' || up === 'SAVE CSV' || up === 'S' || up === 'CSVSEMI' || up === 'CSVOTHER') {
       // The same rows as the table, as a file Excel opens right (BOM, CRLF): ';' and decimal commas when the app's
       // language or the PC's language writes a decimal comma, else ',' and points. The history names the format, and
       // the other format is one click away.
       const report = cutListReport(doc, scopeIds, material, thickness);
       if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
       const lang = state.cutListLanguage ?? readAppLanguage();
+      const local = up === 'CSVSEMI';
       const auto = excelCsvFormatFor(lang);
       const format = up === 'CSVOTHER' ? otherExcelCsvFormat(state.cutListCsvFormat ?? auto) : auto;
       const name = cutListCsvFileName(doc, lang);
@@ -446,13 +458,15 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
           cutListCsvFormat: format,
           options: [
             { label: 'Save CSV', keyword: 'CSV' },
+            ...semicolonOption(lang),
             { label: format === 'semicolon' ? 'Save CSV with , and .' : 'Save CSV with ; and ,', keyword: 'CSVOTHER' },
             { label: 'Cancel', keyword: 'CANCEL' },
           ],
         },
-        downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang, format) },
+        downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang, local ? 'semicolon-local' : format) },
         logs: [
-          format === 'semicolon'
+          local ? historyLine('CUTLIST: Saved the cut list as {file}. Click where to place the table, or press Esc.', { file: name })
+          : format === 'semicolon'
             ? historyLine('CUTLIST: Saved the cut list as {file} with semicolons and decimal commas (Excel in Danish, German and other languages with a decimal comma). Click where to place the table, or press Esc.', { file: name })
             : historyLine('CUTLIST: Saved the cut list as {file} with commas and decimal points (Excel in English). Click where to place the table, or press Esc.', { file: name }),
           ...otherThicknessNote(report, doc),
@@ -480,7 +494,7 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
     ? historyPart(' {note}: run GEOMDOCTOR, then CUTLIST again.', { note: openOutlineNote(report.skippedOpenIds.length) }) : '';
   return {
     nextState: null,
-    docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
+    docPatch: (d) => ({ ...d, layers: ensureNamedLayer(d.layers, tbl.layer, '#94a3b8'), entities: [...d.entities, tbl] }),
     pushUndo: true,
     selection: new Set([tbl.id]),
     ...(doc.activeSpace === 'model' ? {

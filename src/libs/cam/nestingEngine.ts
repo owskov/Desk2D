@@ -73,7 +73,7 @@ import {
   sampleSplineEntity,
   TextEntity,
   translateEntity,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -4737,8 +4737,8 @@ function collectNestLoops(
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
     if (isKerfToolpath(ent)) return;
-    // Saved revision clouds mark changes; they are never a part, whatever the non-cutting setting (sammenlign-panel-01).
-    if (isRevisionCloudLayer(ent.layer)) {
+    // Drawing notes are never parts, whatever the non-cutting setting.
+    if (isDrawingNoteLayer(ent.layer)) {
       skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
       return;
     }
