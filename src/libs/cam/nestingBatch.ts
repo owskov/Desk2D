@@ -128,6 +128,7 @@ export interface CompositeNestBuildResult {
   doubtfulLayers: NestDoubtfulLayer[];
   /** Interior contours treated as separate parts because `groupHoles` is false. */
   detachedHoleCount: number;
+  legacyKerfCount: number;
   /**
    * Composite ids of outlines that an earlier nesting in their own drawing or tab used as its remnant sheet
    * (`nestRemnantStockIds`). Absent: read them from `compositeDoc` itself.
@@ -329,6 +330,7 @@ export function buildCompositeNestDocument(
     | 'excludeNonCuttingLayers'
     | 'layerChoices'
     | 'undecidedLayers'
+    | 'legacyKerf'
   >,
 ): CompositeNestBuildResult {
   const targetUnits = baseDoc.settings.units;
@@ -342,7 +344,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0 };
+      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0, legacyKerfCount: 0 };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -366,6 +368,7 @@ export function buildCompositeNestDocument(
       skippedCountBySourceId,
       doubtfulLayers: extraction.doubtfulLayers ?? [],
       detachedHoleCount: extraction.detachedHoleCount ?? 0,
+      legacyKerfCount: extraction.legacyKerfCount ?? 0,
     };
   }
 
@@ -737,6 +740,7 @@ export function buildCompositeNestDocument(
     skippedCountBySourceId,
     doubtfulLayers: extraction.doubtfulLayers ?? [],
     detachedHoleCount: extraction.detachedHoleCount ?? 0,
+    legacyKerfCount: extraction.legacyKerfCount ?? 0,
     earlierRemnantIds: new Set([...nestRemnantStockIds(compositeDoc), ...extRemnantIds]),
   };
 }

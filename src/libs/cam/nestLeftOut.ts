@@ -80,10 +80,10 @@ export function partLocator(parts: readonly ExtractedNestPart[]): (c: Point2D) =
  * does not hold: not part of an outline or hole, and not a marking that travels with the part (all of these are in
  * the part's `sourceEntityIds`). Objects on hidden layers and earlier nest copies are not counted. Reads the drawing only.
  */
-export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart[]): Map<string, PartMarks> {
+export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart[], omittedKerfIds?: ReadonlySet<string>): Map<string, PartMarks> {
   const out = new Map<string, PartMarks>();
   if (parts.length === 0) return out;
-  const used = new Set<string>();
+  const used = new Set(omittedKerfIds);
   for (const p of parts) {
     for (const id of p.sourceEntityIds) used.add(id);
     for (const h of p.holes) for (const id of h.sourceEntityIds) used.add(id);
