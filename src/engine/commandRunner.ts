@@ -386,6 +386,8 @@ export interface CommandOptionChip {
 }
 
 export interface CommandUndoProgress {
+  lastHatchId?: string;
+  pendingHatchGap?: HatchGapRepairOffer;
   step?: number;
   points?: Point2D[];
   basePoint?: Point2D | null;
@@ -4704,6 +4706,8 @@ function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: stri
 
 function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress {
   switch (state.name) {
+    case 'HATCH':
+      return { lastHatchId: state.lastHatchId, pendingHatchGap: state.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         points: state.points.slice(),
@@ -4762,6 +4766,8 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
 
 function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress): ActiveCommandState {
   switch (state.name) {
+    case 'HATCH':
+      return { ...state, lastHatchId: p.lastHatchId, pendingHatchGap: p.pendingHatchGap };
     case 'DIMCONTINUE':
       return {
         ...state,
@@ -5134,15 +5140,17 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
-  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
-  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
-  const entry: CommandUndoEntry = { before, after };
+  const next = state.name === 'TRIM' || state.name === 'EXTEND'
+    ? { ...state, step: state.step + 1 }
+    : state.name === 'HATCH' && repairedHatchId
+      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
+      : state;
+  const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
-    ...state,
-    step: nextStep,
+    ...next,
     commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
     commandRedoHistory: undefined,
   };

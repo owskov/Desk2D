@@ -9019,7 +9019,7 @@ export const App: React.FC = () => {
               if (!applied || rejected) return;
               if (hatchOffer.command === 'HATCH') {
                 setActiveCommand((cur) => cur?.pendingHatchGap === hatchOffer
-                  ? { ...cur, pendingHatchGap: undefined, lastHatchId: ent.id } : cur);
+                  ? recordRepeatingCommandStep(cur, ent.id) : cur);
               }
               setUxOverlay(null);
               appendLogs([
