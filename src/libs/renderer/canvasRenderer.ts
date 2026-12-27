@@ -38,8 +38,10 @@ import {
   wallSegments,
   documentBBox,
   DocumentSceneIndex,
+  effectiveLeaderTextHeight,
   effectiveMTextWidth,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   entityBBox,
   EntityGrip,
   getCachedEllipsePoints,
@@ -116,7 +118,6 @@ import {
   TABLE_TITLE_SCALE,
   tableCellInset,
   tableTextBaseline,
-  leaderTextOrigin,
   leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
@@ -3485,24 +3486,44 @@ function drawEntity(
         for (const branch of entity.extraLeaders) drawBranch(branch);
       }
       if (entity.text && entity.points.length > 0) {
-        // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
-        const placed = leaderTextPlacement(entity);
-        const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
-        const rot = placed?.rotation ?? 0;
-        const capPx = entity.textHeight * zoom;
-        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
-        ctx.textBaseline = 'alphabetic';
-        const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
-        if (rot === 0) {
-          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
-        } else {
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
+        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const textStr = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
           ctx.save();
-          ctx.translate(at.x, at.y);
-          ctx.rotate(-rot);
-          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          for (const stroke of strokes) {
+            if (stroke.length < 2) continue;
+            const s0 = toScreen(stroke[0]);
+            ctx.moveTo(s0.x, s0.y);
+            for (let i = 1; i < stroke.length; i++) {
+              const si = toScreen(stroke[i]);
+              ctx.lineTo(si.x, si.y);
+            }
+          }
+          ctx.stroke();
           ctx.restore();
+          break;
         }
+        // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
+        const at = toScreen(origin);
+        const fam = rs.fontFamily === 'mono' ? CAD_MONO : rs.fontFamily === 'serif' ? CAD_SERIF : CAD_SANS;
+        const weight = rs.bold ? '700' : '500';
+        const italic = rs.italic ? 'italic ' : '';
+        const capPx = effH * zoom;
+        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, fam, weight).cap;
+        const obl = (rs.obliqueDeg * Math.PI) / 180;
+        const hasTx = Math.abs(rs.widthFactor - 1) > 1e-3 || Math.abs(obl) > 1e-3;
+        ctx.save();
+        ctx.translate(at.x, at.y);
+        if (rotation) ctx.rotate(-rotation);
+        if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
+        ctx.textBaseline = 'alphabetic';
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        ctx.restore();
       }
       break;
     }

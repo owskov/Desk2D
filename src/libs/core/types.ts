@@ -935,6 +935,12 @@ export interface LeaderEntity extends BaseEntity {
   textRotation?: number;
   arrowSize?: number;
   blockName?: string;
+  styleName?: string;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  widthFactor?: number;
+  obliqueDeg?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface InsertEntity extends BaseEntity {

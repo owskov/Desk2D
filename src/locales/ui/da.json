@@ -11575,5 +11575,6 @@
   "option:DIMANGULAR::Specify vertex": "Angiv toppunkt",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Vælg en anden lige linje.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Vælg en anden linje.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valgte linjer er parallelle og danner ingen vinkel."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valgte linjer er parallelle og danner ingen vinkel.",
+  "Insert at cursor": "Indsæt ved markøren"
 }

@@ -42,7 +42,9 @@ import {
   constructionLinesOf,
   insertAttributeSlots,
   constructionLineStarts,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   entityBBox,
   GdtSymbol,
   gdtSymbolPrimitives,
@@ -111,7 +113,6 @@ import {
   TABLE_TITLE_ROW,
   TABLE_TITLE_SCALE,
   TEXT_LINE_PITCH,
-  leaderTextOrigin,
   mtextLinePitch,
   tableTextBaseline,
 } from '@core/textMetrics';
@@ -2426,8 +2427,29 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         arrow(branch[0], angleBetweenPoints(branch[0], branch[1]), entity.arrowSize ?? doc.dimStyle.arrowSize);
       }
       if (entity.text && entity.points.length > 0) {
-        const leaderText = leaderTextPlacement(entity);
-        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity, t.inPaperSpace);
+        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const textStr = evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
+        if (rs.strokeFont) {
+          solid();
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          for (const s of strokes) stroke(s);
+          break;
+        }
+        text(
+          textStr,
+          origin,
+          effH,
+          rotation,
+          'left',
+          rs.bold,
+          rs.widthFactor,
+          rs.obliqueDeg,
+          undefined,
+          rs.fontFamily,
+          rs.italic,
+        );
       }
       break;
     }

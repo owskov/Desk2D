@@ -11584,5 +11584,6 @@
   "option:DIMANGULAR::Specify vertex": "指定顶点",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR：请选择第二条直线。",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR：请选择另一条直线。",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR：所选直线平行，无法形成角度。"
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR：所选直线平行，无法形成角度。",
+  "Insert at cursor": "在光标处插入"
 }

@@ -11583,5 +11583,6 @@
   "option:DIMANGULAR::Specify vertex": "Tepe noktasını belirtin",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: İkinci bir düz çizgi seçin.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Farklı bir ikinci çizgi seçin.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Seçilen çizgiler paraleldir ve açı oluşturmaz."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Seçilen çizgiler paraleldir ve açı oluşturmaz.",
+  "Insert at cursor": "İmleç konumuna ekle"
 }

@@ -9200,16 +9200,29 @@ function handleCommandInputInner(
     const dimScale = doc.dimStyle.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
     const leaderTextH = Number((doc.dimStyle.textHeight * dimScale).toPrecision(6));
     const leaderArrowSz = Number((doc.dimStyle.arrowSize * dimScale).toPrecision(6));
+    const styleName = doc.currentTextStyle;
+    const activeStyle = styleName
+      ? doc.textStyles?.find((s) => s.name.toLowerCase() === styleName.toLowerCase())
+      : undefined;
     const ent: CadEntity = {
       ...base(),
       layer: dimLayer.layer,
       type: 'leader',
       points: state.points,
       text: trimmed || 'NOTE',
-      textHeight: leaderTextH,
+      textHeight: activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : leaderTextH,
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,
+      ...(styleName ? { styleName } : {}),
+      ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
+      ...(activeStyle?.widthFactor ? { widthFactor: activeStyle.widthFactor } : {}),
+      ...(activeStyle?.obliqueDeg && Math.abs(activeStyle.obliqueDeg) > 1e-4
+        ? { obliqueDeg: activeStyle.obliqueDeg }
+        : {}),
+      ...(activeStyle?.bold ? { bold: true } : {}),
+      ...(activeStyle?.italic ? { italic: true } : {}),
+      ...(activeStyle?.annotative ? { annotative: true } : {}),
     };
     return {
       nextState: null,

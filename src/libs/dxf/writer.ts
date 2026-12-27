@@ -1,5 +1,5 @@
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
-import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
+import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
@@ -76,6 +76,7 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveLeaderTextHeight,
   effectiveMTextWidth,
   effectiveTextHeight,
   getAnnotativeScaleFactor,
@@ -663,7 +664,7 @@ function buildDxfStyleExportTable(doc: CadDocument): DxfStyleExportTable {
   const byInlineFont = new Map<string, StyleExportEntry>();
   const scanInline = (list: readonly CadEntity[]) => {
     for (const ent of list) {
-      if (ent.type !== 'text' && ent.type !== 'mtext') continue;
+      if (ent.type !== 'text' && ent.type !== 'mtext' && ent.type !== 'leader') continue;
       if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
       const baseEntry = ent.styleName?.trim()
         ? byLowerName.get(ent.styleName.trim().toLowerCase()) ?? { exportedName: 'Standard', style: standard }
@@ -1315,13 +1316,13 @@ function emitDxfText(
   const effWf =
     widthFactor !== undefined && widthFactor > 0
       ? widthFactor
-      : e.type === 'text' && e.widthFactor !== undefined && e.widthFactor > 0
+      : (e.type === 'text' || e.type === 'leader') && e.widthFactor !== undefined && e.widthFactor > 0
         ? e.widthFactor
         : 1;
   const effObl =
     obliqueDeg !== undefined
       ? obliqueDeg
-      : e.type === 'text' && e.obliqueDeg !== undefined
+      : (e.type === 'text' || e.type === 'leader') && e.obliqueDeg !== undefined
         ? e.obliqueDeg
         : 0;
   if (activeClips.length > 0) {
@@ -2358,9 +2359,31 @@ function* writeEntity(
           emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
         }
       }
-      const leaderText = e.text ? leaderTextPlacement(e) : null;
-      if (leaderText) {
-        emitDxfText(b, e, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), leaderText.rotation, activeClips, ownerHandle, 'left', inPaperSpace);
+      if (e.text && e.points.length > 0) {
+        const effH = effectiveLeaderTextHeight(doc, e, inPaperSpace);
+        const leaderText = leaderTextPlacement(e, effH)!;
+        const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
+        const tStyle = styleEntry?.style;
+        const effStyle = tStyle ?? styleTable?.standard;
+        const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
+        const forceObl = Boolean(effStyle && Math.abs(effStyle.obliqueDeg) > 1e-4);
+        emitDxfText(
+          b,
+          e,
+          leaderText.position,
+          effH,
+          evaluateFieldText(e.text, doc, e, fieldCtx),
+          leaderText.rotation,
+          activeClips,
+          ownerHandle,
+          'left',
+          inPaperSpace,
+          e.widthFactor ?? tStyle?.widthFactor,
+          e.obliqueDeg ?? tStyle?.obliqueDeg,
+          styleEntry?.exportedName ?? null,
+          forceWf,
+          forceObl,
+        );
       }
       break;
     }

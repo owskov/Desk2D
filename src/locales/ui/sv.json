@@ -11516,5 +11516,6 @@
   "option:DIMANGULAR::Specify vertex": "Ange hörnpunkt",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Välj en andra rak linje.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Välj en annan linje.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valda linjerna är parallella och bildar ingen vinkel."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: De valda linjerna är parallella och bildar ingen vinkel.",
+  "Insert at cursor": "Infoga vid markören"
 }

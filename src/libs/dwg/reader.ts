@@ -1614,6 +1614,15 @@ function convertDwgEntity(
       const rawH = Number(e.textHeight ?? e.contextData?.textHeight);
       const textHeight = Number.isFinite(rawH) && rawH > 0 ? rawH : 10;
       const rawArr = Number(e.arrowheadSize);
+      const rawStyleName =
+        typeof e.textStyleName === 'string' && e.textStyleName.trim()
+          ? e.textStyleName
+          : typeof e.styleName === 'string' && e.styleName.trim()
+            ? e.styleName
+            : typeof e.contextData?.textStyle === 'string' && e.contextData.textStyle.trim()
+              ? e.contextData.textStyle
+              : '';
+      const styleName = rawStyleName ? decodeDxfSymbolName(rawStyleName.trim()) : undefined;
       return [
         {
           ...base,
@@ -1623,6 +1632,7 @@ function convertDwgEntity(
           text: cleanMTextContent(rawTxt),
           textHeight,
           ...(Number.isFinite(rawArr) && rawArr > 0 ? { arrowSize: rawArr } : {}),
+          ...(styleName ? { styleName } : {}),
         },
       ];
     }
@@ -2218,6 +2228,38 @@ function extractStyleExtrasMap(
   return map;
 }
 
+/** Look up dynapi STYLE extra data by normalized hex handle first (`H:<HEX>`), then by upper-case name (`N:<NAME>`). */
+export function resolveDwgStyleExtra(
+  rawHandle: unknown,
+  styleName: string,
+  styleExtrasMap: ReadonlyMap<string, StyleExtraData> | undefined,
+): StyleExtraData | undefined {
+  if (!styleExtrasMap) return undefined;
+  const sHandle = dwgHandleText(rawHandle);
+  return (
+    (sHandle ? styleExtrasMap.get(`H:${sHandle}`) : undefined) ??
+    (styleName ? styleExtrasMap.get(`N:${styleName.toUpperCase()}`) : undefined)
+  );
+}
+
+/** Extract TrueType family (`1000`) and bold/italic flags (`1071`) from a STYLE record's `ACAD` XDATA. */
+export function extractDwgAcadStyleXdata(
+  xdata: unknown,
+  initialFamily = '',
+): { ttFamily: string; ttFlags: number } {
+  let ttFamily = initialFamily;
+  let ttFlags = 0;
+  for (const xd of (Array.isArray(xdata) ? xdata : []) as any[]) {
+    if (normalizeXdataAppName(xd?.appName) === 'ACAD') {
+      for (const v of (xd?.value ?? []) as any[]) {
+        if (v?.code === 1000 && !ttFamily) ttFamily = String(v.value ?? '');
+        else if (v?.code === 1071) ttFlags = Number(v.value) || 0;
+      }
+    }
+  }
+  return { ttFamily, ttFlags };
+}
+
 /**
  * LibreDWG-web decodes pre-R2007 (8-bit) XDATA application names as UTF-16, so `DESK2D` can surface as
  * `䕄䭓䐲`. Re-split any wide code units back into their little-endian byte pairs before comparing.
@@ -2715,10 +2757,7 @@ function convertDwgDatabase(
   for (const rawTs of ((db.tables as any)?.STYLE?.entries ?? []) as any[]) {
     const sName = typeof rawTs?.name === 'string' ? decodeDxfSymbolName(rawTs.name.trim()) : '';
     if (!sName || (Number(rawTs.standardFlag ?? 0) & 1) !== 0) continue;
-    const sHandle = String(rawTs?.handle ?? '').toUpperCase();
-    const extra =
-      (sHandle ? styleExtrasMap?.get(`H:${sHandle}`) : undefined) ??
-      styleExtrasMap?.get(`N:${sName.toUpperCase()}`);
+    const extra = resolveDwgStyleExtra(rawTs?.handle, sName, styleExtrasMap);
     const rawH = Number(
       (extra && extra.textSize > 0 ? extra.textSize : undefined) ??
         rawTs.fixedTextHeight ??
@@ -2733,16 +2772,7 @@ function convertDwgDatabase(
         : rawObl
       : 0;
     const fontFile = String(extra?.fontFile || rawTs.font || '').trim();
-    let ttFamily = String(rawTs.extendedFont ?? '').trim();
-    let ttFlags = 0;
-    for (const xd of (rawTs.xdata ?? []) as any[]) {
-      if (String(xd?.appName ?? '').toUpperCase() === 'ACAD') {
-        for (const v of (xd.value ?? []) as any[]) {
-          if (v?.code === 1000 && !ttFamily) ttFamily = String(v.value ?? '');
-          else if (v?.code === 1071) ttFlags = Number(v.value) || 0;
-        }
-      }
-    }
+    const { ttFamily, ttFlags } = extractDwgAcadStyleXdata(rawTs.xdata, String(rawTs.extendedFont ?? '').trim());
     const fontMeta = inferTextStyleFontMeta(fontFile, ttFamily, ttFlags);
     putTableRecord(textStylesMap, {
       name: sName,

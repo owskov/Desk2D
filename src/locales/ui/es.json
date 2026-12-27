@@ -11516,5 +11516,6 @@
   "option:DIMANGULAR::Specify vertex": "Especificar vértice",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Seleccione una segunda línea recta.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Seleccione una segunda línea diferente.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Las líneas seleccionadas son paralelas y no forman un ángulo."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Las líneas seleccionadas son paralelas y no forman un ángulo.",
+  "Insert at cursor": "Insertar en el cursor"
 }

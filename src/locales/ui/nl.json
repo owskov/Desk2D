@@ -11516,5 +11516,6 @@
   "option:DIMANGULAR::Specify vertex": "Hoekpunt opgeven",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: selecteer een tweede rechte lijn.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: selecteer een andere tweede lijn.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: de geselecteerde lijnen zijn evenwijdig en vormen geen hoek."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: de geselecteerde lijnen zijn evenwijdig en vormen geen hoek.",
+  "Insert at cursor": "Invoegen bij de cursor"
 }

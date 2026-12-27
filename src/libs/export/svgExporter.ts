@@ -36,7 +36,9 @@ import {
   dimensionLinePieces,
   computeDimensionTicks,
   wallSegments,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
@@ -79,7 +81,6 @@ import {
   ARIAL_CAP_EM,
   CJK_SVG_FACE_EM,
   CJK_TEXT_RE,
-  leaderTextOrigin,
   MTEXT_STACK_BOTTOM,
   MTEXT_STACK_CAP,
   MTEXT_STACK_TOP,
@@ -821,16 +822,41 @@ function renderEntitySvg(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity);
         const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
-        const placed = leaderTextPlacement(entity);
-        const at = placed?.position ?? leaderTextOrigin(last, entity.textHeight);
-        const rot = placed?.rotation ?? 0;
+        const { position: at, rotation: rot } = leaderTextPlacement(entity, effH)!;
         const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
-        out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
-        );
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(lText, at, effH, rot, rs.strokeFont, rs.widthFactor, 'left');
+          if (strokes.length > 0) {
+            const d = strokes
+              .filter((s) => s.length >= 2)
+              .map((s) => `M ${fmt(s[0].x)} ${Y(s[0].y)} ` + s.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' '))
+              .join(' ');
+            if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+          }
+          break;
+        }
+        const { family: svgFont, capEm } = svgFontOf(rs.fontFamily);
+        const fontSize = effH / capEm;
+        const weightAttr = rs.bold ? ' font-weight="700"' : '';
+        const italicAttr = rs.italic ? ' font-style="italic"' : '';
+        const hasWf = Math.abs(rs.widthFactor - 1) > 1e-4;
+        const hasObl = Math.abs(rs.obliqueDeg) > 1e-3;
+        if (hasWf || hasObl) {
+          const tfParts = [`translate(${fmt(at.x)} ${Y(at.y)})`];
+          if (rot) tfParts.push(`rotate(${fmt(-rot * (180 / Math.PI))})`);
+          if (hasObl) tfParts.push(`skewX(${fmt(-rs.obliqueDeg)})`);
+          if (hasWf) tfParts.push(`scale(${fmt(rs.widthFactor)} 1)`);
+          out.push(
+            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
+          );
+        } else {
+          out.push(
+            `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
+          );
+        }
       }
       break;
     }

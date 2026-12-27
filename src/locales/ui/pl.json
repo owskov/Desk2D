@@ -11516,5 +11516,6 @@
   "option:DIMANGULAR::Specify vertex": "Wskaż wierzchołek",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Wybierz drugą prostą linię.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Wybierz inną drugą linię.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Wybrane linie są równoległe i nie tworzą kąta."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Wybrane linie są równoległe i nie tworzą kąta.",
+  "Insert at cursor": "Wstaw w miejscu kursora"
 }

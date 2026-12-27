@@ -11516,5 +11516,6 @@
   "option:DIMANGULAR::Specify vertex": "Scheitelpunkt angeben",
   "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Wählen Sie eine zweite gerade Linie.",
   "DIMANGULAR: Select a different second line.": "DIMANGULAR: Wählen Sie eine andere zweite Linie.",
-  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Die gewählten Linien sind parallel und bilden keinen Winkel."
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Die gewählten Linien sind parallel und bilden keinen Winkel.",
+  "Insert at cursor": "Am Cursor einfügen"
 }

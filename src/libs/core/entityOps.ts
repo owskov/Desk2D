@@ -142,6 +142,7 @@ import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
+  CJK_TEXT_RE,
   estimateTextWidth,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
@@ -390,6 +391,111 @@ export function effectiveTextHeight(
 }
 
 /**
+ * Effective callout text height of a `leader` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.textHeight`) in paper space.
+ */
+export function effectiveLeaderTextHeight(
+  doc: Pick<CadDocument, 'settings'> | undefined,
+  entity: Pick<LeaderEntity, 'textHeight' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.textHeight;
+  const factor = doc?.settings?.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.textHeight * factor : entity.textHeight;
+}
+
+export interface ResolvedLeaderTextStyle {
+  tStyle?: TextStyle;
+  fontFamily: 'sans' | 'mono' | 'serif';
+  widthFactor: number;
+  obliqueDeg: number;
+  bold: boolean;
+  italic: boolean;
+  strokeFont?: Exclude<TextStyle['strokeFont'], 'none' | undefined>;
+}
+
+/**
+ * Resolve effective text style properties for a `leader` entity. Legacy leaders without style fields
+ * resolve to plain `'sans'`, widthFactor `1`, obliqueDeg `0`, non-bold, non-italic.
+ */
+export function resolveLeaderTextStyle(
+  doc: Pick<CadDocument, 'textStyles'> | undefined,
+  entity: Pick<LeaderEntity, 'styleName' | 'fontFamily' | 'widthFactor' | 'obliqueDeg' | 'bold' | 'italic'>,
+): ResolvedLeaderTextStyle {
+  const tStyle = entity.styleName
+    ? doc?.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+    : undefined;
+  const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+  const widthFactor = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+  const rawObl = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+  const obliqueDeg = Number.isFinite(rawObl) ? rawObl : 0;
+  const strokeFont = tStyle?.strokeFont && tStyle.strokeFont !== 'none' ? tStyle.strokeFont : undefined;
+  return {
+    tStyle,
+    fontFamily: entity.fontFamily ?? tStyle?.fontFamily ?? 'sans',
+    widthFactor,
+    obliqueDeg,
+    bold: Boolean(entity.bold ?? tStyle?.bold),
+    italic: Boolean(entity.italic ?? tStyle?.italic),
+    strokeFont,
+  };
+}
+
+function estimateStyledTextWidth(
+  norm: string,
+  th: number,
+  widthFactor: number,
+  style: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold'>,
+): number {
+  let units = 0;
+  if (style.fontFamily === 'mono') {
+    const perChar = style.bold ? 0.95 : 0.9;
+    for (const ch of norm) units += CJK_TEXT_RE.test(ch) ? 1.04 : perChar;
+  } else {
+    const faceScale =
+      style.fontFamily === 'serif'
+        ? (style.bold ? 1.18 : 1.08)
+        : (style.bold ? 1.1 : 1.02);
+    for (const ch of norm) {
+      if (CJK_TEXT_RE.test(ch)) {
+        units += 1.04;
+      } else if (/[ilIjtf1.,:;'|! ]/.test(ch)) {
+        units += 0.52 * faceScale;
+      } else if (/[MW]/.test(ch)) {
+        units += 1.28 * faceScale;
+      } else if (/[0-9—–]/.test(ch) || (ch !== ch.toLowerCase() && ch === ch.toUpperCase())) {
+        units += 0.98 * faceScale;
+      } else {
+        units += 0.78 * faceScale;
+      }
+    }
+  }
+  return units * th * widthFactor;
+}
+
+/**
+ * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
+ * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
+ */
+function estimateLeaderTextSpan(
+  text: string,
+  th: number,
+  rs: ResolvedLeaderTextStyle,
+): { leftPad: number; rightSpan: number } {
+  const norm = text.normalize('NFC');
+  const baseW = Math.max(th, estimateStyledTextWidth(norm, th, rs.widthFactor, rs));
+  const shear = Math.abs(rs.obliqueDeg) > 1e-4
+    ? Math.tan((Math.max(-85, Math.min(85, rs.obliqueDeg)) * Math.PI) / 180)
+    : 0;
+  const italicPad = rs.italic ? 0.18 * th : 0;
+  const topShear = shear * th * TEXT_ASCENT;
+  const botShear = -shear * th * TEXT_DESCENT;
+  const rightOverhang = Math.max(0, topShear, botShear) + italicPad;
+  const leftOverhang = Math.max(0, -topShear, -botShear);
+  return { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
+}
+
+/**
  * Effective frame width of an `mtext` entity in drawing units: multiplied by the active annotation scale
  * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
  */
@@ -489,19 +595,29 @@ export function textShownCorners(
   e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
   widthFactor: number | undefined,
   obliqueDeg: number | undefined,
+  style?: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold' | 'italic'>,
 ): Point2D[] {
   const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
-  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const norm = e.text.normalize('NFC');
+  const useStyledWidth = Boolean(
+    style &&
+      (style.fontFamily === 'serif' ||
+        (style.fontFamily === 'mono' && wf >= 1) ||
+        (style.bold && wf > 1)),
+  );
+  const styledW = useStyledWidth ? estimateStyledTextWidth(norm, e.height, wf, style!) : 0;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(norm, e.height, wf), styledW);
   const bottom = -e.height * TEXT_DESCENT;
   const top = e.height * TEXT_ASCENT;
   const obl = obliqueDeg ?? 0;
   const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const italicTopPad = style?.italic ? 0.18 * e.height : 0;
   const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
   const y0 = e.position.y;
   return [
     { x: x0 + shear * bottom, y: y0 + bottom },
     { x: x0 + w + shear * bottom, y: y0 + bottom },
-    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + w + shear * top + italicTopPad, y: y0 + top },
     { x: x0 + shear * top, y: y0 + top },
   ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
@@ -1195,9 +1311,11 @@ export function clipEntitiesToPolygon(
             }
           }
         }
-        const leaderText = e.text ? leaderTextPlacement(e) : null;
-        if (leaderText) {
-          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, 'left');
+        if (e.text && e.points.length > 0) {
+          const rs = resolveLeaderTextStyle(doc, e);
+          const effH = effectiveLeaderTextHeight(doc, e);
+          const { position, rotation } = leaderTextPlacement(e, effH)!;
+          const clipped = clipTextToPolygons(position, e.text, effH, rotation, polys, 'left', rs.widthFactor, rs.obliqueDeg);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1206,8 +1324,15 @@ export function clipEntitiesToPolygon(
               position: clipped.pos,
               text: clipped.text,
               height: e.textHeight,
-              rotation: leaderText.rotation,
+              rotation,
               align: 'left',
+              ...(e.styleName ? { styleName: e.styleName } : {}),
+              ...(e.fontFamily ? { fontFamily: e.fontFamily } : {}),
+              ...(e.widthFactor !== undefined ? { widthFactor: e.widthFactor } : {}),
+              ...(e.obliqueDeg !== undefined ? { obliqueDeg: e.obliqueDeg } : {}),
+              ...(e.bold !== undefined ? { bold: e.bold } : {}),
+              ...(e.italic !== undefined ? { italic: e.italic } : {}),
+              ...(e.annotative ? { annotative: true } : {}),
             });
           }
         }
@@ -3358,12 +3483,12 @@ export function computeDimensionTextPos(g: ComputedDimension, textHeight: number
  * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
  * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
  */
-export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>): { position: Point2D; rotation: number } | null {
+export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>, height = e.textHeight): { position: Point2D; rotation: number } | null {
   const last = e.points[e.points.length - 1];
   if (!last) return null;
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
   // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
-  const origin = leaderTextOrigin(last, e.textHeight);
+  const origin = leaderTextOrigin(last, height);
   if (rot === 0) return { position: origin, rotation: 0 };
   return { position: rotatePoint(origin, last, rot), rotation: rot };
 }
@@ -3372,16 +3497,19 @@ export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight
  * The four corners of a leader's text box (tekst-i-drejet-ucs-01), turned with its text: from the last point to the
  * end of the text, descenders to capitals. Null without text. Unturned, the box of leaderTextOrigin.
  */
-export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number): Point2D[] | null {
+export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number, style?: ResolvedLeaderTextStyle): Point2D[] | null {
   const last = e.points[e.points.length - 1];
   if (!e.text || !last) return null;
   const at = leaderTextOrigin(last, th);
-  const w = Math.max(th, estimateTextWidth(e.text, th));
+  const { leftPad, rightSpan } = style
+    ? estimateLeaderTextSpan(e.text, th, style)
+    : { leftPad: 0, rightSpan: Math.max(th, estimateTextWidth(e.text, th)) };
+  const left = Math.min(last.x, at.x - leftPad);
   const box = [
-    { x: last.x, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-    { x: last.x, y: at.y + th * TEXT_ASCENT },
+    { x: left, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + rightSpan, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + rightSpan, y: at.y + th * TEXT_ASCENT },
+    { x: left, y: at.y + th * TEXT_ASCENT },
   ];
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
   return rot === 0 ? box : box.map((p) => rotatePoint(p, last, rot));
@@ -4355,14 +4483,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     case 'point':
       return bboxFromPoints([entity.position]);
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity, inPaperSpace);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return bboxFromPoints(corners);
     }
@@ -4508,16 +4635,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity, inPaperSpace) || 2.5);
         const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th));
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the same box, turned about the last point.
+        const turned = entity.textRotation ? leaderTextCorners(entity, th, rs) : null;
         if (turned) pts.push(...turned);
-        else pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
-        );
+        else {
+          const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
+          pts.push(
+            { x: at.x + rightSpan, y: at.y + th * TEXT_ASCENT },
+            { x: Math.min(last.x, at.x - leftPad), y: at.y - th * TEXT_DESCENT },
+          );
+        }
       }
       return bboxFromPoints(pts);
     }
@@ -5519,14 +5648,13 @@ export function entityMatchesBox(
       return false;
     }
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return loopsIntersectRect([corners], box);
     }
@@ -5659,12 +5787,17 @@ export function entityMatchesBox(
       }
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity) || 2.5);
         const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th));
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the turned box, as it is drawn.
+        const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
+        const tb: BBox = {
+          minX: Math.min(tip.x, at.x - leftPad),
+          minY: at.y - th * TEXT_DESCENT,
+          maxX: at.x + rightSpan,
+          maxY: at.y + th * TEXT_ASCENT,
+        };
+        const turned = entity.textRotation ? leaderTextCorners(entity, th, rs) : null;
         if (turned ? loopsIntersectRect([turned], box) : bboxIntersects(box, tb)) return true;
       }
       return false;
@@ -8087,7 +8220,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         } as HatchEntity);
       }
     }
-    const leaderText = entity.text ? leaderTextPlacement(entity) : null;
+    const leaderText = entity.text ? leaderTextPlacement(entity, effectiveLeaderTextHeight(doc, entity)) : null;
     if (leaderText) {
       out.push({
         ...style,
@@ -8098,6 +8231,13 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         height: entity.textHeight,
         rotation: leaderText.rotation,
         align: 'left',
+        ...(entity.styleName ? { styleName: entity.styleName } : {}),
+        ...(entity.fontFamily ? { fontFamily: entity.fontFamily } : {}),
+        ...(entity.widthFactor !== undefined ? { widthFactor: entity.widthFactor } : {}),
+        ...(entity.obliqueDeg !== undefined ? { obliqueDeg: entity.obliqueDeg } : {}),
+        ...(entity.bold !== undefined ? { bold: entity.bold } : {}),
+        ...(entity.italic !== undefined ? { italic: entity.italic } : {}),
+        ...(entity.annotative ? { annotative: true } : {}),
       });
     }
     return out;
