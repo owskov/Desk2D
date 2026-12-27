@@ -90,6 +90,9 @@ export default {
         await select.waitFor({ timeout: 4000 });
         await select.scrollIntoViewIfNeeded();
         assert((await select.inputValue()) === 'auto', `Default update mode should be auto, got ${await select.inputValue()}`);
+        await page.getByText('Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.', { exact: true }).waitFor();
+        assert(await page.getByText('Ask on startup until the chosen CAD file types open in Desk2D').count() === 0,
+          'Browser settings must not offer a Windows startup prompt');
         const firstOption = (await select.locator('option').first().textContent())?.trim() ?? '';
         assert(/Automatic \(recommended\)|Automatisk \(anbefalet\)/.test(firstOption), `First option should be Automatic (recommended), got "${firstOption}"`);
         assert(!(await page.locator('[data-testid="settings-update-telemetry-toggle"]').isChecked()), 'Statistics checkbox should start unchecked');

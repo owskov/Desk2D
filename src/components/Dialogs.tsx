@@ -4462,14 +4462,16 @@ const UnitsModal: React.FC<{
                 : __tr("Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.")}
             </p>
           )}
-          <label className="check-inline" style={{ marginTop: 8 }}>
-            <input
-              type="checkbox"
-              checked={!suppressPrompt}
-              onChange={(e) => setSuppressPrompt(!e.target.checked)}
-            />
-            <span>{__tr("Ask on startup until the chosen CAD file types open in Desk2D")}</span>
-          </label>
+          {fileAssocStatus?.supported && (
+            <label className="check-inline" style={{ marginTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={!suppressPrompt}
+                onChange={(e) => setSuppressPrompt(!e.target.checked)}
+              />
+              <span>{__tr("Ask on startup until the chosen CAD file types open in Desk2D")}</span>
+            </label>
+          )}
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Drawing Units & Drafting Aids")}</div>

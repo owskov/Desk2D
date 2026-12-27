@@ -514,10 +514,13 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     const res = input(start, 'ON', doc);
     expect(res.logs?.every((l) => l.startsWith('PURE2D:'))).toBe(true);
     expect(res.logs?.join(' ')).toMatch(/Enforce pure 2D" is now ON/);
-    const on = res.docPatch!(doc);
-    const again = startCommand('PURE2D', on, new Set());
-    const off = input(again, 'OFF', on).docPatch!(on);
-    expect(off.settings.enforcePure2D).toBe(false);
+    expect(start.nextState?.prompt).toContain('DXF/DWG');
+    expect(res.pure2DImports).toBe(true);
+    expect(res.docPatch).toBeUndefined();
+    expect(input(start, 'ONCE', doc).pure2DImports).toBeUndefined();
+    // Opening an old project cannot opt this installation in.
+    doc.settings.enforcePure2D = true;
+    expect(startCommand('PURE2D', doc, new Set()).nextState?.options[0].keyword).toBe('ONCE');
   });
 
   it('GOTOURL normalizes, rejects unsafe schemes and can open an existing link', () => {

@@ -26,6 +26,7 @@ import {
   cloneEntitySetWithRemap,
   convertSplineMode,
   countDocumentZ,
+  readPure2DImports,
   describeSimilarCriteria,
   documentBBox,
   entityBBox,
@@ -616,12 +617,13 @@ export function tryStartPowerEditCommand(
     }
 
     case 'PURE2D': {
-      if (doc.settings.enforcePure2D) {
+      if (readPure2DImports()) {
         return {
           nextState: {
             name: 'PURE2D',
+            mode: 'ENABLED',
             step: 0,
-            prompt: 'PURE2D: "Enforce pure 2D" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:',
+            prompt: 'PURE2D: "Enforce pure 2D" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:',
             options: [
               { label: 'Apply again', keyword: 'APPLY' },
               { label: 'Turn Off', keyword: 'OFF' },
@@ -634,7 +636,7 @@ export function tryStartPowerEditCommand(
         nextState: {
           name: 'PURE2D',
           step: 0,
-          prompt: 'PURE2D: Flatten this drawing once (Enter) or also flatten future SVG imports?',
+          prompt: 'PURE2D: Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?',
           options: [
             { label: 'This drawing only', keyword: 'ONCE' },
             { label: 'Also enable pure 2D', keyword: 'ON' },
@@ -701,12 +703,10 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
 
 function applyPure2D(doc: CadDocument, enable: boolean): CommandActionResult {
   const z = countDocumentZ(doc);
-  const flat = flattenDocument2D(doc);
-  const next = enable && !flat.settings.enforcePure2D
-    ? { ...flat, settings: { ...flat.settings, enforcePure2D: true } }
-    : flat;
+  const next = flattenDocument2D(doc);
   return {
     nextState: null,
+    ...(enable ? { pure2DImports: true } : {}),
     ...(next !== doc ? { docPatch: () => next, pushUndo: true } : {}),
     logs: [
       z.zValues > 0
@@ -716,7 +716,7 @@ function applyPure2D(doc: CadDocument, enable: boolean): CommandActionResult {
         : 'PURE2D: No Z heights found — the drawing is already flat.',
       ...(z.nonFinite ? [historyLineCount(z.nonFinite,
         'PURE2D: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'PURE2D: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
-      ...(enable ? ['PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.'] : []),
+      ...(enable ? ['PURE2D: Setting "Enforce pure 2D" is now ON — future DXF/DWG imports are flattened too. Run PURE2D again and choose Turn Off to stop.'] : []),
     ],
   };
 }
@@ -1285,7 +1285,7 @@ export function tryHandlePowerEditInput(
     }
 
     case 'PURE2D': {
-      if (!doc.settings.enforcePure2D) {
+      if (state.mode !== 'ENABLED') {
         if (!up || up === 'ONCE') return applyPure2D(doc, false);
         if (up === 'ON') return applyPure2D(doc, true);
         return { nextState: state, logs: [state.prompt] };
@@ -1293,12 +1293,11 @@ export function tryHandlePowerEditInput(
       if (up === 'OFF') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, settings: { ...d.settings, enforcePure2D: false } }),
-          pushUndo: true,
-          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future SVG imports keep their Z values.'],
+          pure2DImports: false,
+          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future DXF/DWG imports keep their Z values.'],
         };
       }
-      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc, true);
+      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc, false);
       return { nextState: state, logs: ['PURE2D: Choose Apply again or Turn Off.'] };
     }
 

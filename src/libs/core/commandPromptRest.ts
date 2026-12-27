@@ -332,8 +332,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.isoproject.objectChooseProjection", "({v0} object): Choose projection (Enter = Iso Top):"],
   ["prompt.isoproject.objectsChooseProjection", "({v0} objects): Choose projection (Enter = Iso Top):"],
   // PURE2D
-  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future SVG imports?"],
-  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:"],
+  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?"],
+  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:"],
   // ARRAYEDIT
   ["prompt.arrayedit.clickAnyObject", "Click any object of an array made with Array:"],
   // SELECTSIMILAR
