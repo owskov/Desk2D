@@ -10543,11 +10543,16 @@ body {
 .eng-fit-bad { background: rgba(239, 68, 68, 0.2); color: var(--text-main); }
 .bfs-modal[data-operation="engrave"] .bfs-side-panel:empty { display: none; }
 .bfs-modal[data-operation="engrave"] .bfs-list-pane:has(.bfs-side-panel:empty) .bfs-table-wrap { flex: 1; max-height: none; }
-.bfs-modal[data-operation="engrave"]:not(.bfs-preview-expanded):has(.eng-signs) .bfs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (min-width: 901px) {
+  .bfs-modal[data-operation="engrave"]:not(.bfs-preview-expanded):has(.eng-signs) .bfs-body {
+    grid-template-columns: minmax(0, clamp(50%, 735px, 62%)) minmax(0, 1fr);
+  }
+}
 .bfs-modal[data-operation="engrave"]:not(.bfs-preview-expanded):has(.eng-signs) .bfs-compare-side .bfs-canvas { height: clamp(150px, 23vh, 350px); }
 /* The list supplies all the text for a single drawing. Keep the file controls visible on laptops. */
 .bfs-modal:has(.eng-signs) .bfs-table:has(tbody > tr:only-child) [data-col="sub"] { display: none; }
-.bfs-modal:has(.eng-signs) .bfs-sort-btn { white-space: normal; overflow-wrap: anywhere; }
+.bfs-modal:has(.eng-signs) .bfs-sort-btn { white-space: normal; }
+.bfs-modal:has(.eng-signs) .bfs-note-cell { width: 12%; }
 .bfs-modal:has(.eng-signs) .bfs-table .bfs-file { max-width: clamp(100px, 10vw, 160px); }
 .eng-signs { display: grid; gap: 5px; font-size: 12px; padding-block-end: 8px; }
 .eng-signs .eng-detail-actions > button:last-child { margin-inline-start: auto; }
