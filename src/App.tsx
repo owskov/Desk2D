@@ -6655,33 +6655,29 @@ export const App: React.FC = () => {
         warn: simplifications.length > 0,
         lang: uiLang,
       });
-      appendLogs(fb.logLines);
+      // Show the laser guidance and the file receipt together. A second outcome would hide the first.
+      const saved = count
+        ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
+        : leftOut ? trFmt('Saved {v0} without dimensions and sheets.', { v0: fileName }, uiLang) : '';
+      const offer = !saved && interactive && extras === 'keep' && hasLaserFileExtras(found);
+      const guidance = offer
+        ? `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`
+        : saved;
+      const label = (lang: AppLanguage) => trUi('Save without them', lang);
+      appendLogs(saved ? [saved, ...fb.logLines] : fb.logLines);
       publishOutcomeRef.current?.({
         cmd: 'DXFOUT',
-        summary: fb.summary,
-        tone: fb.tone,
+        summary: guidance ? `${fb.summary} ${guidance}` : fb.summary,
+        tone: offer && fb.tone === 'success' ? 'info' : fb.tone,
         details: fb.details.length ? fb.details : undefined,
         tabId: snapshotTab.tabId,
+        extraAction: offer ? {
+          label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
+          onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+        } : undefined,
       }, targetDoc);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
       if (omitIso) setFileNotice(isoCutNotice(uiLang));
-      if (leftOut || count) {
-        const saved = count
-          ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
-          : trFmt('Saved {v0} without dimensions and sheets.', { v0: fileName }, uiLang);
-        appendLogs([saved]);
-        publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
-      } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
-        const label = (lang: AppLanguage) => trUi('Save without them', lang);
-        publishOutcomeRef.current?.({
-          cmd: 'DXFOUT', tone: 'info', tabId: snapshotTab.tabId,
-          summary: `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`,
-          extraAction: {
-            label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
-            onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
-          },
-        });
-      }
       return fileName;
     },
     [exportableDoc, currentTab, appendLogs, uiLang, confirmLinkedDxf, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText],
