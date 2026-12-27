@@ -1124,7 +1124,7 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 // Lines translated since #327 (tekstfejl-samlekort). They come after the older translations, so a line the history
 // already showed in the UI language keeps its wording (#284, #290, #308, bank-f-033-02); these cover the rest.
 function tekstfejlHistoryLine(line: string, lang: AppLanguage): string | null {
-  const picked = pickStepHistoryLine(line, lang);
+  const picked = pickStepHistoryLine(line, lang) ?? pickStepPrompt(line, lang);
   if (picked) return picked;
   const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
   if (pline) {

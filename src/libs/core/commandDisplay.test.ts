@@ -5,6 +5,17 @@ import { commandHistoryLine, commandPrompt, danishHistoryLine, drawingCounts, ov
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
+  it('shows the same DIMSTYLE canvas instruction in the prompt and command history', async () => {
+    const prompt = 'DIMSTYLE: Select the dimensions to restyle on the canvas (click, or W/C window), then press Enter:';
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const shown = commandHistoryLine(prompt, lang);
+      expect(shown, lang).toBe(commandPrompt({ name: 'DIMSTYLE', prompt }, lang));
+      expect(shown === prompt, lang).toBe(lang === 'en');
+      if (lang === 'da') expect(shown).toContain('Vælg de målsætninger, der skal have ny stil');
+    }
+  });
+
   it('localizes a download start without claiming a completed save or changing the file name', () => {
     expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Overførsel startet for “Ark Ø 1.f2d”.');
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
