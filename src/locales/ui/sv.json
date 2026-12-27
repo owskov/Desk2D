@@ -12222,5 +12222,14 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Kopplade {linked}, hoppade över {ambiguous} (fler än ett objekt matchade).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kunde inte koppla 1 mått: fler än ett objekt låg på samma punkt.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kunde inte koppla {count} mått: fler än ett objekt låg på samma punkt.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Inga mått behövde kopplas."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Inga mått behövde kopplas.",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: Den kanten på regionen är rak. Klicka på ett runt hål, en bågformad kant eller ett avrundat hörn, eller använd DIMLINEAR.",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: Du klickade inne i regionen, inte på en bågformad kant. Klicka direkt på kanten av ett runt hål, en bågformad ytterkant eller ett avrundat hörn.",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: Den kurvan är inte cirkulär (t.ex. en ellips, spline eller sträckt kant). Klicka på en cirkel, en cirkelbåge eller ett runt hål, eller mät den med DIMLINEAR.",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: En rak linje har ingen radie eller diameter. Klicka på en cirkel, båge, ett runt hål eller ett avrundat hörn, eller använd DIMLINEAR.",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: Den kanten på regionen är rak. Klicka på en bågformad kant eller ett avrundat hörn, eller använd DIMLINEAR.",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: Du klickade inne i regionen, inte på en bågformad kant. Klicka direkt på en bågformad ytterkant eller ett avrundat hörn.",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: Den kurvan är inte cirkulär (t.ex. en ellips, spline eller sträckt kant). Klicka på en cirkelbåge eller ett avrundat hörn, eller mät den med DIMLINEAR.",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: En rak linje har ingen båglängd. Klicka på en båge eller ett avrundat hörn, eller använd DIMLINEAR.",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: En hel cirkel har inga bågändpunkter. Klicka på en öppen båge eller ett avrundat hörn, eller använd DIMDIAMETER."
 }

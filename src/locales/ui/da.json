@@ -12281,5 +12281,14 @@
   "cmd.history::{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).": "{cmd}: Koblede {linked}, sprang {ambiguous} over (flere objekter passede).",
   "cmd.history::{cmd}: Could not link 1 dimension: more than one object matched the same point.": "{cmd}: Kunne ikke koble 1 mål: flere objekter lå på samme punkt.",
   "cmd.history::{cmd}: Could not link {count} dimensions: more than one object matched the same point.": "{cmd}: Kunne ikke koble {count} mål: flere objekter lå på samme punkt.",
-  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ingen mål manglede kobling."
+  "cmd.history::{cmd}: No dimensions needed linking.": "{cmd}: Ingen mål manglede kobling.",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: Den kant på regionen er lige. Klik på et rundt hul, en buet kant eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: Du klikkede inde i regionen, ikke på en buet kant. Klik direkte på kanten af et rundt hul, en buet yderkant eller et afrundet hjørne.",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: Den kurve er ikke cirkulær (f.eks. en ellipse, spline eller strakt kant). Klik på en cirkel, en cirkelbue eller et rundt hul, eller mål den med DIMLINEAR.",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: En lige linje har ingen radius eller diameter. Klik på en cirkel, bue, et rundt hul eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: Den kant på regionen er lige. Klik på en buet kant eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: Du klikkede inde i regionen, ikke på en buet kant. Klik direkte på en buet yderkant eller et afrundet hjørne.",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: Den kurve er ikke cirkulær (f.eks. en ellipse, spline eller strakt kant). Klik på en cirkelbue eller et afrundet hjørne, eller mål den med DIMLINEAR.",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: En lige linje har ingen buelængde. Klik på en bue eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: En hel cirkel har ingen bueendepunkter. Klik på en åben bue eller et afrundet hjørne, eller brug DIMDIAMETER."
 }

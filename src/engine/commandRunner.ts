@@ -271,6 +271,8 @@ import {
   pickAngularTarget,
   pickCurveTarget,
   polylineSegmentRefs,
+  polylineTessCurveRefs,
+  regionCurveRefs,
   sameAngularEdge,
   type AngularArc,
   type AngularEdge,
@@ -2195,7 +2197,8 @@ function pickEntityAt(
 
 /**
  * The associative refs of a DIMRADIUS / DIMDIAMETER / DIMARC on what `pickCurveTarget` found: the picked circle or
- * arc, or the polyline segment (`state.numbers[0]`). A curve picked inside a block gives a plain dimension.
+ * arc, a curved polyline segment, a region circular curve, or a tessellated polyline circle/arc. A curve picked
+ * inside a block gives a plain dimension.
  */
 function curveDimensionBinding(
   dim: DimensionEntity, doc: CadDocument, state: ActiveCommandState, kind: 'radial' | 'arcLength',
@@ -2203,8 +2206,44 @@ function curveDimensionBinding(
   const entityId = state.entityIds?.[0];
   if (!entityId) return dim;
   const segment = state.numbers?.[0];
-  if (segment === undefined) return bindDimensionAssociations(dim, doc, 1e-2, entityId);
-  return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, angleBetweenPoints(dim.p1, dim.p2)) };
+  const rimAng = angleBetweenPoints(dim.p1, dim.p2);
+  if (segment !== undefined) {
+    if (state.mode === 'regionCurve') return { ...dim, ...regionCurveRefs(entityId, segment, kind, rimAng) };
+    if (state.mode === 'polylineTess') return { ...dim, ...polylineTessCurveRefs(entityId, segment, kind, rimAng) };
+    return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, rimAng) };
+  }
+  return bindDimensionAssociations(dim, doc, 1e-2, entityId);
+}
+
+/** Actionable message explaining why a clicked spot cannot be measured by DIMRADIUS / DIMDIAMETER / DIMARC and what to do. */
+function curvePickFailureMessage(cmd: string, kind: Exclude<ReturnType<typeof pickCurveTarget>['kind'], 'curve'>): string {
+  const arcOnly = cmd === 'DIMARC';
+  switch (kind) {
+    case 'straight':
+      return arcOnly
+        ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
+        : `${cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.`;
+    case 'regionStraight':
+      return arcOnly
+        ? 'DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.'
+        : `${cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.`;
+    case 'regionInterior':
+      return arcOnly
+        ? 'DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.'
+        : `${cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.`;
+    case 'nonCircular':
+      return arcOnly
+        ? 'DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.'
+        : `${cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.`;
+    case 'lineStraight':
+      return arcOnly
+        ? 'DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.'
+        : `${cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.`;
+    case 'circleOnly':
+      return 'DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.';
+    default:
+      return arcOnly ? 'DIMARC: Click an Arc entity.' : `${cmd}: Click a Circle or Arc.`;
+  }
 }
 
 function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
@@ -8683,12 +8722,10 @@ function handleCommandPointInner(
     case 'DIMRADIUS':
     case 'DIMDIAMETER': {
       if (state.points.length === 0) {
-        // A circle, an arc or a curved polyline segment (a rounded RECTANG corner), also in a block.
+        // A circle, an arc, a curved polyline segment, a region circular hole/edge/corner, or a tessellated circle/arc, also in a block.
         const pick = pickCurveTarget(doc, worldPt, pickTol);
         if (pick.kind !== 'curve') {
-          return { nextState: state, logs: [pick.kind === 'straight'
-            ? `${state.name}: That polyline segment is straight. Click a circle, an arc or a curved segment.`
-            : `${state.name}: Click a Circle or Arc.`] };
+          return { nextState: state, logs: [curvePickFailureMessage(state.name, pick.kind)] };
         }
         const hit = pick.target;
         const rimAng = angleBetweenPoints(hit.center, worldPt);
@@ -8700,6 +8737,7 @@ function handleCommandPointInner(
           nextState: {
             ...state,
             step: 1,
+            mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, rimPt],
@@ -9117,15 +9155,15 @@ function handleCommandPointInner(
       if (state.points.length === 0) {
         const pick = pickCurveTarget(doc, worldPt, pickTol, { circle: false });
         if (pick.kind !== 'curve' || !pick.target.start || !pick.target.end) {
-          return { nextState: state, logs: [pick.kind === 'straight'
-            ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
-            : 'DIMARC: Click an Arc entity.'] };
+          const reason = pick.kind === 'curve' ? 'circleOnly' : pick.kind;
+          return { nextState: state, logs: [curvePickFailureMessage('DIMARC', reason)] };
         }
         const hit = pick.target;
         return {
           nextState: {
             ...state,
             step: 1,
+            mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, hit.start!, hit.end!],

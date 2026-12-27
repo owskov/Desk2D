@@ -334,7 +334,7 @@ describe('OSNAP on Region entities (K4: osnap-region-01)', () => {
     expect(resolveSnap(semi45, onlyMode(dxfDoc, 'endpoint'), 2).kind).toBeNull();
   });
 
-  it('2b) untagged legacy polygon-only circular region never guesses a center and suppresses tessellation corners', () => {
+  it('2b) untagged polygon-only circular region recognizes true circle within tight tolerance while rejecting ovals and 24-gons', () => {
     const doc = makeDoc();
     const rawCircleLoop = sampleArc(
       { center: { x: 50, y: 50 }, radius: 40, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
@@ -349,15 +349,41 @@ describe('OSNAP on Region entities (K4: osnap-region-01)', () => {
     };
     doc.entities.push(legacyReg);
 
-    // NEVER guess a center or quadrant when no curve metadata exists
-    expect(resolveSnap({ x: 50, y: 50 }, onlyMode(doc, 'center'), 2).kind).toBeNull();
-    expect(resolveSnap({ x: 90, y: 50 }, onlyMode(doc, 'quadrant'), 2).kind).toBeNull();
+    // Exact tessellated circle IS recognized within tight tolerance -> true center & quadrant snap work
+    const cen = resolveSnap({ x: 50.5, y: 49.5 }, onlyMode(doc, 'center'), 2);
+    expect(cen.kind).toBe('center');
+    expect(cen.point.x).toBeCloseTo(50, 5);
+    expect(cen.point.y).toBeCloseTo(50, 5);
+    const quad = resolveSnap({ x: 90.2, y: 50.1 }, onlyMode(doc, 'quadrant'), 2);
+    expect(quad.kind).toBe('quadrant');
+    expect(quad.point.x).toBeCloseTo(90, 5);
+    expect(quad.point.y).toBeCloseTo(50, 5);
     // Must NOT snap each of the 256 short segments as an endpoint corner
     expect(resolveSnap(rawCircleLoop[30], onlyMode(doc, 'endpoint'), 2).kind).toBeNull();
     // Nearest still works on the boundary
     const near = resolveSnap({ x: 91, y: 50 }, onlyMode(doc, 'nearest'), 2);
     expect(near.kind).toBe('nearest');
     expect(near.point.x).toBeCloseTo(90, 2);
+
+    // Non-circular smooth oval & 24-gon MUST NEVER get a guessed center or quadrant
+    const ovalDoc = makeDoc();
+    const rawOvalLoop = Array.from({ length: 128 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 128;
+      return { x: 200 + 40 * Math.cos(a), y: 50 + 38 * Math.sin(a) };
+    });
+    const rawPoly24 = Array.from({ length: 24 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 24;
+      return { x: 320 + 30 * Math.cos(a), y: 50 + 30 * Math.sin(a) };
+    });
+    ovalDoc.entities.push(
+      { ...makeBaseProps(ovalDoc), id: 'legacy_oval', type: 'region', loops: [rawOvalLoop] },
+      { ...makeBaseProps(ovalDoc), id: 'legacy_24gon', type: 'region', loops: [rawPoly24] },
+    );
+    expect(resolveSnap({ x: 200, y: 50 }, onlyMode(ovalDoc, 'center'), 2).kind).toBeNull();
+    expect(resolveSnap({ x: 240, y: 50 }, onlyMode(ovalDoc, 'quadrant'), 2).kind).toBeNull();
+    expect(resolveSnap(rawOvalLoop[15], onlyMode(ovalDoc, 'endpoint'), 2).kind).toBeNull();
+    expect(resolveSnap({ x: 320, y: 50 }, onlyMode(ovalDoc, 'center'), 2).kind).toBeNull();
+    expect(resolveSnap({ x: 350, y: 50 }, onlyMode(ovalDoc, 'quadrant'), 2).kind).toBeNull();
   });
 
   it('3) associative dimensions on a region follow MOVE/STRETCH/ROTATE and never jump to wrong vertex on topology change', () => {
