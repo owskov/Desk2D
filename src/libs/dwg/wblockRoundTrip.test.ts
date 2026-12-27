@@ -156,7 +156,7 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     expect(back.attributes?.SEAT).toBe('4');
   });
 
-  it('visibility states still point at the same geometry when a patterned hatch is written as many lines', async () => {
+  it('visibility states still point at the same geometry when a pattern stays a HATCH', async () => {
     const doc = office();
     const blk = doc.blocks.SKRIVEBORD;
     blk.entities = [
@@ -176,7 +176,7 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     const res = await parseDwg(writeDwgR2000(wdoc), 'vis.dwg');
     const back = res.doc.blocks.SKRIVEBORD;
     const states = back.dynamicParams?.find((p) => p.kind === 'visibility')?.states ?? {};
-    expect(back.entities.length).toBeGreaterThan(2); // the hatch became several lines
+    expect(back.entities.map(e => e.type)).toEqual(['hatch', 'circle']);
     expect(states.CircleOnly?.map((i) => back.entities[i]?.type)).toEqual(['circle']);
     expect(states.All).toHaveLength(back.entities.length);
   });

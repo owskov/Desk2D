@@ -1,4 +1,5 @@
 import { bboxUnion, isBBoxValid } from '@geom/index';
+import { DRAWING_SCALES, formatDrawingScale } from './drawingScale';
 import { type AppLanguage } from './i18n';
 import { type CadDocument, type CadEntity, type LayoutConfig, type CircleEntity } from './types';
 import { computeDimensionGeometry, createId, entityBBox, makeBaseProps } from './entityOps';
@@ -11,8 +12,8 @@ import { checkStandards, origins, reviewDrawing, type SheetOrigin } from './draw
 import { inspectFeatures, locateFeatures, type Coordinate } from './sheetFeatures';
 
 export const papers = ['A4','A3','A2','A1','A0'] as const;
-export const denominators = [0.1,0.2,0.5,1,2,2.5,5,10,20,25,50,100,200,500,1000];
-export const scaleLabel = (d:number) => d < 1 ? (1/d)+':1' : '1:'+d;
+export const denominators = DRAWING_SCALES;
+export const scaleLabel = (d:number) => formatDrawingScale(d);
 export interface SheetProfile {
   company: string;
   paper: 'auto' | typeof papers[number];

@@ -142,7 +142,6 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
     // academy-visning (333): the OFF line names the way back.
     'Academy Mode OFF. Turn it on again in View → Academy.',
-    'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
     'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
     'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
   ]);
@@ -180,8 +179,8 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
       'DD runs DRAWDOOR, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).'],
     '2 is not available inside Block Editor (BEDIT) — save or close the block first.': [
       'LAYOUT is not available inside Block Editor (BEDIT) — save or close the block first.'],
-    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.': [
-      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.'],
+    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model") first.': [
+      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model") first.'],
     'ARRAYPATH: Selected 2 on layer 2 as path curve.': ['ARRAYPATH: Selected LINE on layer Walls as path curve.'],
     'ARRAYPATH: Created 2 associative copies along 2.': ['ARRAYPATH: Created 4 associative copies along SPLINE.'],
     '*Cancel* 2 — the review trace changed, so the unfinished command was ended.': [

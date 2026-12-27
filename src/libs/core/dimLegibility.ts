@@ -1,3 +1,4 @@
+import { validPaperHeight } from '@core/paperHeight';
 /**
  * Printed size of dimension text and arrowheads for a plot scale (PDF / plot pre-check).
  *
@@ -17,6 +18,7 @@
  *
  * Pure functions only (no DOM, no React).
  */
+import { parseDrawingScale } from './drawingScale';
 import { entityBBox, resolveDimStyle } from './entityOps';
 import { isEntityPlotted, plotExtents } from './plotExtents';
 import { viewportDocument } from './xrefLayerTable';
@@ -279,7 +281,8 @@ function sizeDims(doc: CadDocument, scale: number, frozenLayers?: ReadonlySet<st
   const u = docMmPerUnit(doc);
   return printableDims(doc, frozenLayers).map((dim) => {
     const style = resolveDimStyle(dim, doc);
-    const factor = dim.dimScale ?? style.scale ?? 1;
+    const factor = validPaperHeight(dim.paperHeightMm) && style.textHeight > 0
+      ? dim.paperHeightMm * scale / (u * style.textHeight) : dim.dimScale ?? style.scale ?? 1;
     const textMm = style.textHeight > 0 ? printedMm(style.textHeight * factor, u, scale) : Infinity;
     const arrowMm = style.arrowSize > 0 ? printedMm(style.arrowSize * factor, u, scale) : Infinity;
     const textSmall = textMm < MIN_PRINTED_DIM_TEXT_MM - EPS;
@@ -344,8 +347,8 @@ function summarizeDimLegibility(
       status: 'tooSmall',
       textMm: finite(Math.min(...smallEntries.map((e) => e.s.textMm))),
       arrowMm: finite(Math.min(...smallEntries.map((e) => e.s.arrowMm))),
-      fixFactor,
-      fixKind,
+      fixFactor: smallEntries.some(e => e.s.dim.paperHeightMm) ? null : fixFactor,
+      fixKind: smallEntries.some(e => e.s.dim.paperHeightMm) ? null : fixKind,
     };
   }
 
@@ -373,8 +376,8 @@ function summarizeDimLegibility(
       status: 'tooLarge',
       textMm: maxFinite(largeEntries.map((e) => e.s.textMm)),
       arrowMm: maxFinite(largeEntries.map((e) => e.s.arrowMm)),
-      fixFactor,
-      fixKind: fixFactor !== null ? 'scale' : null,
+      fixFactor: largeEntries.some(e => e.s.dim.paperHeightMm) ? null : fixFactor,
+      fixKind: fixFactor !== null && !largeEntries.some(e => e.s.dim.paperHeightMm) ? 'scale' : null,
     };
   }
 
@@ -430,7 +433,7 @@ function sameDefinition(a: DimStyle, b: DimStyle): boolean {
 export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
   if (!(scaleDenominator > 0)) return doc;
   const u = docMmPerUnit(doc);
-  const sized = sizeDims(doc, scaleDenominator);
+  const sized = sizeDims(doc, scaleDenominator).filter(s => !validPaperHeight(s.dim.paperHeightMm));
   const small = sized.filter((s) => s.small);
   const large = sized.filter((s) => s.large);
   if (!small.length && !large.length) return doc;
@@ -508,13 +511,10 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
 }
 
 /**
- * Reads the plot dialog's scale field: "50", "1:50", "1/50" or "12,5" give the denominator N,
- * "0" means Fit to paper. Anything else (e.g. "1:", "abc", "2:50") returns null so the dialog can
- * flag it instead of silently dropping characters ("1:50" used to become 150).
+ * Reads the plot dialog's scale field like every other scale input (`parseDrawingScale`): "50", "1:50", "1/50" or
+ * "12,5" give the denominator N, "5:1" or "0,2" an enlargement (0.2), and "0" means Fit to paper. Anything else
+ * (e.g. "1:", "abc", "2:50") returns null so the dialog can flag it instead of silently dropping characters.
  */
 export function parsePlotScaleText(text: string): number | null {
-  const m = /^\s*(?:1\s*[:/]\s*)?(\d+(?:[.,]\d+)?)\s*$/.exec(text);
-  if (!m) return null;
-  const n = Number(m[1].replace(',', '.'));
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  return parseDrawingScale(text, { allowFit: true });
 }

@@ -10,6 +10,7 @@ export * from './parametricText';
 export * from './variableDelete';
 export * from './sketchDimension';
 export * from './curveTarget';
+export * from './angularTarget';
 export * from './transformRules';
 export * from './figureOrigin';
 export * from './variableChange';

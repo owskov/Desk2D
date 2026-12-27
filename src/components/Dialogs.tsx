@@ -9,6 +9,7 @@ import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import { useFieldHistory } from './useFieldHistory';
+import { clearQuickBandHistory, getQuickBandPrefs, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
@@ -16,7 +17,7 @@ import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { paperSpaceView } from '@core/paperSpaceView';
-import { HatchPatternName, Point2D } from '@geom/index';
+import { isMaterial, HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
   type TypedCommaMode,
@@ -88,6 +89,7 @@ import {
   searchHelpContent,
   HELP_ARTICLES,
   setRibbonTabVisibility,
+  computeTableLayout,
   TableEntity,
   tUi,
   trBi,
@@ -119,14 +121,20 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
+import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
+
+/** An estimated (Fit) scale in whole steps: ≈1:37 or ≈20:1. */
+const roughScale = (s: number) => (s >= 1 ? Math.round(s) : 1 / Math.max(1, Math.round(1 / s)));
+/** The PDF dialog's scale field: 50 stays "50" as before, an enlargement reads "5:1" (never "0.2"). */
+const scaleFieldText = (s: number) => (s > 0 && s < 1 ? formatDrawingScale(s) : String(s));
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
+import { evaluateFieldText, evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -134,6 +142,7 @@ import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPa
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { isAppRenderedDialog } from './appRenderedDialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
@@ -149,11 +158,13 @@ import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
+import { clippedView } from './sheetView';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
-import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import { HatchGallery, HatchPatternSvg, usePatternLabel } from './HatchGallery';
 import { getActiveAnnotationScale } from '@core/annotationOps';
 import {
+  materialUnitScale,
   formatHatchNumber,
   formatHatchPatternSize,
   hatchDrawingToPaper,
@@ -169,6 +180,7 @@ import {
 } from '@core/hatchSize';
 import {
   getHelpFunctions,
+  helpVideoPath,
   groupHelpFunctions,
   type HelpFunction,
   type HelpPlace,
@@ -177,7 +189,7 @@ import {
   searchHelpFunctionsWithPreview,
   withoutEndStop,
 } from '@core/helpButtons';
-import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
+import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath, HelpVideoPath, useNarrowHelpRibbon } from './HelpButtonsView';
 import { requestRibbonReveal } from './ribbonReveal';
 
 export interface BlockCreateDraft {
@@ -364,7 +376,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -428,10 +440,6 @@ interface DialogsProps {
   onCaptureCanvasPng?: () => string | null;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
-
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS',
-];
 
 const ENTITY_TYPES: EntityType[] = [
   'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
@@ -505,16 +513,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   }, []);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
-  const isExternalDialog =
-    dialog === 'v4Studio' ||
-    dialog === 'camStudio' ||
-    dialog === 'v5Studio' ||
-    dialog === 'nesting' ||
-    dialog === 'splitParts' ||
-    dialog === 'laserClean' ||
-    dialog === 'aiToLaser' ||
-    dialog === 'engrave';
+  // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
+  const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
   useEffect(() => {
     if (!isOwnedDialog) {
@@ -833,6 +833,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             dimStyle={doc.dimStyle}
             isEmptyDrawing={isDrawingEmpty(doc)}
             hasExistingDims={hasExistingDimensions(doc)}
+            hasReferences={doc.entities.some(e => e.type === 'xref') || Object.values(doc.blocks).some(b => b.entities.some(e => e.type === 'xref'))}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
@@ -1128,7 +1129,7 @@ const PlotModal: React.FC<{
       const own = findOwnTitleBlock(doc, isPureModelLayout(base) ? null : base);
       const c: LayoutConfig = {
         ...clearDemoTitleFields(base),
-        name: isPureModelLayout(base) ? base.name : autoLayoutNameForPaper(base.name, base.paperSize),
+        name: isPureModelLayout(base) ? base.name : resizedSheetName(base, base.paperSize, doc.layouts),
         title: resolveSheetTitle(base, doc.name),
         autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
         includeLayers: base.includeLayers ?? false,
@@ -1153,7 +1154,7 @@ const PlotModal: React.FC<{
           c.paperSize = metric.paperSize;
           c.orientation = metric.orientation;
           c.scale = metric.scale;
-          if (!isPureModelLayout(base)) c.name = autoLayoutNameForPaper(c.name, metric.paperSize);
+          if (!isPureModelLayout(base)) c.name = resizedSheetName(base, metric.paperSize, doc.layouts);
         }
       }
       return c;
@@ -1176,7 +1177,7 @@ const PlotModal: React.FC<{
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
       // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
-      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
+      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? scaleFieldText(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1261,6 +1262,7 @@ const PlotModal: React.FC<{
   const fmtInt = (n: number) => new Intl.NumberFormat(uiLang).format(n);
   const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
   const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
+
   // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
   // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
   // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
@@ -1333,7 +1335,7 @@ const PlotModal: React.FC<{
     memory?.forget(choiceBaseFor(sourceId, baseSheet));
     const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
-    setScaleText(String(c.scale));
+    setScaleText(scaleFieldText(c.scale));
     setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
@@ -1387,6 +1389,12 @@ const PlotModal: React.FC<{
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
     [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
   );
+  // A fixed viewport may be an intentional detail. Ask once for this exact
+  // plot, also when the fit advice has scrolled out of view.
+  const cropped = useMemo(() => Boolean(sheetFit || (hasViewports && cfgVps?.some(v => clippedView(plotDoc, v)))),
+    [sheetFit, hasViewports, cfgVps, plotDoc]);
+  const [acceptedCrop, setAcceptedCrop] = useState(false);
+  useEffect(() => setAcceptedCrop(false), [effectiveCfg, effectivePlotArea, plotDoc, sourceId]);
   const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
     () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
@@ -1419,13 +1427,16 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
+  // The sheets-only copy has a download suffix. Freeze the dialog title for preview and output,
+  // keeping automatic titles live in the saved page setup.
+  const printCfg = useMemo(() => plotSheetsOnly ? { ...effectiveCfg, autoTitle: undefined } : effectiveCfg, [effectiveCfg, plotSheetsOnly]);
   const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
       cssH,
       plotDoc,
-      effectiveCfg,
+      printCfg,
       tileGrid
         ? {
             cols: tileGrid.cols,
@@ -1439,7 +1450,7 @@ const PlotModal: React.FC<{
         : null,
       effectivePlotArea,
     );
-  }, [plotDoc, effectiveCfg, tileGrid, effectivePlotArea, rasterImageRev]);
+  }, [plotDoc, printCfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -1617,7 +1628,7 @@ const PlotModal: React.FC<{
                       setCfg({ ...cfg, tiledPrint: false });
                     } else {
                       setCfg({ ...cfg, tiledPrint: false, scale: tiledWarning.singleSheetScale });
-                      setScaleText(`1:${tiledWarning.singleSheetScale}`);
+                      setScaleText(formatDrawingScale(tiledWarning.singleSheetScale));
                     }
                   }}
                 >
@@ -1678,7 +1689,7 @@ const PlotModal: React.FC<{
                   trFmt(sheetFit.empty
                     ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
                     : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
-                    scale: `1:${Number(cfg.scale.toFixed(2))}`,
+                    scale: formatDrawingScale(cfg.scale),
                     need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
                     free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
                   })}
@@ -1706,7 +1717,7 @@ const PlotModal: React.FC<{
                     data-testid="plot-fit-larger"
                     onClick={() => {
                       const { paperSize, orientation } = sheetFit.larger!;
-                      setCfg({ ...cfg, paperSize, orientation, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
+                      setCfg({ ...cfg, paperSize, orientation, name: isPureModelLayout(baseSheet) ? cfg.name : resizedSheetName(baseSheet, paperSize, doc.layouts) });
                     }}
                   >
                     {trFmt('Larger sheet: {paper}', {
@@ -1722,10 +1733,10 @@ const PlotModal: React.FC<{
                   data-testid="plot-fit-scale"
                   onClick={() => {
                     setCfg({ ...cfg, scale: sheetFit.scale });
-                    setScaleText(String(sheetFit.scale));
+                    setScaleText(scaleFieldText(sheetFit.scale));
                   }}
                 >
-                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                  {trFmt('Smaller scale: {scale}', { scale: formatDrawingScale(sheetFit.scale) })}
                 </button>
               </span>
             </div>
@@ -1775,19 +1786,19 @@ const PlotModal: React.FC<{
                 {'⚠ ' +
                   (dimCheck.status === 'tooLarge'
                     ? trFmt('Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).', {
-                        scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                         text: fmtMm(dimCheck.textMm),
                         arrow: fmtMm(dimCheck.arrowMm),
                         max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
                       })
                     : dimCheck.fixKind === 'arrows'
                       ? trFmt('Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).', {
-                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                           arrow: fmtMm(dimCheck.arrowMm),
                           min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
                         })
                       : trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
-                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          scale: `${dimCheck.estimated ? '≈' : ''}${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`,
                           text: fmtMm(dimCheck.textMm),
                           arrow: fmtMm(dimCheck.arrowMm),
                           min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
@@ -1805,7 +1816,7 @@ const PlotModal: React.FC<{
                     className="mini-btn accent"
                     data-testid="plot-dim-fix-btn"
                     onClick={() => {
-                      const scaleStr = `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`;
+                      const scaleStr = `${formatDrawingScale(dimCheck.estimated ? roughScale(dimCheck.scale) : dimCheck.scale)}`;
                       if (dimCheck.fixKind === 'arrows') {
                         onFixDimScale(
                           dimCheck.scale,
@@ -1907,7 +1918,7 @@ const PlotModal: React.FC<{
               value={cfg.paperSize}
               onChange={(e) => {
                 const paperSize = e.target.value as PaperSizeName;
-                setCfg({ ...cfg, paperSize, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
+                setCfg({ ...cfg, paperSize, name: isPureModelLayout(baseSheet) ? cfg.name : resizedSheetName(baseSheet, paperSize, doc.layouts) });
               }}
             >
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
@@ -1945,14 +1956,14 @@ const PlotModal: React.FC<{
           ) : !cfg.tiledPrint ? (
             <>
               <label>
-                {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
+                {tr("Plot Scale (0 = Fit, 50 = 1:50, 5:1 enlarges)")}
                 <input
                   type="text"
                   inputMode="decimal"
                   value={scaleText}
                   aria-invalid={scaleInvalid || undefined}
                   data-number-invalid={scaleInvalid ? '' : undefined}
-                  title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+                  title={scaleInvalid ? tr('Type the scale as 50, 1:50 or 5:1 (0 = Fit to paper).') : undefined}
                   onChange={(e) => {
                     setScaleText(e.target.value);
                     const n = parsePlotScaleText(e.target.value);
@@ -1961,7 +1972,7 @@ const PlotModal: React.FC<{
                 />
                 {scaleInvalid && (
                   <span className="field-error" data-testid="plot-scale-invalid">
-                    {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+                    {tr('Type the scale as 50, 1:50 or 5:1 (0 = Fit to paper).')}
                   </span>
                 )}
               </label>
@@ -1976,6 +1987,23 @@ const PlotModal: React.FC<{
                   <option value="full">{tr('Full page (0 mm)')}</option>
                 </select>
               </label>
+              <label>
+                {/* The shared list (also in Page Setup and the viewport); it shows the scale the typed text gives. */}
+                {tr("Scale")}
+                <select
+                  data-testid="plot-scale-preset"
+                  value={cfg.scale}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCfg({ ...cfg, scale: n });
+                    setScaleText(scaleFieldText(n));
+                  }}
+                >
+                  {drawingScaleOptions(cfg.scale).map((s) => (
+                    <option key={s} value={s}>{formatDrawingScale(s, tr('Fit'))}</option>
+                  ))}
+                </select>
+              </label>
               <div className="span-2 plot-scale-presets" data-testid="plot-scale-presets" role="group" aria-label={tr("Plot scale presets")}>
                 {PLOT_SCALE_PRESETS.map((preset) => {
                   const active = !scaleInvalid && cfg.scale === preset;
@@ -1988,10 +2016,10 @@ const PlotModal: React.FC<{
                       aria-pressed={active}
                       onClick={() => {
                         setCfg({ ...cfg, scale: preset });
-                        setScaleText(preset === 0 ? '0' : `1:${preset}`);
+                        setScaleText(preset === 0 ? '0' : formatDrawingScale(preset));
                       }}
                     >
-                      {preset === 0 ? tr('Fit') : `1:${preset}`}
+                      {preset === 0 ? tr('Fit') : formatDrawingScale(preset)}
                     </button>
                   );
                 })}
@@ -2169,7 +2197,7 @@ const PlotModal: React.FC<{
               </label>
               {tileGrid && (
                 <div className="span-2" data-testid="plot-tiled-grid-summary" style={{ fontSize: 12 }}>
-                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> ({formatDrawingScale(tileGrid.scale)}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
                 </div>
               )}
             </>
@@ -2181,7 +2209,7 @@ const PlotModal: React.FC<{
             <strong>{tr("Live Page Preview")}</strong>
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
-                ? `${tileGrid.cols}×${tileGrid.rows} = ${fmtInt(tileGrid.totalSheets)} ${cfg.paperSize} (1:${tileGrid.scale})${areaPreviewBadge}`
+                ? `${tileGrid.cols}×${tileGrid.rows} = ${fmtInt(tileGrid.totalSheets)} ${cfg.paperSize} (${formatDrawingScale(tileGrid.scale)})${areaPreviewBadge}`
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
@@ -2227,7 +2255,14 @@ const PlotModal: React.FC<{
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
+        {cropped && !printsNothing && (
+          <label className="plot-crop-consent">
+            <input type="checkbox" data-testid="plot-crop-consent" checked={acceptedCrop}
+              onChange={e => setAcceptedCrop(e.target.checked)} />
+            {tr('Include only the visible part in the PDF. The rest will be cut off.')}
+          </label>
+        )}
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || (cropped && !acceptedCrop) || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
           // Downloading remembers choices without silently rewriting the sheet; for a real sheet with changed settings,
           // pass `update` so App offers the one-click "Update sheet" receipt. Pure Model never prompts to overwrite a sheet.
           const update =
@@ -2235,7 +2270,7 @@ const PlotModal: React.FC<{
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
           // From Model the PDF names Model, not the sheet whose paper settings it borrows (mtext-lagfarve-01).
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
+          onExportPdf(printCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, fromModelSpace ? tr('Model') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -2814,43 +2849,6 @@ const BlockInsertModal: React.FC<{
   );
 };
 
-const HatchPatternSvg: React.FC<{
-  pattern: HatchPatternName;
-  width?: number;
-  height?: number;
-  angleDeg?: number;
-  scale?: number;
-}> = React.memo(({ pattern, width = 64, height = 36, angleDeg = 0, scale = 1 }) => {
-  const preview = useMemo(
-    () => buildHatchThumbnailSegments(pattern, { width, height, angleDeg, scale }),
-    [pattern, width, height, angleDeg, scale],
-  );
-  return (
-    <svg
-      viewBox={`0 0 ${preview.width} ${preview.height}`}
-      className="hatch-thumb-svg"
-      aria-hidden="true"
-    >
-      {preview.isSolid ? (
-        <rect x={2} y={2} width={preview.width - 4} height={preview.height - 4} rx={2} fill="currentColor" fillOpacity={0.45} />
-      ) : (
-        preview.segments.map((seg, i) => (
-          <line
-            key={i}
-            x1={seg.p1.x.toFixed(1)}
-            y1={(preview.height - seg.p1.y).toFixed(1)}
-            x2={seg.p2.x.toFixed(1)}
-            y2={(preview.height - seg.p2.y).toFixed(1)}
-            stroke="currentColor"
-            strokeWidth={1.1}
-            strokeLinecap="round"
-          />
-        ))
-      )}
-    </svg>
-  );
-});
-
 /**
  * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
  * a number without a unit. Patterns without one size say so instead of showing a wrong number.
@@ -2867,7 +2865,8 @@ function hatchSizeText(
   if (!ps) return tr('This pattern has no single size. Use the scale.');
   if (size === null) return '';
   let text: string;
-  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  if (ps.kind === 'module') text = trFmt('Pattern repeat {size}', { size });
+  else if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
   else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
   else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
   else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
@@ -2919,9 +2918,22 @@ export const HatchModal: React.FC<{
   const i18n = useUiI18n();
   const { tr, trFmt } = i18n;
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
+  const patternLabel = usePatternLabel();
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [gapTolerance, setGapTolerance] = usePanelState(settings.hatchGapTolerance ?? 0);
+  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern) || settings.hatchPattern === 'AR-BRICK'
+    ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
+  const choosePattern = (next: HatchPatternName) => {
+    if (next === pattern) return;
+    const fromBuilding = isMaterial(pattern) || pattern === 'AR-BRICK';
+    if (!fromBuilding) rememberScale(scale);
+    if (isMaterial(next)) setScale(materialUnitScale(settings.units));
+    else if (next === 'AR-BRICK') setScale(22 * materialUnitScale(settings.units));
+    else if (fromBuilding) setScale(previousScale);
+    setPattern(next);
+  };
   const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
   const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
@@ -2985,27 +2997,14 @@ export const HatchModal: React.FC<{
       )}
       {tab === 'pattern' ? (
         <div className="modal-body">
-          <div className="hatch-grid" data-testid="hatch-pattern-grid">
-            {HATCH_PATTERNS.map((pat) => (
-              <button
-                key={pat}
-                type="button"
-                aria-pressed={pattern === pat}
-                data-hatch-pattern={pat}
-                className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
-                onClick={() => setPattern(pat)}
-              >
-                <HatchPatternSvg pattern={pat} />
-                <span className="hatch-tile-label">{pat}</span>
-              </button>
-            ))}
-          </div>
+          <HatchGallery value={pattern} onChange={choosePattern} />
+          <small>{tr('Import .PAT files in SECTIONSTYLE.')}</small>
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
-              <strong>{pattern}</strong>
+              <strong>{patternLabel(pattern)}</strong>
               <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
-            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
+            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={isMaterial(pattern) ? scale / materialUnitScale(settings.units) : scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>
@@ -3030,7 +3029,7 @@ export const HatchModal: React.FC<{
                     onChange={(e) => setPaperScale(Number(e.target.value))}
                   >
                     {paperScales.map((n) => (
-                      <option key={n} value={n}>1:{n}</option>
+                      <option key={n} value={n}>{formatDrawingScale(n)}</option>
                     ))}
                   </select>
                 )}
@@ -3063,6 +3062,14 @@ export const HatchModal: React.FC<{
             </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
+          <label>
+            {tr('Gap tolerance')}{unitsKnown ? ' (' + settings.units + ')' : ''} · HPGAPTOL
+            <NumberInput data-testid="hatch-gap-tolerance" min={0} step={0.1} value={gapTolerance} aria-invalid={gapTolerance < 0}
+              onChange={(e) => setGapTolerance(Number(e.target.value))} />
+            {gapTolerance < 0 && (
+              <span className="hatch-size-problem" role="alert">{tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history')}</span>
+            )}
+          </label>
           {suggestion !== null && area && (
             <div className="hatch-scale-suggestion" data-testid="hatch-scale-suggestion">
               <span>
@@ -3120,6 +3127,8 @@ export const HatchModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
+          disabled={gapTolerance < 0}
+          title={gapTolerance < 0 ? tr('HPGAPTOL: Enter a non-negative number.', 'cmd.history') : undefined}
           onClick={() => {
             // Save both tabs: edits on the tab not shown are never lost.
             if (patternSize) hatchSizeMemory.mode = sizeMode;
@@ -3128,6 +3137,7 @@ export const HatchModal: React.FC<{
               hatchPattern: pattern,
               hatchScale: Math.max(0.001, scale),
               hatchAngle: angle,
+              hatchGapTolerance: gapTolerance,
               ...(showGradient
                 ? {
                     gradientStyle: gStyle,
@@ -3686,15 +3696,17 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onOpenDimStyles?: () => void;
   isEmptyDrawing?: boolean;
   hasExistingDims?: boolean;
+  hasReferences?: boolean;
 }> = ({
   settings,
   dimStyle,
   isEmptyDrawing = false,
   hasExistingDims = false,
+  hasReferences = false,
   defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
@@ -3732,6 +3744,7 @@ const UnitsModal: React.FC<{
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
+  const [convertDrawing, setConvertDrawing] = useState(false);
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -3745,6 +3758,11 @@ const UnitsModal: React.FC<{
   const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
   const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
+  // Quick Bar (Preview): kept in its own local store, so Settings, the band and View → Quick Bar always agree.
+  const quickBandPrefs = useSyncExternalStore(subscribeQuickBand, getQuickBandPrefs, getQuickBandPrefs);
+  const [quickBandVisibleDraft, setQuickBandVisibleDraft] = useState<boolean>(quickBandPrefs.visible);
+  const [quickBandSuggestionsDraft, setQuickBandSuggestionsDraft] = useState<boolean>(quickBandPrefs.suggestions);
+  const [quickBandCleared, setQuickBandCleared] = useState(false);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
@@ -3865,10 +3883,11 @@ const UnitsModal: React.FC<{
     if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
       onSaveCommandComma?.(commaDraft);
     }
-    // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
-    if (previewEnabled && academyEnabled !== academyMode) {
+    if (academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
     }
+    if (previewEnabled && quickBandVisibleDraft !== quickBandPrefs.visible) setQuickBandVisible(quickBandVisibleDraft);
+    if (previewEnabled && quickBandSuggestionsDraft !== quickBandPrefs.suggestions) setQuickBandSuggestions(quickBandSuggestionsDraft);
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
@@ -3879,7 +3898,7 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS, adaptUnitSizes ? { adaptSizes: true } : undefined);
+    onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
   };
 
   return (
@@ -3986,8 +4005,8 @@ const UnitsModal: React.FC<{
               {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
             </p>
           )}
-          {previewEnabled && onSaveAcademyMode && (
-            <div className="settings-preview-sub" data-testid="settings-academy-mode">
+          {onSaveAcademyMode && (
+            <div data-testid="settings-academy-mode">
               <label className="check-inline">
                 <input
                   type="checkbox"
@@ -3995,10 +4014,7 @@ const UnitsModal: React.FC<{
                   checked={academyEnabled}
                   onChange={(e) => setAcademyEnabled(e.target.checked)}
                 />
-                <span>
-                  <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>{' '}
-                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
-                </span>
+                <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(
@@ -4007,6 +4023,57 @@ const UnitsModal: React.FC<{
                   uiLang,
                 )}
               </p>
+            </div>
+          )}
+          {previewEnabled && isFeatureEnabled('quick_band', true) && (
+            <div className="settings-preview-sub" data-testid="settings-quick-band">
+              <label className="check-inline">
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-toggle"
+                  checked={quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandVisibleDraft(e.target.checked)}
+                />
+                <span>
+                  <strong>{trBi('Show the Quick Bar', 'Vis hurtigbåndet', uiLang)}</strong>{' '}
+                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
+                </span>
+              </label>
+              <label className="check-inline" style={{ marginLeft: 22 }}>
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-suggestions"
+                  checked={quickBandSuggestionsDraft}
+                  disabled={!quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandSuggestionsDraft(e.target.checked)}
+                />
+                <span>{trBi('Show Suggested next', 'Vis Forslag til næste', uiLang)}</span>
+              </label>
+              <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+                {trBi(
+                  'A row of icon buttons right below the Ribbon: Recently used, Most used and Suggested next. Point at a button to see its name. The history of your commands stays on this computer only; it is never sent and is not part of the usage statistics.',
+                  'En række ikonknapper lige under båndet: Senest brugte, Mest brugte og Forslag til næste. Peg på en knap for at se dens navn. Historikken over dine kommandoer bliver kun på denne computer; den sendes aldrig og er ikke en del af brugsstatistikken.',
+                  uiLang,
+                )}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="settings-quick-band-clear"
+                  onClick={() => {
+                    clearQuickBandHistory();
+                    setQuickBandCleared(true);
+                  }}
+                >
+                  {trBi('Clear history', 'Ryd historik', uiLang)}
+                </button>
+                {quickBandCleared && (
+                  <span className="prop-hint" role="status" data-testid="settings-quick-band-cleared">
+                    {trBi('The Quick Bar history is cleared on this computer.', 'Hurtigbåndets historik er ryddet på denne computer.', uiLang)}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           {__DESK2D_ENABLE_MCP__ && (
@@ -4424,6 +4491,7 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
+              setConvertDrawing(false);
             }}
           >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
@@ -4462,33 +4530,36 @@ const UnitsModal: React.FC<{
                 <strong>{settings.units} → {s.units}</strong> ·{' '}
                 {isEmptyDrawing
                   ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
-                  : __tr("Changing units does not scale geometry.")}
+                  : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
               </div>
               {!isEmptyDrawing && (
-                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                  {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
-                </div>
+                <label className="check-inline" style={{ margin: 0 }}>
+                  <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
+                    onChange={(e) => {
+                      setConvertDrawing(e.target.checked);
+                      if (e.target.checked) setAdaptUnitSizes(false);
+                    }} />
+                  <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
+                </label>
+              )}
+              {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
+              {hasExistingDims && !convertDrawing && (
+                <div>{__tr("SCALE leaves tolerances unchanged. Match converts them.")}</div>
               )}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {hasExistingDims && (
+                  {hasExistingDims && !convertDrawing && (
                     <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
                       <input
                         type="checkbox"
                         data-testid="settings-adapt-unit-sizes"
                         checked={adaptUnitSizes}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setAdaptUnitSizes(checked);
-                          if (checked) {
-                            setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap, precision: unitDefs.precision });
-                          }
-                        }}
+                        onChange={(e) => setAdaptUnitSizes(e.target.checked)}
                       />
-                      <span>{__tr("Match dimension style, text and grid to")} {s.units}</span>
+                      <span>{__tr("Match dimension styles, tolerances, text and grid only (after SCALE)")}</span>
                     </label>
                   )}
-                  {!matchesTypical && !adaptUnitSizes && (
+                  {!matchesTypical && !adaptUnitSizes && !convertDrawing && (
                     <button
                       type="button"
                       className="btn-secondary"
@@ -4849,7 +4920,7 @@ const HelpModal: React.FC<{
   }, [initialArticleId]);
 
   // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
-  const narrow = useMemo(() => typeof window !== 'undefined' && window.innerWidth < 1400, []);
+  const narrow = useNarrowHelpRibbon();
   const placeCtx = useMemo<HelpPlaceContext>(
     () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
     [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
@@ -4876,6 +4947,22 @@ const HelpModal: React.FC<{
   const previewHits = fnSearch.previewHits;
   const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
   const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
+
+  const videoPath = (video: typeof allVideos[number]) => (
+    <HelpVideoPath video={video} ctx={placeCtx} buttons={fnById} />
+  );
+  const videoLink = (video?: typeof allVideos[number]) => video && (
+    <div key={video.slug} className="help-video-link-group">
+      <a href={video.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
+        onClick={(e) => handleExternalLinkClick(e, video.url)}
+        aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: video.title, duration: video.duration }, helpLang)}>
+        <HelpPlayIcon />
+        <span>{video.title}</span>
+        <span className="help-link-time">{video.duration} ↗</span>
+      </a>
+      {videoPath(video)}
+    </div>
+  );
 
   const visibleSections = useMemo(() => sections.filter((s) => {
     if (fnFilter === 'all') return true;
@@ -4978,11 +5065,11 @@ const HelpModal: React.FC<{
   const pickFunction = (fn: HelpFunction, place?: HelpPlace) => {
     setPicked({ id: fn.id, place });
   };
-  const pickCommand = (cmd: string) => {
+  const pickCommand = (cmd: string, place?: HelpPlace) => {
     const fn = fnById.get(cmd.toUpperCase());
     if (!fn) return;
     setActiveTab('functions');
-    setPicked({ id: fn.id });
+    setPicked({ id: fn.id, place });
     requestAnimationFrame(() => showBtnRef.current?.focus());
   };
 
@@ -5067,22 +5154,7 @@ const HelpModal: React.FC<{
         <p className="help-article-summary">{art.summary}</p>
         {artVideos.length > 0 && (
           <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
-            {artVideos.map((vid) => (
-              <a
-                key={vid.slug}
-                href={vid.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="help-video-inline-link"
-                onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
-              >
-                <HelpPlayIcon />
-                <span>{vid.title}</span>
-                <span className="help-link-time">{vid.duration} ↗</span>
-              </a>
-            ))}
+            {artVideos.map(videoLink)}
           </div>
         )}
         {isOpen && (
@@ -5303,15 +5375,7 @@ const HelpModal: React.FC<{
                     <details className="help-fold">
                       <summary>{trFmt('Videos ({n})', { n: results.videos.length }, helpLang)}</summary>
                       <div className="help-article-videos help-fold-videos">
-                        {results.videos.slice(0, 8).map((vid) => (
-                          <a key={vid.slug} href={vid.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
-                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                            aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}>
-                            <HelpPlayIcon />
-                            <span>{vid.title}</span>
-                            <span className="help-link-time">{vid.duration} ↗</span>
-                          </a>
-                        ))}
+                        {results.videos.slice(0, 8).map(videoLink)}
                       </div>
                     </details>
                   )}
@@ -5339,13 +5403,12 @@ const HelpModal: React.FC<{
                   fn={cardFn}
                   ctx={cardCtx}
                   badge={isSearching && !picked && fnSearch.best?.fn.id === cardFn.id ? __tr("Best answer") : undefined}
-                  video={videoFor(cardFn.id)}
+                  video={videoLink(videoFor(cardFn.id))}
                   canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
                   previewOff={cardIsPreviewOnly}
                   onEnablePreview={onEnablePreview}
                   onShow={showOnRibbon}
                   onRun={(fn) => fn.command && launchCmd(fn.command.name)}
-                  onVideo={handleExternalLinkClick}
                   showRef={showBtnRef}
                 />
               )}
@@ -5432,6 +5495,7 @@ const HelpModal: React.FC<{
                   </div>
                   <strong className="help-video-title">{vid.title}</strong>
                   <p className="help-video-summary">{vid.summary}</p>
+                  {videoPath(vid)}
                   <div className="help-video-meta-row">
                     <span className="help-video-lang">{vid.langNote}</span>
                   </div>
@@ -5442,7 +5506,7 @@ const HelpModal: React.FC<{
                           key={cmd}
                           type="button"
                           className="help-cmd-chip"
-                          onClick={() => pickCommand(cmd)}
+                          onClick={() => pickCommand(cmd, helpVideoPath(vid, placeCtx, fnById)?.place)}
                           title={__tr("Show where the button is")}
                         >
                           {fnById.get(cmd)?.name ?? cmd}
@@ -5455,8 +5519,7 @@ const HelpModal: React.FC<{
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
                       onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                      aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
-                      title={`Watch "${vid.title}" on YouTube`}
+                      aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}
                     >
                       <HelpPlayIcon /> {__tr("Watch on YouTube ↗")}
                     </a>
@@ -5721,6 +5784,7 @@ const TableModal: React.FC<{
               return;
             }
             const effTh = Math.max(0.001, th);
+            const trimmedTitle = title.trim() || undefined;
             const rawTbl = {
               id: 'tmp',
               type: 'table' as const,
@@ -5736,27 +5800,26 @@ const TableModal: React.FC<{
               rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
               cells,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             };
             const evaluated = evaluateTableFormulas(rawTbl, {
               decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
             });
-            const autoColWidths = Array.from({ length: cols }, (_, ci) => {
-              const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
+            const layout = computeTableLayout(evaluated.cells, effTh, {
+              title: trimmedTitle,
+              evaluateText: (raw) => evaluateFieldText(raw, doc),
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
               position: { x: px, y: py },
               rows,
               cols,
-              colWidths: autoColWidths,
-              rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
+              colWidths: layout.colWidths,
+              rowHeights: layout.rowHeights,
               cells: evaluated.cells,
               formulas: evaluated.formulas,
               textHeight: effTh,
-              title: title.trim() || undefined,
+              title: trimmedTitle,
             });
             onClose();
           }}

@@ -91,6 +91,16 @@ describe('Box Maker with other cut paths', () => {
       return want;
     }).sort()).toEqual(expected);
   });
+  it('writes the actual toolpath once for a cut-only sheet without Box Maker parts', () => {
+    const d = box();
+    d.entities = d.entities.filter(e => e.id === 'rect');
+    const nested = nestParts2D(d, ['rect'], { sheetWidth: 450, sheetHeight: 300, spacing: 10, sheetMargin: 10 }).doc;
+    const packed = nested.entities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
+    const sheets = nestSheetsOnlyDoc(applyKerfToolpathPlan(nested, planKerfToolpaths(nested, packed, 3)));
+    expect(sizes(parseDxf(writeDxf(sheetCutFile(sheets, true).doc!)))).toEqual(['103x53']);
+    expect(sheets.entities.some(e => e.camKerf?.sheetOffset)).toBe(true);
+    expect(sheetCutFile(sheets).doc).toBe(sheets);
+  });
   it('does not exempt a missing, moved or stale rectangle', () => {
     const d = box();
     expect(getKerfPaths(d).has('rect')).toBe(false);

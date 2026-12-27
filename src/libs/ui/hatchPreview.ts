@@ -8,6 +8,9 @@ export interface HatchPreviewData {
 }
 
 const THUMB_SCALE_BY_PATTERN: Record<Exclude<HatchPatternName, 'SOLID'>, number> = {
+  D2_WOOL: 0.34, D2_RIGID: 0.54, D2_END: 0.44, D2_GRAIN: 0.55,
+  D2_PLY: 0.9, D2_GYPSUM: 1.2, D2_PLASTER: 1.2, D2_SAND: 0.8,
+  D2_EARTH: 0.8, D2_STEEL: 0.8, D2_TILE: 0.26,
   ANSI31: 1.5,
   ANSI32: 1.0,
   ANSI37: 1.5,

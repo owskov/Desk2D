@@ -310,11 +310,11 @@ describe('Fix C: New hatch, fill, and wipeout draw order (canvas, PDF, SVG, DXF,
     const dwgParsed = await parseDwg(dwgBytes, 'order-test.dwg');
     const dwgDoc = dwgParsed.doc;
     const dwgFirstSolid = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.pattern === 'SOLID');
-    const dwgFirstRedLine = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer.toUpperCase() === 'RED_HATCH');
+    const dwgRedHatch = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.layer.toUpperCase() === 'RED_HATCH');
     const dwgLastEnt = dwgDoc.entities.length - 1;
     expect(dwgFirstSolid).toBeGreaterThanOrEqual(0);
-    expect(dwgFirstRedLine).toBeGreaterThan(dwgFirstSolid);
-    expect(dwgLastEnt).toBeGreaterThan(dwgFirstRedLine);
+    expect(dwgRedHatch).toBeGreaterThan(dwgFirstSolid);
+    expect(dwgLastEnt).toBeGreaterThan(dwgRedHatch);
   });
 
   it('does not reorder existing drawings when opened via F2D, DXF, or DWG', async () => {
@@ -709,7 +709,7 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     // 6. DWG R2000 roundtrip
     const dwgDoc = (await parseDwg(writeDwgR2000(doc), 'xref-order.dwg')).doc;
     const dwgXref = dwgDoc.entities.findIndex((e) => e.type === 'xref' || e.type === 'insert');
-    const dwgRed = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer.toUpperCase() === 'RED_FILL');
+    const dwgRed = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.layer.toUpperCase() === 'RED_FILL');
     const dwgGreen = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer === '0');
     const dwgText = dwgDoc.entities.findIndex((e) => e.type === 'text');
     expect(dwgXref).toBeGreaterThanOrEqual(0);
@@ -770,6 +770,9 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     expect(dxfDoc.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
 
     // Custom .PAT name still routes to customPatternName
+    doc.customHatchPatterns = [
+      { name: 'MY_CUSTOM_STONE', description: 'Stone', lines: [{ angleDeg: 0, originX: 0, originY: 0, deltaX: 0, deltaY: 5, dashes: [] }] },
+    ];
     let stC = startCommand('HATCH', doc, new Set()).nextState!;
     stC = handleCommandInput(stC, 'P', doc, null, 2).nextState!;
     const customRes = handleCommandInput(stC, 'MY_CUSTOM_STONE', doc, null, 2);

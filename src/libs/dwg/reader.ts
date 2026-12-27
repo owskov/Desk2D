@@ -1,3 +1,5 @@
+import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
+import { PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
@@ -26,6 +28,7 @@ import type {
   DwgSplineEntity,
   DwgTableEntity,
   DwgTextEntity,
+  DwgViewportEntity,
   DwgWipeoutEntity,
   DwgXlineEntity,
   LibreDwg,
@@ -39,7 +42,7 @@ import {
   type ExactLoopArea,
   DEG2RAD,
   dist,
-  HatchPatternName,
+  HatchPatternName, HATCH_PATTERNS,
   midpoint,
   normalizeAngle,
   Point2D,
@@ -85,6 +88,7 @@ import {
 import { cleanLinetypePattern } from '@core/linetypePatterns';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
+import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
@@ -373,21 +377,7 @@ function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
   }
 }
 
-const KNOWN_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const KNOWN_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 
 /**
  * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
@@ -443,8 +433,9 @@ function noteDwgWireXdata(ent: CadEntity, xdata: unknown): void {
 /** Array data (dwg-moenster-advarsel-01) on objects read as exactly one Desk2D object, restored once the file is read. */
 const dwgArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
-function noteDwgArrayXdata(ent: CadEntity, xdata: unknown): void {
+function noteDwgModelXdata(ent: CadEntity, xdata: unknown): void {
   const strings = desk2dXdataStrings(xdata);
+  if (strings) noteProductionData(ent, strings);
   const tag = strings?.length ? parseArrayXdata(strings) : undefined;
   if (tag) dwgArrayTags.set(ent, tag);
 }
@@ -677,6 +668,7 @@ function convertDwgEntity(
   budget?: DwgExpansionBudget,
   /** The file gives each INSERT its ATTRIBs (R13 and later; LibreDWG gives none before), see InsertEntity.exactAttributes. */
   exactAttributes = false,
+  patterns?: CadDocument['customHatchPatterns'],
 ): CadEntity[] {
   const base = {
     id: createId(),
@@ -1370,16 +1362,23 @@ function convertDwgEntity(
           : KNOWN_HATCH_PATTERNS.has(patUpper)
             ? patUpper
             : 'ANSI31';
-      noteHatchPattern(dwgReplaced, e.patternName, pattern);
+      const scale = Math.max(1e-4, e.patternScale && e.patternScale > 0 ? e.patternScale : 1);
+      const angle = (e.patternAngle || 0) * 180 / Math.PI;
+      const custom = patterns && pattern !== 'SOLID' && !KNOWN_HATCH_PATTERNS.has(patUpper) && e.patternType === 2
+        ? readCustomPattern(patterns, patUpper, angle, scale, (e.definitionLines ?? []).map(line => ({
+            radians: line.angle, x: line.base.x, y: line.base.y, dx: line.offset.x, dy: line.offset.y, dash: line.dashLengths ?? [],
+          }))) : undefined;
+      if (!custom) noteHatchPattern(dwgReplaced, e.patternName, pattern);
       return [
         {
           ...base,
           type: 'hatch',
           loops,
+          ...(e.hatchStyle === 1 ? { islandMode: 'outer' as const } : e.hatchStyle === 2 ? { islandMode: 'ignore' as const } : {}),
           pattern,
           ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
-          scale: Math.max(1e-4, e.patternScale && e.patternScale > 0 ? e.patternScale : 1),
-          angle: (e.patternAngle || 0) * (Math.abs(e.patternAngle || 0) <= Math.PI * 2 ? 180 / Math.PI : 1),
+          ...(custom ? { customPatternName: custom } : {}),
+          scale, angle,
           ...(exactLoops ? { exactLoops } : {}),
         },
       ];
@@ -1612,6 +1611,15 @@ function convertDwgEntity(
       const rawH = Number(e.textHeight ?? e.contextData?.textHeight);
       const textHeight = Number.isFinite(rawH) && rawH > 0 ? rawH : 10;
       const rawArr = Number(e.arrowheadSize);
+      const rawStyleName =
+        typeof e.textStyleName === 'string' && e.textStyleName.trim()
+          ? e.textStyleName
+          : typeof e.styleName === 'string' && e.styleName.trim()
+            ? e.styleName
+            : typeof e.contextData?.textStyle === 'string' && e.contextData.textStyle.trim()
+              ? e.contextData.textStyle
+              : '';
+      const styleName = rawStyleName ? decodeDxfSymbolName(rawStyleName.trim()) : undefined;
       return [
         {
           ...base,
@@ -1621,6 +1629,7 @@ function convertDwgEntity(
           text: cleanMTextContent(rawTxt),
           textHeight,
           ...(Number.isFinite(rawArr) && rawArr > 0 ? { arrowSize: rawArr } : {}),
+          ...(styleName ? { styleName } : {}),
         },
       ];
     }
@@ -1906,6 +1915,48 @@ export function ordinateIsX(e: { measurement?: unknown; definitionPoint?: { x?: 
     if (dy <= tol && dx > tol) return false;
   }
   return ((e.dimensionType ?? 0) & 64) !== 0;
+}
+
+// convertEx omits WIPEOUTVARIABLES and the boundary handles of each associative HATCH path.
+function extractFillLinks(lib: LibreDwg, ptr: number) {
+  const links = new Map<string, string[][]>();
+  let frame = true;
+  try {
+    const ld = lib as any;
+    const w = ld.wasmInstance;
+    const size = Number(w?.dwg_dynapi_subclass_size?.('HATCH_Path'));
+    const count = ld.dwg_get_num_objects(ptr);
+    for (let i = 0; i < count; i++) {
+      const obj = ld.dwg_get_object(ptr, i);
+      if (!obj) continue;
+      if (ld.dwg_object_get_fixedtype(obj) !== 78) {
+        if (ld.dwg_object_get_dxfname(obj) === 'WIPEOUTVARIABLES') {
+          const vars = ld.dwg_object_to_object_tio(obj);
+          if (vars) frame = ld.dwg_dynapi_entity_value(vars, 'display_frame')?.data !== 0;
+        }
+        continue;
+      }
+      const hatch = ld.dwg_object_to_entity_tio(obj);
+      if (!hatch || !size) continue;
+      const n = ld.dwg_dynapi_entity_value(hatch, 'num_paths')?.data;
+      const paths = ld.dwg_dynapi_entity_value(hatch, 'paths')?.data;
+      if (!paths || !Number.isInteger(n) || n < 1 || n > count) continue;
+      const groups: string[][] = [];
+      for (let j = 0; j < n; j++) {
+        const path = paths + j * size;
+        const field = (key: string) => w.dwg_dynapi_subclass_value(path, 'HATCH_Path', key)?.data;
+        const num = field('num_boundary_handles');
+        const refs = field('boundary_handles');
+        if (!refs || !Number.isInteger(num) || num < 1 || num > count) break;
+        groups.push(ld.dwg_ptr_to_object_ref_ptr_array(refs, num)
+          .map((ref: number) => dwgHandleText(ld.dwg_ref_get_absref(ref))));
+      }
+      if (groups.length === n) links.set(dwgHandleText(ld.dwg_object_get_handle_object(obj)?.value), groups);
+    }
+  } catch {
+    // Older readers still give the independent loops and mask geometry.
+  }
+  return { frame, links };
 }
 
 /**
@@ -2216,6 +2267,38 @@ function extractStyleExtrasMap(
   return map;
 }
 
+/** Look up dynapi STYLE extra data by normalized hex handle first (`H:<HEX>`), then by upper-case name (`N:<NAME>`). */
+export function resolveDwgStyleExtra(
+  rawHandle: unknown,
+  styleName: string,
+  styleExtrasMap: ReadonlyMap<string, StyleExtraData> | undefined,
+): StyleExtraData | undefined {
+  if (!styleExtrasMap) return undefined;
+  const sHandle = dwgHandleText(rawHandle);
+  return (
+    (sHandle ? styleExtrasMap.get(`H:${sHandle}`) : undefined) ??
+    (styleName ? styleExtrasMap.get(`N:${styleName.toUpperCase()}`) : undefined)
+  );
+}
+
+/** Extract TrueType family (`1000`) and bold/italic flags (`1071`) from a STYLE record's `ACAD` XDATA. */
+export function extractDwgAcadStyleXdata(
+  xdata: unknown,
+  initialFamily = '',
+): { ttFamily: string; ttFlags: number } {
+  let ttFamily = initialFamily;
+  let ttFlags = 0;
+  for (const xd of (Array.isArray(xdata) ? xdata : []) as any[]) {
+    if (normalizeXdataAppName(xd?.appName) === 'ACAD') {
+      for (const v of (xd?.value ?? []) as any[]) {
+        if (v?.code === 1000 && !ttFamily) ttFamily = String(v.value ?? '');
+        else if (v?.code === 1071) ttFlags = Number(v.value) || 0;
+      }
+    }
+  }
+  return { ttFamily, ttFlags };
+}
+
 /**
  * LibreDWG-web decodes pre-R2007 (8-bit) XDATA application names as UTF-16, so `DESK2D` can surface as
  * `䕄䭓䐲`. Re-split any wide code units back into their little-endian byte pairs before comparing.
@@ -2226,10 +2309,13 @@ function normalizeXdataAppName(raw: unknown): string {
   let out = '';
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
+    // The byte string can end halfway through a UTF-16 unit. Ignore any following buffer contents.
+    if (!(c & 0xff)) break;
     out += String.fromCharCode(c & 0xff);
-    if (c > 0xff) out += String.fromCharCode(c >>> 8);
+    if (c <= 0xff) break;
+    out += String.fromCharCode(c >>> 8);
   }
-  return out.replace(/\0+$/, '').trim().toUpperCase();
+  return out.trim().toUpperCase();
 }
 
 /**
@@ -2266,7 +2352,8 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
         try {
           const meta = JSON.parse(json);
           if (meta && typeof meta === 'object' && !Array.isArray(meta) && meta.v === 1) {
-            map.set(name.toUpperCase(), meta as Record<string, unknown>);
+            // Paper block headers can all store the same unnumbered name in R2000.
+            map.set(meta.layoutName ? `*PAPER_SPACE:${i}` : name.toUpperCase(), meta as Record<string, unknown>);
           }
         } catch {
           // Malformed/foreign DESK2D payload: ignore
@@ -2279,9 +2366,82 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
   return map;
 }
 
+function validatedViewports(values: unknown[]): PaperViewport[] {
+  // Only well-formed viewports (a malformed payload must not reach the renderer).
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  return values
+    .filter((v): v is PaperViewport => {
+      const o = v as Partial<PaperViewport> | null;
+      return Boolean(
+        o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
+          num(o.height) && (o.height as number) > 0 && num(o.scale) &&
+          o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
+      );
+    })
+    .map((v) => {
+      // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
+      const clipOk =
+        Array.isArray(v.clipPolygon) &&
+        v.clipPolygon.length >= 3 &&
+        v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
+      const ov = v.layerOverrides;
+      const ovOk =
+        ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
+        Object.entries(ov).every(([k, o]) => {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
+          const r = o as Record<string, unknown>;
+          return (
+            (r.color === undefined || typeof r.color === 'string') &&
+            (r.linetype === undefined || typeof r.linetype === 'string') &&
+            (r.lineweight === undefined || num(r.lineweight)) &&
+            (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+            (r.visible === undefined || typeof r.visible === 'boolean') &&
+            (r.frozen === undefined || typeof r.frozen === 'boolean')
+          );
+        });
+      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+      const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
+      return {
+        ...rest,
+        ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
+        ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
+        ...(ovOk ? { layerOverrides: ov } : {}),
+        locked: Boolean(v.locked),
+        frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
+      };
+    });
+}
+
+function viewportSettings(rv: DwgViewportEntity, native: PaperViewport): PaperViewport {
+  const strings = desk2dXdataStrings(rv.xdata);
+  if (!strings?.length) return native;
+  try {
+    const meta = JSON.parse(strings.join(''));
+    if (meta?.v !== 1 || !meta.viewport) return native;
+    const [saved] = validatedViewports([meta.viewport]);
+    if (!saved) return native;
+    // Never undo a pan, scale, rotation, layer change or new frame made by another editor.
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-8;
+    if (!near(saved.width, rv.width) || !near(saved.height, rv.height) ||
+        !near(saved.x + saved.width / 2, rv.viewportCenter.x) || !near(saved.y + saved.height / 2, rv.viewportCenter.y) ||
+        !near(meta.viewHeight, rv.viewHeight) || !near(meta.display.x, rv.displayCenter.x) || !near(meta.display.y, rv.displayCenter.y) ||
+        rv.targetPoint?.x || rv.targetPoint?.y || !near(saved.viewTwistAngle ?? 0, native.viewTwistAngle ?? 0)) return native;
+    const ids = rv.frozenLayerIds ?? [];
+    const sameLayers = Array.isArray(meta.layers) && meta.layers.length === ids.length &&
+      meta.layers.every((id: string, i: number) => id === ids[i]);
+    if (!sameLayers || !Array.isArray(meta.viewport.frozenLayers)) {
+      saved.frozenLayers = native.frozenLayers;
+      delete saved.layerOverrides;
+    }
+    return { ...saved, locked: native.locked };
+  } catch {
+    return native;
+  }
+}
+
 function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<string, unknown>>): void {
   if (metaMap.size === 0) return;
-  // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
+  // Legacy files kept viewports only on the paper block. New files carry them on the entities.
   for (const meta of metaMap.values()) {
     if (typeof meta.layoutName !== 'string') continue;
     // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
@@ -2291,49 +2451,7 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
     // Page Setup fields (title block on/off, title, drawing number …).
     applySheetFieldsFromFile(layout, meta.sheet);
     if (!Array.isArray(meta.layoutViewports) || layout.viewports?.length) continue;
-    // Only well-formed viewports (a malformed payload must not reach the renderer).
-    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-    const vps = (meta.layoutViewports as unknown[])
-      .filter((v): v is PaperViewport => {
-        const o = v as Partial<PaperViewport> | null;
-        return Boolean(
-          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
-            num(o.height) && (o.height as number) > 0 && num(o.scale) &&
-            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
-        );
-      })
-      .map((v) => {
-        // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
-        const clipOk =
-          Array.isArray(v.clipPolygon) &&
-          v.clipPolygon.length >= 3 &&
-          v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
-        const ov = v.layerOverrides;
-        const ovOk =
-          ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
-          Object.entries(ov).every(([k, o]) => {
-            if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
-            const r = o as Record<string, unknown>;
-            return (
-              (r.color === undefined || typeof r.color === 'string') &&
-              (r.linetype === undefined || typeof r.linetype === 'string') &&
-              (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean') &&
-              (r.frozen === undefined || typeof r.frozen === 'boolean')
-            );
-          });
-        const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
-        const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
-        return {
-          ...rest,
-          ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
-          ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
-          ...(ovOk ? { layerOverrides: ov } : {}),
-          locked: Boolean(v.locked),
-          frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
-        };
-      });
+    const vps = validatedViewports(meta.layoutViewports);
     if (vps.length > 0) layout.viewports = vps;
   }
   for (const [key, block] of Object.entries(doc.blocks)) {
@@ -2508,6 +2626,7 @@ function convertDwgDatabase(
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
   dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
   viewportTwistMap?: ReadonlyMap<string, number>,
+  fills?: ReturnType<typeof extractFillLinks>,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2523,6 +2642,7 @@ function convertDwgDatabase(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
+  doc.importedCadFormat = 'dwg';
   // When the file says it was last saved: DWG Compare uses it to tell older from newer (sammenlign-retning-01).
   const savedMs = dwgHeaderDateMs(hdr?.TDUPDATE);
   if (savedMs !== null) doc.sourceSavedAt = new Date(savedMs).toISOString();
@@ -2713,10 +2833,7 @@ function convertDwgDatabase(
   for (const rawTs of ((db.tables as any)?.STYLE?.entries ?? []) as any[]) {
     const sName = typeof rawTs?.name === 'string' ? decodeDxfSymbolName(rawTs.name.trim()) : '';
     if (!sName || (Number(rawTs.standardFlag ?? 0) & 1) !== 0) continue;
-    const sHandle = String(rawTs?.handle ?? '').toUpperCase();
-    const extra =
-      (sHandle ? styleExtrasMap?.get(`H:${sHandle}`) : undefined) ??
-      styleExtrasMap?.get(`N:${sName.toUpperCase()}`);
+    const extra = resolveDwgStyleExtra(rawTs?.handle, sName, styleExtrasMap);
     const rawH = Number(
       (extra && extra.textSize > 0 ? extra.textSize : undefined) ??
         rawTs.fixedTextHeight ??
@@ -2731,16 +2848,7 @@ function convertDwgDatabase(
         : rawObl
       : 0;
     const fontFile = String(extra?.fontFile || rawTs.font || '').trim();
-    let ttFamily = String(rawTs.extendedFont ?? '').trim();
-    let ttFlags = 0;
-    for (const xd of (rawTs.xdata ?? []) as any[]) {
-      if (String(xd?.appName ?? '').toUpperCase() === 'ACAD') {
-        for (const v of (xd.value ?? []) as any[]) {
-          if (v?.code === 1000 && !ttFamily) ttFamily = String(v.value ?? '');
-          else if (v?.code === 1071) ttFlags = Number(v.value) || 0;
-        }
-      }
-    }
+    const { ttFamily, ttFlags } = extractDwgAcadStyleXdata(rawTs.xdata, String(rawTs.extendedFont ?? '').trim());
     const fontMeta = inferTextStyleFontMeta(fontFile, ttFamily, ttFlags);
     putTableRecord(textStylesMap, {
       name: sName,
@@ -2795,13 +2903,16 @@ function convertDwgDatabase(
   // Blocks & Space separation (`*Model_Space` vs `*Paper_Space*` so Paper Space entities NEVER merge into Model Space!)
   const unitMm =
     detectedUnits === 'in' ? 25.4 : detectedUnits === 'ft' ? 304.8 : detectedUnits === 'cm' ? 10 : detectedUnits === 'm' ? 1000 : 1;
-  const convertDwgViewports = (rawVps: any[], paperScaleToMm = 1): PaperViewport[] => {
+  const convertDwgViewports = (rawVps: any[], paperScaleToMm = 1, layoutViewport?: string): PaperViewport[] => {
     const out: PaperViewport[] = [];
+    // LibreDWG numbers views across blocks and reports status 0 for an inactive paper block.
+    // Its first entity is the overall view when the layout points to it. Bit 17 still means off.
+    const inactive = layoutViewport && rawVps[0]?.handle === layoutViewport && rawVps[0]?.status === 0;
     for (const rv of rawVps) {
       const vpId = Number(rv?.viewportId ?? 0);
       const status = Number(rv?.status ?? 1);
       const flags = Number(rv?.statusBitFlags ?? 0);
-      if (vpId === 1 || status === 0 || (flags & 131072) !== 0) continue;
+      if (vpId === 1 || (inactive ? rv === rawVps[0] : status === 0) || (flags & 131072) !== 0) continue;
       const wRaw = Number(rv?.width ?? 0);
       const hRaw = Number(rv?.height ?? 0);
       if (wRaw <= 1e-4 || hRaw <= 1e-4) continue;
@@ -2829,7 +2940,7 @@ function convertDwgDatabase(
         { x: Number(rv?.displayCenter?.x ?? 0), y: Number(rv?.displayCenter?.y ?? 0) },
         twistRad,
       );
-      out.push({
+      out.push(viewportSettings(rv, {
         id: createId(),
         x: Number((cxMm - wMm * 0.5).toFixed(3)),
         y: Number((cyMm - hMm * 0.5).toFixed(3)),
@@ -2844,7 +2955,7 @@ function convertDwgDatabase(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
-      });
+      }));
     }
     return out;
   };
@@ -2878,12 +2989,20 @@ function convertDwgDatabase(
   const droppedTypes: Record<string, number> = {};
   let tablesLowered = 0;
   // grupper-lagtilstande-gem-01: the file handle each drawing object came from, for the groups of the file.
+  const patterns: NonNullable<CadDocument['customHatchPatterns']> = [];
   const sourceHandle = new WeakMap<CadEntity, string>();
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
     const tracked = convertTracked(ce);
     const h = String((ce as { handle?: unknown })?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
     if (h) for (const e of tracked) sourceHandle.set(e, h);
-    if (tracked.length === 1) noteDwgArrayXdata(tracked[0], (ce as { xdata?: unknown })?.xdata);
+    if (tracked.length === 1) {
+      const data = (ce as { xdata?: unknown })?.xdata;
+      noteDwgModelXdata(tracked[0], data);
+      if (Array.isArray(data)) {
+        const height = data.find(app => normalizeXdataAppName(app?.appName) === PAPER_HEIGHT_APP);
+        if (height?.value?.[0]?.code === 1000) readPaperHeight(tracked[0], height.value[0].value);
+      }
+    }
     return tracked;
   };
   const convertTracked = (ce: DwgEntity): CadEntity[] => {
@@ -2898,6 +3017,7 @@ function convertDwgDatabase(
       dimCtx,
       dwgBudget,
       exactAttributes,
+      patterns,
     );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
@@ -3143,7 +3263,7 @@ function convertDwgDatabase(
         if (vps.length > 0) sheet.viewports = vps;
       } else {
         if (matched.entities.length > 0) sheet.paperEntities = paperEntitiesToMm([...matched.entities], sheetUnitMm, doc);
-        const vps = convertDwgViewports(matched.rawViewports, sheetUnitMm);
+        const vps = convertDwgViewports(matched.rawViewports, sheetUnitMm, lyt.viewportId);
         if (vps.length > 0) sheet.viewports = vps;
       }
       return sheet;
@@ -3222,6 +3342,11 @@ function convertDwgDatabase(
   const currentHit = clayer ? doc.layers.find((l) => l.name.toLowerCase() === clayer.toLowerCase()) : undefined;
   if (currentHit) doc.currentLayer = currentHit.name;
   restoreDesk2dDynamicInserts(doc);
+  if (patterns.length) doc.customHatchPatterns = patterns;
+  if (fills) {
+    if (!fills.frame) hideMaskFrames(doc);
+    restoreHatchLinks(doc, fills.links, e => sourceHandle.get(e));
+  }
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
   // blok-beskaering-01: XCLIP of a block or XREF, before the XREFs Desk2D wrote are made XREFs again.
   applyDwgBlockClips(doc, db, allBlockRecs, sourceHandle);
@@ -3576,6 +3701,9 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateHorizDirMap,
     extractDimAssocs(libredwg, dwgPtr),
     viewportTwistMap,
+    database.entities.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH') ||
+      database.tables.BLOCK_RECORD.entries.some(b => b.entities?.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH'))
+      ? extractFillLinks(libredwg, dwgPtr) : undefined,
   );
   applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
@@ -3587,6 +3715,7 @@ export function convertLibreDwgPtrToCadDocument(
   // names are resolved: the tags are keyed by the objects as read.
   restoreArraysFromFile(converted, (e) => dwgArrayTags.get(e));
   const doc = resolveCaseNames(converted, replaced);
+  restoreProductionData(doc);
   carryGuessedSheetPaper(converted, doc);
   const dimLayer = dwgDimLayer(database, extractDictionaryVars(libredwg, dwgPtr));
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };

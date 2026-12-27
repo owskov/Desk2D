@@ -121,11 +121,11 @@ function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, lang: AppLanguage,
   const { kept, trimmed, dropped } = report.layoutViewports;
   const notes: string[] = [];
   if (kept) notes.push(trFmt(
-    'Desk2D reopens {v0} saved viewports from the {v1} file. Other CAD programs show the sheets from this file without these viewports.',
+    'Native paper-space viewports in {v1} — {v0}',
     { v0: kept, v1: extension }, lang,
   ));
   if (trimmed || dropped) notes.push(trFmt(
-    'Viewport export limits: {v0} omitted, {v1} saved without layer settings.', { v0: dropped, v1: trimmed }, lang,
+    'Some Desk2D settings were too large to save for {v0} viewports.', { v0: dropped + trimmed }, lang,
   ));
   const simplified = Object.entries(report.simplified).map(([type, count]) => `${type} (${count})`).join(', ');
   const skipped = Object.entries(report.skippedByType).map(([type, count]) => `${type} (${count})`).join(', ');
@@ -247,7 +247,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             sheetsOnly && nestText
               ? nestText.detail
-              : t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+              : t('The .f2d file contains the complete Desk2D drawing.', '.f2d-filen indeholder hele Desk2D-tegningen.'),
             ...(hasPackagedImages ? [tUi('package.etransmitImagesNote', uiLang)] : []),
             ...dwgNotes(pkg.dwgReport, uiLang),
             ...(pdfLeftOut ? [`${noPackagePdfText(uiLang)} ${nothingToPrintText(uiLang)}`] : []),
@@ -434,8 +434,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             )}
           {mode === 'dwg' &&
             t(
-              'Export a DWG in R2000 format (AC1015). Include a DXF for native paper-space viewports in other CAD programs.',
-              'Eksportér en DWG i R2000-format (AC1015). Medtag en DXF for at få viewports på arkene i andre CAD-programmer.',
+              'Export a DWG in R2000 format (AC1015) with native paper-space viewports.',
+              'Eksportér en DWG i R2000-format (AC1015) med visningsvinduer på arkene.',
             )}
         </p>
         <label>

@@ -134,12 +134,16 @@ describe('LASERCLEAN after 2D Nesting: the sheets only, never every part twice',
     expect(laserNestSelectionDoubles(nested.doc, copies)).toEqual({ doubled: 0, stock: 0 });
   });
 
-  it('saved and reopened: .f2d keeps the sheets only; a DXF without the tags is reported, not guessed', () => {
+  it('saved and reopened: .f2d and tagged DXF keep the sheets only; a DXF without the tags is reported, not guessed', () => {
     const { doc, a, hole, engrave, b } = partsDoc();
     const nested = nestParts2D(doc, [a.id, hole.id, engrave.id, b.id], { ...UI, sheetWidth: 600, sheetHeight: 400, quantities: { [a.id]: 3, [b.id]: 2 } } as NestOptions);
     const f2d = deserializeProject(serializeProject(nested.doc));
     expect(laserFile(f2d, laserDrawingScope(f2d, none)).closed).toBe(8);
-    const dxf = parseDxf(writeDxf(nested.doc), 'nest.dxf');
+    const tagged = parseDxf(writeDxf(nested.doc), 'nest.dxf');
+    expect(laserNestScope(tagged)?.info.packedParts).toBe(5);
+    expect(laserFile(tagged, laserDrawingScope(tagged, none)).closed).toBe(8);
+    const legacy = { ...nested.doc, entities: nested.doc.entities.map(e => ({ ...e, nestCopy: undefined })) };
+    const dxf = parseDxf(writeDxf(legacy), 'nest.dxf');
     expect(laserNestScope(dxf)).toBeNull();
     expect(laserNestTagsMissing(dxf)).toBe(true);
     expect(laserDrawingScope(dxf, none)).toBeNull();

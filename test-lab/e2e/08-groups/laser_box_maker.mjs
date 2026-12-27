@@ -1,5 +1,5 @@
 /**
- * Suite 08 group section (8.G) for the preview group `laser_box_maker` (FINGERBOX finger-joint box generator).
+ * Suite 08 group section (8.G) for the graduated group `laser_box_maker` (FINGERBOX finger-joint box generator).
  * Mouse-first: Ribbon Output -> Box Maker, live preview, actionable invalid values (no dead end), canvas placement
  * with ghost + click, Esc back to the dialog with the values kept, one Undo for all plates, open box (5 plates),
  * straight into 2D Nesting, and the Danish dialog. Synthetic geometry only.
@@ -320,7 +320,7 @@ export default {
   commands: COMMANDS,
   async run(ctx) {
     const width = Number(process.env.FINGERBOX_REVIEW_WIDTH);
-    const { page, context, guards } = await ctx.openWorkflowPage(width ? { viewport: { width, height: width === 1280 ? 800 : 1080 } } : {});
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false, viewport: { width: width || 1366, height: width === 1920 ? 1080 : 768 } });
     try {
       await runWorkflow(ctx, page);
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

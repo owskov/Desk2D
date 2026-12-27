@@ -1983,19 +1983,150 @@ export default {
           assert(dxfFiles.length === 3, `ZIP must contain exactly 3 part DXFs, got ${JSON.stringify(dxfFiles)}`);
           assert(!dxfFiles.some((f) => /120_|Part_0[45]/i.test(f)), `No phantom DIM or title-cell DXFs allowed, got ${JSON.stringify(dxfFiles)}`);
 
-          await page.keyboard.press('Escape');
-          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 }).catch(async () => {
+          for (let tries = 0; tries < 3 && await page.getByTestId('split-parts-dialog').isVisible(); tries++) {
+            await page.keyboard.press('Escape');
             const disc = page.getByRole('button', { name: 'Discard & Close', exact: true });
-            if (await disc.isVisible()) await disc.click();
-          });
+            if (await disc.isVisible().catch(() => false)) {
+              await disc.click();
+              break;
+            }
+            await page.waitForTimeout(100);
+          }
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
           return `3/3 parts (${dxfFiles.join(', ')}); notice="${filteredNotice}"`;
+        });
+
+      await recordStep('splitparts-ordreblad-01: Order sheet reads frame, 6 parts, 13-lang qty, sheet note, ambiguity prompt, totals & F1 Help',
+        'Open 6-part order sheet (layer-0 border + holes + D-104 (2 st) + P-104 (2 pcs) + Orderblad note + ambiguous D-106 (2)) -> verify top held-out bar 1-click toggle, sheet defaults, ambiguity choice, live totals, inline edit, ZIP export, standalone plate with holes, and F1 Help with Preview off',
+        '6 parts with holes intact, border held out + 1-click include/exclude at top, sheet material applied with per-part override winning, ambiguity resolved in 1 click, part+piece totals live before export, standalone plate kept intact, F1 finds Split Parts', async () => {
+          const rect = (layer, x1, y1, x2, y2) => [
+            0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+          ];
+          const circle = (layer, cx, cy, r) => [0, 'CIRCLE', 8, layer, 10, cx, 20, cy, 40, r];
+          const txt = (layer, x, y, val) => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 5, 1, val];
+
+          const orderDxf = [
+            0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+            0, 'SECTION', 2, 'ENTITIES',
+            // 460x260 border frame on layer 0 + sheet-wide note
+            ...rect('0', 0, 0, 460, 260),
+            ...txt('0', 20, 242, 'Orderblad 4471 \u00B7 3 mm st\u00E5l'),
+            // Row 1 (3 parts with holes)
+            ...rect('0', 20, 145, 130, 220), ...circle('0', 55, 182, 8), ...circle('0', 100, 182, 8),
+            ...txt('0', 25, 134, 'D-101 (2 st)'),
+            ...rect('0', 175, 145, 285, 220), ...circle('0', 230, 182, 12),
+            ...txt('0', 180, 134, 'D-102 (4 st) Alu 5mm'),
+            ...rect('0', 330, 145, 440, 220), ...circle('0', 385, 182, 10),
+            ...txt('0', 335, 134, 'D-103'),
+            // Row 2 (3 parts with holes, including Swedish/English qty and ambiguous "D-106 (2)")
+            ...rect('0', 20, 30, 130, 105), ...circle('0', 75, 67, 9),
+            ...txt('0', 25, 18, 'D-104 (2 st)'),
+            ...rect('0', 175, 30, 285, 105), ...circle('0', 205, 67, 6), ...circle('0', 255, 67, 6),
+            ...txt('0', 180, 18, 'P-104 (2 pcs)'),
+            ...rect('0', 330, 30, 440, 105), ...circle('0', 385, 67, 8),
+            ...txt('0', 335, 18, 'D-106 (2)'),
+            0, 'ENDSEC', 0, 'EOF',
+          ].join('\n');
+
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'ordreblad-4471.dxf',
+            mimeType: 'application/dxf',
+            buffer: Buffer.from(orderDxf, 'utf8'),
+          });
+          await page.waitForFunction(() => /ordreblad-4471/i.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), { timeout: 10000 });
+          await ctx.submitCli(page, 'SPLITPARTS');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'visible', timeout: 8000 });
+          await page.getByTestId('split-profile-select').selectOption('builtin-smart-auto');
+          await page.waitForFunction(() => /^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 5000 });
+
+          // 1) Top bar shows held-out border frame with 1-click include + restore
+          const frameBar = page.getByTestId('split-excluded-frames-bar');
+          assert(await frameBar.isVisible(), 'Top held-out frames bar must be visible');
+          assert(/Held out:/i.test(await frameBar.innerText()) && /Border frame/i.test(await frameBar.innerText()),
+            `Top bar must name held-out border frame: "${await frameBar.innerText()}"`);
+          await page.getByTestId('split-include-frame-btn').first().click();
+          await page.waitForFunction(() => !/^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 4000 });
+          await page.getByTestId('split-exclude-frame-btn').first().click();
+          await page.waitForFunction(() => /^6\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''), { timeout: 4000 });
+
+          // 2) Sheet note applied notice + per-part Alu 5mm wins over 3mm stål
+          const sheetNotice = await page.getByTestId('split-sheet-defaults-notice').innerText();
+          assert(/stål/i.test(sheetNotice) && /3mm/i.test(sheetNotice), `Sheet note notice missing material/thickness: "${sheetNotice}"`);
+          const listText = await page.getByTestId('split-parts-list').innerText();
+          assert(listText.includes('D-101_stål_3mm_2x.dxf') && listText.includes('D-102_Alu_5mm_4x.dxf') &&
+            listText.includes('D-104_stål_3mm_2x.dxf') && listText.includes('P-104_stål_3mm_2x.dxf'),
+            `Expected parsed names/qty/materials in list: ${listText.slice(0, 420)}`);
+
+          // 3) Ambiguous "D-106 (2)" asks in UI; 1 click resolves to D-106 · 2x and updates total pieces 12 -> 13
+          assert(/^12\s+pcs$/i.test((await page.getByTestId('split-piece-count-pill').innerText()).trim()),
+            `Expected 12 pcs before resolving ambiguity, got "${await page.getByTestId('split-piece-count-pill').innerText()}"`);
+          const ambRow = page.getByTestId('split-part-ambiguity-6');
+          assert(await ambRow.isVisible(), 'Ambiguous text prompt must appear on part #6');
+          await page.getByTestId('split-ambiguity-opt-6-0').click();
+          await page.waitForFunction(() => /^13\s+pcs$/i.test((document.querySelector('[data-testid="split-footer-pieces"]')?.textContent ?? '').trim()), { timeout: 4000 });
+
+          // 4) Edit quantity on Part #3 (D-103: 1 -> 5) and verify live piece total updates 13 -> 17
+          const row3 = page.getByTestId('split-part-row-3');
+          const qty3 = row3.locator('label.tiny input');
+          await qty3.fill('5');
+          await qty3.blur();
+          await page.waitForFunction(() => /^17\s+pcs$/i.test((document.querySelector('[data-testid="split-footer-pieces"]')?.textContent ?? '').trim()), { timeout: 4000 });
+
+          // Export ZIP -> 6 clean DXFs
+          const [dl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zipEntries = parseZipBuffer(fs.readFileSync(await dl.path()));
+          const dxfFiles = [...zipEntries.keys()].filter((k) => k.toLowerCase().endsWith('.dxf')).sort();
+          assert(dxfFiles.length === 6, `Order sheet ZIP must contain 6 DXFs, got ${JSON.stringify(dxfFiles)}`);
+
+          for (let tries = 0; tries < 3 && await page.getByTestId('split-parts-dialog').isVisible(); tries++) {
+            await page.keyboard.press('Escape');
+            const disc = page.getByRole('button', { name: 'Discard & Close', exact: true });
+            if (await disc.isVisible().catch(() => false)) {
+              await disc.click();
+              break;
+            }
+            await page.waitForTimeout(100);
+          }
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
+
+          // 5) Standalone plate with holes + hole callouts is NEVER mistaken for a frame
+          const plateDxf = [
+            0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+            0, 'SECTION', 2, 'ENTITIES',
+            ...rect('0', 0, 0, 240, 140),
+            ...circle('0', 30, 30, 8), ...circle('0', 210, 30, 8),
+            ...circle('0', 30, 110, 8), ...circle('0', 210, 110, 8),
+            ...txt('0', 22, 16, '\u00D816'), ...txt('0', 202, 16, '\u00D816'),
+            ...txt('0', 95, 65, 'D-104 (2 st)'),
+            0, 'ENDSEC', 0, 'EOF',
+          ].join('\n');
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'standalone-plate.dxf',
+            mimeType: 'application/dxf',
+            buffer: Buffer.from(plateDxf, 'utf8'),
+          });
+          await page.waitForFunction(() => /standalone-plate/i.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), { timeout: 10000 });
+          await ctx.submitCli(page, 'SPLITPARTS');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'visible', timeout: 8000 });
+          assert(/^1\s+part$/i.test((await page.getByTestId('split-part-count-pill').innerText()).trim()),
+            `Standalone plate must stay 1 part, got "${await page.getByTestId('split-part-count-pill').innerText()}"`);
+          assert(/^2\s+pcs$/i.test((await page.getByTestId('split-piece-count-pill').innerText()).trim()),
+            `Standalone plate must show 2 pcs, got "${await page.getByTestId('split-piece-count-pill').innerText()}"`);
+          assert(await page.getByTestId('split-excluded-frames-bar').count() === 0, 'Standalone plate must not have a held-out frame');
+          await page.keyboard.press('Escape');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden', timeout: 4000 });
+
+          return `Order sheet -> 6 parts / 17 pcs (${dxfFiles.length} DXFs), top frame toggle, sheet note + per-part win, ambiguity resolved, standalone plate kept as 1 part`;
         });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 26, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 27, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }

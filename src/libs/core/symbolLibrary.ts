@@ -1,4 +1,5 @@
 import { compass } from './siteSymbols';
+import { weldBlock } from './tradeSymbols';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -657,47 +658,8 @@ const weldFillet: SymbolLibraryItem = {
   id: 'WELD-FILLET',
   category: 'Mechanical',
   name: 'Fillet Weld Symbol',
-  description: 'AWS/ISO fillet weld leader arrow, reference line, and perpendicular fillet flag.',
-  block: {
-    name: 'WELD-FILLET',
-    basePoint: { x: 0, y: 0 },
-    description: 'Fillet weld callout symbol',
-    entities: [
-      // Arrowhead at joint (0,0)
-      {
-        ...symBase('WELD-FILLET', 1),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 0 },
-          { x: 4.2, y: 1.8 },
-          { x: 1.8, y: 4.2 },
-        ],
-        closed: true,
-      },
-      // Leader + horizontal reference line
-      {
-        ...symBase('WELD-FILLET', 2),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 0 },
-          { x: 12, y: 12 },
-          { x: 42, y: 12 },
-        ],
-        closed: false,
-      },
-      // Fillet right-triangle symbol on reference line
-      {
-        ...symBase('WELD-FILLET', 3),
-        type: 'polyline',
-        vertices: [
-          { x: 22, y: 12 },
-          { x: 22, y: 20 },
-          { x: 30, y: 12 },
-        ],
-        closed: true,
-      },
-    ],
-  },
+  description: 'Fillet weld with throat and length fields',
+  block: weldBlock('WELD-FILLET'),
 };
 
 // ============================================================================

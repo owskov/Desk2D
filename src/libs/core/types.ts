@@ -406,6 +406,8 @@ export interface AssociativeArrayMeta {
 /** See `BaseEntity.nestCopy`. */
 /** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
 export interface NestLeftOutLayer {
+  /** Circles included in lines (absent on older nests). */
+  circles?: number;
   layer: string;
   texts: number;
   lines: number;
@@ -424,6 +426,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
   /** Optional material/layer group name when nested per material (nesting-materialer-01). */
   material?: string;
   /**
@@ -473,6 +477,8 @@ export interface BaseEntity {
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
   /** Associative array membership metadata */
@@ -486,6 +492,8 @@ export interface BaseEntity {
     sourceId: string;
     /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
     sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -501,7 +509,7 @@ export interface BaseEntity {
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
-   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   * the originals and their packed copies (a laser would cut every part twice). Also kept as DXF/DWG XDATA.
    */
   nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
@@ -543,6 +551,8 @@ export interface LineEntity extends BaseEntity {
    * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
    */
   wallJamb?: string;
+  /** Circle or arc picked for this arm of a CENTERMARK. */
+  centerMarkOf?: string;
 }
 
 export interface SlotMeta {
@@ -786,12 +796,16 @@ export type DimensionKind =
   | 'jogged';
 
 export interface DimensionAssocRef {
+  /** Fraction along a straight wall extended to the original corner before a relief. */
+  wallFraction?: number;
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
+  /** Direction along a straight edge (`+1` along p->q, `-1` along q->p) so 2-line angular dims keep their quadrant under ROTATE/STRETCH. */
+  edgeSign?: 1 | -1;
 }
 
 export interface DimensionEntity extends BaseEntity {
@@ -910,6 +924,8 @@ export interface ArcTextEntity extends BaseEntity {
 }
 
 export interface LeaderEntity extends BaseEntity {
+  /** A tip attached to a surviving endpoint after a cut. */
+  arrowRef?: DimensionAssocRef;
   type: 'leader';
   points: Point2D[];
   /** Optional extra arrow branches for MLEADER */
@@ -923,6 +939,12 @@ export interface LeaderEntity extends BaseEntity {
   textRotation?: number;
   arrowSize?: number;
   blockName?: string;
+  styleName?: string;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  widthFactor?: number;
+  obliqueDeg?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface InsertEntity extends BaseEntity {
@@ -1397,6 +1419,8 @@ export type PlotAreaChoice =
   | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
 
 export interface LayoutConfig {
+  /** False protects a typed name even when it resembles a generated sheet name. */
+  autoName?: boolean;
   id: string;
   name: string;
   paperSize: PaperSizeName;
@@ -1459,9 +1483,22 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface LayerIsolationSnapshot {
+  /** Layer visibility/freeze/lock flags captured before the first LAYISO in this isolation session. */
+  layers: Layer[];
+  /** Active layer before the first LAYISO in this isolation session. */
+  previousCurrentLayer: string;
+  /** A newly created layer with the same name must not take the deleted layer's place. */
+  previousLayerDeleted?: boolean;
+  /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
+  isolatedCurrentLayer: string;
+}
+
 export interface CadDocument {
   id: string;
   name: string;
+  /** File origin, independent of title or extension. Older exchange files can lack placement metadata. */
+  importedCadFormat?: 'dxf' | 'dwg';
   version: string;
   entities: CadEntity[];
   layers: Layer[];
@@ -1478,6 +1515,7 @@ export interface CadDocument {
   layerStates?: LayerState[];
   /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
   preIsolateLayers?: Layer[];
+  layerIsolation?: LayerIsolationSnapshot;
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];

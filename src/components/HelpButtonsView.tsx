@@ -13,6 +13,7 @@ import {
   type HelpPlace,
   type HelpPlaceContext,
   HELP_PLACES,
+  helpVideoPath,
   placeAvailability,
   placeSteps,
   placeText,
@@ -68,6 +69,38 @@ export const HelpPlacePath: React.FC<{ steps: string[]; className?: string }> = 
     ))}
   </span>
 );
+
+/** Keep the path in sync when the Ribbon folds a group into a menu. */
+export function useNarrowHelpRibbon() {
+  const [narrow, setNarrow] = React.useState(() => typeof window !== 'undefined' && window.innerWidth < 1400);
+  React.useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 1399px)');
+    if (!media) return;
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return narrow;
+}
+
+export const HelpVideoPath: React.FC<{
+  video: HelpVideoTutorial;
+  ctx: HelpPlaceContext;
+  buttons: ReadonlyMap<string, HelpFunction>;
+}> = ({ video, ctx, buttons }) => {
+  const path = helpVideoPath(video, ctx, buttons);
+  if (!path) return null;
+  const { lang } = ctx;
+  return (
+    <div className="help-video-path">
+      {path.desktopOnly ? trUi('In the desktop app:', lang) : trUi('In your app:', lang)}{' '}
+      <HelpPlacePath steps={path.steps} />
+      {path.preview && <span className="help-video-preview"> · {trUi('Preview feature', lang)}</span>}
+      {path.hidden && <div>{trFmt('On the {tab} tab, which you have hidden', { tab: path.steps[0] }, lang)}</div>}
+    </div>
+  );
+};
 
 /** A small map of where the button sits: the Ribbon tabs and groups, the File menu, the status bar. */
 export const HelpPlaceMap: React.FC<{ place: HelpPlace; ctx: HelpPlaceContext }> = ({ place, ctx }) => {
@@ -130,11 +163,10 @@ export interface HelpFunctionCardProps {
   ctx: HelpPlaceContext;
   /** Heading level text above the card, e.g. »Best answer«. */
   badge?: string;
-  video?: HelpVideoTutorial;
+  video?: React.ReactNode;
   canRun: boolean;
   onShow: (fn: HelpFunction, place: HelpPlace) => void;
   onRun: (fn: HelpFunction) => void;
-  onVideo: (e: React.MouseEvent<HTMLAnchorElement>, url: string) => void;
   showRef?: React.Ref<HTMLButtonElement>;
   /** A Preview tool shown while Preview features are off: it has no button yet, so say how to get it. */
   previewOff?: boolean;
@@ -143,7 +175,7 @@ export interface HelpFunctionCardProps {
 }
 
 /** The answer: the button as it looks, what it does, where it sits, a map, and »Show on the Ribbon«. */
-export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, onVideo, showRef, previewOff, onEnablePreview }) => {
+export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, showRef, previewOff, onEnablePreview }) => {
   const { lang } = ctx;
   const place = fn.places[0];
   const avail = placeAvailability(fn, ctx);
@@ -222,25 +254,7 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
           {trUi('Or type:', lang)} <code>{typed}</code>
         </div>
       )}
-      {video && (
-        <div className="help-card-actions help-card-actions-video">
-          <a
-            href={video.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="help-video-inline-link help-card-video"
-            onClick={(e) => onVideo(e, video.url)}
-            aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: video.title, duration: video.duration }, lang)}
-          >
-            <svg className="help-play-icon" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true" focusable="false">
-              <rect width="22" height="16" rx="4" fill="#ed0016" />
-              <path d="M9 4.5v7L15 8z" fill="#fff" />
-            </svg>
-            <span>{video.title}</span>
-            <span className="help-link-time">{video.duration} ↗</span>
-          </a>
-        </div>
-      )}
+      {video}
     </section>
   );
 };

@@ -380,7 +380,10 @@ describe('oprydning-xref-01: LAYDEL and LAYMRG never touch Xref objects, note ma
   it('LAYDEL deletes host Walls objects (including inside host blocks) but leaves Xref Walls objects untouched and logs a short note', () => {
     const doc = hostWithSameLayerXref();
     const beforeXrIds = (doc.entities.find((e) => e.type === 'xref') as XrefEntity).entities.map((e) => e.id);
-    const res = startCommand('LAYDEL', doc, new Set(['h1']));
+    const ask = startCommand('LAYDEL', doc, new Set(['h1']));
+    expect(ask.docPatch).toBeUndefined();
+    expect(ask.nextState?.mode).toBe('LAYDEL_CHOICE');
+    const res = handleCommandInput(ask.nextState!, 'D', doc, null, 2);
     expect(res.pushUndo).toBe(true);
     expect(res.docPatch).toBeDefined();
     expect(res.logs?.some((l) => /attached reference/i.test(l) && l.includes('Walls'))).toBe(true);
@@ -484,7 +487,7 @@ describe('oprydning-xref-01: LAYDEL and LAYMRG never touch Xref objects, note ma
     const langs: AppLanguage[] = ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
     await Promise.all(langs.map((l) => loadAppLanguage(l)));
     const doc = hostWithSameLayerXref();
-    const laydel = startCommand('LAYDEL', doc, new Set(['h1']));
+    const laydel = handleCommandInput(startCommand('LAYDEL', doc, new Set(['h1'])).nextState!, 'D', doc, null, 2);
     const laydelNote = laydel.logs!.find((l) => /attached reference/i.test(l))!;
     const laymrg = handleCommandInput(startCommand('LAYMRG', doc, new Set(['h1'])).nextState!, 'Arch', doc, null, 2);
     const laymrgNote = laymrg.logs!.find((l) => /attached reference/i.test(l))!;

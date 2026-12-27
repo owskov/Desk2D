@@ -1,7 +1,8 @@
 import { planExportCleanup } from '@core/exportCleanup';
 import { annotationLayerFor } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
-import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
+import { materialUnitScale, placedHatch } from '@core/hatchSize';
+import { BBox, DEG2RAD, HATCH_PATTERNS, isMaterial, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
   BlockDefinition,
@@ -20,6 +21,7 @@ import {
   explodeEntity,
   isEntityLocked,
   Layer,
+  layerMakeCurrent,
   LinetypeName,
   makeBaseProps,
   mirrorEntity,
@@ -95,21 +97,7 @@ const VALID_UNITS = new Set<CadUnit>(['mm', 'cm', 'm', 'in', 'ft']);
 const VALID_TEMPLATES = new Set(['blank', 'floorplan', 'flange']);
 const VALID_LINETYPES = new Set<string>(['BYLAYER', ...(ALL_LINETYPES as string[])]);
 const VALID_LAYER_LINETYPES = new Set<string>(ALL_LINETYPES as string[]);
-const VALID_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const VALID_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 const VALID_DIM_TYPES = new Set<DimensionKind>([
   'linear',
   'aligned',
@@ -785,7 +773,7 @@ function buildEntityFromSpec(
       if (!VALID_HATCH_PATTERNS.has(patRaw as HatchPatternName)) {
         throw new Error(`entities[${idx}].pattern "${patRaw}" is unsupported.`);
       }
-      const scale = isFiniteCoord(raw.scale) && raw.scale > 0 ? raw.scale : doc.settings.hatchScale || 1;
+      const scale = isFiniteCoord(raw.scale) && raw.scale > 0 ? raw.scale : isMaterial(patRaw) ? materialUnitScale(doc.settings.units) : doc.settings.hatchScale || 1;
       const angle = isFiniteCoord(raw.angleDeg) ? raw.angleDeg : doc.settings.hatchAngle || 0;
       const solidOpacity =
         isFiniteCoord(raw.solidOpacity) && raw.solidOpacity >= 0 && raw.solidOpacity <= 1
@@ -796,8 +784,7 @@ function buildEntityFromSpec(
         type: 'hatch',
         loops,
         pattern: patRaw as HatchPatternName,
-        scale,
-        angle,
+        ...placedHatch(patRaw as HatchPatternName, loops, doc.settings.units, scale, angle),
         ...(solidOpacity !== undefined ? { solidOpacity } : {}),
       };
     }
@@ -2188,7 +2175,7 @@ export async function executeAgentTool(
             return await notifyIfMutated({
               ok: true,
               mutated: true,
-              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}).`,
+              summary: `Added layer "${name}" (${layer.color}, ${layer.linetype}). Current layer stays "${doc.currentLayer}"; use set_current_layer to draw on it.`,
               data: { layer },
             });
           }
@@ -2330,7 +2317,8 @@ export async function executeAgentTool(
                 data: { currentLayer: targetLayer.name },
               };
             }
-            sessionMgr.setSessionDocument(sessionId, { ...doc, currentLayer: targetLayer.name }, { recordUndo: true });
+            // Same as -LAYER Set: a frozen layer is thawed, or new objects would be invisible.
+            sessionMgr.setSessionDocument(sessionId, layerMakeCurrent(doc, targetLayer.name), { recordUndo: true });
             return await notifyIfMutated({
               ok: true,
               mutated: true,

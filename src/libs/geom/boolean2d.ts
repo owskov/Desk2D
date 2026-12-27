@@ -215,12 +215,18 @@ function splitPass(edges: readonly ArrEdge[], pool: VertexPool, tol: number): Ar
       const t4 = touch(j, ei.v);
       if (t1 || t2 || t3 || t4) continue;
       const a = pts[ei.u], b = pts[ei.v], c = pts[ej.u], d = pts[ej.v];
+      // Endpoint contacts were handled above. Collinear extensions of two
+      // disjoint pieces of the same cutter can round to opposite sides of
+      // zero. Splitting beyond an endpoint then alternately cancels and
+      // restores the short edge between them, leaving an open boundary.
       const oc = orient(a, b, c);
       const od = orient(a, b, d);
-      if (oc > 0 === od > 0) continue;
+      if (oc === 0 || od === 0 || oc > 0 === od > 0) continue;
       const oa = orient(c, d, a);
       const ob = orient(c, d, b);
-      if (oa > 0 === ob > 0) continue;
+      if (oa === 0 || ob === 0 || oa > 0 === ob > 0) continue;
+      if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.max(c.x, d.x) < Math.min(a.x, b.x) ||
+          Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y)) continue;
       const t = oa / (oa - ob);
       const vid = pool.id({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
       addSplit(i, vid);
@@ -395,14 +401,19 @@ function stitch(
   loopSrc?: number[],
   edgeCurves?: readonly number[],
   loopCurvesOut?: number[][],
-): number[][] {
+): { loops: number[][]; junctions?: Set<Point2D> } {
+  let junctions: Set<Point2D> | undefined;
   const outgoing = new Map<number, Array<{ to: number; curve: number }>>();
   for (let di = 0; di < dirEdges.length; di++) {
     const [u, v] = dirEdges[di];
     const curve = edgeCurves ? edgeCurves[di] : -1;
     const list = outgoing.get(u);
-    if (list) list.push({ to: v, curve });
-    else outgoing.set(u, [{ to: v, curve }]);
+    if (list) {
+      // Multiple outgoing edges meet at a snapped contact. Removing it from just
+      // one contour can move that edge across the other side of a thin spike.
+      (junctions ??= new Set()).add(pts[u]);
+      list.push({ to: v, curve });
+    } else outgoing.set(u, [{ to: v, curve }]);
   }
 
   /** Remove and return the next vertex from `at`, hugging the material (sharpest left turn). */
@@ -463,11 +474,11 @@ function stitch(
       curCurve = next.curve;
     }
   }
-  return loops;
+  return { loops, junctions };
 }
 
 /** Drop split vertices that ended up in the middle of a straight run. */
-function removeCollinear(loop: readonly Point2D[], tol: number): Point2D[] {
+function removeCollinear(loop: readonly Point2D[], tol: number, junctions?: ReadonlySet<Point2D>): Point2D[] {
   let pts = loop.slice();
   for (let changed = true; changed && pts.length >= 3; ) {
     changed = false;
@@ -478,7 +489,7 @@ function removeCollinear(loop: readonly Point2D[], tol: number): Point2D[] {
       const next = pts[(i + 1) % pts.length];
       const base = Math.hypot(next.x - prev.x, next.y - prev.y);
       const between = (cur.x - prev.x) * (next.x - cur.x) + (cur.y - prev.y) * (next.y - cur.y) > 0;
-      if (between && Math.abs(orient(prev, cur, next)) <= tol * base) changed = true;
+      if (between && Math.abs(orient(prev, cur, next)) <= tol * base && !junctions?.has(cur)) changed = true;
       else out.push(cur);
     }
     pts = out;
@@ -518,8 +529,8 @@ export function booleanLoops2D(
   const tol = snapTolerance(all);
   const pool = new VertexPool(tol);
   const edges = buildArrangement(a, b, pool, tol);
-  const raw = stitch(selectEdges(edges, pool.pts, op), pool.pts).map((ids) => ids.map((i) => pool.pts[i]));
-  return orderBooleanLoops(raw, tol);
+  const { loops, junctions } = stitch(selectEdges(edges, pool.pts, op), pool.pts);
+  return orderBooleanLoops(loops.map((ids) => ids.map((i) => pool.pts[i])), tol, junctions);
 }
 
 /**
@@ -533,18 +544,18 @@ export function booleanLoopsTraced2D(
   b: readonly Point2D[][],
   op: BooleanOp,
   tol: number,
-): { loops: Point2D[][]; src: number[] } {
+): { loops: Point2D[][]; src: number[]; junctions?: ReadonlySet<Point2D> } {
   const pool = new VertexPool(tol);
   const edges = buildArrangement(a, b, pool, tol);
   const edgeSrc: number[] = [];
   const loopSrc: number[] = [];
   const dir = selectEdges(edges, pool.pts, op, edgeSrc);
-  const loops = stitch(dir, pool.pts, edgeSrc, loopSrc).map((ids) => ids.map((i) => pool.pts[i]));
-  return { loops, src: loopSrc };
+  const { loops, junctions } = stitch(dir, pool.pts, edgeSrc, loopSrc);
+  return { loops: loops.map((ids) => ids.map((i) => pool.pts[i])), src: loopSrc, junctions };
 }
 
 /** @internal `booleanLoops2D`'s final step: drop slivers, order outers largest first, attach holes, clean. */
-function orderBooleanLoops(raw: Point2D[][], tol: number): Point2D[][] {
+function orderBooleanLoops(raw: Point2D[][], tol: number, junctions?: ReadonlySet<Point2D>): Point2D[][] {
   const outers: Array<{ pts: Point2D[]; area: number; holes: Point2D[][] }> = [];
   const holes: Point2D[][] = [];
   for (const pts of raw) {
@@ -567,7 +578,7 @@ function orderBooleanLoops(raw: Point2D[][], tol: number): Point2D[][] {
     }
   }
 
-  const clean = (l: Point2D[]): Point2D[] => removeCollinear(l, tol).map((p) => ({ x: p.x, y: p.y }));
+  const clean = (l: Point2D[]): Point2D[] => removeCollinear(l, tol, junctions).map((p) => ({ x: p.x, y: p.y }));
   return outers.flatMap((o) => [clean(o.pts), ...o.holes.map(clean)]);
 }
 
@@ -576,6 +587,7 @@ function removeCollinearWithCurves(
   loop: readonly Point2D[],
   curves: readonly number[],
   tol: number,
+  junctions?: ReadonlySet<Point2D>,
 ): { pts: Point2D[]; curves: number[] } {
   let pts = loop.slice();
   let curCurves = curves.slice();
@@ -591,7 +603,7 @@ function removeCollinearWithCurves(
       const next = i === pts.length - 1 && out.length > 0 ? out[0] : pts[(i + 1) % pts.length];
       const base = Math.hypot(next.x - prev.x, next.y - prev.y);
       const between = (cur.x - prev.x) * (next.x - cur.x) + (cur.y - prev.y) * (next.y - cur.y) > 0;
-      if (inCurve === -1 && outCurve === -1 && between && Math.abs(orient(prev, cur, next)) <= tol * base) {
+      if (inCurve === -1 && outCurve === -1 && between && Math.abs(orient(prev, cur, next)) <= tol * base && !junctions?.has(cur)) {
         changed = true;
       } else {
         out.push(cur);
@@ -650,9 +662,8 @@ export function booleanLoopsWithCurves2D(
   const dirCurves: number[] = [];
   const dir = selectEdges(edges, pool.pts, op, undefined, dirCurves);
   const stitchedCurves: number[][] = [];
-  const raw = stitch(dir, pool.pts, undefined, undefined, dirCurves, stitchedCurves).map((ids) =>
-    ids.map((i) => pool.pts[i]),
-  );
+  const { loops, junctions } = stitch(dir, pool.pts, undefined, undefined, dirCurves, stitchedCurves);
+  const raw = loops.map((ids) => ids.map((i) => pool.pts[i]));
 
   const outers: Array<{ pts: Point2D[]; curves: number[]; area: number; holes: Array<{ pts: Point2D[]; curves: number[] }> }> = [];
   const holes: Array<{ pts: Point2D[]; curves: number[] }> = [];
@@ -675,7 +686,7 @@ export function booleanLoopsWithCurves2D(
     }
   }
   const clean = (item: { pts: Point2D[]; curves: number[] }) => {
-    const res = removeCollinearWithCurves(item.pts, item.curves, tol);
+    const res = removeCollinearWithCurves(item.pts, item.curves, tol, junctions);
     return { pts: res.pts.map((p) => ({ x: p.x, y: p.y })), curves: res.curves };
   };
   const outLoops: Point2D[][] = [];

@@ -111,6 +111,12 @@ describe('DOGBONE after a file exchange without command metadata', () => {
     for (const x of [25, 40, 55]) {
       const vertices = outline.vertices.map((v, i) => i === 4 ? pt(x, 60) : v);
       const relief = applyDogBoneFillets({ ...outline, vertices }, 6, style);
+      if (style === 'tbone' && x > 40) {
+        expect(relief.blocked).toBe('acute');
+        expect(relief.cornersModified).toBe(0);
+        expect(relief.entity.vertices).toEqual(vertices);
+        continue;
+      }
       expect(relief.cornersModified).toBe(1);
       before.entities = [relief.entity];
       for (const doc of [parseDxf(writeDxf(before), 'L.dxf'), (await parseDwg(writeDwgR2000(before), 'L.dwg')).doc]) {

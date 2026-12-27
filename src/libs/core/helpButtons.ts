@@ -19,6 +19,8 @@ import {
 import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { type AppLanguage, trUi } from './i18n';
 import { getTauriInvoke } from './appPreferences';
+import type { HelpVideoTutorial } from './helpContent';
+import agentPlace from './helpAgentPlace.json';
 import placesJson from './helpPlaces.json';
 
 export type HelpPlaceAt = 'ribbon' | 'qat' | 'file' | 'status' | 'context';
@@ -56,6 +58,8 @@ export interface HelpPlacesData {
 
 const PLACES_DATA = placesJson as unknown as HelpPlacesData;
 export const HELP_PLACES: readonly HelpPlace[] = PLACES_DATA.places;
+// Generated alongside helpPlaces.json. A separate import keeps the agent out of web-only builds.
+const AGENT_PLACE = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__ ? agentPlace as HelpPlace : undefined;
 
 const AT_RANK: Record<HelpPlaceAt, number> = { ribbon: 0, qat: 1, file: 2, status: 3, context: 4 };
 
@@ -213,6 +217,39 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
   return out;
 }
 
+/** Use the command taught by a short guide, or the first button in a multi-command workflow.
+ * Nested parts and split parts are also under Tools, but the films demonstrate them on Output. */
+export function helpVideoPath(
+  video: HelpVideoTutorial,
+  ctx: HelpPlaceContext,
+  buttons: ReadonlyMap<string, HelpFunction>,
+) {
+  const commands = video.academyCommand ? [video.academyCommand] : video.relatedCommands;
+  for (const id of commands) {
+    const fn = buttons.get(id);
+    // In a desktop build opened in a plain browser the film is present but its button isn't.
+    // Identify the installed app explicitly instead of directing the user to an unrelated export.
+    if (AGENT_PLACE?.cmd === id && ctx.showPreviewFeatures) {
+      const place = AGENT_PLACE;
+      const hidden = Boolean(fn && place.tab && ctx.hiddenTabs?.includes(place.tab));
+      return { place, steps: placeSteps(place, ctx), preview: isCommandInPreview(id), hidden, desktopOnly: !fn };
+    }
+    if (!fn) continue;
+    // Home opens a specific door/window category. Symbol tutorials need the whole library.
+    if (id === 'TOOLPALETTES') {
+      const library = fn.places.find(p => p.tab === 'insert');
+      const place = library ?? fn.hiddenPlaces.find(p => p.tab === 'insert');
+      if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden: !library };
+    }
+    const hidden = fn.places.length === 0;
+    const places = hidden ? fn.hiddenPlaces : fn.places;
+    const output = id === 'NEST' || id === 'SPLITPARTS';
+    const place = (output && places.find(p => p.tab === 'output')) || places[0];
+    if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden };
+  }
+  return undefined;
+}
+
 export interface HelpRibbonSection {
   key: string;
   at: HelpPlaceAt | 'command';
@@ -289,7 +326,7 @@ export interface HelpFunctionSearchWithPreview extends HelpFunctionSearch {
   previewHits: HelpFunctionHit[];
   /**
    * True when Preview is off and a Preview-only tool should stand at the top
-   * (exact command/alias match, or no Core function matched). When true, `best`
+   * (exact command/alias, stronger everyday phrase, or no Core match). When true, `best`
    * is null so no other tool appears as "Best answer".
    */
   previewPromoted: boolean;
@@ -464,7 +501,7 @@ export function searchHelpFunctions(query: string, fns: readonly HelpFunction[],
 
 /**
  * Search Help functions while also checking Preview-only functions when Preview features are off.
- * If the user searches an exact Preview command name or alias (or when no Core function matches),
+ * If Preview wins by exact command/alias or a stronger everyday phrase, or Core has no match,
  * the Preview tool is promoted to the top and no Core tool is shown as "Best answer".
  */
 export function searchHelpFunctionsWithPreview(
@@ -487,7 +524,9 @@ export function searchHelpFunctionsWithPreview(
   const previewTop = [previewRes.best, ...previewRes.alternatives].filter((h): h is HelpFunctionHit => Boolean(h));
   const previewBeatsCoreExact =
     Boolean(previewRes.best?.exact) && exactRank(previewRes.best?.exact) > exactRank(core.best?.exact);
-  const previewPromoted = Boolean(previewRes.best) && (previewBeatsCoreExact || !core.best);
+  const strongerPhrase = previewRes.best?.everyday && !core.best?.exact &&
+    previewRes.best.score > (core.best?.score ?? 0);
+  const previewPromoted = Boolean(previewRes.best && (previewBeatsCoreExact || strongerPhrase || !core.best));
   if (previewPromoted && previewRes.best) {
     const previewHits = previewTop.slice(0, 3);
     const coreAll = [core.best, ...core.alternatives, ...core.more].filter((h): h is HelpFunctionHit => Boolean(h));

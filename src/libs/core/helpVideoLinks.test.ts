@@ -122,7 +122,12 @@ describe('Every Help and Academy film opens the right public video', () => {
     const { live, verified } = await load();
     const seen = new Map<string, string>();
     const catalog = new Set(COMMAND_CATALOG.map((c) => c.name));
-    for (const spec of HELP_COMMAND_VIDEO_SPECS) {
+    // The short single-command NEST guide predates the cmd- series and keeps its published URL.
+    const nest = HELP_VIDEO_TUTORIALS.find(v => v.slug === 'nest')!;
+    expect(nest.academyCommand).toBe('NEST');
+    expect(nest.relatedCommands).toEqual(['NEST']);
+    const guides = [...HELP_COMMAND_VIDEO_SPECS, nest];
+    for (const spec of guides) {
       if (!spec.academyCommand) {
         expect(NOT_A_COMMAND_GUIDE[spec.slug], `${spec.slug}: set academyCommand or explain why not`).toBeDefined();
         continue;
@@ -133,14 +138,14 @@ describe('Every Help and Academy film opens the right public video', () => {
       expect(seen.get(cmd), `${cmd} has two films`).toBeUndefined();
       seen.set(cmd, spec.slug);
       const title = verified[live.get(spec.slug)?.youtubeId ?? '']?.title ?? '';
-      expect(new RegExp(`\\b${cmd}\\b`).test(title), `${spec.slug}: YouTube title "${title}" does not name ${cmd}`).toBe(true);
+      expect(new RegExp(`\\b${cmd}\\b`, spec === nest ? 'i' : '').test(title), `${spec.slug}: YouTube title "${title}" does not name ${cmd}`).toBe(true);
     }
     for (const slug of Object.keys(NOT_A_COMMAND_GUIDE)) {
       expect(HELP_COMMAND_VIDEO_SPECS.some((s) => s.slug === slug && !s.academyCommand), slug).toBe(true);
     }
     // Only one-command guides may carry the field.
     for (const film of HELP_VIDEO_TUTORIALS.filter((v) => v.academyCommand)) {
-      expect(HELP_COMMAND_VIDEO_SPECS.some((s) => s.slug === film.slug), film.slug).toBe(true);
+      expect(guides.some((s) => s.slug === film.slug), film.slug).toBe(true);
     }
   });
 

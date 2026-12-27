@@ -540,7 +540,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(fallbackRes.companionDxfVersion).toBe('AC1032');
     expect(fallbackRes.warnings.length).toBeGreaterThan(0);
 
-    // Layout viewports (MVIEW): kept as Desk2D data in the R2000 file (restored on reopen), with a specific warning.
+    // Layout viewports (MVIEW): native in R2000, with a warning only when metadata is too large.
     const withVp = {
       ...doc,
       layouts: doc.layouts.map((l, i) =>
@@ -550,7 +550,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     const vpRes = await exportDocumentToDwgModern(withVp, { version: 'AC1032' });
     expect(vpRes.actualVersion).toBe('AC1015');
     expect(vpRes.encoderBackend).toBe('pure-ts-ac1015');
-    expect(vpRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept for reopening in Desk2D/);
+    expect(vpRes.warnings.join(' ')).not.toMatch(/layout viewport/i);
     const vpBack = await parseDwg(vpRes.bytes, 'vp.dwg');
     expect(vpBack.doc.layouts.find((l) => l.name === withVp.layouts[0].name)?.viewports).toEqual([
       expect.objectContaining({ id: 'vp1', x: 20, y: 20, width: 200, height: 150 }),
@@ -567,7 +567,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       ),
     };
     const dRes = await exportDocumentToDwgModern(danish, { version: 'AC1032' });
-    expect(dRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept .*1 without their frozen-layer lists/);
+    expect(dRes.warnings.join(' ')).toMatch(/1 native layout viewport\(s\) saved without some Desk2D settings/);
     const dBack = await parseDwg(dRes.bytes, 'dk.dwg');
     expect(dBack.doc.layouts.find((l) => l.name === 'Plan Øst')?.viewports).toEqual([
       expect.objectContaining({ id: 'big', frozenLayers: [] }),

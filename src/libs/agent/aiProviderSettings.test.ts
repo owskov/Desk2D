@@ -38,11 +38,11 @@ describe('AI provider settings', () => {
   });
 
   it('distinguishes hidden network failures from a known authentication rejection', () => {
-    const network = aiRequestError('Failed to fetch', 'openai', false);
-    expect(network).toMatch(/OpenAI.*API key.*CORS/);
+    const network = aiRequestError('Failed to fetch', 'openai', 'en');
+    expect(network).toMatch(/OpenAI.*did not respond/);
     expect(network).not.toMatch(/Ollama|LM Studio|denied/);
-    expect(aiRequestError('AI endpoint HTTP 401: sensitive server text', 'openai', true)).toMatch(/^Adgang afvist.*API-nøglen/);
-    expect(aiRequestError('AI endpoint HTTP 403: sensitive server text', 'custom', false)).not.toContain('sensitive');
+    expect(aiRequestError('AI endpoint HTTP 401: sensitive server text', 'openai', 'en')).toMatch(/access denied/);
+    expect(aiRequestError('AI endpoint HTTP 403: sensitive server text', 'custom', 'en')).not.toContain('sensitive');
   });
 
   it('renders legacy English phrase keys as plain text in React', () => {
