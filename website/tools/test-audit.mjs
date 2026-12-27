@@ -879,6 +879,37 @@ try {
           }
         }
         if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
+        // Phone visitors (bank-f-072): every front page offers the same way on to the computer, in its own language:
+        // share (shown by main.js only where the phone has a share sheet), copy (always), the page's own address as a
+        // visible link, a short film and the downloads. No form, no outside service and no tracking inside the box.
+        {
+          const fronts = [['/', JSON.parse(fs.readFileSync(path.join(work, 'content', 'locales', 'en.json'), 'utf8')).phone],
+            ['/da/', JSON.parse(fs.readFileSync(path.join(work, 'content', 'locales', 'da.json'), 'utf8')).phone],
+            ...INTRO_LANGUAGES.map((l) => [`/${l.path}/`, l.phone])];
+          const phoneProblems = [];
+          for (const [route, p] of fronts) {
+            const html = routeHtml.get(route);
+            const boxes = html.match(/<section class="phone-path"[\s\S]*?<\/section>/g) || [];
+            const box = boxes[0] || '';
+            const need = (cond, what) => { if (!cond) phoneProblems.push(`${route} ${what}`); };
+            need(boxes.length === 1, 'has exactly one phone box');
+            need(box.includes(`>${p.heading}</h2>`) && box.includes(p.body), 'heading and text in the page language');
+            need(/<button class="btn btn--primary" type="button" data-phone-share hidden>/.test(box) && box.includes(`${p.share}</button>`), 'share button, hidden until main.js finds a share sheet');
+            need(box.includes(`data-phone-copy data-msg-copied="${p.copied}" data-msg-failed="${p.copyFailed}">${p.copy}</button>`), 'copy button with both messages');
+            need(box.includes(`href="${storeOnCfg.siteUrl}${route}" data-phone-link>`), 'the page\'s own address as a visible link');
+            need(/role="status" data-phone-status><\/p>/.test(box), 'status line for screen readers');
+            need(box.includes(`>${p.film}</a>`) && box.includes(`>${p.downloads}</a>`), 'film and download links');
+            need(!/data-track-|<form|<input|mailto:|\bqr\b/i.test(box), 'no tracking, form, e-mail or QR');
+          }
+          const css = fs.readFileSync(path.join(work, 'src', 'assets', 'styles.css'), 'utf8');
+          if (!/\.phone-path \{ display: none;/.test(css) || !/@media \(max-width: 40rem\)[^{]*\{\s*\.phone-path \{ display: block; \}/.test(css)) phoneProblems.push('styles.css must show the phone box only on phone-sized screens');
+          if (phoneProblems.length) {
+            console.log(`✖ phone box: ${phoneProblems.join('; ')}`);
+            ok = false;
+          } else {
+            console.log(`✔ verified the phone box on all ${fronts.length} front pages: share, copy, own address, film and downloads, no tracking`);
+          }
+        }
         const brokenFragments = [];
         for (const [route, html] of routeHtml.entries()) {
           for (const m of html.matchAll(/href="([^"]*#[^"]+)"/g)) {
