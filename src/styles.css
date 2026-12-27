@@ -6566,6 +6566,10 @@ body {
   text-overflow: ellipsis;
 }
 .nest-overview-table .col-ov-sheet {
+  width: 96px;
+}
+/* Reserve space for sheet ranges only when present, so individual sheets leave room for their part names. */
+.nest-overview-table:where(:has(.nest-overview-row:not([data-sheet-count="1"]))) .col-ov-sheet {
   width: 140px;
 }
 .nest-overview-table .col-ov-mat {
