@@ -517,7 +517,7 @@
         "planta baixa"
       ],
       "steps": [
-        "Procure aquecimento, soldadura ou evacuação. Indique a (ângulo) ou s e o comprimento antes de inserir. Pode escolher ambos os lados ou todo o contorno. Os sinais da planta são esboços para revisão.",
+        "Procure aquecimento ou soldadura. Indique a (ângulo) ou s e o comprimento antes de inserir. Pode escolher ambos os lados ou todo o contorno.",
         "Aba Inserir -> Biblioteca de símbolos (TOOLPALETTES) abre uma paleta acoplada que permanece aberta: escolha uma categoria ou pesquise e clique em um símbolo. Ele acompanha o cursor com prévia em tempo real e OSNAP — clique para carimbar e continue clicando para inserir mais. Início -> Planta baixa -> Porta / janela abre-a diretamente em Portas e janelas; Parede (MLINE) no mesmo grupo desenha paredes como linha dupla (digite W para a espessura).",
         "Durante o posicionamento, pressione R para rotacionar 90° (Shift+R no sentido oposto) e F para inverter. Clique em outro símbolo na paleta para trocar sem interromper. Enter ou Esc finaliza; um segundo Esc fecha a paleta.",
         "Os símbolos são desenhados em tamanho real e convertidos automaticamente para as unidades do seu desenho (uma porta de 90 cm vira 900 em um desenho em mm). Cada bloco mostra o tamanho; use Tamanho % para outras medidas. Recentes e ★ Favoritos mantêm seus símbolos mais usados a um clique. Ajuste a espessura com Largura (W). Comece ou termine uma divisória numa parede para as unir. Clique na parede para centrar a porta ou janela e abrir o vão. Ctrl+Z desfaz ambas as ações. Altere uma das larguras na paleta. Uma porta de 900 mm precisa de 980 mm com o aro. F espelha no mesmo sítio. Cada novo símbolo tem escala e ângulo próprios.",

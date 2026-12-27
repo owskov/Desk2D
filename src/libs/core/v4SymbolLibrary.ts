@@ -637,7 +637,7 @@ export function searchSymbolLibrary(
       return;
     }
     const family = item.id === 'PLUMB-PUMP' ? 'PIPE' : item.id.split('-')[0];
-    const localized = item.category !== 'Custom' && ['PIPE', 'WELD', 'FIRE', 'EXIT'].includes(family)
+    const localized = item.category !== 'Custom' && ['PIPE', 'WELD'].includes(family)
       ? [tUi('symbol::' + item.name, language), tUi('symbolSearch::' + family, language),
          tUi('symbolSearch::' + item.id, language, '')]
       : [];

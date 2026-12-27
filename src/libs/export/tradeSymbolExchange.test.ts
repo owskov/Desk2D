@@ -40,7 +40,7 @@ for (const [format, reopen] of Object.entries(formats)) {
   it('keeps snapped, rotated symbols, their geometry and weld values in ' + format, async () => {
     const doc = sheet();
     const result = await reopen(doc);
-    expect(result.entities.filter(e => e.type === 'insert')).toHaveLength(36);
+    expect(result.entities.filter(e => e.type === 'insert')).toHaveLength(26);
     for (const copy of doc.entities as InsertEntity[]) {
       const match = result.entities.find(e => e.type === 'insert' && e.blockName === copy.blockName) as InsertEntity;
       expect(match, copy.blockName).toBeDefined();

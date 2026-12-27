@@ -1,12 +1,12 @@
 import type { BlockConnectionPin, BlockDefinition, CadEntity } from './types';
 import type { ExpandedSymbolItem } from './v4SymbolLibrary';
 
-// Original line drawings in local millimetres. Keep the insertion point at the pipe axis,
-// the joint indicated by the leader, or the centre of a plan marker.
-function drawing(name: string, color = 'BYBLOCK') {
+// Original line drawings in local millimetres. Keep the insertion point on the pipe axis
+// or at the joint indicated by the leader.
+function drawing(name: string) {
   const entities: CadEntity[] = [];
   const base = () => ({
-    id: name + '-' + entities.length, layer: '0', color, linetype: 'BYLAYER' as const,
+    id: name + '-' + entities.length, layer: '0', color: 'BYBLOCK', linetype: 'BYLAYER' as const,
     lineweight: -1, ltscale: 1, visible: true,
   });
   const path = (...xy: number[]) => {
@@ -82,30 +82,6 @@ const valves: Draw = ({ path }) => {
   path(-10, -6, -10, 6, 0, 0, -10, -6); path(10, -6, 10, 6, 0, 0, 10, -6);
 };
 
-function marker(id: string, name: string, draw: Draw): ExpandedSymbolItem {
-  const fire = id.startsWith('FIRE-');
-  const pen = drawing(id, fire ? '#dc3038' : id === 'EXIT-HERE' ? '#2372dd' : '#009663');
-  if (id !== 'EXIT-HERE' && id !== 'EXIT-ARROW') pen.path(-10,-10, 10,-10, 10,10, -10,10, -10,-10);
-  draw(pen);
-  return { id, category: 'Annotation', name, tags: [fire ? 'fire' : 'escape', 'safety', 'plan'], description: name, block: pen.block };
-}
-
-function exit(direction: 'Left' | 'Right' | 'Ahead') {
-  return marker('EXIT-' + direction.toUpperCase(), 'Emergency exit ' + direction.toLowerCase(), ({ path, circle }) => {
-    const d = direction === 'Left' ? -1 : 1;
-    path(-8*d,-8, -8*d,8, -1*d,8, -1*d,5);
-    circle(-2*d, 3.5, 1.3);
-    path(-2*d,2, -4*d,-2, -7*d,-5);
-    path(-4*d,-2, -1*d,-3, 0,-7);
-    path(-6*d,0, -4*d,2, -2*d,1, 0,-1);
-    if (direction === 'Ahead') {
-      path(5,-5, 5,6); path(2,2, 5,6, 8,2);
-    } else {
-      path(2*d,0, 8*d,0); path(5*d,3, 8*d,0, 5*d,-3);
-    }
-  });
-}
-
 export const tradeSymbols: ExpandedSymbolItem[] = [
   pipe('BOILER', 'Boiler', ({ path }) => {
     path(-14,-12, 14,-12, 14,12, -14,12, -14,-12);
@@ -146,35 +122,4 @@ export const tradeSymbols: ExpandedSymbolItem[] = [
     id, category: 'Mechanical' as const, name: weldNames[id], tags: ['weld', 'welding', '2553'],
     description: weldNames[id], block: weldBlock(id),
   })),
-  marker('FIRE-EXTINGUISHER', 'Fire extinguisher', ({ path }) => {
-    path(-5,-8, 2,-8, 2,2, 0,4, -3,4, -5,2, -5,-8);
-    path(-1,4, -1,6, 3,8); path(-4,7, 3,6, 6,3, 6,-3); path(5,-6, 6,-3, 7,-6, 5,-6);
-    path(-5,0, 2,0); path(-5,-4, 2,-4);
-  }),
-  marker('FIRE-HOSE', 'Fire hose reel', ({ path, circle }) => {
-    circle(-1,1,6); circle(-1,1,3); path(-1,-5, 4,-6, 7,-3, 7,5); path(6,7, 8,7, 7,5, 6,7);
-  }),
-  marker('FIRE-ALARM', 'Manual fire alarm', ({ path, circle }) => {
-    circle(0,1,4); path(-8,1, -5,1, -7,3); path(8,1, 5,1, 7,3);
-    path(-2,-8, -2,-5, -1,-4, -1,0, 1,0, 1,-4, 4,-5, 4,-8);
-    path(0,6, 0,8); path(-4,5, -6,7); path(4,5, 6,7);
-  }),
-  exit('Left'), exit('Right'), exit('Ahead'),
-  marker('EXIT-ASSEMBLY', 'Assembly point', ({ path, circle }) => {
-    for (const x of [-1,1]) {
-      circle(2*x,1,1.3); path(3.5*x,-3, 3.5*x,-1, 0.5*x,-1, 0.5*x,-3);
-      for (const y of [-1,1]) {
-        path(8*x,8*y, 4*x,4*y); path(4*x,7*y, 4*x,4*y, 7*x,4*y);
-      }
-    }
-  }),
-  marker('EXIT-AID', 'First aid', ({ path }) => {
-    path(-2,7, 2,7, 2,2, 7,2, 7,-2, 2,-2, 2,-7, -2,-7, -2,-2, -7,-2, -7,2, -2,2, -2,7);
-  }),
-  marker('EXIT-HERE', 'You are here', ({ path, circle }) => {
-    circle(0,2,7); circle(0,2,3); path(-6,-2, 0,-10, 6,-2);
-  }),
-  marker('EXIT-ARROW', 'Escape direction', ({ path }) => {
-    path(-10,2, 1,2, 1,6, 10,0, 1,-6, 1,-2, -10,-2, -10,2);
-  }),
 ];

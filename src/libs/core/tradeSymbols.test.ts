@@ -4,19 +4,18 @@ import { getAllBuiltInSymbols, searchSymbolLibrary } from './v4SymbolLibrary';
 
 describe('trade symbols', () => {
   it('finds the missing terms in the active language', async () => {
-    await Promise.all([loadAppLanguage('da'), loadAppLanguage('fr'), loadAppLanguage('no')]);
+    await Promise.all([loadAppLanguage('da'), loadAppLanguage('no')]);
     for (const [q, lang, id] of [
       ['svejs', 'da', 'WELD-FILLET'], ['kuglehane', 'da', 'PIPE-BALL'],
-      ['alarm', 'da', 'FIRE-ALARM'], ['extincteur', 'fr', 'FIRE-EXTINGUISHER'],
-      ['sortie', 'fr', 'EXIT-LEFT'], ['varmepumpe', 'no', 'PIPE-HEAT-PUMP'],
+      ['varmepumpe', 'no', 'PIPE-HEAT-PUMP'],
     ] as const) {
       expect.soft(searchSymbolLibrary(q, 'All', [], [], lang).map(s => s.id), q).toContain(id);
     }
   });
 
   it('indexes the local names and trade terms in all app languages', async () => {
-    const symbols = getAllBuiltInSymbols().filter(s => /^(PIPE-|PLUMB-PUMP|WELD-|FIRE-|EXIT-)/.test(s.id));
-    expect(symbols).toHaveLength(25);
+    const symbols = getAllBuiltInSymbols().filter(s => /^(PIPE-|PLUMB-PUMP|WELD-)/.test(s.id));
+    expect(symbols).toHaveLength(15);
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       await loadAppLanguage(lang);
       for (const item of symbols) {
