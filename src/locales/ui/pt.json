@@ -9175,6 +9175,7 @@
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Furos sobrepostos ou aninhados. Verifique os círculos e selecione apenas os furos no material.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Círculos duplicados ou quase coincidentes contados uma vez. Verifique as sobreposições com OVERKILL.",
   "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Arraste uma caixa em torno de uma peça com os seus furos. Selecione Concluído para ver a prévia.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Várias peças selecionadas. Seleção limpa. Trace um retângulo em torno de uma peça e dos seus furos.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Contornos separados ou folgas. Selecione uma peça ou estenda as arestas até se unirem nos cantos.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Não é possível verificar os furos. Escolha apenas um contorno fechado e os seus furos. Se houver folgas, estenda as arestas ou feche a polilinha.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Um círculo cruza o contorno ou está fora do material. Selecione a peça e os seus furos sem molduras nem geometria adicional.",

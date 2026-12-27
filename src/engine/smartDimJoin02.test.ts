@@ -64,12 +64,29 @@ describe('smartdim-join-02: SMARTDIM & JOIN behavior and guidance', () => {
         if (lang !== 'en') expect(commandPrompt(pick, lang), lang).not.toBe(pick.prompt);
       }
       const input = (state: typeof pick, text: string) => handleCommandInput(state, text, doc, null, 0.1);
-      const reset = startCommand('SMARTDIM', doc, all);
-      expect(reset.selection?.size).toBe(0);
+      const multiple = input(input(input(pick, 'W').nextState!, '-10,-10').nextState!, '420,80').nextState!;
+      expect(multiple.entityIds).toHaveLength(9);
+      for (const reset of [
+        startCommand('SMARTDIM', doc, new Set([...all].slice(0, 6))),
+        startCommand('SMARTDIM', doc, all),
+        input(multiple, 'DONE'),
+      ]) {
+        expect(reset.selection?.size).toBe(0);
+        const state = reset.nextState!;
+        expect(state.entityIds).toEqual([]);
+        expect(state.options).toEqual(pick.options);
+        expect(state.prompt).toMatch(/multiple parts.*cleared.*one part/i);
+        expect(reset.logs).toHaveLength(1);
+        for (const lang of SUPPORTED_APP_LANGUAGES) {
+          const reason = commandHistoryLine(reset.logs![0], lang);
+          if (lang !== 'en') expect(reason, lang).not.toBe(reset.logs![0]);
+          expect(commandPrompt(state, lang), lang).toContain(reason);
+        }
+      }
       const hole = startSmartDim(doc, new Set([doc.entities[1].id])).nextState!;
       expect(hole.prompt).toMatch(/only holes/i);
       expect(hole.options).toEqual(pick.options);
-      for (const state of [reset.nextState!, input(pick, 'ALL').nextState!, input(pick, 'DONE').nextState!]) {
+      for (const state of [input(pick, 'ALL').nextState!, input(pick, 'DONE').nextState!]) {
         expect(state.prompt).toBe(pick.prompt);
         expect(state.entityIds).toEqual([]);
         expect(state.options).toEqual(pick.options);

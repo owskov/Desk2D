@@ -27,6 +27,7 @@ export const SMARTDIM_NOTE_TEMPLATES: readonly string[] = [
   'Incomplete outline or circle outside the part. Select one closed outline and its holes.',
   'Overlapping or nested holes. Check the circles and select only the holes in material.',
   'Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.',
+  'Multiple parts selected. Selection cleared. Drag a box around one part and its holes.',
   'Separate outlines or gaps. Select one part or extend the edges to meet at the corners.',
   'Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.',
   'A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.',

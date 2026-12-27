@@ -96,7 +96,9 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   const { plan, baseCount } = editorPlan(doc, ids, strategy);
   const count = plan.added + (plan.centerLinesAdded ?? 0);
 
-  if (plan.multipleParts) return pickOnePart();
+  if (plan.multipleParts) {
+    return pickOnePart([], selection ? 'Multiple parts selected. Selection cleared. Drag a box around one part and its holes.' : undefined);
+  }
 
   // Without a selection, never warn about holes or multiple/open contours before the user picks a part.
   if (!selection && doc.activeSpace === 'model' && (plan.canReselect || (count > 0 && plan.ambiguousWholeDrawing))) {

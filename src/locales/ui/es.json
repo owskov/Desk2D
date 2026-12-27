@@ -9175,6 +9175,7 @@
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Agujeros superpuestos o anidados. Compruebe los círculos y seleccione solo los agujeros en el material.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Los círculos duplicados o casi coincidentes se cuentan una vez. Compruebe las superposiciones con OVERKILL.",
   "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Trace un recuadro alrededor de una pieza con sus agujeros. Pulse Listo para ver la vista previa.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Varias piezas seleccionadas. Se ha borrado la selección. Enmarca una pieza con sus agujeros.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Contornos separados o huecos. Seleccione una pieza o alargue las aristas hasta que se unan en las esquinas.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "No se pueden verificar los agujeros. Elija solo un contorno cerrado y sus agujeros. Si hay huecos, alargue las aristas o cierre la polilínea.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Un círculo cruza el contorno o queda fuera del material. Seleccione la pieza y sus agujeros sin marcos ni geometría adicional.",

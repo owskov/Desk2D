@@ -9175,6 +9175,7 @@
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Overlappende of geneste gaten. Controleer de cirkels en selecteer alleen de gaten in het materiaal.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Dubbele of bijna samenvallende cirkels zijn één keer geteld. Controleer overlappingen met OVERKILL.",
   "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Sleep een kader om één onderdeel met de gaten. Kies Klaar voor een voorbeeld.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Meerdere onderdelen geselecteerd. Selectie gewist. Trek een kader rond één onderdeel met zijn gaten.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Losse omtrekken of openingen. Selecteer één onderdeel of verleng de randen tot ze in de hoeken samenkomen.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Gaten kunnen niet worden gecontroleerd. Kies alleen een gesloten omtrek en de gaten. Bij openingen: verleng de randen of sluit de polylijn.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Een cirkel snijdt de omtrek of ligt buiten het materiaal. Selecteer het onderdeel en de gaten zonder kaders of extra geometrie.",

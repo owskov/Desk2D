@@ -9175,6 +9175,7 @@
   "smartdim::Overlapping or nested holes. Check the circles and select only the holes in material.": "Trous superposés ou imbriqués. Vérifiez les cercles et sélectionnez uniquement les trous dans la matière.",
   "smartdim::Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.": "Les cercles en double ou presque confondus sont comptés une fois. Vérifiez les chevauchements avec OVERKILL.",
   "smartdim::Drag a box around one part and its holes. Choose Done to preview.": "Encadrez une seule pièce avec ses trous. Cliquez sur Terminé pour voir l’aperçu.",
+  "smartdim::Multiple parts selected. Selection cleared. Drag a box around one part and its holes.": "Plusieurs pièces sélectionnées. Sélection annulée. Encadrez une pièce avec ses perçages.",
   "smartdim::Separate outlines or gaps. Select one part or extend the edges to meet at the corners.": "Contours séparés ou écarts. Sélectionnez une pièce ou prolongez les arêtes jusqu'aux coins.",
   "smartdim::Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.": "Impossible de vérifier les trous. Choisissez uniquement un contour fermé et ses trous. En cas d'écarts, prolongez les arêtes ou fermez la polyligne.",
   "smartdim::A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.": "Un cercle coupe le contour ou se trouve hors de la matière. Sélectionnez la pièce et ses trous sans cadres ni géométrie supplémentaire.",
