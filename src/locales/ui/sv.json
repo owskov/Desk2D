@@ -11389,5 +11389,20 @@
   "symbolSearch::PIPE-GAUGE": "tryckmätare",
   "symbolSearch::PIPE-TRV": "termostat",
   "symbolSearch::WELD-I": "I svets",
-  "symbolSearch::WELD-Y": "Y svets"
+  "symbolSearch::WELD-Y": "Y svets",
+  "aiStart::AI Chat answers questions about your drawing.": "AI-chatten svarar på frågor om ritningen.",
+  "aiStart::AI Script writes code for you to review and run.": "AI-skript skriver kod som du själv granskar och kör.",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "Med Anslut AI-agent kan en annan AI-app arbeta i Desk2D via MCP.",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "Din leverantör kan få meddelanden, ritningsdata och valda bilder.",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} svarade inte. Kontrollera adressen i AI-inställningarna.",
+  "aiStart::Install and open {app} from {site}.": "Hämta {app} från {site}, installera och öppna programmet.",
+  "aiStart::Download the model {model} in Ollama.": "Hämta modellen {model} i Ollama.",
+  "aiStart::Load a model and start the local server in LM Studio.": "Läs in en modell och starta den lokala servern i LM Studio.",
+  "aiStart::Connected. Model listed.": "Ansluten. Modellen finns i listan.",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "Ansluten. Modellen saknas. Välj en annan modell i AI-inställningarna.",
+  "aiStart::Only the model list is requested. No drawing is sent.": "Bara modellistan hämtas. Ingen ritning skickas.",
+  "aiStart::Check the address and access in AI settings.": "Kontrollera adress och åtkomst i AI-inställningarna.",
+  "aiStart::Enter your OpenAI API key.": "Ange din API-nyckel för OpenAI.",
+  "aiStart::Connection code": "Anslutningskod",
+  "aiStart::Check connection": "Kontrollera anslutningen"
 }

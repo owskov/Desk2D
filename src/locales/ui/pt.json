@@ -11389,5 +11389,20 @@
   "symbolSearch::PIPE-GAUGE": "pressão manômetro",
   "symbolSearch::PIPE-TRV": "termóstato",
   "symbolSearch::WELD-I": "I topo",
-  "symbolSearch::WELD-Y": "Y topo"
+  "symbolSearch::WELD-Y": "Y topo",
+  "aiStart::AI Chat answers questions about your drawing.": "O chat de IA responde a perguntas sobre o desenho.",
+  "aiStart::AI Script writes code for you to review and run.": "O script de IA escreve código para você revisar e executar.",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "Conectar agente de IA permite que outro aplicativo de IA trabalhe no Desk2D via MCP.",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "Seu provedor pode receber mensagens, dados do desenho e imagens selecionadas.",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} não respondeu. Verifique o endereço nas configurações de IA.",
+  "aiStart::Install and open {app} from {site}.": "Baixe o {app} em {site}, instale e abra o aplicativo.",
+  "aiStart::Download the model {model} in Ollama.": "Baixe o modelo {model} no Ollama.",
+  "aiStart::Load a model and start the local server in LM Studio.": "Carregue um modelo e inicie o servidor local no LM Studio.",
+  "aiStart::Connected. Model listed.": "Conectado. O modelo está na lista.",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "Conectado. O modelo não está na lista. Escolha outro nas configurações de IA.",
+  "aiStart::Only the model list is requested. No drawing is sent.": "Só a lista de modelos é solicitada. O desenho não é enviado.",
+  "aiStart::Check the address and access in AI settings.": "Verifique o endereço e o acesso nas configurações de IA.",
+  "aiStart::Enter your OpenAI API key.": "Insira sua chave de API da OpenAI.",
+  "aiStart::Connection code": "Código de conexão",
+  "aiStart::Check connection": "Verificar conexão"
 }

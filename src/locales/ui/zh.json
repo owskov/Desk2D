@@ -11457,5 +11457,20 @@
   "symbolSearch::PIPE-GAUGE": "压强",
   "symbolSearch::PIPE-TRV": "温控阀",
   "symbolSearch::WELD-I": "I 对接",
-  "symbolSearch::WELD-Y": "Y 对接"
+  "symbolSearch::WELD-Y": "Y 对接",
+  "aiStart::AI Chat answers questions about your drawing.": "AI 聊天可回答有关图纸的问题。",
+  "aiStart::AI Script writes code for you to review and run.": "AI 脚本会生成代码，由你检查并运行。",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "连接 AI 代理可让其他 AI 应用通过 MCP 在 Desk2D 中工作。",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "服务提供商可能会收到消息、图纸数据和选中的图片。",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} 未响应。请在 AI 设置中检查地址。",
+  "aiStart::Install and open {app} from {site}.": "从 {site} 下载并安装 {app}，然后打开它。",
+  "aiStart::Download the model {model} in Ollama.": "在 Ollama 中下载模型 {model}。",
+  "aiStart::Load a model and start the local server in LM Studio.": "在 LM Studio 中加载模型并启动本地服务器。",
+  "aiStart::Connected. Model listed.": "连接成功。列表中有此模型。",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "连接成功。列表中没有此模型，请在 AI 设置中选择其他模型。",
+  "aiStart::Only the model list is requested. No drawing is sent.": "仅请求模型列表，不会发送图纸。",
+  "aiStart::Check the address and access in AI settings.": "请在 AI 设置中检查地址和访问权限。",
+  "aiStart::Enter your OpenAI API key.": "请输入 OpenAI API 密钥。",
+  "aiStart::Connection code": "连接码",
+  "aiStart::Check connection": "检查连接"
 }

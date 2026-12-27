@@ -51,6 +51,9 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-setup').waitFor();
           const guide = await id('script-ai-setup').innerText();
           assert(/Install Ollama/.test(guide) && /Test connection/.test(guide), 'No setup guidance without a provider');
+          assert(await id('script-ai-request').isVisible(), 'Description hidden before setup');
+          assert(guide.includes('ollama pull ' + await id('script-ai-model').inputValue()), 'Guide and default model disagree');
+          await id('script-ai-request').fill('Draw three holes');
           assert(!await id('script-ai-generate').count(), 'Write script shown before a provider is set up');
           assert(await id('script-ai-save').isEnabled() && await id('script-ai-test').isEnabled(), 'Setup buttons must be usable');
           // A cloud address is refused with an explanation (phase 1: this PC only).
@@ -64,6 +67,7 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-probe').filter({ hasText: /"workshop-coder" is installed/ }).waitFor();
           await id('script-ai-save').click();
           await id('script-ai-request').waitFor();
+          assert(await id('script-ai-request').inputValue() === 'Draw three holes', 'Setup erased the draft');
           assert(await focusLands(page, 'script-ai-request'), 'Description not focused after Save');
           assert(requests.length === 0, 'Setup must not ask the AI anything');
           return 'Guidance with working buttons, cloud address refused, local provider tested and saved';
@@ -304,7 +308,16 @@ export default {
               assert(await zoom.innerText() === before, 'Zoom changed on closing AI');
             }
             await id('ribbon-ai').click();
-            await id('ai-settings-toggle').click();
+            const localRequests = [];
+            await page.route('http://localhost:11434/v1/**', route => {
+              localRequests.push([route.request().method(), route.request().url()]);
+              return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { data: [] } });
+            });
+            await id('ai-retry').click();
+            await id('ai-panel').getByRole('status').filter({ hasText: 'Model not listed' }).waitFor();
+            assert(JSON.stringify(localRequests) === JSON.stringify([['GET', 'http://localhost:11434/v1/models']]),
+              'Retry must only request the list of models');
+            await id('ai-open-settings').click();
             const preset = page.locator('#ai-preset-select');
             await preset.selectOption('custom');
             const endpoint = server.baseUrl + '/v1';
@@ -329,6 +342,8 @@ export default {
               });
             }), 'Settings or composer clipped');
             await id('ai-bridge-toggle').click();
+            assert(!/--bridge-port|MCP stderr/.test(await id('ai-panel').innerText() + await id('bridge-token-input').getAttribute('placeholder')),
+              'Developer instructions in the connection guide');
             assert(!/Free2dCad|&amp;/i.test(await id('ai-panel').innerText()), 'Stale product label or HTML entity');
             await id('lang-toggle-btn').click();
             await id('lang-opt-da').click();
@@ -360,7 +375,7 @@ export default {
             await page.route(models, route => route.abort('internetdisconnected'), { times: 1 });
             const probe = page.getByRole('button', { name: 'Test forbindelse' });
             await probe.click();
-            await page.locator('.ai-probe [role=status]').filter({ hasText: 'CORS' }).waitFor();
+            await page.locator('.ai-probe [role=status]').filter({ hasText: 'Kontrollér adresse og adgang' }).waitFor();
             assert(await probe.evaluate(button => {
               const range = document.createRange();
               range.selectNodeContents(button);

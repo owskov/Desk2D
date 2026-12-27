@@ -11456,5 +11456,20 @@
   "symbolSearch::PIPE-GAUGE": "basınçölçer",
   "symbolSearch::PIPE-TRV": "termostat",
   "symbolSearch::WELD-I": "I alın",
-  "symbolSearch::WELD-Y": "Y alın"
+  "symbolSearch::WELD-Y": "Y alın",
+  "aiStart::AI Chat answers questions about your drawing.": "Yapay zekâ sohbeti çizimle ilgili soruları yanıtlar.",
+  "aiStart::AI Script writes code for you to review and run.": "Yapay zekâ betiği, inceleyip çalıştırabileceğiniz kod yazar.",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "Yapay zekâ aracısını bağlayarak başka bir yapay zekâ uygulamasının MCP üzerinden Desk2D’de çalışmasını sağlayabilirsiniz.",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "Sağlayıcınız iletileri, çizim verilerini ve seçili görüntüleri alabilir.",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} yanıt vermedi. Yapay zekâ ayarlarında adresi kontrol edin.",
+  "aiStart::Install and open {app} from {site}.": "{app} uygulamasını {site} adresinden indirip kurun ve açın.",
+  "aiStart::Download the model {model} in Ollama.": "Ollama’da {model} modelini indirin.",
+  "aiStart::Load a model and start the local server in LM Studio.": "LM Studio’da bir model yükleyip yerel sunucuyu başlatın.",
+  "aiStart::Connected. Model listed.": "Bağlandı. Model listede.",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "Bağlandı. Model listede yok. Yapay zekâ ayarlarında başka bir model seçin.",
+  "aiStart::Only the model list is requested. No drawing is sent.": "Yalnızca model listesi istenir. Çizim gönderilmez.",
+  "aiStart::Check the address and access in AI settings.": "Yapay zekâ ayarlarında adresi ve erişimi kontrol edin.",
+  "aiStart::Enter your OpenAI API key.": "OpenAI API anahtarınızı girin.",
+  "aiStart::Connection code": "Bağlantı kodu",
+  "aiStart::Check connection": "Bağlantıyı kontrol et"
 }

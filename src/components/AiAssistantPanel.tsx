@@ -1,4 +1,5 @@
 import { progress as trackActivity } from '@core/progressMetrics';
+import { AiPaths } from './AiPaths';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BBox, isBBoxValid } from '@geom/index';
 import { CadDocument, documentBBox } from '@core/index';
@@ -162,7 +163,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   onTestBridgeState,
   onClose,
 }) => {
-  const { tr, lang } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   const da = lang === 'da';
   const autoVoice = VOICE_LANGUAGES.find(v => v.code.startsWith((lang === 'no' ? 'nb' : lang) + '-'))?.code ?? 'en-US';
   const [settings, setSettings] = useState<AiAssistantSettings>(() => loadAiSettings(autoVoice));
@@ -178,8 +179,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [showBridge, setShowBridge] = useState(false);
   const probe = useRef<AbortController | null>(null);
   const [probeResult, setProbeResult] = useState('');
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     setProbeResult('');
+    setChecking(false);
     return () => { probe.current?.abort(); probe.current = null; };
   }, [settings.baseUrl, settings.preset, settings.model, apiKey, showSettings, hidden, lang]);
 
@@ -916,16 +919,17 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const testConnection = async () => {
     if (probe.current) return;
     if (!endpointOrigin || endpointOrigin !== prevOriginRef.current) {
-      setProbeResult(da ? 'Kontrollér udbyderens adresse.' : 'Check the provider URL.');
+      setProbeResult(tr('Check the address and access in AI settings.', 'aiStart'));
       return;
     }
     if (settings.preset === 'openai' && !apiKey.trim()) {
-      setProbeResult(da ? 'Indtast din OpenAI API-nøgle.' : 'Enter your OpenAI API key.');
+      setProbeResult(tr('Enter your OpenAI API key.', 'aiStart'));
       return;
     }
     const controller = new AbortController();
     probe.current = controller;
-    setProbeResult(da ? 'Henter modeller…' : 'Checking models…');
+    setChecking(true);
+    setProbeResult(tr('Testing…'));
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetch(validateEndpointBaseUrl(settings.baseUrl) + '/models', {
@@ -936,23 +940,23 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       const body = await response.json().catch(() => null);
       if (probe.current !== controller) return;
       if (!Array.isArray(body?.data)) {
-        setProbeResult(da ? 'Udbyderen returnerede ingen modelliste.' : 'No model list returned by the provider.');
+        setProbeResult(tr('Check the address and access in AI settings.', 'aiStart'));
       } else {
         const listed = body.data.some((item: { id?: string }) => item?.id === settings.model.trim());
         setProbeResult(listed
-          ? (da ? 'Forbundet. Modellen står på listen.' : 'Connected. Model listed.')
-          : (da ? 'Forbundet. Modellen står ikke på listen.' : 'Connected. Model not listed.'));
+          ? tr('Connected. Model listed.', 'aiStart')
+          : tr('Connected. Model not listed. Choose another model in AI settings.', 'aiStart'));
       }
     } catch (e) {
       if (probe.current !== controller) return;
       const message = e instanceof Error ? e.message : '';
-      setProbeResult(controller.signal.aborted ? (da ? 'Tidsfristen udløb.' : 'Connection timed out.')
-        : /^HTTP (?!401|403)/.test(message)
-          ? (da ? 'Modellisten kunne ikke hentes. ' : 'Could not retrieve the model list. ') + message
-          : aiRequestError(message, settings.preset, da));
+      setProbeResult(aiRequestError(controller.signal.aborted ? 'Failed to fetch' : message, settings.preset, lang));
     } finally {
       clearTimeout(timer);
-      if (probe.current === controller) probe.current = null;
+      if (probe.current === controller) {
+        probe.current = null;
+        setChecking(false);
+      }
     }
   };
 
@@ -1025,10 +1029,12 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         if (!clearComposer) setInput(prompt);
         setShowBridge(false);
         setShowSettings(true);
-        setVoiceError(da ? 'Indtast din OpenAI API-nøgle før afsendelse.' : 'Enter your OpenAI API key before sending.');
+        setVoiceError(tr('Enter your OpenAI API key.', 'aiStart'));
         return;
       }
       setShowSettings(false);
+      setShowBridge(false);
+      setProbeResult('');
       busyRef.current = true;
       stopSpeaking();
       setSpeakingMsgId(null);
@@ -1159,7 +1165,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         const isAbort = err instanceof DOMException && err.name === 'AbortError';
         const rawErr = err instanceof Error ? err.message : String(err);
         const friendlyErr = isAbort ? (da ? 'Anmodning annulleret.' : 'Request cancelled.')
-          : aiRequestError(rawErr, curSettings.preset, da);
+          : aiRequestError(rawErr, curSettings.preset, lang);
 
         if (mountedRef.current) {
           setMessages((prev) => [
@@ -1183,7 +1189,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         }
       }
     },
-    [buildUiContext, voiceCaps.speechSynthesis, da],
+    [buildUiContext, voiceCaps.speechSynthesis, da, lang, tr],
   );
 
   const handleStopGeneration = () => {
@@ -2914,11 +2920,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               autoComplete="off"
             />
           </div>
-          {!activePreset.localFirst && <div className="ai-probe">
-            <button type="button" className="mini-btn" disabled={!!probe.current || busy}
-              onClick={() => void testConnection()}>{da ? 'Test forbindelse' : 'Test connection'}</button>
-            <span role="status">{probeResult || (da ? 'Kun modelliste. Ingen tegning sendes.' : 'Model list only. No drawing sent.')}</span>
-          </div>}
+          <div className="ai-probe">
+            <button type="button" className="mini-btn" disabled={checking || busy}
+              onClick={() => void testConnection()}>{tr('Test connection')}</button>
+            <span role="status">{probeResult || tr('Only the model list is requested. No drawing is sent.', 'aiStart')}</span>
+          </div>
           <div className="ai-field-row">
             <div className="ai-field">
               <label htmlFor="ai-voice-lang">{tr("Voice Language")}</label>
@@ -2966,10 +2972,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       {showBridge && (
         <div className="ai-drawer" role="region" aria-label={tr("Live Co-pilot Bridge")}>
           <div className="ai-drawer-note">
-            {tr("Connect opt-in to a local Desk2D MCP server started with")} <code>--bridge-port 0</code>{tr(". Loopback (")}<code>127.0.0.1</code>{tr(") only; syncs session")} <code>default</code>.
+            {tr('Connect AI Agent lets another AI app work in Desk2D via MCP.', 'aiStart')}
           </div>
           <div className="ai-field">
-            <label htmlFor="bridge-url-input">{tr("Loopback Bridge URL")}</label>
+            <label htmlFor="bridge-url-input">{tr('Address')}</label>
             <input
               id="bridge-url-input"
               data-testid="bridge-url-input"
@@ -2980,14 +2986,14 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             />
           </div>
           <div className="ai-field">
-            <label htmlFor="bridge-token-input">{tr("Per-Session Bridge Token")}</label>
+            <label htmlFor="bridge-token-input">{tr('Connection code', 'aiStart')}</label>
             <input
               id="bridge-token-input"
               data-testid="bridge-token-input"
               type="password"
               value={bridgeToken}
               onChange={(e) => setBridgeToken(e.target.value)}
-              placeholder={tr("Paste token from MCP stderr")}
+              placeholder={tr('Connection code', 'aiStart')}
               autoComplete="off"
             />
           </div>
@@ -3065,22 +3071,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
       {/* Message Feed */}
       <div className="ai-messages">
-        {messages.length === 0 ? (
-          <div className="ai-empty-state">
-            <div className="ai-empty-title">{tr("2D CAD AI &amp; Voice Assistant")}</div>
-            <p className="ai-empty-desc">
-              {tr("Draft, dimension, audit, or inspect your drawing by typing or speaking. Active endpoint:")}{' '}
-              <strong>{presetLabel(activePreset)}</strong> (<code>{settings.model}</code>).
-            </p>
-            <small className="ai-provider-note">
-              {da ? 'Udbyderen kan modtage beskeder, tegningsdata og valgte billeder.' : 'Your provider may receive messages, drawing data and selected images.'}
-            </small>
-            {!showSettings && <button type="button" className="ai-starter-chip" onClick={() => { setShowBridge(false); setShowSettings(true); }}>
-              {da ? 'Vælg AI-udbyder' : 'Choose AI provider'}
-            </button>}
-            {examples}
-          </div>
-        ) : (
+        {messages.length > 0 && (
           messages.map((m) => (
             <div key={m.id} className={`ai-msg ai-msg-${m.role} ${m.error ? 'ai-msg-error' : ''}`}>
               <div className="ai-msg-meta">
@@ -3125,6 +3116,37 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           ))
         )}
 
+        {!showSettings && !showBridge && !busy && (!messages.length || messages[messages.length - 1].error) && (
+          <div className="ai-empty-state">
+            {!messages.length && <AiPaths lang={lang} />}
+            <div className="ai-empty-title">{tr('Check connection', 'aiStart')}</div>
+            {activePreset.localFirst && (
+              <ol className="ai-empty-desc" style={{ margin: 0, paddingInlineStart: '1.5em', overflowWrap: 'anywhere' }}>
+                <li>{trFmt('Install and open {app} from {site}.', settings.preset === 'ollama'
+                  ? { app: 'Ollama', site: 'ollama.com' }
+                  : { app: 'LM Studio', site: 'lmstudio.ai' }, 'aiStart')}</li>
+                <li>{settings.preset === 'ollama'
+                  ? trFmt('Download the model {model} in Ollama.', { model: settings.model.trim() || activePreset.defaultModel }, 'aiStart')
+                  : tr('Load a model and start the local server in LM Studio.', 'aiStart')}</li>
+                <li>{tr('Test connection')}</li>
+              </ol>
+            )}
+            <div className="ai-starter-list">
+              <button type="button" className="mini-btn accent" data-testid="ai-retry" disabled={checking}
+                onClick={() => void testConnection()}>{tr('Try again')}</button>
+              <button type="button" className="mini-btn" data-testid="ai-open-settings" onClick={() => setShowSettings(true)}>
+                {tr('AI settings')}
+              </button>
+            </div>
+            <small role="status" className="ai-provider-note">
+              {probeResult || tr('Only the model list is requested. No drawing is sent.', 'aiStart')}
+            </small>
+            <small className="ai-provider-note">
+              {tr('Your provider may receive messages, drawing data and selected images.', 'aiStart')}
+            </small>
+            {!messages.length && examples}
+          </div>
+        )}
         {busy && (
           <div className="ai-msg ai-msg-assistant ai-msg-working">
             <div className="ai-msg-meta">

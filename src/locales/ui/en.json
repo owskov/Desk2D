@@ -11389,5 +11389,20 @@
   "symbolSearch::PIPE-GAUGE": "manometer",
   "symbolSearch::PIPE-TRV": "thermostat TRV",
   "symbolSearch::WELD-I": "I weld",
-  "symbolSearch::WELD-Y": "Y weld"
+  "symbolSearch::WELD-Y": "Y weld",
+  "aiStart::AI Chat answers questions about your drawing.": "AI Chat answers questions about your drawing.",
+  "aiStart::AI Script writes code for you to review and run.": "AI Script writes code for you to review and run.",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "Connect AI Agent lets another AI app work in Desk2D via MCP.",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "Your provider may receive messages, drawing data and selected images.",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} did not respond. Check the address in AI settings.",
+  "aiStart::Install and open {app} from {site}.": "Install and open {app} from {site}.",
+  "aiStart::Download the model {model} in Ollama.": "Download the model {model} in Ollama.",
+  "aiStart::Load a model and start the local server in LM Studio.": "Load a model and start the local server in LM Studio.",
+  "aiStart::Connected. Model listed.": "Connected. Model listed.",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "Connected. Model not listed. Choose another model in AI settings.",
+  "aiStart::Only the model list is requested. No drawing is sent.": "Only the model list is requested. No drawing is sent.",
+  "aiStart::Check the address and access in AI settings.": "Check the address and access in AI settings.",
+  "aiStart::Enter your OpenAI API key.": "Enter your OpenAI API key.",
+  "aiStart::Connection code": "Connection code",
+  "aiStart::Check connection": "Check connection"
 }

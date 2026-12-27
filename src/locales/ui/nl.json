@@ -11389,5 +11389,20 @@
   "symbolSearch::PIPE-GAUGE": "drukmeter",
   "symbolSearch::PIPE-TRV": "thermostaat",
   "symbolSearch::WELD-I": "I las",
-  "symbolSearch::WELD-Y": "Y las"
+  "symbolSearch::WELD-Y": "Y las",
+  "aiStart::AI Chat answers questions about your drawing.": "AI-chat beantwoordt vragen over je tekening.",
+  "aiStart::AI Script writes code for you to review and run.": "AI-script schrijft code die je zelf controleert en uitvoert.",
+  "aiStart::Connect AI Agent lets another AI app work in Desk2D via MCP.": "Met AI-agent verbinden kan een andere AI-app via MCP in Desk2D werken.",
+  "aiStart::Your provider may receive messages, drawing data and selected images.": "Je aanbieder kan berichten, tekeninggegevens en geselecteerde afbeeldingen ontvangen.",
+  "aiStart::{app} did not respond. Check the address in AI settings.": "{app} reageert niet. Controleer het adres in de AI-instellingen.",
+  "aiStart::Install and open {app} from {site}.": "Download {app} van {site}, installeer en open het programma.",
+  "aiStart::Download the model {model} in Ollama.": "Download het model {model} in Ollama.",
+  "aiStart::Load a model and start the local server in LM Studio.": "Laad een model en start de lokale server in LM Studio.",
+  "aiStart::Connected. Model listed.": "Verbonden. Het model staat op de lijst.",
+  "aiStart::Connected. Model not listed. Choose another model in AI settings.": "Verbonden. Het model ontbreekt. Kies een ander model in de AI-instellingen.",
+  "aiStart::Only the model list is requested. No drawing is sent.": "Alleen de modellenlijst wordt opgevraagd. Je tekening wordt niet verzonden.",
+  "aiStart::Check the address and access in AI settings.": "Controleer het adres en de toegang in de AI-instellingen.",
+  "aiStart::Enter your OpenAI API key.": "Voer je OpenAI-API-sleutel in.",
+  "aiStart::Connection code": "Verbindingscode",
+  "aiStart::Check connection": "Verbinding controleren"
 }
