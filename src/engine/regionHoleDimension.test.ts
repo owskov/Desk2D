@@ -19,6 +19,12 @@ import {
   type RegionEntity,
 } from '@core/index';
 import { autoDimensionDocument } from '@core/partDimensions';
+import { getPreExportCheck } from '@core/compareDataQa';
+import { updateInsertAttributes } from '@core/blockOps';
+import { insertLibrarySymbol } from '@core/symbolLibrary';
+import { searchSymbolLibrary } from '@core/v4SymbolLibrary';
+import { convertSketchDimsToDimensions } from '@parametric/sketchDimExport';
+import { exportDocumentToPdf } from '@export/pdfExporter';
 import { resolveSnap } from '@core/snap';
 import { repairDimensionVertexRefs, syncAssociativeDimensions } from '@parametric/index';
 import { parseDxf } from '@dxf/parser';
@@ -188,6 +194,57 @@ function rawTessellatedRoundedRect(
 
 const dims = (doc: CadDocument) => doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
 const dimVal = (doc: CadDocument, d = dims(doc).at(-1)!) => computeDimensionGeometry(d, doc).value;
+
+it('keeps region, sketch and narrow dimensions together with an editable finish on a plotted sheet', () => {
+  let doc = makeDoc();
+  doc.dimStyle = { ...doc.dimStyle, textHeight: 2.5, arrowSize: 2.5, decimalSeparator: ',' };
+  doc.dimStyles = [doc.dimStyle];
+  doc.entities.push({
+    ...makeBaseProps(doc), type: 'region',
+    loops: [rawTessellatedRoundedRect(0, 0, 100, 80, 10, 16), rawPolygonCircle(50, 40, 12.5, 32)],
+  });
+  doc = runCmd(doc, 'DIMDIAMETER', [{ x: 62.5, y: 40 }, { x: 80, y: 40 }]).doc;
+  doc = runCmd(doc, 'DIMRADIUS', [{ x: 97.07, y: 77.07 }, { x: 115, y: 95 }]).doc;
+  doc = runCmd(doc, 'DIMARC', [{ x: 2.93, y: 77.07 }, { x: -8, y: 88 }]).doc;
+  expect(dimVal(doc)).toBeCloseTo(5 * Math.PI, 4);
+  for (const x of [30, 34, 38]) {
+    doc.entities.push({ ...makeBaseProps(doc), type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+      p1: { x, y: 0 }, p2: { x: x + 4, y: 0 }, textPos: { x: x + 2, y: -15 } });
+  }
+  doc.entities.push({ ...makeBaseProps(doc), id: 'rail', type: 'line', p1: { x: 130, y: 0 }, p2: { x: 190, y: 0 } });
+  doc.constraints = [{ id: 'width', category: 'dimensional', kind: 'horizontalDist', entityIds: ['rail'], targetValue: 60 }];
+  const converted = convertSketchDimsToDimensions(doc);
+  expect(converted.dimensionIds).toHaveLength(1);
+  const mark = searchSymbolLibrary('ruhed').find(s => s.id === 'SURFACE-FINISH-ANY')!;
+  // A note placed directly under the converted label obstructs it, unlike the free end of the rail.
+  const crowded = insertLibrarySymbol(converted.doc, mark.id, { x: 160, y: 0 })!;
+  const blocked = updateInsertAttributes(crowded.doc, crowded.insertId, { ROUGHNESS: 'Ra 0.8' });
+  expect(getPreExportCheck(blocked).find(c => c.key === 'dimOverlap')?.entityIds).toEqual(converted.dimensionIds);
+  const placed = insertLibrarySymbol(converted.doc, mark.id, { x: 180, y: 0 })!.doc;
+  const note = placed.entities.find(e => e.type === 'insert')!;
+  const original = updateInsertAttributes(placed, note.id, { ROUGHNESS: 'Ra 1.6' });
+  doc = updateInsertAttributes(original, note.id, { ROUGHNESS: 'Ra 0.8' });
+  expect(original.entities.find(e => e.type === 'insert')!.attributes?.ROUGHNESS).toBe('Ra 1.6');
+  doc.layouts = [{ ...doc.layouts[0], paperSize: 'A3', orientation: 'landscape', showTitleBlock: false, viewports: [{
+    id: 'view', x: 30, y: 35, width: 340, height: 200, camera: { x: 90, y: 40, zoom: 1 },
+    scale: 1, locked: false, frozenLayers: [], plotBorder: false,
+  }] }];
+  const reopened = deserializeProject(serializeProject(doc));
+  expect(reopened.constraints?.[0].dimensionId).toBe(converted.dimensionIds[0]);
+  expect(getPreExportCheck(reopened).find(c => c.key === 'dimOverlap')?.count).toBe(0);
+  const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(reopened, reopened.layouts[0]));
+  for (const label of ['60,00', 'R10,00', '25,00', '15,71', 'Ra 0,8']) expect(pdf).toContain(label);
+  expect(pdf.match(/\(4,00\)\s*Tj/g)).toHaveLength(3);
+  const dxf = writeDxf(reopened);
+  const back = parseDxf(dxf);
+  for (const drawing of [reopened, back]) {
+    expect(drawing.layouts[0].viewports?.[0].plotBorder).toBe(false);
+    expect(drawing.entities.find(e => e.type === 'insert')!.attributes?.ROUGHNESS).toBe('Ra 0.8');
+    const values = dims(drawing).map(d => computeDimensionGeometry(d, drawing).value);
+    expect(values.filter(v => Math.abs(v - 4) < 1e-6)).toHaveLength(3);
+    for (const v of [10, 25, 60]) expect(values.some(n => Math.abs(n - v) < 1e-6)).toBe(true);
+  }
+});
 
 describe('Region hole & curved edge dimensions — independent 10-part oracle (mm & in)', () => {
   it('Part 1 [mm]: SUBTRACT circular hole (60,40,R=15) -> DIMDIAMETER Ø30, DIMRADIUS R15, OSNAP center/quadrant, SMARTDIM', () => {
