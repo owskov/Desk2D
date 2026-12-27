@@ -378,8 +378,10 @@ export default {
               'An empty connection code should focus the invalid field');
             assert(await page.locator('#bridge-code-error').isVisible(), 'Missing code feedback hidden');
             await id('ai-agent-guide').click();
-            await id('agent-connect-dialog').waitFor();
-            assert((await id('agent-connect-dialog').innerText()).includes('desktop app'), 'Desktop requirement missing');
+            // The dialog mounts before it resolves the host and displays the browser instructions.
+            const webGuide = id('agent-connect-dialog').getByTestId('agent-connect-web');
+            await webGuide.getByText('This needs the Desk2D desktop app', { exact: true }).waitFor();
+            assert(await webGuide.getByTestId('agent-connect-download').isEnabled(), 'Desktop download unavailable');
             await page.keyboard.press('Escape');
             await id('agent-connect-dialog').waitFor({ state: 'hidden' });
             assert(await id('bridge-token-input').isVisible(), 'Closing the guide lost the connection form');
