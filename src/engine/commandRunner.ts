@@ -732,8 +732,13 @@ export function rescalePlaceBlockState(state: ActiveCommandState, change: { scal
   return { ...state, mode, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
 }
 
+function stampName(name: string) {
+  const match = /^D2D-SCALE-.+-(?:m|ft)-([0-9.e+-]+)(?:_\d+)?$/.exec(name);
+  return match ? 'SCALEBAR 1:' + match[1] : name;
+}
+
 function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
-  return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
+  return `PLACEBLOCK "${stampName(blockName)}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
 // A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
@@ -5219,7 +5224,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${stampName(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -9199,7 +9204,7 @@ function handleCommandInputInner(
         // Symbol Library stamping: leave nothing selected so the next tool (e.g. WALLOPENING) starts verb-first,
         // not on the last stamp. A plain Insert Block keeps the last copy selected (ATTDEF/Properties use it).
         ...(state.fromSymbolLibrary ? { selection: new Set<string>() } : {}),
-        logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${blockName}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
+        logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${stampName(blockName)}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
       };
     }
     if (upper === 'R90' || upper === 'R' || upper === 'R-90' || upper === 'R270') {

@@ -1,3 +1,5 @@
+import { SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
+import { commandPrompt } from '@core/commandDisplay';
 import { expect, it } from 'vitest';
 import { createBlankDocument, searchSymbolLibrary } from '@core/index';
 import { computeBlockLocalBounds, symbolUnitScale, type CadDocument, type CadUnit } from '@core/index';
@@ -65,6 +67,18 @@ it('matches translated keywords even within compound names', () => {
   }
 });
 
+it('indexes each localized site keyword in every interface language', () => {
+  for (const lang of SUPPORTED_APP_LANGUAGES) {
+    for (const [family, id] of Object.entries({ scalebar: 'SITE-BAR', north: 'NORTH-ARROW',
+      tree: 'SITE-PINE', car: 'SITE-CAR', parking: 'SITE-ACCESSIBLE' })) {
+      const keywords = tUi('siteSearch::' + family, lang).split(' ');
+      for (const word of keywords) {
+        expect(searchSymbolLibrary(word, 'Site', undefined, undefined, lang).map(s => s.id), lang + ' ' + word).toContain(id);
+      }
+    }
+  }
+});
+
 function plan() {
   const doc = createBlankDocument('Site', 'm');
   doc.layouts = [{ ...doc.layouts[0], showTitleBlock: false, viewports: [{
@@ -74,6 +88,13 @@ function plan() {
   doc.activeSpace = doc.layouts[0].id;
   return doc;
 }
+
+it('shows the linked scale without exposing the encoded viewport name or offering Flip', () => {
+  const state = startCommandInSpace('SCALEBAR', plan(), new Set()).nextState!;
+  expect(commandPrompt(state, 'da')).toContain('Skalastok 1:200');
+  expect(commandPrompt(state, 'da')).not.toContain('D2D-SCALE-');
+  expect(state.options?.map(o => o.keyword)).not.toContain('F');
+});
 
 it('aims a north arrow from the first click and commits the preview on the second', () => {
   const doc = plan();

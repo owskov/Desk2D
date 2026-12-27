@@ -9691,8 +9691,12 @@ export const App: React.FC = () => {
       }
       let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
       if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
+        if (doc.activeTraceId) {
+          appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+          return;
+        }
         requestSymbolLibraryCategory('Site');
-        openModal('palettes');
+        if (!res.openDialog) openModal('palettes');
         const def = res.nextState?.pendingBlockDef;
         if (def) setPlacingSymbol({ key: def.name, label: trUi(resolved === 'SCALEBAR' ? 'Scale bar' : 'North arrow', uiLang),
           sourceName: resolved === 'SCALEBAR' ? def.name : 'NORTH-ARROW' });

@@ -81,6 +81,8 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
 ];
 
 const ISO_NATIVE: CadUnit = 'mm';
+const isSiteAnnotation = (id: string) => ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(id);
+const isParking = (id?: string | null) => id?.startsWith('SITE-PARKING') || id?.startsWith('SITE-ACCESSIBLE');
 
 /**
  * A category asked for by an entry point such as Home › Floor Plan › Door / Window. The request is
@@ -210,6 +212,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       if (!requested) return;
       pendingSymbolCategory = null;
       setCat(requested);
+      if (requested === 'Site') { setViewport(0); setModelScale(undefined); }
       setQuery('');
     };
     apply();
@@ -267,14 +270,13 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
-    const annotation = ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(item.id);
-    if (annotation) {
+    if (isSiteAnnotation(item.id)) {
       const { block } = siteAnnotation(doc, item.id, vp, denominator);
       const sizeReal = item.id === 'SITE-BAR'
         ? denominator ? barDimensions(units, denominator).labels.join(' – ') : '1 : ?'
         : '25 mm';
-      return { id: item.id, title: symbolTitle(item), block, sizeReal, subtitle: item.category,
-        sizeInDrawing: paper ? null : '1:' + denominator, description: symbolTitle(item) };
+      return { id: item.id, title: symbolTitle(item), block, sizeReal: paper ? sizeReal : sizeReal + ' · 1:' + denominator, subtitle: item.category,
+        sizeInDrawing: null, description: symbolTitle(item) };
     }
     if (item.id === 'SITE-PARKING' || item.id === 'SITE-ACCESSIBLE') {
       item = { ...item, block: parkingRow(item.id === 'SITE-ACCESSIBLE', spaces) };
@@ -311,7 +313,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.filter(it => !paper || ['NORTH-ARROW','SITE-NORTH','SITE-BAR'].includes(it.id)).map(toTile), [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(
+    () => allStatic.filter(it => !paper || isSiteAnnotation(it.id)).map(toTile),
+    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -378,8 +383,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   };
 
   const place = (t: Tile, n = denominator, index = vp, count = spaces) => {
-    const annotation = ['NORTH-ARROW', 'SITE-NORTH', 'SITE-BAR'].includes(t.id);
-    if (annotation) {
+    if (isSiteAnnotation(t.id)) {
       const { block, scale } = siteAnnotation(doc, t.id, index, n);
       placedUnitScaleRef.current = null;
       setSizePct(100);
@@ -589,7 +593,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           {!denominator && <span role="status">{tr('Set a fixed scale on the sheet first.', 'site')}</span>}
         </div>
       )}
-      {!paper && (cat === 'Site' || shown.some(t => t.id.startsWith('SITE-PARK') || t.id === 'SITE-ACCESSIBLE') && hasQuery || activeBlockName?.startsWith('SITE-PARK') || activeBlockName?.startsWith('SITE-ACCESSIBLE')) && (
+      {!paper && (cat === 'Site' || (hasQuery && shown.some(t => isParking(t.id))) || isParking(activeBlockName)) && (
         <label className="symlib-size-row site-options">{tr('Parking spaces in a row', 'site')}
           <CommitNumberInput value={spaces} min={1} max={100} data-testid="site-count" onCommit={v => {
             const count = Math.min(100, Math.max(1, Math.floor(v || 1)));
@@ -599,12 +603,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           }} />
         </label>
       )}
-      {!paper && <div className="symlib-size-row">
+      {!paper && !isNorth && !isBar && <div className="symlib-size-row">
         <label title={tr("100% = real size. Symbols are converted to your drawing units automatically.")}>
           {tr("Size")}
           <select
             aria-label={tr("Symbol size")}
-            disabled={isBar || isNorth}
             data-testid="symbol-size-select"
             value={String(sizePct)}
             onChange={(e) => {
