@@ -16693,6 +16693,7 @@ export const App: React.FC = () => {
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}
+        onOpenFile={() => openFilesDialogRef.current()}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}

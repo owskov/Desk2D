@@ -6388,8 +6388,8 @@
   "prompt.splinedit.fitPointsOpen": "(Punkty dopasowania, otwarty): Wybierz sposób edycji splajnu:",
   "prompt.gotourl.linkOpenRemove": "Łącze: {t0} — Otwórz, Usuń lub wpisz nowy adres internetowy:",
   "prompt.gotourl.typeWebAddress": "Wpisz adres internetowy do dołączenia (np. https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} obiekt): Wybierz rzut (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "(Obiekty: {v0}): Wybierz rzut (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} obiekt): Wybierz rzut (Enter = Izometria z góry):",
+  "prompt.isoproject.objectsChooseProjection": "(Obiekty: {v0}): Wybierz rzut (Enter = Izometria z góry):",
   "prompt.pure2d.enforcePureD": "\"Wymuszaj czyste {v0}D\" jest WŁĄCZONE (przyszłe importy SVG są spłaszczane). Zastosuj ponownie (Enter) lub Wyłącz:",
   "prompt.arrayedit.clickAnyObject": "Kliknij dowolny obiekt szyku utworzonego poleceniem Szyk:",
   "prompt.selectsimilar.selectedSameRefine": "Zaznaczono: {v0} (wspólne: {w0}). Zawęź lub naciśnij Enter, aby zakończyć:",
@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Walec",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Tylko w wersji komputerowej można ustawić Desk2D jako domyślny program do plików CAD.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Spłaszczyć tylko ten rysunek (Enter) czy także przyszłe importy SVG?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Spłaszczyć tylko ten rysunek (Enter) czy także przyszłe importy SVG?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Spłaszczyć tylko ten rysunek (Enter) czy także przyszłe importy SVG?",
+  "cmd.history::Iso Top": "Izometria z góry",
+  "cmd.history::Iso Left": "Izometria z lewej",
+  "cmd.history::Iso Right": "Izometria z prawej",
+  "cmd.history::Cabinet": "Rzut gabinetowy",
+  "cmd.history::Cavalier": "Rzut kawalerski",
+  "cmd.history::Dimetric": "Dimetria",
+  "cmd.history::Cylinder": "Walec"
 }

@@ -360,6 +360,7 @@ interface DialogsProps {
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
   onSkipAppUpdate?: () => void;
+  onOpenFile?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveAllDrawings?: () => boolean | Promise<boolean>;
   uiLang?: AppLanguage;
@@ -869,7 +870,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'defaultApps' && (
           <DefaultAppsModal
-            onOpenFile={props.onRunCommand ? () => props.onRunCommand?.('OPEN') : undefined}
+            onOpenFile={props.onOpenFile}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
             fileAssocBusy={props.fileAssocBusy}

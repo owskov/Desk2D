@@ -142,7 +142,11 @@ export default {
         await dialog.getByRole('button', { name: 'Open file…' }).waitFor();
         const text = await dialog.innerText();
         assert(/desktop version/i.test(text) && !/Not now|\.ps1/i.test(text), text);
-        await page.keyboard.press('Escape');
+        const [picker] = await Promise.all([
+          page.waitForEvent('filechooser', { timeout: 5000 }),
+          dialog.getByRole('button', { name: 'Open file…' }).click(),
+        ]);
+        await picker.setFiles([]);
         await dialog.waitFor({ state: 'hidden' });
         // An invalid manifest simulates a failed check without producing a transport error in the console.
         await page.route('**/version.json', (route) => route.fulfill({ json: {} }), { times: 1 });

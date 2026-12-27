@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Cylinder",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Flatten this drawing once (Enter) or also flatten future SVG imports?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Flatten this drawing once (Enter) or also flatten future SVG imports?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Flatten this drawing once (Enter) or also flatten future SVG imports?",
+  "cmd.history::Iso Top": "Iso Top",
+  "cmd.history::Iso Left": "Iso Left",
+  "cmd.history::Iso Right": "Iso Right",
+  "cmd.history::Cabinet": "Cabinet",
+  "cmd.history::Cavalier": "Cavalier",
+  "cmd.history::Dimetric": "Dimetric",
+  "cmd.history::Cylinder": "Cylinder"
 }

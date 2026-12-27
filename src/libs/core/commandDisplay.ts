@@ -1046,6 +1046,10 @@ function translateJoinHistoryLine(line: string, lang: AppLanguage): string | nul
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  if (line.startsWith('ISOPROJECT ') || line.startsWith('PURE2D: ')) {
+    const prompt = catalogPrompt(line, lang);
+    if (prompt) return prompt;
+  }
   const previewGate = previewGateHistoryLine(line, lang);
   if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.

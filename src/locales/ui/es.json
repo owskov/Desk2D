@@ -6388,8 +6388,8 @@
   "prompt.splinedit.fitPointsOpen": "(Puntos de ajuste, abierta): Elija cómo editar la spline:",
   "prompt.gotourl.linkOpenRemove": "El vínculo es {t0} — Abrir, Quitar o escriba una nueva dirección web:",
   "prompt.gotourl.typeWebAddress": "Escriba la dirección web que desea adjuntar (p. ej. https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} objeto): Elija la proyección (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "({v0} objetos): Elija la proyección (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} objeto): Elija la proyección (Enter = Iso superior):",
+  "prompt.isoproject.objectsChooseProjection": "({v0} objetos): Elija la proyección (Enter = Iso superior):",
   "prompt.pure2d.enforcePureD": "\"Forzar {v0}D puro\" está ACTIVADO (las futuras importaciones SVG se aplanan). Aplicar de nuevo (Enter) o Desactivar:",
   "prompt.arrayedit.clickAnyObject": "Haga clic en cualquier objeto de una matriz creada con Matriz:",
   "prompt.selectsimilar.selectedSameRefine": "Seleccionados: {v0} (igual en {w0}). Refine o pulse Enter para terminar:",
@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Cilindro",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Solo la versión de escritorio permite establecer Desk2D como aplicación predeterminada para archivos CAD.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "¿Aplanar solo este dibujo (Intro) o también las futuras importaciones SVG?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "¿Aplanar solo este dibujo (Intro) o también las futuras importaciones SVG?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "¿Aplanar solo este dibujo (Intro) o también las futuras importaciones SVG?",
+  "cmd.history::Iso Top": "Iso superior",
+  "cmd.history::Iso Left": "Iso izquierda",
+  "cmd.history::Iso Right": "Iso derecha",
+  "cmd.history::Cabinet": "Caballera reducida",
+  "cmd.history::Cavalier": "Caballera",
+  "cmd.history::Dimetric": "Dimétrica",
+  "cmd.history::Cylinder": "Cilindro"
 }

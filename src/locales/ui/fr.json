@@ -6388,8 +6388,8 @@
   "prompt.splinedit.fitPointsOpen": "(Points de lissage, ouverte) : Choisissez comment modifier la spline :",
   "prompt.gotourl.linkOpenRemove": "Lien : {t0} — Ouvrir, Supprimer, ou tapez une nouvelle adresse web :",
   "prompt.gotourl.typeWebAddress": "Tapez l'adresse web à associer (p. ex. https://example.com) :",
-  "prompt.isoproject.objectChooseProjection": "({v0} objet) : Choisissez la projection (Enter = Iso Top) :",
-  "prompt.isoproject.objectsChooseProjection": "({v0} objets) : Choisissez la projection (Enter = Iso Top) :",
+  "prompt.isoproject.objectChooseProjection": "({v0} objet) : Choisissez la projection (Enter = Iso dessus) :",
+  "prompt.isoproject.objectsChooseProjection": "({v0} objets) : Choisissez la projection (Enter = Iso dessus) :",
   "prompt.pure2d.enforcePureD": "\"Forcer la {v0}D pure\" est ACTIVÉ (les futurs imports SVG sont aplatis). Appliquer à nouveau (Enter) ou Désactiver :",
   "prompt.arrayedit.clickAnyObject": "Cliquez sur un objet d'un réseau créé avec Réseau :",
   "prompt.selectsimilar.selectedSameRefine": "Sélectionnés : {v0} (même {w0}). Affinez, ou Enter pour terminer :",
@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Cylindre",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Seule la version de bureau permet de définir Desk2D comme application par défaut pour les fichiers CAO.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Aplatir uniquement ce dessin (Entrée) ou aussi les futurs imports SVG ?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Aplatir uniquement ce dessin (Entrée) ou aussi les futurs imports SVG ?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Aplatir uniquement ce dessin (Entrée) ou aussi les futurs imports SVG ?",
+  "cmd.history::Iso Top": "Iso dessus",
+  "cmd.history::Iso Left": "Iso gauche",
+  "cmd.history::Iso Right": "Iso droite",
+  "cmd.history::Cabinet": "Cabinet",
+  "cmd.history::Cavalier": "Cavalière",
+  "cmd.history::Dimetric": "Dimétrique",
+  "cmd.history::Cylinder": "Cylindre"
 }

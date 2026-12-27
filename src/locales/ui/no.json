@@ -6388,8 +6388,8 @@
   "prompt.splinedit.fitPointsOpen": "(Tilpasningspunkter, åpen): Velg hvordan splinen skal redigeres:",
   "prompt.gotourl.linkOpenRemove": "Lenken er {t0} — Åpne den, Fjern den, eller skriv en ny nettadresse:",
   "prompt.gotourl.typeWebAddress": "Skriv nettadressen som skal knyttes til (f.eks. https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} objekt): Velg projeksjon (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "({v0} objekter): Velg projeksjon (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} objekt): Velg projeksjon (Enter = Iso ovenfra):",
+  "prompt.isoproject.objectsChooseProjection": "({v0} objekter): Velg projeksjon (Enter = Iso ovenfra):",
   "prompt.pure2d.enforcePureD": "\"Tving ren {v0}D\" er PÅ (fremtidige SVG-importer flates ut). Bruk igjen (Enter) eller slå av:",
   "prompt.arrayedit.clickAnyObject": "Klikk på et objekt i en matrise laget med Matrise:",
   "prompt.selectsimilar.selectedSameRefine": "Valgt: {v0} (samme {w0}). Avgrens, eller Enter for å avslutte:",
@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Sylinder",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Du kan bare velge Desk2D som standardprogram for CAD-filer i skrivebordsversjonen.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gjør bare denne tegningen flat (Enter), eller også fremtidige SVG-importer?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gjør bare denne tegningen flat (Enter), eller også fremtidige SVG-importer?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gjør bare denne tegningen flat (Enter), eller også fremtidige SVG-importer?",
+  "cmd.history::Iso Top": "Iso ovenfra",
+  "cmd.history::Iso Left": "Iso fra venstre",
+  "cmd.history::Iso Right": "Iso fra høyre",
+  "cmd.history::Cabinet": "Kabinettprojeksjon",
+  "cmd.history::Cavalier": "Kavalerprojeksjon",
+  "cmd.history::Dimetric": "Dimetrisk",
+  "cmd.history::Cylinder": "Sylinder"
 }

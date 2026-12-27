@@ -910,7 +910,7 @@ export function tryHandlePowerEditPoint(
         ghost,
         worldPt.x - base.x,
         worldPt.y - base.y,
-        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: isoLabel(state) }),
+        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: historyPart(isoLabel(state)) }),
       );
     }
 
@@ -1233,7 +1233,7 @@ export function tryHandlePowerEditInput(
             pushUndo: true,
             selection: new Set(res.createdIds),
             logs: [historyLineCount(res.projectedCount,
-              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: isoLabel(state) })],
+              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: historyPart(isoLabel(state)) })],
           };
         }
         return typedPoint() ?? { nextState: state, logs: [state.prompt] };
@@ -1348,7 +1348,7 @@ function isoPlaceState(
       historyLineCount(ghost.length,
         'ISOPROJECT ({mode}): 1 projected object follows the mouse{skipped}. Click to place.',
         'ISOPROJECT ({mode}): {count} projected objects follow the mouse{skipped}. Click to place.', {
-          mode: label,
+          mode: historyPart(label),
           skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
         }),
     ],

@@ -6378,8 +6378,8 @@
   "prompt.splinedit.fitPointsOpen": "(拟合点，开放)：选择样条曲线的编辑方式：",
   "prompt.gotourl.linkOpenRemove": "链接为 {t0} — 可打开、删除，或输入新的网址：",
   "prompt.gotourl.typeWebAddress": "输入要附加的网址（例如 https://example.com）：",
-  "prompt.isoproject.objectChooseProjection": "({v0} 个对象)：选择投影方式（Enter = Iso Top）：",
-  "prompt.isoproject.objectsChooseProjection": "({v0} 个对象)：选择投影方式（Enter = Iso Top）：",
+  "prompt.isoproject.objectChooseProjection": "({v0} 个对象)：选择投影方式（Enter = 等轴测俯视）：",
+  "prompt.isoproject.objectsChooseProjection": "({v0} 个对象)：选择投影方式（Enter = 等轴测俯视）：",
   "prompt.pure2d.enforcePureD": "“强制纯 {v0}D”已开启（今后导入的 SVG 将被展平）。再次应用 (Enter) 或关闭：",
   "prompt.arrayedit.clickAnyObject": "单击用“阵列”创建的阵列中的任一对象：",
   "prompt.selectsimilar.selectedSameRefine": "已选择 {v0} 个（相同{w0}）。继续细化，或按 Enter 结束：",
@@ -11799,5 +11799,12 @@
   "option::Cylinder": "圆柱",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "只有桌面版才能将 Desk2D 设为 CAD 文件的默认打开程序。",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "仅展平当前图形（Enter），还是也自动展平以后导入的 SVG？",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "仅展平当前图形（Enter），还是也自动展平以后导入的 SVG？"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "仅展平当前图形（Enter），还是也自动展平以后导入的 SVG？",
+  "cmd.history::Iso Top": "等轴测俯视",
+  "cmd.history::Iso Left": "等轴测左视",
+  "cmd.history::Iso Right": "等轴测右视",
+  "cmd.history::Cabinet": "斜二测",
+  "cmd.history::Cavalier": "斜等测",
+  "cmd.history::Dimetric": "二等轴测",
+  "cmd.history::Cylinder": "圆柱"
 }

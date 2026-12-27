@@ -6388,8 +6388,8 @@
   "prompt.splinedit.fitPointsOpen": "(Doorgangspunten, open): Kies hoe je de spline wilt bewerken:",
   "prompt.gotourl.linkOpenRemove": "Koppeling is {t0} — open deze, verwijder deze, of typ een nieuw webadres:",
   "prompt.gotourl.typeWebAddress": "Typ het webadres om te koppelen (bijv. https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} object): Kies de projectie (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "({v0} objecten): Kies de projectie (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} object): Kies de projectie (Enter = Iso boven):",
+  "prompt.isoproject.objectsChooseProjection": "({v0} objecten): Kies de projectie (Enter = Iso boven):",
   "prompt.pure2d.enforcePureD": "\"Zuiver {v0}D afdwingen\" staat AAN (toekomstige SVG-imports worden platgemaakt). Opnieuw toepassen (Enter) of Uitschakelen:",
   "prompt.arrayedit.clickAnyObject": "Klik op een object van een reeks gemaakt met Reeks:",
   "prompt.selectsimilar.selectedSameRefine": "{v0} geselecteerd (zelfde {w0}). Verfijn, of Enter om te stoppen:",
@@ -11731,5 +11731,12 @@
   "option::Cylinder": "Cilinder",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Alleen in de desktopversie kun je Desk2D als standaardprogramma voor CAD-bestanden instellen.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Alleen deze tekening vlak maken (Enter) of ook toekomstige SVG-importen?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Alleen deze tekening vlak maken (Enter) of ook toekomstige SVG-importen?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Alleen deze tekening vlak maken (Enter) of ook toekomstige SVG-importen?",
+  "cmd.history::Iso Top": "Iso boven",
+  "cmd.history::Iso Left": "Iso links",
+  "cmd.history::Iso Right": "Iso rechts",
+  "cmd.history::Cabinet": "Kabinetprojectie",
+  "cmd.history::Cavalier": "Cavalièreprojectie",
+  "cmd.history::Dimetric": "Dimetrisch",
+  "cmd.history::Cylinder": "Cilinder"
 }

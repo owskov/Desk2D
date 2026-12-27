@@ -5794,8 +5794,8 @@
   "prompt.splinedit.fitPointsOpen": "(Paspunkter, åben): Vælg, hvordan splinen skal redigeres:",
   "prompt.gotourl.linkOpenRemove": "Linket er {t0} — åbn det, fjern det, eller skriv en ny webadresse:",
   "prompt.gotourl.typeWebAddress": "Skriv den webadresse, der skal tilknyttes (fx https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} objekt): Vælg projektion (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "({v0} objekter): Vælg projektion (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} objekt): Vælg projektion (Enter = Iso ovenfra):",
+  "prompt.isoproject.objectsChooseProjection": "({v0} objekter): Vælg projektion (Enter = Iso ovenfra):",
   "prompt.pure2d.enforcePureD": "\"Gennemtving ren {v0}D\" er TIL (fremtidige SVG-importer gøres flade). Anvend igen (Enter), eller Slå fra:",
   "prompt.arrayedit.clickAnyObject": "Klik på et objekt i et mønster lavet med Mønster:",
   "prompt.selectsimilar.selectedSameRefine": "{v0} valgt (samme {w0}). Forfin, eller tryk Enter for at afslutte:",
@@ -11790,5 +11790,12 @@
   "option::Cylinder": "Cylinder",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Du kan kun vælge Desk2D som standardprogram til CAD-filer i skrivebordsudgaven.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gør kun denne tegning flad (Enter), eller også fremtidige SVG-importer?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gør kun denne tegning flad (Enter), eller også fremtidige SVG-importer?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Gør kun denne tegning flad (Enter), eller også fremtidige SVG-importer?",
+  "cmd.history::Iso Top": "Iso ovenfra",
+  "cmd.history::Iso Left": "Iso fra venstre",
+  "cmd.history::Iso Right": "Iso fra højre",
+  "cmd.history::Cabinet": "Kabinetprojektion",
+  "cmd.history::Cavalier": "Kavalérprojektion",
+  "cmd.history::Dimetric": "Dimetrisk",
+  "cmd.history::Cylinder": "Cylinder"
 }

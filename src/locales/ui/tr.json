@@ -6378,8 +6378,8 @@
   "prompt.splinedit.fitPointsOpen": "(Uydurma noktaları, açık): Spline eğrisinin nasıl düzenleneceğini seçin:",
   "prompt.gotourl.linkOpenRemove": "Bağlantı: {t0} — Aç, Kaldır veya yeni bir web adresi yazın:",
   "prompt.gotourl.typeWebAddress": "Eklenecek web adresini yazın (örn. https://example.com):",
-  "prompt.isoproject.objectChooseProjection": "({v0} nesne): Projeksiyon seçin (Enter = Iso Top):",
-  "prompt.isoproject.objectsChooseProjection": "({v0} nesne): Projeksiyon seçin (Enter = Iso Top):",
+  "prompt.isoproject.objectChooseProjection": "({v0} nesne): Projeksiyon seçin (Enter = İzo üst):",
+  "prompt.isoproject.objectsChooseProjection": "({v0} nesne): Projeksiyon seçin (Enter = İzo üst):",
   "prompt.pure2d.enforcePureD": "\"Saf {v0}B'yi zorla\" AÇIK (gelecekteki SVG içe aktarmaları düzleştirilir). Yeniden uygulayın (Enter) veya kapatın:",
   "prompt.arrayedit.clickAnyObject": "Dizi ile oluşturulmuş bir dizideki nesneye tıklayın:",
   "prompt.selectsimilar.selectedSameRefine": "{v0} seçili (aynı {w0}). Daraltın veya bitirmek için Enter:",
@@ -11798,5 +11798,12 @@
   "option::Cylinder": "Silindir",
   "Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.": "Desk2D’yi yalnızca masaüstü sürümünde CAD dosyaları için varsayılan uygulama olarak ayarlayabilirsiniz.",
   "powerEditWhen::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Yalnız bu çizim mi (Enter), yoksa sonraki SVG içe aktarımları da mı düzleştirilsin?",
-  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Yalnız bu çizim mi (Enter), yoksa sonraki SVG içe aktarımları da mı düzleştirilsin?"
+  "cmdDesc::Flatten this drawing once (Enter) or also flatten future SVG imports?": "Yalnız bu çizim mi (Enter), yoksa sonraki SVG içe aktarımları da mı düzleştirilsin?",
+  "cmd.history::Iso Top": "İzo üst",
+  "cmd.history::Iso Left": "İzo sol",
+  "cmd.history::Iso Right": "İzo sağ",
+  "cmd.history::Cabinet": "Kabine",
+  "cmd.history::Cavalier": "Kavalyer",
+  "cmd.history::Dimetric": "Dimetrik",
+  "cmd.history::Cylinder": "Silindir"
 }
