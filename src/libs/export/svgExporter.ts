@@ -29,6 +29,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import {
   arctextGlyphs,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
@@ -49,6 +50,7 @@ import {
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
+  getLayer,
   isAdaptiveColor7,
   isEntityVisible,
   toGrayscaleHex,
@@ -67,6 +69,12 @@ import {
   resolveDynamicInsertEntities,
   xrefChildDoc,
   resolveEntityColor,
+  regionFillPaint,
+  resolvePlotEntityAlpha,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientPaint,
+  resolvePlotSectionFillPaint,
+  type SheetPlotColorContext,
   inlineRunObject,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
@@ -198,6 +206,8 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 }
 
 type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
+  /** File fills use the paper palette. Screen snapshots and cutting contours do not. */
+  plot?: SheetPlotColorContext;
   underlays?: boolean;
   cutFile?: boolean;
   autoFrame?: BBox;
@@ -336,6 +346,11 @@ function outsideArcText(a: Point2D, b: Point2D, boxes: Point2D[][]): [Point2D, P
   return pieces;
 }
 
+function ringPath(loop: Point2D[]): string {
+  return `M ${fmt(loop[0].x)} ${fmt(-loop[0].y)} ` +
+    loop.slice(1).map((p) => `L ${fmt(p.x)} ${fmt(-p.y)}`).join(' ') + ' Z';
+}
+
 function renderEntitySvg(
   entity: CadEntity,
   doc: CadDocument,
@@ -344,6 +359,7 @@ function renderEntitySvg(
   parentColor?: string,
   clipDefs?: string[],
   depth = 0,
+  parentInk?: { color: string; adaptive: boolean },
 ): string[] {
   if (depth > 8) return [];
   const out: string[] = [];
@@ -366,10 +382,30 @@ function renderEntitySvg(
       : '';
 
   const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;
-  const secFillCol = !opts.monochrome && secStyle?.fillColor && (secStyle.fillOpacity ?? 1) > 1e-4 ? safeSvgColor(secStyle.fillColor, color) : null;
-  const secFillOp = secStyle?.fillOpacity !== undefined ? Math.max(0, Math.min(1, secStyle.fillOpacity)) : 1;
-  const closedStrokeAttrs = secFillCol
-    ? `stroke="${color}" stroke-width="${fmt(lw)}" fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
+  const plot = opts.plot;
+  const container = entity.type === 'xref' || entity.type === 'insert';
+  const needsPen = entity.type === 'region' || (entity.type === 'hatch' && entity.pattern === 'SOLID');
+  const plotAlpha = plot && (needsPen || entity.type === 'gradient' || entity.type === 'xref' || secStyle?.fillColor)
+    ? resolvePlotEntityAlpha(entity, getLayer(doc, entity.layer)?.transparency, plot.pdfA) : 1;
+  // Keep the original BYBLOCK colour separate from SVG's screen-adjusted stroke.
+  const objectColor = plot && (container || needsPen)
+    ? secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentInk?.color) : rawColor;
+  const childInk = plot && container ? {
+    color: objectColor,
+    adaptive: !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, parentInk?.color, parentInk?.adaptive),
+  } : undefined;
+  const plotPen = plot && needsPen ? safeSvgColor(resolvePlotEntityColorAndWeight(
+    entity, doc, plot, objectColor, lw, parentInk?.color, parentInk?.adaptive,
+  ).color, color) : color;
+  const section = !opts.cutFile && secStyle?.fillColor && entity.type !== 'region'
+    ? resolvePlotSectionFillPaint(secStyle, plot ?? { monochrome: opts.monochrome, grayscale: false })
+    : null;
+  // A translucent PDF section replaces the current alpha, whereas a solid one inherits it.
+  const sectionAttrs = section
+    ? `fill="${safeSvgColor(section.color, color)}" fill-opacity="${fmt(plot && section.alpha >= 0.999 ? plotAlpha : section.alpha)}"`
+    : 'fill="none"';
+  const closedStrokeAttrs = section
+    ? `stroke="${color}" stroke-width="${fmt(lw)}" ${sectionAttrs} stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
     : strokeAttrs;
 
   // Note: CAD Y is up; SVG Y is down -> flip Y with -y!
@@ -407,7 +443,7 @@ function renderEntitySvg(
         }
       }
       if (entity.closed) d += ' Z';
-      const fillPart = entity.closed && secFillCol ? `fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}"` : 'fill="none"';
+      const fillPart = entity.closed ? sectionAttrs : 'fill="none"';
       const wAttr = entity.width
         ? `stroke="${color}" stroke-width="${fmt(entity.width)}" ${fillPart} stroke-linejoin="round"${dashAttr}`
         : entity.closed
@@ -658,19 +694,14 @@ function renderEntitySvg(
 
     case 'hatch': {
       if (entity.pattern === 'SOLID') {
-        const d = entity.loops
-          .filter((l) => l.length >= 3)
-          .map(
-            (l) =>
-              `M ${fmt(l[0].x)} ${Y(l[0].y)} ` +
-              l.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-              ' Z',
-          )
-          .join(' ');
-        const solidFillCol = opts.monochrome
+        // A hatch has no stroke. Never turn its fill into an extra cut.
+        if (opts.cutFile) break;
+        const d = entity.loops.filter((l) => l.length >= 3).map(ringPath).join(' ');
+        const solidFillCol = plot ? plotPen : opts.monochrome
           ? (isAdaptiveColor7(entity, doc, parentColor) ? color : toGrayscaleHex(safeSvgColor(rawColor, color)))
           : color;
-        out.push(`<path d="${d}" fill="${solidFillCol}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+        const alpha = plot ? plotAlpha : entity.solidOpacity ?? 0.35;
+        out.push(`<path d="${d}" fill="${solidFillCol}" fill-opacity="${fmt(alpha)}" fill-rule="evenodd" stroke="none"/>`);
       } else if (entity.customPatternName) {
         const customDef = doc.customHatchPatterns?.find(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
@@ -885,7 +916,7 @@ function renderEntitySvg(
       const childSvg: string[] = [];
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        childSvg.push(...renderEntitySvg(paperBlockChild(doc, ch), doc, opts, strokeScale, color, clipDefs, depth + 1));
+        childSvg.push(...renderEntitySvg(paperBlockChild(doc, ch), doc, opts, strokeScale, color, clipDefs, depth + 1, childInk));
       }
       if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
         const clipId = `clip-${clipDefs.length + 1}`;
@@ -987,12 +1018,25 @@ function renderEntitySvg(
 
     case 'gradient':
     case 'region': {
+      if (plot) {
+        // Fill rings together so holes and islands survive, just like PDF's f*.
+        const gradient = entity.type === 'gradient';
+        const paint = gradient ? resolvePlotGradientPaint(entity, doc, plot) : regionFillPaint(entity, plotPen, secStyle, plot);
+        const fill = paint
+          ? `fill="${safeSvgColor(paint.color, color)}" fill-opacity="${fmt(plotAlpha * paint.alpha)}" fill-rule="evenodd"`
+          : 'fill="none"';
+        const stroke = gradient ? 'stroke="none"' : `stroke="${plotPen}" stroke-width="${fmt(lw)}" stroke-opacity="${fmt(plotAlpha)}"`;
+        const d = entity.loops.filter((l) => l.length >= (gradient ? 3 : 2)).map(ringPath).join(' ');
+        if (d) out.push(`<path d="${d}" ${fill} ${stroke}/>`);
+        break;
+      }
       for (const loop of entity.loops) {
         if (loop.length < 3) continue;
-        const d =
-          `M ${fmt(loop[0].x)} ${Y(loop[0].y)} ` +
-          loop.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-          ' Z';
+        const d = ringPath(loop);
+        if (opts.cutFile) {
+          out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
+          continue;
+        }
         const fillCol =
           entity.type === 'gradient'
             ? (opts.monochrome ? toGrayscaleHex(safeSvgColor(entity.color1, color)) : safeSvgColor(entity.color1, color))
@@ -1098,9 +1142,10 @@ function renderEntitySvg(
         for (const ch of entity.entities) {
           if (!isEntityVisible(ch, xrefDoc)) continue;
           const worldCh = transformEntityByMatrix(ch, m);
-          childSvg.push(...renderEntitySvg(worldCh, xrefDoc, opts, strokeScale, color, clipDefs, depth + 1));
+          childSvg.push(...renderEntitySvg(worldCh, xrefDoc, opts, strokeScale, color, clipDefs, depth + 1, childInk));
         }
-        const opAttr = entity.opacity < 0.99 ? ` opacity="${fmt(entity.opacity)}"` : '';
+        const alpha = plot ? plotAlpha : entity.opacity;
+        const opAttr = alpha < 0.99 ? ` opacity="${fmt(alpha)}"` : '';
         if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
           const clipId = `clip-${clipDefs.length + 1}`;
           const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
@@ -1167,6 +1212,7 @@ function paperSvg(doc: CadDocument, sheet: LayoutConfig, options: SvgExportOptio
   const content: string[] = [];
   const opts: RenderOptions = {
     theme: options.theme ?? 'light', monochrome: options.monochrome ?? sheet.monochrome,
+    plot: buildSheetPlotColorContext(doc, { ...sheet, monochrome: options.monochrome ?? sheet.monochrome }),
     padding: 0, background: options.background ?? true,
   };
   if (opts.background) content.push(`<rect width="${pw}" height="${ph}" fill="white"/>`);
@@ -1228,6 +1274,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     cutFile: options.cutFile ?? options.constructionLines === false,
   };
   const usePhysicalUnits = options.physicalUnits ?? true;
+  if (!opts.cutFile && !opts.underlays) opts.plot = buildSheetPlotColorContext(doc, { monochrome: opts.monochrome });
 
   // The page fits what the file holds: without PDF underlays (also in blocks and XREFs) unless they are drawn, and
   // without construction lines, which never make the frame larger.
