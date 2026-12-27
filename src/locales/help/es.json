@@ -406,12 +406,18 @@
         "propiedades",
         "limpiar",
         "purge",
-        "estado de capa"
+        "estado de capa",
+        "punteada",
+        "arista oculta",
+        "eje"
       ],
       "steps": [
         "Abra el Administrador de propiedades de capas (LA o botón Capas) para crear capas, definir la capa actual y asignar color, tipo de línea, grosor de línea y trazado predeterminados. + Añadir mantiene la capa actual, que se muestra en la parte superior del panel. Para dibujar en otra capa, haga clic en ○ junto a ella, haga doble clic en su nombre o haga clic en Establecer como actual en el aviso.",
         "Use los controles de capa para activar/apagar capas (☀), congelar/descongelar (❄), bloquear/desbloquear (🔒) o aislar una sola capa (◎ / LAYISO). Restaure las capas aisladas con LAYUNISO (o el botón Restaurar capas en la barra de estado): las capas que ya estaban apagadas permanecen apagadas y se restaura la capa activa anterior, salvo que usted haya cambiado de capa mientras tanto. Si se eliminó la capa anterior, la línea de comandos indica la capa actual. Fuera del aislamiento, «Mostrar todo» junto al número de capas enciende y descongela todas las capas. Puede deshacer ambas acciones en un solo paso. Los objetos ocultos individualmente siguen ocultos.",
         "Mantén el color, tipo de línea y grosor de línea de las entidades en BYLAYER (PorCapa) para que cambiar una capa actualice de forma uniforme todos los objetos que contiene.",
+        "Un DXF o DWG que usted abre conserva sus propios tipos de línea: cada uno se dibuja con el patrón del archivo, aunque Desk2D no conozca su nombre, y al guardar se escribe de nuevo con su propio nombre. Si usted elige otro tipo de línea en Propiedades o Capas, se guarda su elección.",
+        "Un tipo de línea con texto o formas (por ejemplo GAS_LINE o ZIGZAG) se muestra aquí sin ellos, y se le avisa al abrir el archivo. Si usted guarda como DXF, queda como en el archivo; si guarda como DWG, se escribe como antes, sin el texto ni las formas.",
+        "Inicio › Capas y bloques › Tipo de línea hace líneas discontinuas, punteadas, aristas ocultas o ejes; la lista dibuja cada tipo de línea. Seleccione primero las líneas para cambiarlas, o elija sin selección para las próximas líneas que dibuje. PorCapa, la opción habitual, sigue la capa. Si una línea discontinua aún parece continua, es más corta que un trazo o el patrón es demasiado pequeño con este zoom: acerque la vista o cambie Escala tipo de línea en Propiedades.",
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",
         "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados.",
         "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre.",

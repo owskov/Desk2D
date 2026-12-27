@@ -1961,7 +1961,7 @@ export async function executeAgentTool(
               let changed = false;
               if (targetLayer !== undefined && updated.layer !== targetLayer) { updated.layer = targetLayer; changed = true; }
               if (targetColor !== undefined && updated.color !== targetColor) { updated.color = targetColor; changed = true; }
-              if (targetLt !== undefined && updated.linetype !== targetLt) { updated.linetype = targetLt; changed = true; }
+              if (targetLt !== undefined && updated.linetype !== targetLt) { updated.linetype = targetLt; delete updated.linetypeName; changed = true; }
               if (targetLw !== undefined && updated.lineweight !== targetLw) { updated.lineweight = targetLw; changed = true; }
               if (targetLtscale !== undefined && updated.ltscale !== targetLtscale) { updated.ltscale = targetLtscale; changed = true; }
               if (targetTrans !== undefined && updated.transparency !== targetTrans) { updated.transparency = targetTrans; changed = true; }

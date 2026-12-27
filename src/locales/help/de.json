@@ -440,12 +440,18 @@
         "bereinigen",
         "purge",
         "layerstatus",
-        "layerstate"
+        "layerstate",
+        "gepunktet",
+        "verdeckte kante",
+        "mittellinie"
       ],
       "steps": [
         "Öffnen Sie den Layereigenschaften-Manager (LA oder Schaltfläche „Layer“), um Layer anzulegen, den aktuellen Layer festzulegen und Standardfarbe, Linientyp, Linienstärke sowie Plot-Sichtbarkeit zuzuweisen. + Hinzufügen behält den aktuellen Layer bei, der oben im Bereich steht. Um auf einem anderen Layer zu zeichnen, klicken Sie auf ○ daneben, doppelklicken Sie auf den Namen oder klicken Sie in der Meldung auf Als aktuell festlegen.",
         "Verwenden Sie die Layer-Schalter, um Layer ein-/auszuschalten (☀), zu frieren/tauen (❄), zu sperren/entsperren (🔒) oder einen einzelnen Layer zu isolieren (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO (oder der Schaltfläche „Layer wiederherstellen“ in der Statusleiste) wieder her — bereits ausgeschaltete Layer bleiben aus, und Ihr zuvor aktiver Layer wird wiederhergestellt, sofern Sie ihn zwischenzeitlich nicht selbst gewechselt haben. Wurde der vorherige Layer gelöscht, zeigt die Befehlszeile den neuen aktuellen Layer an. Außerhalb der Isolierung schaltet „Alle anzeigen“ neben der Layeranzahl alle Layer ein und taut sie auf. Sie können beides in einem Schritt rückgängig machen. Einzeln ausgeblendete Objekte bleiben ausgeblendet.",
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
+        "Eine geöffnete DXF- oder DWG-Datei behält ihre eigenen Linientypen: Jeder wird mit dem Muster aus der Datei gezeichnet, auch wenn Desk2D den Namen nicht kennt, und beim Speichern unter seinem eigenen Namen zurückgeschrieben. Wählen Sie in Eigenschaften oder Layer einen anderen Linientyp, wird Ihre Wahl gespeichert.",
+        "Ein Linientyp mit Text oder Formen (zum Beispiel GAS_LINE oder ZIGZAG) wird hier ohne diese angezeigt, und beim Öffnen der Datei wird das gemeldet. Speichern Sie als DXF, bleibt er wie in der Datei; speichern Sie als DWG, wird er wie bisher ohne Text oder Formen geschrieben.",
+        "Start › Layer & Blöcke › Linientyp macht Linien gestrichelt, gepunktet, zu verdeckten Kanten oder Mittellinien; die Liste zeichnet jeden Linientyp. Markieren Sie zuerst Linien, um sie zu ändern, oder wählen Sie ohne Markierung für die nächsten Linien, die Sie zeichnen. VonLayer, die übliche Wahl, folgt dem Layer. Sieht eine gestrichelte Linie noch durchgezogen aus, ist sie kürzer als ein Strich oder das Muster ist bei diesem Zoom zu klein: Zoomen Sie hinein oder ändern Sie Linientypfaktor in den Eigenschaften.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
         "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
         "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name.",

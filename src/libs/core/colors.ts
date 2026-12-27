@@ -202,6 +202,18 @@ export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
 
 export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
 
+/**
+ * The lineweights a list offers for `value` (mm): the standard ones, plus `value` in its place by size when a file
+ * gave another (0.05, 0.30, 0.53 …), so the list shows the object's or layer's own value and leaves it as it is.
+ * ByLayer, ByBlock and Default (negative) and anything not a lineweight add nothing.
+ */
+export function lineweightChoices(value: unknown): number[] {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10 || STANDARD_LINEWEIGHTS.includes(value)) {
+    return STANDARD_LINEWEIGHTS;
+  }
+  return [...STANDARD_LINEWEIGHTS, value].sort((a, b) => a - b);
+}
+
 /** An object's lineweight that follows its layer (DXF 370 = -1, DWG 29). */
 export const LINEWEIGHT_BYLAYER = -1;
 /** An object's lineweight that follows the block copy it is drawn in (DXF -2, DWG 30). */

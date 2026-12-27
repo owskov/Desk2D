@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ALL_LINETYPES,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   xrefLayerGroups,
   type AppLanguage,
   type CadDocument,
@@ -126,7 +126,7 @@ export const XrefLayerGroups: React.FC<XrefLayerGroupsProps> = React.memo(({ doc
                           onChange={(e) => set({ lineweight: parseFloat(e.target.value) })}
                           title={tr('Layer Lineweight')}
                         >
-                          {(STANDARD_LINEWEIGHTS.includes(l.lineweight) ? STANDARD_LINEWEIGHTS : [l.lineweight, ...STANDARD_LINEWEIGHTS]).map((w) => (
+                          {lineweightChoices(l.lineweight).map((w) => (
                             <option key={w} value={w}>{w.toFixed(2)} mm</option>
                           ))}
                         </select>
