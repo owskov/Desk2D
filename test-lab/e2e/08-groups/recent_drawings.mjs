@@ -71,18 +71,30 @@ export default {
         const all = db.transaction('entries').objectStore('entries').getAll();
         all.onsuccess = () => {
           db.close();
-          resolve(all.result.sort((a, b) => b.at - a.at).map(({ name, copy }) => ({ name, hasCopy: !!copy })));
+          resolve(all.result.sort((a, b) => b.at - a.at).map(({ name, kind, copy }) => ({ name, kind, hasCopy: !!copy })));
         };
         all.onerror = () => { db.close(); reject(all.error); };
       };
       req.onerror = () => reject(req.error);
     }));
+    const newest = Array.from({ length: 10 }, (_, i) => `fill-${11 - i}.dxf`);
     const checkLatestDrawings = (entries) => {
-      const expected = Array.from({ length: 10 }, (_, i) => `fill-${11 - i}.dxf`);
       const names = entries.map((entry) => entry.name);
-      assert(names.length === expected.length && names.every((name, i) => name === expected[i]),
+      assert(names.length === newest.length && names.every((name, i) => name === newest[i]),
         `Expected the 10 newest drawings, got ${names.length}: ${names.join(', ')}`);
+      const other = entries.filter((entry) => entry.kind !== 'drawing');
+      assert(!other.length, `Expected 10 drawings, got ${names.length - other.length}. Wrong type: ${other.map((e) => `${e.name}=${e.kind}`).join(', ')}`);
       assert(!entries.some((entry) => entry.hasCopy), 'A local copy was stored despite limited space');
+    };
+    const checkShownDrawings = async (list, place, limit) => {
+      const rows = list.getByTestId('recent-row').filter({ visible: true });
+      const names = await rows.evaluateAll((items) => items.map((row) => {
+        const labels = row.querySelectorAll('[data-testid="recent-row-name"]');
+        return labels.length === 1 && labels[0].checkVisibility({ visibilityProperty: true, opacityProperty: true })
+          ? labels[0].innerText : null;
+      }));
+      assert(names.length === limit && names.every((name, i) => name === newest[i]),
+        `${place} expected the ${limit} newest drawings, got ${names.length}: ${JSON.stringify(names)}`);
     };
     const autosaveRows = (page) => page.evaluate(() => new Promise((resolve) => {
       const req = indexedDB.open('free2dcad_autosave_idb_v1');
@@ -351,6 +363,7 @@ export default {
           return first?.textContent === 'fill-11.dxf';
         }, null, { timeout: 6000 });
         checkLatestDrawings(await recentDbRows(page));
+        await checkShownDrawings(page.getByTestId('recent-drawings-menu'), 'File menu', 8);
         await closeMenu(page);
         // Unsaved work, then F5: crash recovery is still offered next to the list.
         await drawLine(page, 200);
@@ -365,6 +378,7 @@ export default {
         assert(await rows.count() > 0, 'Welcome shows no lines after F5');
         assert(await welcome.getByTestId('recent-row-copy').count() === 0, 'A local copy was kept although the browser has little space left');
         checkLatestDrawings(await recentDbRows(page));
+        await checkShownDrawings(welcome.getByTestId('recent-drawings-welcome'), 'Welcome', 5);
         const target = welcome.getByTestId('recovery-row').filter({ hasText: 'fill-11.dxf' });
         await target.waitFor({ timeout: 8000 });
         const restoreOne = target.getByTestId('recovery-restore-one');
@@ -373,7 +387,9 @@ export default {
         await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length === 2,
           null, { timeout: 8000 });
         const { entities } = await activeDoc(page);
-        assert(entities.some((e) => e.type === 'circle' && e.radius === 12), 'Restore lost the opened circle');
+        assert(entities.length === 2, `Expected two restored objects, got ${entities.length}`);
+        assert(entities.some((e) => e.type === 'circle' && e.center?.x === 0 && e.center?.y === 0 && e.radius === 12),
+          'Restore lost the opened circle at (0, 0) with radius 12');
         assert(entities.some((e) => e.type === 'line' && e.p1.x === 200 && e.p1.y === 0 && e.p2.x === 240 && e.p2.y === 0),
           'Restore lost the unsaved line');
         noErrors(page);
