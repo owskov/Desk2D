@@ -1,3 +1,4 @@
+import { AiPaths } from './AiPaths';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl, trUi } from '@core/index';
 import {
@@ -493,6 +494,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
             </div>
           )}
 
+          <AiPaths lang={lang} />
           <p className="agent-connect-intro">{t.intro}</p>
 
           {info === null && <p className="agent-connect-hint">{t.loading}</p>}

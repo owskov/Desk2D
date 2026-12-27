@@ -105,3 +105,11 @@ export function unavailableCommandLines(word: string): [string, string] | null {
 }
 
 export const UNAVAILABLE_COMMAND_WORDS: readonly string[] = Object.keys(HINT_BY_WORD);
+
+export const LAYER_WITH_ARGUMENT_HINT =
+  'LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.';
+
+/** When the user types LAYER / LA / -LAYER with a layer name after it, point to the command that works on the command line. */
+export function layerWithArgumentHint(rawCmd: string): string | null {
+  return /^['._-]*la(?:yer)?\s+\S/i.test(rawCmd.trim()) ? LAYER_WITH_ARGUMENT_HINT : null;
+}

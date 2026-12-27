@@ -563,14 +563,19 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const { context, page, guards } = await newCleanPage(browser, srv.baseUrl);
       await startBlank(page);
 
-      // Create layer WALLS via LayerManager UI and verify it appears in doc
+      // Create layer WALLS via LayerManager UI: it keeps the current layer (nyt-lag-aktuelt-01), then ○ makes it current
       await submitCli(page, 'LAYER');
       await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 4000 });
       await page.fill('[data-testid="layer-add-input"]', 'WALLS');
       await page.click('[data-testid="layer-add-btn"]');
       await page.waitForFunction(() => {
         const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
-        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === 'WALLS';
+        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === '0';
+      }, null, { timeout: 4000 });
+      await page.click('.layer-card[data-layer-name="WALLS"] .layer-cur-btn');
+      await page.waitForFunction(() => {
+        const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+        return d.currentLayer === 'WALLS';
       }, null, { timeout: 4000 });
 
       // Draw 2 lines on WALLS, GROUP them, verify shared groupId, then UNGROUP
@@ -641,10 +646,15 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         'Exploded BRACKET_L line at (100,50)->(120,50) missing',
       );
 
-      // Lock WALLS layer via LAYLCK (operates on currentLayer WALLS) and confirm ERASE preserves EXACT wall entity count!
-      const wallsBefore = doc.entities.filter((e) => e.layer === 'WALLS').length;
+      // Lock WALLS layer via verb-first LAYLCK (picking a WALLS object) and confirm ERASE preserves EXACT wall entity count!
+      const wallEntities = doc.entities.filter((e) => e.layer === 'WALLS');
+      const wallsBefore = wallEntities.length;
       assert(wallsBefore >= 2, `Expected >=2 WALLS entities before LAYLCK, got ${wallsBefore}`);
+      const wallSeed = wallEntities.find((e) => e.type === 'line');
+      assert(wallSeed, 'Expected a line on WALLS to pick for LAYLCK/LAYULK');
+      const wallPickPt = `${(wallSeed.p1.x + wallSeed.p2.x) / 2},${(wallSeed.p1.y + wallSeed.p2.y) / 2}`;
       await submitCli(page, 'LAYLCK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === true, 'LAYLCK did not lock layer WALLS');
       await submitCli(page, 'SELECTALL');
@@ -654,6 +664,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const wallsAfter = docAfterLockedErase.entities.filter((e) => e.layer === 'WALLS').length;
       assert(wallsAfter === wallsBefore, `LAYLCK failed: expected exact ${wallsBefore} WALLS entities, got ${wallsAfter}`);
       await submitCli(page, 'LAYULK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === false, 'LAYULK did not unlock layer WALLS');
 

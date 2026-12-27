@@ -57,19 +57,19 @@ describe('SMARTDIM in the app languages', () => {
   it('translates the pick prompt, preview prompt, options and result log', () => {
     const doc = plate();
     const pick = smartDimInput(startSmartDim(doc, new Set()).nextState!, 'PICK', doc).nextState!;
-    expect(pick.prompt).toBe('Click objects or draw a box around the outline and holes, then choose Done.');
+    expect(pick.prompt).toBe('Select one part outline and its holes, then press Enter or choose Done to preview dimensions.');
     const preview = startSmartDim(doc, new Set()).nextState!;
-    expect(preview.prompt).toBe('Preview · all visible · auto · 7 dimensions · 10 centre lines');
-    expect(commandPrompt(preview, 'da')).toBe('Forhåndsvisning · alt synligt · auto · 7 mål · 10 centerlinjer');
+    expect(preview.prompt).toBe('Preview · all visible · auto · 7 dimensions');
+    expect(commandPrompt(preview, 'da')).toBe('Forhåndsvisning · alt synligt · auto · 7 mål');
     const datum = smartDimInput(preview, 'BASELINE', doc).nextState!;
     expect(trUi('From datum', 'da', 'option')).toBe('Fra nulpunkt');
-    expect(commandPrompt(datum, 'da')).toMatch(/^Forhåndsvisning · alt synligt · Fra nulpunkt · \d+ mål · 10 centerlinjer$/);
+    expect(commandPrompt(datum, 'da')).toMatch(/^Forhåndsvisning · alt synligt · Fra nulpunkt · \d+ mål$/);
     const applied = smartDimInput(preview, 'APPLY', doc).logs![0];
-    expect(applied).toBe('Smart Dimension: 7 dimensions, 10 centre lines. Check references and other features. Ctrl+Z undoes.');
-    expect(commandHistoryLine(applied, 'da')).toBe('Smart mål: 7 mål, 10 centerlinjer. Kontrollér referencer og andre detaljer. Ctrl+Z fortryder.');
+    expect(applied).toBe('Smart Dimension: 7 dimensions. Check references and other features. Ctrl+Z undoes.');
+    expect(commandHistoryLine(applied, 'da')).toBe('Smart mål: 7 mål. Kontrollér referencer og andre detaljer. Ctrl+Z fortryder.');
     expect(commandHistoryLine('Smart Dimension cancelled.', 'da')).toBe('Smart mål annulleret.');
     for (const lang of OTHER_LANGS) {
-      expect(commandPrompt(pick, lang), lang).not.toMatch(/Click objects|choose Done/);
+      expect(commandPrompt(pick, lang), lang).not.toMatch(/Select one part|choose Done/);
       expect(commandPrompt(preview, lang), lang).not.toMatch(/Preview|all visible|dimensions|centre/);
       expect(commandHistoryLine(applied, lang), lang).not.toMatch(/dimensions|centre|Check references/);
       for (const label of ['From datum', 'Chain']) {

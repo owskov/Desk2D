@@ -175,7 +175,11 @@ export function sheetCutFile(sheets: CadDocument, cutOnly = false) {
   if (plate && scope.fresh.some(id => !kerfWidthMatches(info.get(id)!.width, info.get(plate)!.width, sheets.settings.units))) {
     return { error: 'width' as const };
   }
-  return { doc: plate || cutOnly ? substituteKerfToolpaths(sheets, null).doc : sheets };
+  if (!plate && !cutOnly) return { doc: sheets };
+  const file = substituteKerfToolpaths(sheets, null).doc;
+  // A cut file carries the actual path instead of its outline. It must not be encoded
+  // as an offset on a source that is no longer in the file. Leave the drawing intact.
+  return { doc: { ...file, entities: file.entities.map(e => e.camKerf ? { ...e, camKerf: undefined } : e) } };
 }
 
 /** Said when a file is not written because of out-of-date toolpaths: what is old, and that one click makes them again. */

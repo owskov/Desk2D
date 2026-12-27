@@ -89,6 +89,10 @@ export default {
         const card = page.getByTestId('sheet-view');
         const scale = card.getByTestId('view-scale');
         assert.match(await page.getByTestId('sheet-banner').innerText(), /Double-click to pan/);
+        await scale.selectOption({ label: '5:1' });
+        await ctx.waitRaf(page);
+        assert.equal(await scale.inputValue(), '0.2');
+        assert.equal((await sheet()).viewports[0].scale, 0.2);
         await scale.selectOption('50');
         await ctx.waitRaf(page);
         assert.equal(await scale.inputValue(), '50');

@@ -18,6 +18,7 @@ import { getCachedParametricDof, paramMsg } from '@parametric/index';
 import { SheetActions } from './SheetActions';
 import { VisibilityStatus } from './VisibilityStatus';
 import { spaceEntities } from '@core/spaceEntities';
+import { formatDrawingScale } from '@core/drawingScale';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -30,6 +31,7 @@ interface StatusBarProps {
   onSelectLanguage?: (lang: AppLanguage) => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
+  onShowAllLayers?: () => void;
   onRunCommand?: (cmd: string) => void;
   onSwitchSpace: (space: 'model' | string) => void;
   onAddSheet: () => void;
@@ -55,6 +57,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onUpdateSettings,
   onUpdateOsnap,
   onRunCommand,
+  onShowAllLayers,
   onSwitchSpace,
   onAddSheet,
   onSheetAction,
@@ -689,7 +692,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           }}
           data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
         >
-          1:{activeScale}
+          {formatDrawingScale(activeScale)}
         </button>
         <button
           type="button"
@@ -769,8 +772,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         entities={doc.entities}
         layers={doc.layers}
         activeSpace={doc.activeSpace}
+        currentLayer={doc.currentLayer}
+        layerIsolation={doc.layerIsolation}
+        activeTraceId={doc.activeTraceId}
         lang={uiLang}
         onRunCommand={onRunCommand}
+        onShowAllLayers={onShowAllLayers}
       />
       {footer}
     </>

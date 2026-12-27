@@ -13,6 +13,7 @@ import {
   launchEdgeBrowser,
   SecretRedactor,
   waitForDesk2dReady,
+  waitForPageCondition,
 } from '../harness/browser.mjs';
 import { formatProductNameFindings, scanProductNames } from '../harness/productNames.mjs';
 import { LabSuiteRunner, LAB_ROOT, REPO_ROOT, assert } from '../harness/runner.mjs';
@@ -444,7 +445,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       await probeCspBlock('Phase A (First Load)');
 
       // Wait for Service Worker install + controller activation!
-      await page.waitForFunction(
+      await waitForPageCondition(page,
         async () => {
           if (!navigator.serviceWorker) return false;
           const reg = await navigator.serviceWorker.ready;

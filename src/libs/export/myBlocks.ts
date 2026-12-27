@@ -12,6 +12,7 @@
 import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, Layer } from '../core/types';
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
+import { fitInsertedDimension } from '@core/dimensionUnits';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -385,7 +386,7 @@ export interface PreparedInsert {
  * gets a free name such as FRAME_2 (`keep`, the drawing's own block stays as it is).
  */
 export function prepareInsert(
-  doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings'>>,
+  doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>>,
   entry: MyBlockEntry,
   choice: 'replace' | 'keep',
 ): PreparedInsert {
@@ -397,21 +398,24 @@ export function prepareInsert(
     const taken = (n: string) => has(n) || Object.prototype.hasOwnProperty.call(incoming, n) || Object.values(rename).includes(n);
     for (const n of conflicts) rename[n] = freeName(n, taken);
   }
-  const renameRefs = (entities: CadEntity[], depth = 0): CadEntity[] =>
+  const renameRefs = (entities: CadEntity[], fitDimensions: boolean, depth = 0): CadEntity[] =>
     depth > 16
       ? entities
       : entities.map((e) => {
           const bn = (e as { blockName?: unknown }).blockName;
           let out = e;
+          if (fitDimensions && e.type === 'dimension' && doc.settings && doc.dimStyle && entry.unit !== doc.settings.units) {
+            out = fitInsertedDimension(e, entry.unit, { settings: doc.settings, dimStyle: doc.dimStyle, dimStyles: doc.dimStyles });
+          }
           if ((e.type === 'insert' || e.type === 'leader') && typeof bn === 'string' && rename[bn]) out = { ...e, blockName: rename[bn] } as CadEntity;
-          if (out.type === 'xref' && Array.isArray(out.entities)) out = { ...out, entities: renameRefs(out.entities, depth + 1) } as CadEntity;
+          if (out.type === 'xref' && Array.isArray(out.entities)) out = { ...out, entities: renameRefs(out.entities, fitDimensions, depth + 1) } as CadEntity;
           return out;
         });
   const defs: Record<string, BlockDefinition> = {};
   for (const [n, def] of Object.entries(incoming)) {
     if (has(n) && !conflicts.has(n)) continue; // the same block is already there
     const name = rename[n] ?? n;
-    defs[name] = { ...structuredClone(def), name, entities: renameRefs(structuredClone(def.entities)) };
+    defs[name] = { ...structuredClone(def), name, entities: renameRefs(structuredClone(def.entities), !def.units) };
     // Saved from a drawing with another unit: the numbers stay in that unit (the copy's scale converts them), so the
     // definition says so, and INSERT by name in this drawing proposes the same scale (indsaet-tommer-rest-01).
     if (!defs[name].units && doc.settings && entry.unit !== doc.settings.units) defs[name].units = entry.unit;

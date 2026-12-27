@@ -29,6 +29,7 @@ import {
   tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { formatDrawingScale } from '@core/drawingScale';
 import { constraintKindHelp, constraintKindName } from '@parametric/parametricText';
 import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
@@ -1134,7 +1135,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {!l.visible ? '(Off)' : ''}
+                        ● {l.name} {l.locked ? '🔒' : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>
@@ -1247,6 +1248,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
+                  <ToolBtn cmd="HATCHLEAKS" label="Hatch Leaks" icon="HATCH" title="Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)" />
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
@@ -1410,7 +1412,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${getActiveAnnotationScale(doc)}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={formatDrawingScale(getActiveAnnotationScale(doc))} icon="SCALE" />
                   )}
                 </div>
               </div>
@@ -1741,8 +1743,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <RibbonHintButton
                   hintCmd="MEASUREGEOM"
-                  hintLabel="Quick Measure"
+                  hintLabel="Quick Meas"
                   suppressHintOnClick={props.quickMeasureActive}
+                  aria-pressed={props.quickMeasureActive}
                   className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}
                   onClick={props.onToggleQuickMeasure}
                 >
@@ -1783,7 +1786,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
+                      label={COMPILE_ENABLE_AI ? tr("AI Chat") : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1850,7 +1853,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             {feat('compare_data_qa') && (
               <div className="ribbon-group">
-                <div className="ribbon-group-body">
+                <div className={aiEnabled ? 'ribbon-col' : 'ribbon-group-body'}>
                   <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
                   <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
                   <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />

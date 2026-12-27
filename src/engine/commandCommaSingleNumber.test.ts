@@ -271,6 +271,14 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     }
   });
 
+  it.each(['2,5:1', '1:2,5', '2,5/1'])('CANNOSCALE honours the comma setting in %s', (input) => {
+    const { state, doc } = walkToState(createBlankDocument(), 'CANNOSCALE', []);
+    expect(runTyped(state, doc, input, 'separator').result.docPatch).toBeUndefined();
+    const decimal = runTyped(state, doc, input, 'decimal').result;
+    expect(decimal.docPatch).toBeDefined();
+    expect(decimal.logs?.[0]).toContain(input.startsWith('1:') ? '1:2.5' : '2.5:1');
+  });
+
   it('point-capable number steps (CIRCLE, ELLIPSE, POLYGON, SCALE, ROTATE, ARC, SPIRAL) still accept real points in separator mode', () => {
     const cases: Array<{ name: string; build: () => { doc: CadDocument; state: ActiveCommandState } }> = [
       { name: 'CIRCLE radius', build: () => walkToState(createBlankDocument(), 'CIRCLE', [{ pt: { x: 100, y: 100 } }]) },

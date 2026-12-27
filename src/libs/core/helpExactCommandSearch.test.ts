@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { COMMAND_CATALOG } from './commands';
 import { FEATURE_REGISTRY, isCommandVisibleInUi } from './featureRegistry';
 import {
@@ -157,6 +158,20 @@ describe('F1 Help: exact command name and alias always wins across all 13 langua
     }
   });
 
+  it('shows Split Parts first for its everyday phrases with Preview off', () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const ctx: HelpPlaceContext = { lang, showPreviewFeatures: false };
+      const core = getHelpFunctions(ctx);
+      for (const [phrase, commands] of HELP_EVERYDAY_WORDS[lang]) {
+        if (commands[0] !== 'SPLITPARTS') continue;
+        const result = searchHelpFunctionsWithPreview(phrase, core, ctx);
+        expect(result.top?.fn.id, lang + ' ' + phrase).toBe('SPLITPARTS');
+        expect(result.previewPromoted).toBe(true);
+        expect(result.best).toBeNull();
+      }
+    }
+  });
+
   it('ordinary non-exact everyday words keep their Core answers', () => {
     const da: HelpPlaceContext = { lang: 'da', showPreviewFeatures: false };
     const en: HelpPlaceContext = { lang: 'en', showPreviewFeatures: false };
@@ -165,6 +180,7 @@ describe('F1 Help: exact command name and alias always wins across all 13 langua
 
     expect(searchHelpFunctionsWithPreview('pdf', daFns, da).top?.fn.id).toBe('PLOT');
     expect(searchHelpFunctionsWithPreview('pdf', enFns, en).top?.fn.id).toBe('PLOT');
+    expect(searchHelpFunctionsWithPreview('skraveringsgab', daFns, da).top?.fn.id).toBe('HATCHLEAKS');
     expect(searchHelpFunctionsWithPreview('skraver', daFns, da).top?.fn.id).toBe('HATCH');
     expect(searchHelpFunctionsWithPreview('skravering', daFns, da).top?.fn.id).toBe('HATCH');
     expect(searchHelpFunctionsWithPreview('laser', daFns, da).top?.fn.id).toBe('DXFOUT');

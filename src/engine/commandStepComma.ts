@@ -43,6 +43,7 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
   // Commands whose typed syntax intentionally uses commas as list separators.
   if (COMMA_LIST_CMDS.has(name)) return 'point';
   if (name === 'WORKSHEET' && mode === 'EDIT_CELL') return 'point';
+  if (name === 'WORKSHEET' && step === 1) return 'number-only';
   if (name === 'VPLAYER' && step >= 1) return 'point';
   if (name === 'MLEADERALIGN') return 'point';
 

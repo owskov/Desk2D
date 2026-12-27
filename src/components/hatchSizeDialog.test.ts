@@ -25,6 +25,12 @@ beforeAll(async () => {
 });
 
 describe('hatch dialog size readout (skravering-maal-i-mm-01)', () => {
+  it('exposes the document gap tolerance in drawing units even for solid hatches', () => {
+    const html = render('mm', { hatchPattern: 'SOLID', hatchGapTolerance: 1.25 }, 'da');
+    expect(html).toContain('Gabtolerance (mm)');
+    expect(html).toMatch(/<input(?=[^>]*data-testid="hatch-gap-tolerance")(?=[^>]*value="1.25")/);
+  });
+
   it('shows the line spacing of the default hatch in mm, m and inch drawings', () => {
     expect(readout(render('mm'))).toBe('Lines 5 mm apart');
     expect(readout(render('m'))).toBe('Lines 0.25 m apart');

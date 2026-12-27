@@ -601,10 +601,14 @@ describe('hatch-halvbuer-01: Requirement 4 — associative sync (move, grip drag
     // DWG round-trip
     const { serializeDrawingDwg } = await import('../export/drawingDwg');
     const { parseDwg } = await import('@dwg/reader');
-    const dwgLines = (await parseDwg(serializeDrawingDwg(filled).bytes, 'loose-arc-hole.dwg')).doc.entities
-      .filter((e): e is LineEntity => e.type === 'line');
-    expect(dwgLines.length).toBeGreaterThan(20);
-    expect(dwgLines.filter((l) => inHole({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 }))).toEqual([]);
+    const backDwg = (await parseDwg(serializeDrawingDwg(filled).bytes, 'loose-arc-hole.dwg')).doc;
+    const pattern = hatchOf(backDwg);
+    expect(pattern.pattern).toBe(hatchOf(filled).pattern);
+    expect(pattern.loops).toHaveLength(2);
+    close(getEntityMetrics(pattern, backDwg).area, 20000 - 900 * PI, 1e-3);
+    const segments = generateHatchSegments(pattern.loops, pattern.pattern, pattern.angle, pattern.scale);
+    expect(segments.length).toBeGreaterThan(20);
+    expect(segments.filter(({ p1: a, p2: b }) => inHole({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }))).toEqual([]);
   });
 });
 

@@ -62,6 +62,28 @@ export const POINT_MARK_MIN_MM = 1;
 /** Diameter of the PDMODE 0 dot on paper (mm). */
 export const POINT_DOT_MM = 0.5;
 
+/** Drafting symbol in CSS pixels. Fit has no requested drawing scale, so use the same
+ * physical limit (96 CSS px/in) on the sheet, independent of preview zoom and device DPI. */
+const CSS_PX_PER_MM = 96 / 25.4;
+
+export function draftingPointSizePx(pdsize: number, heightPx?: number): number {
+  if (pdsize > 0) return Math.max(4, Math.min(14, pdsize * 0.8));
+  return plotPointMarkSizeMm(pdsize, 0, heightPx ?? 0, CSS_PX_PER_MM * POINT_MARK_MIN_MM);
+}
+
+export function paperPointSizeMm(pdsize: number, mmPerUnit: number, windowHeightMm: number, fit = false): number {
+  const size = plotPointMarkSizeMm(pdsize, mmPerUnit, windowHeightMm);
+  return fit && pdsize > 0 ? Math.min(size, draftingPointSizePx(pdsize) / CSS_PX_PER_MM) : size;
+}
+
+/** Reserve the maximum reach in paper space before the automatic scale is known. */
+export function pointFitPadMm(pdmode: number, pdsize: number, heightMm: number): number {
+  const shape = pointMarkerShape(pdmode);
+  if (!shape) return 0;
+  const size = draftingPointSizePx(pdsize, heightMm * CSS_PX_PER_MM) / CSS_PX_PER_MM;
+  return Math.max(size * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0);
+}
+
 /**
  * Size S of a point mark on paper, in mm (see `pointMarkerShape` for what S measures).
  *

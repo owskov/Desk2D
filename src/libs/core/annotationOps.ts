@@ -389,6 +389,8 @@ export function setDimScaleOverride(
 }
 
 export interface TextStyleFormValues {
+  bold?: boolean;
+  italic?: boolean;
   fontFamily: TextStyle['fontFamily'];
   widthFactor: number;
   obliqueDeg: number;
@@ -422,7 +424,7 @@ export function textStyleFormValues(ts: TextStyle): TextStyleFormValues {
 
 /**
  * Build the next TextStyle from the selected/existing style, applying only fields changed by the user.
- * Hidden fields (sourceFont, height, bold, italic, handle, annotative) stay intact.
+ * Hidden fields (sourceFont, height, handle, annotative) stay intact.
  */
 export function buildEditedTextStyle(
   doc: Pick<CadDocument, 'textStyles'>,
@@ -440,8 +442,8 @@ export function buildEditedTextStyle(
       height: 0,
       widthFactor: values.widthFactor,
       obliqueDeg: values.obliqueDeg,
-      bold: false,
-      italic: false,
+      bold: values.bold ?? false,
+      italic: values.italic ?? false,
       ...(values.strokeFont !== 'none' ? { strokeFont: values.strokeFont } : {}),
     };
   }
@@ -450,6 +452,8 @@ export function buildEditedTextStyle(
   if (!existingTarget && sourceStyle && targetName.toLowerCase() !== sourceStyle.name.toLowerCase()) {
     delete next.handle;
   }
+  if (values.bold !== undefined && values.bold !== !!sourceStyle?.bold) next.bold = values.bold;
+  if (values.italic !== undefined && values.italic !== !!sourceStyle?.italic) next.italic = values.italic;
   if (values.fontFamily !== loaded.fontFamily) next.fontFamily = values.fontFamily;
   if (values.widthFactor !== loaded.widthFactor && Number.isFinite(values.widthFactor) && values.widthFactor > 0) {
     next.widthFactor = values.widthFactor;

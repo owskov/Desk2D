@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { type CadDocument, type PaperViewport } from '@core/types';
 import { activePaperLayout } from '@core/paperSpaceView';
+import { formatDrawingScale } from '@core/drawingScale';
 import { parsePlotScaleText } from '@core/dimLegibility';
 import { computePaperSheetTransform, paperMmToScreen, VIEWPORT_SCALE_PRESETS, type PaperSheetView } from '@core/paperSheet';
 import { changeScale, clippedView, sheetViews, updateView } from './sheetView';
@@ -66,11 +67,11 @@ export function ViewScale({ doc, vp, index, change }: {
         else { apply(Number(e.target.value)); e.target.blur(); }
       }}>
       {[...options].sort((a, b) => a - b).map(s =>
-        <option key={s} value={s}>{!s ? tr('Fit (auto)') : imperial && inches.has(s) ? inches.get(s) + '″ = 1′ (1:' + s + ')' : '1:' + s}</option>)}
+        <option key={s} value={s}>{!s ? tr('Fit (auto)') : imperial && inches.has(s) ? inches.get(s) + '″ = 1′ (1:' + s + ')' : formatDrawingScale(s)}</option>)}
       <option value="custom">{tr('Other scale…')}</option>
     </select>
-    {draft !== null && <label>1 : <input autoFocus aria-label={label} inputMode="decimal" value={draft}
-      style={{ width: 70 }} placeholder="50" aria-invalid={!!draft && !n}
+    {draft !== null && <label><input autoFocus aria-label={label} value={draft}
+      style={{ width: 70 }} placeholder="1:50, 5:1" aria-invalid={!!draft && !n}
       onChange={e => setDraft(e.target.value)} onBlur={() => n ? apply(n) : setDraft(null)}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === 'Escape') {

@@ -8,6 +8,8 @@ export const DEFAULT_NEST_USE_DEDICATED_LAYER = false;
 /** Remembered per-part choices, matched by stable source entity IDs and geometry fingerprint. */
 export interface NestRememberedPartState {
   qty: number;
+  /** Re-evaluate text defaults when reopening on a different selection of matching parts. */
+  automaticQty?: boolean;
   enabled: boolean;
   rot: NestPartRotOverride;
   customName?: string;
@@ -114,7 +116,7 @@ export function reconcileRememberedParts(
       continue;
     }
     keptCount++;
-    partQty[p.id] = saved.qty;
+    if (!saved.automaticQty) partQty[p.id] = saved.qty;
     partEnabled[p.id] = saved.enabled;
     partRot[p.id] = saved.rot;
     if (saved.customName) partCustomNames[p.id] = saved.customName;

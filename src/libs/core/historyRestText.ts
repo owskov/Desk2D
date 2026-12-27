@@ -1,6 +1,6 @@
 import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
-import { UNAVAILABLE_TEXT } from './commandWords';
+import { LAYER_WITH_ARGUMENT_HINT, UNAVAILABLE_TEXT } from './commandWords';
 
 // #308: the history lines left in English after #297. The engine and the app keep writing English, so scripts,
 // MCP and tests read the same text; the line is translated when it is shown. Command names, the options and
@@ -43,6 +43,9 @@ const LINES: ReadonlySet<string> = new Set([
   'MLINE created.',
   'WIPEOUT created.',
   'REVCLOUD created.',
+  'DIMANGULAR: Select a second straight line.',
+  'DIMANGULAR: Select a different second line.',
+  'DIMANGULAR: The selected lines are parallel and do not form an angle.',
   // App: clipboard, erase, layers, tabs and views.
   'Command step undone.',
   'OOPS: Nothing recently erased in this drawing to restore.',
@@ -69,11 +72,13 @@ const LINES: ReadonlySet<string> = new Set([
   'MTEXT: No text was typed, so nothing was placed.',
   'UNITS: Desk2D shows lengths as decimals.',
   'UNITS: Desk2D measures angles in decimal degrees from east, counterclockwise.',
+  'MSPACE: Switched to Model Space.',
   // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
   'DIMEDIT: Choose a direction different from the dimension line.',
   'DIMEDIT: Extension lines updated.',
   'ELLIPSE: Isocircle created.',
   ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
+  LAYER_WITH_ARGUMENT_HINT,
 ]);
 
 const TEMPLATES: readonly Template[] = [
@@ -178,6 +183,8 @@ const TEMPLATES: readonly Template[] = [
   [/^(['_.-]*[A-Z][A-Z0-9_]*) is not available in Desk2D\.$/, UNAVAILABLE_TEXT.notAvailable, ['name']],
   [/^Unknown command (".*")\. Type HELP for all commands\.$/s, 'Unknown command {name}. Type HELP for all commands.', ['name']],
   [/^Unknown command (".*")\. Type HELP for all 155\+ commands\.$/s, 'Unknown command {name}. Type HELP for all 155+ commands.', ['name']],
+  [/^Unknown command (".*")\. Did you mean:$/s, 'Unknown command {name}. Did you mean:', ['name']],
+  [/^Unknown command (".*")\. Did you mean: (.+)\?$/s, 'Unknown command {name}. Did you mean: {suggestions}?', ['name', 'suggestions']],
   [re(`(.+) placed at \\(${NUM}, ${NUM}\\) — Ctrl\\+Z to undo\\.`, 's'), '{name} placed at ({x}, {y}) — Ctrl+Z to undo.', ['name', 'x', 'y']],
   [re(`M2P first point: \\(${NUM}, ${NUM}\\)`), 'M2P first point: ({x}, {y})', ['x', 'y']],
   [re(`FROM base point: \\(${NUM}, ${NUM}\\)`), 'FROM base point: ({x}, {y})', ['x', 'y']],
@@ -233,6 +240,8 @@ const TEMPLATES: readonly Template[] = [
   [/^Current layer set to (".*")\.$/s, 'Current layer set to {name}.', ['name']],
   [/^LAYERSTATE: (Saved|Restored|Deleted) snapshot (".*")\.$/s, (m) => `LAYERSTATE: ${m[1]} snapshot {name}.`, ['', 'name']],
   [/^Deleted layer (".*") \(all entities moved to layer 0\)\.$/s, 'Deleted layer {name} (all entities moved to layer 0).', ['name']],
+  [/^Deleted layer (".*") \(all entities moved to layer 0\)\. Current layer is now 0\.$/s,
+    'Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.', ['name']],
   [/^Isolated layer (".*")\. \(Use LAYUNISO to restore\.\)$/s, 'Isolated layer {name}. (Use LAYUNISO to restore.)', ['name']],
   [/^VIEW: Saved named view (".*")\.$/s, 'VIEW: Saved named view {name}.', ['name']],
   // script-svar-01: the dash commands a script answers, and -HATCH P's scale and angle.
