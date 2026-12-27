@@ -235,6 +235,12 @@ export function helpVideoPath(
       return { place, steps: placeSteps(place, ctx), preview: isCommandInPreview(id), hidden, desktopOnly: !fn };
     }
     if (!fn) continue;
+    // Home opens a specific door/window category. Symbol tutorials need the whole library.
+    if (id === 'TOOLPALETTES') {
+      const library = fn.places.find(p => p.tab === 'insert');
+      const place = library ?? fn.hiddenPlaces.find(p => p.tab === 'insert');
+      if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden: !library };
+    }
     const hidden = fn.places.length === 0;
     const places = hidden ? fn.hiddenPlaces : fn.places;
     const output = id === 'NEST' || id === 'SPLITPARTS';

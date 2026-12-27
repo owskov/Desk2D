@@ -43,6 +43,21 @@ describe('The route under each guide video', () => {
     }
   });
 
+  it('points all symbol library guides to the full library, even when Insert is hidden', () => {
+    const videos = HELP_VIDEO_TUTORIALS.filter(v => v.relatedCommands[0] === 'TOOLPALETTES');
+    expect(videos.length).toBeGreaterThanOrEqual(6);
+    for (const hiddenTabs of [[], ['insert' as const]]) {
+      const ctx = { lang: 'en' as const, showPreviewFeatures: true, hiddenTabs };
+      const buttons = new Map(getHelpFunctions(ctx).map(fn => [fn.id, fn]));
+      for (const video of videos) {
+        const path = helpVideoPath(video, ctx, buttons)!;
+        expect(path.place.tab, video.slug).toBe('insert');
+        expect(path.steps.at(-1)).toBe('Symbol Library');
+        expect(path.hidden).toBe(hiddenTabs.length > 0);
+      }
+    }
+  });
+
   it('keeps desktop-only films on the agent button when running outside the installed app', () => {
     const video = HELP_VIDEO_TUTORIALS.find(v => v.slug === 'ai-dwg-v3')!;
     const path = helpVideoPath(video, { lang: 'en', showPreviewFeatures: true }, new Map());

@@ -172,6 +172,7 @@ import {
 } from '@core/hatchSize';
 import {
   getHelpFunctions,
+  helpVideoPath,
   groupHelpFunctions,
   type HelpFunction,
   type HelpPlace,
@@ -5023,11 +5024,11 @@ const HelpModal: React.FC<{
   const pickFunction = (fn: HelpFunction, place?: HelpPlace) => {
     setPicked({ id: fn.id, place });
   };
-  const pickCommand = (cmd: string) => {
+  const pickCommand = (cmd: string, place?: HelpPlace) => {
     const fn = fnById.get(cmd.toUpperCase());
     if (!fn) return;
     setActiveTab('functions');
-    setPicked({ id: fn.id });
+    setPicked({ id: fn.id, place });
     requestAnimationFrame(() => showBtnRef.current?.focus());
   };
 
@@ -5464,7 +5465,7 @@ const HelpModal: React.FC<{
                           key={cmd}
                           type="button"
                           className="help-cmd-chip"
-                          onClick={() => pickCommand(cmd)}
+                          onClick={() => pickCommand(cmd, helpVideoPath(vid, placeCtx, fnById)?.place)}
                           title={__tr("Show where the button is")}
                         >
                           {fnById.get(cmd)?.name ?? cmd}

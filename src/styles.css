@@ -3332,6 +3332,8 @@ body {
 }
 .help-face.cad-tool-btn.large {
   min-width: 50px;
+  max-width: min(112px, 45%);
+  overflow-wrap: anywhere;
 }
 .help-face.qat-btn {
   margin-top: 1px;
@@ -3451,6 +3453,15 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.help-card-actions .help-card-run {
+  flex: 1 1 max-content;
+  max-width: 100%;
+  height: auto;
+  min-height: 26px;
+  padding: 4px 7px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .help-card-show {
   padding: 5px 11px;
