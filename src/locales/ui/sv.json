@@ -1765,7 +1765,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Skapa diametermått på cirkel eller båge",
   "cmdDesc::Create horizontal or vertical linear dimension": "Skapa horisontellt eller vertikalt linjärt mått",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Skapa brutet radiemått på cirkel eller båge",
-  "cmdDesc::Create multiline text annotation block": "Skapa flerradigt textblock",
   "cmdDesc::Create opaque background masking polygon": "Skapa ogenomskinlig täckytspolygon",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Skapa parallella/koncentriska förskjutningskopior på exakt avstånd (på källagret som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Skapa radiemått på cirkel eller båge",
@@ -12228,5 +12227,8 @@
   "Custom heights kept: {count}.": "Egna höjder som behålls: {count}.",
   "Check the paper height or annotation scale.": "Kontrollera pappershöjden eller annoteringsskalan.",
   "Adjust dimensions and standard text": "Anpassa mått och standardtext",
-  "Adjust including custom heights": "Anpassa även egna höjder"
+  "Adjust including custom heights": "Anpassa även egna höjder",
+  "cmdDesc::Pick a placement point, then write multiline text": "Välj en placeringspunkt först och skriv sedan flerradig text",
+  "Pick a placement point, then write multiline text": "Välj en placeringspunkt först och skriv sedan flerradig text",
+  "e.g. Note: All dimensions in {unit}": "t.ex. Obs: Alla mått i {unit}"
 }

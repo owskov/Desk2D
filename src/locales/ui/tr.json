@@ -1728,7 +1728,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Daire veya yay üzerinde çap ölçüsü oluştur",
   "cmdDesc::Create horizontal or vertical linear dimension": "Yatay veya dikey doğrusal ölçü oluştur",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Daire veya yay üzerinde kırık yarıçap ölçüsü oluştur",
-  "cmdDesc::Create multiline text annotation block": "Çok satırlı metin açıklama bloğu oluştur",
   "cmdDesc::Create opaque background masking polygon": "Opak arka plan maskeleme çokgeni oluştur",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Tam mesafede paralel/eş merkezli öteleme kopyaları oluştur (varsayılan olarak kaynak katmanda)",
   "cmdDesc::Create radius dimension on circle or arc": "Daire veya yay üzerinde yarıçap ölçüsü oluştur",
@@ -12295,5 +12294,8 @@
   "Custom heights kept: {count}.": "Korunan özel yükseklikler: {count}.",
   "Check the paper height or annotation scale.": "Kâğıt yüksekliğini veya açıklama ölçeğini kontrol edin.",
   "Adjust dimensions and standard text": "Ölçüleri ve standart metni ayarla",
-  "Adjust including custom heights": "Özel yükseklikleri de ayarla"
+  "Adjust including custom heights": "Özel yükseklikleri de ayarla",
+  "cmdDesc::Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
+  "Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
+  "e.g. Note: All dimensions in {unit}": "Örn. Not: Tüm ölçüler {unit} cinsindendir"
 }

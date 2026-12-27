@@ -567,15 +567,9 @@ export function applyAnnotationScale(doc: CadDocument, nextScale: number): CadDo
     Number.isFinite(rawTextH) && rawTextH > 0 && prevScale > 0 && Math.abs(nextScale - prevScale) > 1e-9
       ? Math.max(1e-6, Math.min(1e9, Number((rawTextH * (nextScale / prevScale)).toPrecision(6))))
       : rawTextH;
-  const withSettings: CadDocument = {
-    ...doc,
-    settings: {
-      ...doc.settings,
-      annotativeScale: nextScale,
-      textHeight: nextTextHeight,
-    },
-  };
-  return upsertDimStyle(withSettings, { ...withSettings.dimStyle, scale: nextScale }, true);
+  // CANNOSCALE preserves the template's paper height, including nonstandard defaults.
+  const scaled = upsertDimStyle(doc, { ...doc.dimStyle, scale: nextScale }, true);
+  return { ...scaled, settings: { ...scaled.settings, annotativeScale: nextScale, textHeight: nextTextHeight } };
 }
 
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {

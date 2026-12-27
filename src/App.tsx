@@ -562,7 +562,7 @@ import {
   undoActiveCommand,
 } from './engine/commandRunner';
 import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
-import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
+import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
@@ -4228,6 +4228,7 @@ export const App: React.FC = () => {
     if (dialog === 'mtext' || dialog === 'block' || dialog === 'hatch') setDialog(null);
     setBlockCreateDraft(null);
     setMtextDraft(null);
+    clearDialogDraft('MTEXT');
     const plotPick = plotWindowReturnRef.current;
     plotWindowReturnRef.current = null;
     if (plotPick && plotPick.returnSpace !== 'model') {
@@ -10067,6 +10068,15 @@ export const App: React.FC = () => {
       else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
 
       if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
+      if (res.mtextPoint) {
+        const mtextAt = dialogPointFromWorld(res.mtextPoint, doc.ucs);
+        clearDialogDraft('MTEXT');
+        setMtextDraft({
+          text: '',
+          px: Number(mtextAt.x.toFixed(3)),
+          py: Number(mtextAt.y.toFixed(3)),
+        });
+      }
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openDialog(res.openDialog, res.dialogTab);
@@ -10091,8 +10101,13 @@ export const App: React.FC = () => {
           setActiveCommand(clearCommandPointModifier(activeCommandRef.current));
         }
       }
-      if (res.expectText) {
-        setTimeout(() => cliInputRef.current?.focus(), 0);
+      if ((res.expectText || res.focusCli) && !res.openDialog) {
+        cliInputRef.current?.focus({ preventScroll: true });
+        setTimeout(() => {
+          if (!document.querySelector('.modal-card')) {
+            cliInputRef.current?.focus({ preventScroll: true });
+          }
+        }, 0);
       }
       return { blockedByTrace };
     },
@@ -11369,12 +11384,12 @@ export const App: React.FC = () => {
           const mtextAt = onSheet ? worldPt : dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             explicitHeight: prev?.explicitHeight,
-            text: prev?.text ?? 'NOTE:',
+            text: prev?.text ?? '',
             px: Number(mtextAt.x.toFixed(3)),
             py: Number(mtextAt.y.toFixed(3)),
-            height: prev?.height ?? (onSheet ? PAPER_TEXT_HEIGHT_MM : (doc.settings.textHeight || 12)),
-            width: prev?.width ?? 180,
-            rot: prev?.rot ?? 0,
+            ...(prev?.height !== undefined ? { height: prev.height } : {}),
+            ...(prev?.width !== undefined ? { width: prev.width } : {}),
+            ...(prev?.rot !== undefined ? { rot: prev.rot } : {}),
           }));
           setActiveCommand(null);
           openModal('mtext');
@@ -11510,6 +11525,11 @@ export const App: React.FC = () => {
     }
     // A docked parametric panel stays open while Escape cancels the command picked beside it.
     if (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand)) {
+      if (dialog === 'block') setBlockCreateDraft(null);
+      if (dialog === 'mtext') {
+        setMtextDraft(null);
+        clearDialogDraft('MTEXT');
+      }
       setDialog(null);
       setDialogTab(undefined);
       setRenameTabId(null);
@@ -13795,7 +13815,10 @@ export const App: React.FC = () => {
             return;
           }
           if (dialog === 'block') setBlockCreateDraft(null);
-          if (dialog === 'mtext') setMtextDraft(null);
+          if (dialog === 'mtext') {
+            setMtextDraft(null);
+            clearDialogDraft('MTEXT');
+          }
           setDialog(null);
           setDialogTab(undefined);
           setRenameTabId(null);
@@ -16569,7 +16592,10 @@ export const App: React.FC = () => {
         }}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
-          if (dialog === 'mtext') setMtextDraft(null);
+          if (dialog === 'mtext') {
+            setMtextDraft(null);
+            clearDialogDraft('MTEXT');
+          }
           if (dialog === 'feedback') setFeedbackPrefill('');
           setDialog(null);
           setDialogTab(undefined);
@@ -16997,9 +17023,16 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
-            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py) ? { basePoint: { x: draft.px, y: draft.py } } : {}),
+            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py)
+              ? { basePoint: dialogPointToWorld({ x: draft.px, y: draft.py }, doc.activeSpace === 'model' ? doc.ucs : undefined) }
+              : {}),
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
+          setTimeout(() => {
+            if (!document.querySelector('.modal-card')) {
+              cliInputRef.current?.focus({ preventScroll: true });
+            }
+          }, 0);
         }}
         plotMemory={plotMemoryHandle}
         onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
@@ -17193,6 +17226,11 @@ export const App: React.FC = () => {
         onSelectIds={setSelectedIds}
         onSwitchSpace={switchSpace}
         onCreateMText={(text, pos, height, width, rotDeg, standard) => {
+          if (!text.trim()) {
+            clearDialogDraft('MTEXT');
+            setMtextDraft(null);
+            return;
+          }
           // papirrum-skriv: on a sheet the note goes on that sheet, in paper mm; the model is not changed.
           const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
           if (doc.activeSpace !== 'model' && !sheet) {

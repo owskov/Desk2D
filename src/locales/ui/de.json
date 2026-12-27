@@ -1765,7 +1765,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Durchmesserbemaßung an Kreis oder Bogen erstellen",
   "cmdDesc::Create horizontal or vertical linear dimension": "Horizontale oder vertikale Linearbemaßung erstellen",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Verkürzte Radiusbemaßung an Kreis oder Bogen erstellen",
-  "cmdDesc::Create multiline text annotation block": "Mehrzeiligen Beschriftungstext (MText) erstellen",
   "cmdDesc::Create opaque background masking polygon": "Undurchsichtiges Abdeckpolygon (Wipeout) erstellen",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Parallele/konzentrische Kopien im exakten Abstand versetzen (standardmäßig auf dem Quelllayer)",
   "cmdDesc::Create radius dimension on circle or arc": "Radiusbemaßung an Kreis oder Bogen erstellen",
@@ -12228,5 +12227,8 @@
   "Custom heights kept: {count}.": "Beibehaltene eigene Höhen: {count}.",
   "Check the paper height or annotation scale.": "Prüfen Sie die Papierhöhe oder den Beschriftungsmaßstab.",
   "Adjust dimensions and standard text": "Bemaßungen und Standardtext anpassen",
-  "Adjust including custom heights": "Eigene Höhen ebenfalls anpassen"
+  "Adjust including custom heights": "Eigene Höhen ebenfalls anpassen",
+  "cmdDesc::Pick a placement point, then write multiline text": "Wählen Sie zuerst einen Einfügepunkt und geben Sie dann mehrzeiligen Text ein",
+  "Pick a placement point, then write multiline text": "Wählen Sie zuerst einen Einfügepunkt und geben Sie dann mehrzeiligen Text ein",
+  "e.g. Note: All dimensions in {unit}": "z. B. Hinweis: Alle Maße in {unit}"
 }

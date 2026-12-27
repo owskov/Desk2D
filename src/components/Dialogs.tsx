@@ -256,9 +256,9 @@ export type MTextDraft = {
   text: string;
   px: number;
   py: number;
-  height: number;
-  width: number;
-  rot: number;
+  height?: number;
+  width?: number;
+  rot?: number;
 };
 
 interface DialogsProps {
@@ -523,7 +523,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
   const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
       const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
@@ -4780,18 +4780,9 @@ const MTextModal: React.FC<{
 }> = ({ doc, defaultPos, defaultHeight, units, initialDraft, onClose, onSwitchToModel, onCreate, onStartPickPoint }) => {
   const { tr, lang } = useUiI18n();
   const stashed = useDialogDraft<MTextDraft>('MTEXT');
-  const unitWord =
-    units === 'in'
-      ? 'INCHES'
-      : units === 'ft'
-        ? 'FEET'
-        : units === 'm'
-          ? 'METERS'
-          : units === 'cm'
-            ? 'CENTIMETERS'
-            : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : defaultTextHeightForUnits(units);
-  const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const placeholder = trFmt('e.g. Note: All dimensions in {unit}', { unit: units }, lang);
+  const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? '');
   const textEditor = useFieldHistory(text, setText, false, true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [px, setPx] = usePanelState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
@@ -4842,7 +4833,14 @@ const MTextModal: React.FC<{
         </div>
         <label className="span-2">
           {tr("Text Content (supports CAD \\L, \\f|b1|i1;, \\Snum/den; & bullets)")}
-          <textarea ref={textareaRef} rows={4} value={text} {...textEditor.handlers} />
+          <textarea
+            ref={textareaRef}
+            data-autofocus=""
+            rows={4}
+            value={text}
+            placeholder={placeholder}
+            {...textEditor.handlers}
+          />
         </label>
         <label>{tr("Position X")}<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>{tr("Position Y")}<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
@@ -4893,8 +4891,12 @@ const MTextModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
-          disabled={!text.trim()}
           onClick={() => {
+            if (!text.trim()) {
+              clearDialogDraft('MTEXT');
+              onClose();
+              return;
+            }
             const blocked = placementBlockedReason(doc);
             if (blocked) {
               stashDialogDraft('MTEXT', currentDraft());

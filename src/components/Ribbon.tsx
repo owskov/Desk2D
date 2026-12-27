@@ -1328,7 +1328,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="TEXT" annotateWord="Enkelt-tekst" label="Single Text" large />
-                <ToolBtn cmd="MTEXT" label="MText" large />
+                <ToolBtn cmd="MTEXT" label="MText" desc="Pick a placement point, then write multiline text" large />
                 {feat('advanced_annotate_gdt') && (
                   <>
                     <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />

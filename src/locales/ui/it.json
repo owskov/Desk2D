@@ -1765,7 +1765,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Crea una quota diametro su un cerchio o arco",
   "cmdDesc::Create horizontal or vertical linear dimension": "Crea una quota lineare orizzontale o verticale",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crea una quota raggio con linea spezzata su un cerchio o arco",
-  "cmdDesc::Create multiline text annotation block": "Crea un blocco di annotazione testo multilinea",
   "cmdDesc::Create opaque background masking polygon": "Crea un poligono coprente opaco di mascheramento sfondo",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crea copie offset parallele/concentriche a distanza esatta (sul layer di origine per impostazione predefinita)",
   "cmdDesc::Create radius dimension on circle or arc": "Crea una quota raggio su un cerchio o arco",
@@ -12228,5 +12227,8 @@
   "Custom heights kept: {count}.": "Altezze personalizzate mantenute: {count}.",
   "Check the paper height or annotation scale.": "Controlla l’altezza su carta o la scala annotativa.",
   "Adjust dimensions and standard text": "Adatta quote e testo standard",
-  "Adjust including custom heights": "Includi altezze personalizzate"
+  "Adjust including custom heights": "Includi altezze personalizzate",
+  "cmdDesc::Pick a placement point, then write multiline text": "Scegli prima un punto di inserimento, poi scrivi testo multilinea",
+  "Pick a placement point, then write multiline text": "Scegli prima un punto di inserimento, poi scrivi testo multilinea",
+  "e.g. Note: All dimensions in {unit}": "es. Nota: tutte le quote in {unit}"
 }

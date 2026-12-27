@@ -1765,7 +1765,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Utwórz wymiar średnicy na okręgu lub łuku",
   "cmdDesc::Create horizontal or vertical linear dimension": "Utwórz poziomy lub pionowy wymiar liniowy",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Utwórz łamany wymiar promienia na okręgu lub łuku",
-  "cmdDesc::Create multiline text annotation block": "Utwórz opis tekstowy wielowierszowy (MTEXT)",
   "cmdDesc::Create opaque background masking polygon": "Utwórz nieprzezroczysty wielobok maskujący tło (przykrycie)",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Utwórz równoległe lub współśrodkowe odsunięcia w zadanej odległości (domyślnie na warstwie źródłowej)",
   "cmdDesc::Create radius dimension on circle or arc": "Utwórz wymiar promienia na okręgu lub łuku",
@@ -12228,5 +12227,8 @@
   "Custom heights kept: {count}.": "Zachowane wysokości niestandardowe: {count}.",
   "Check the paper height or annotation scale.": "Sprawdź wysokość na papierze lub skalę opisów.",
   "Adjust dimensions and standard text": "Dostosuj wymiary i tekst standardowy",
-  "Adjust including custom heights": "Uwzględnij wysokości niestandardowe"
+  "Adjust including custom heights": "Uwzględnij wysokości niestandardowe",
+  "cmdDesc::Pick a placement point, then write multiline text": "Najpierw wskaż punkt wstawienia, a potem wpisz tekst wielowierszowy",
+  "Pick a placement point, then write multiline text": "Najpierw wskaż punkt wstawienia, a potem wpisz tekst wielowierszowy",
+  "e.g. Note: All dimensions in {unit}": "np. Uwaga: wszystkie wymiary w {unit}"
 }

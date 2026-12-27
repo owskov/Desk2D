@@ -1765,7 +1765,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Créer une cote de diamètre sur un cercle ou un arc",
   "cmdDesc::Create horizontal or vertical linear dimension": "Créer une cote linéaire horizontale ou verticale",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Créer une cote de rayon raccourcie sur un cercle ou un arc",
-  "cmdDesc::Create multiline text annotation block": "Créer un bloc d'annotation texte multiligne",
   "cmdDesc::Create opaque background masking polygon": "Créer un polygone de masquage opaque d'arrière-plan",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Créer des copies décalées parallèles/concentriques à une distance exacte (sur le calque source par défaut)",
   "cmdDesc::Create radius dimension on circle or arc": "Créer une cote de rayon sur un cercle ou un arc",
@@ -12228,5 +12227,8 @@
   "Custom heights kept: {count}.": "Hauteurs personnalisées conservées : {count}.",
   "Check the paper height or annotation scale.": "Vérifiez la hauteur sur papier ou l’échelle d’annotation.",
   "Adjust dimensions and standard text": "Ajuster les cotes et le texte standard",
-  "Adjust including custom heights": "Inclure les hauteurs personnalisées"
+  "Adjust including custom heights": "Inclure les hauteurs personnalisées",
+  "cmdDesc::Pick a placement point, then write multiline text": "Choisissez d'abord un point de placement, puis saisissez du texte multiligne",
+  "Pick a placement point, then write multiline text": "Choisissez d'abord un point de placement, puis saisissez du texte multiligne",
+  "e.g. Note: All dimensions in {unit}": "ex. Note : toutes les cotes en {unit}"
 }
