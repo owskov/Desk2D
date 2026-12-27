@@ -1,3 +1,4 @@
+import { commandPrompt } from '@core/commandDisplay';
 import { editConflict } from './contourTransfer';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
 import { commandOutcomeText } from '@core/commandOutcomeText';
@@ -45,6 +46,51 @@ function apply(d: CadDocument, cmd: string) {
   expect(edit.pushUndo, edit.logs?.join(' ')).toBe(true);
   return edit.docPatch!(d);
 }
+
+it('LENGTHEN releases just the opened hatch boundary with a visible warning', () => {
+  const d = plate();
+  d.constraints = [];
+  const hatch = d.entities.find(e => e.type === 'hatch')!;
+  const edit = click(d, 'LENGTHEN', p(95));
+  const result = edit.docPatch!(d).entities.find(e => e.type === 'hatch')!;
+  expect(result.loops).toEqual(hatch.loops);
+  expect(result.associativeLoopGroups).toBeUndefined();
+  expect(edit.outcome).toMatchObject({ tone: 'warn', summary: expect.stringMatching(/fill/i) });
+  expect(hatch.associativeLoopGroups).toEqual([['a', 'b', 'c', 'd']]);
+});
+
+it('PEDIT shows the Danish curve and direction choices with their shortcuts', async () => {
+  await loadAppLanguage('da');
+  const state = startCommand('PEDIT', plate('open'), new Set(['a'])).nextState!;
+  expect(commandPrompt(state, 'da')).toContain('Tilpas buer (F)/Spline/Ret ud (D)/Vend retning (R)');
+});
+
+for (const reverse of [false, true]) {
+  it('JOIN keeps the nominal dimension of a trimmed wall ' + (reverse ? 'backwards' : 'forwards'), () => {
+    const d = plate('open');
+    d.constraints = [];
+    const pl = d.entities[0] as PolylineEntity;
+    if (reverse) pl.vertices = [...pl.vertices].reverse();
+    const dim = d.entities.find(e => e.type === 'dimension')!;
+    dim.p2 = p(125);
+    dim.assocRef2 = { entityId: 'a', pointRole: 'vertex', vertexIndex: 0, wallFraction: reverse ? -0.25 : 1.25 };
+    const joined = deserializeProject(serializeProject(apply(d, 'JOIN')));
+    const bound = syncAssociativeDimensions(joined).entities.find(e => e.type === 'dimension')!;
+    expect(bound.p2.x).toBeCloseTo(125);
+    expect(bound.assocRef2?.wallFraction).toBeDefined();
+  });
+}
+
+it('FILLET gives the new arc the common properties even when neither circle is trimmed', () => {
+  const d = createBlankDocument('Hubs', 'mm');
+  d.settings.filletRadius = 60;
+  d.entities = [
+    { ...makeBaseProps(d), ...meta, type: 'circle', center: p(0), radius: 20 },
+    { ...makeBaseProps(d), ...meta, type: 'circle', center: p(120, 30), radius: 12 },
+  ];
+  const edit = click(d, 'FILLET', p(0, 20), p(120, 42));
+  expect(edit.docPatch!(d).entities[2]).toMatchObject({ type: 'arc', ...meta });
+});
 
 for (const cmd of ['EXPLODE', 'JOIN', 'PEDIT', 'LASERCLEAN']) {
   it(cmd + ' keeps the measured and locked edge and the fill on reload', () => {

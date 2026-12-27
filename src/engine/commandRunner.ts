@@ -1847,6 +1847,12 @@ function editRefusal(cmd: string, summary: string, state: ActiveCommandState | n
     outcome: { cmd, summary, persistent: true, tone: 'warn', zero: true } };
 }
 
+function cornerWithProperties(edge: CadEntity, a: CadEntity, b: CadEntity): CadEntity {
+  return { ...edge, groupId: a.groupId === b.groupId ? a.groupId : undefined,
+    url: a.url === b.url ? a.url : undefined,
+    cutListMeta: JSON.stringify(a.cutListMeta) === JSON.stringify(b.cutListMeta) ? a.cutListMeta : undefined };
+}
+
 function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: CommandActionResult): CommandActionResult {
   const cmd = state.name;
   if (!['BREAK', 'TRIM', 'FILLET', 'CHAMFER', 'LENGTHEN'].includes(cmd)) return res;
@@ -1868,15 +1874,45 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
       if (!rule || !after || (old.get(after.id) !== after && movesPinnedPoint([rule], after))) return editRefusal(cmd, editConflict.lock, state);
     } else if (!rule) message = editConflict.removed;
   }
+  if (cmd === 'LENGTHEN') {
+    // A longer edge may still intersect the old contour, but it no longer meets
+    // its neighbour end-to-end. Keep the drawn fill and release only that loop.
+    const entities = next.entities.map(e => {
+      if ((e.type !== 'hatch' && e.type !== 'gradient') || !e.associativeLoopGroups) return e;
+      let detached = false;
+      const groups = e.associativeLoopGroups.map((group, i) => {
+        if (!group?.some(id => old.get(id) !== byId.get(id))) return group;
+        const sources = group.flatMap(id => byId.get(id) ?? []);
+        const tolerance = e.type === 'hatch' ? e.gapTolerance ?? 0 : 0;
+        const ends = (edge: CadEntity): Point2D[] => {
+          if (edge.type === 'line') return [edge.p1, edge.p2];
+          if (edge.type === 'arc') return [arcEndpoints(edge).start, arcEndpoints(edge).end];
+          if (edge.type === 'polyline' && edge.vertices.length) return [edge.vertices[0], edge.vertices.at(-1)!];
+          return [];
+        };
+        const loops = extractLooseClosedLoops(sources, undefined, tolerance).loops;
+        const atVertex = (loop: Point2D[], p: Point2D) => loop.some(q => dist(p, q) <= Math.max(1e-6, tolerance));
+        const retained = sources.every(edge => {
+          const before = old.get(edge.id);
+          if (!before || edge === before) return true;
+          const after = ends(edge);
+          return ends(before).every((p, k) => !atVertex(e.loops[i] ?? [], p) ||
+            (after[k] && loops.some(loop => atVertex(loop, after[k]))));
+        });
+        if (sources.length === group.length && loops.length && retained) return group;
+        detached = true;
+        return null;
+      });
+      return detached ? { ...e, associativeLoopGroups: groups.some(Boolean) ? groups : undefined } : e;
+    });
+    next = { ...next, entities };
+  }
   const changed = corner ? next.entities.filter(e => old.has(e.id) && old.get(e.id) !== e &&
     (e.type === 'arc' || e.type === 'line')) : [];
   const added = corner && next.entities.find(e => !old.has(e.id) && (e.type === 'line' || e.type === 'arc'));
   if (added && changed.length === 2) {
     const [a, b] = changed;
     const entities = next.entities.map(e => {
-      if (e === added) return { ...e, groupId: a.groupId === b.groupId ? a.groupId : undefined,
-        url: a.url === b.url ? a.url : undefined,
-        cutListMeta: JSON.stringify(a.cutListMeta) === JSON.stringify(b.cutListMeta) ? a.cutListMeta : undefined };
       if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeLoopGroups) {
         return { ...e, associativeLoopGroups: e.associativeLoopGroups.map(g =>
           g?.includes(a.id) && g.includes(b.id) ? [...g.filter(id => byId.has(id)), added.id] : g) };
@@ -1898,7 +1934,8 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
        prev.associativeLoopGroups?.some((g, i) => g && !e.associativeLoopGroups?.[i]))) message = splitWarnings(0, 1)[0];
   }
   return { ...res, docPatch: d => d === doc ? next : checkEditedEdges(state, d, res).docPatch?.(d) ?? d,
-    ...(message ? { outcome: { cmd, summary: message, tone: 'warn' as const, persistent: true } } : {}) };
+    ...(message ? { logs: [...(res.logs ?? []), ...((res.logs ?? []).includes(message) ? [] : [message])],
+      outcome: { cmd, summary: message, tone: 'warn' as const, persistent: true } } : {}) };
 }
 
 /**
@@ -3065,7 +3102,7 @@ function startCommandInner(
         outcome: width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
+        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...(width ? [editConflict.width] : []), ...nestedBlockNotes(nested)],
       };
     }
 
@@ -3410,7 +3447,7 @@ function startCommandInner(
             { label: 'Fit', keyword: 'F' },
             { label: 'Spline', keyword: 'S' },
             { label: 'Decurve', keyword: 'D' },
-            { label: paramMsg('peditReverse'), keyword: 'R' },
+            { label: 'Reverse', keyword: 'R' },
           ],
           points: [],
           entityIds: [pl.id],
@@ -6883,7 +6920,7 @@ function handleCommandPointInner(
         docPatch: () => result.next,
         outcome: result.width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
-        logs: [`Exploded into ${res.length} objects.`, ...nestedBlockNotes(nested)],
+        logs: [`Exploded into ${res.length} objects.`, ...(result.width ? [editConflict.width] : []), ...nestedBlockNotes(nested)],
       };
     }
 
@@ -7424,7 +7461,7 @@ function handleCommandPointInner(
               ...prunedDoc.entities
                 .filter((e) => !oldFilletArcIds.has(e.id))
                 .map((e) => (e.id === l1.id ? res.line1 : e.id === l2.id ? res.line2 : e)),
-              ...(res.arc ? [res.arc] : []),
+              ...(res.arc ? [cornerWithProperties(res.arc, l1, l2)] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
@@ -7517,7 +7554,7 @@ function handleCommandPointInner(
               ...prunedDoc.entities.map((e) =>
                 e.id === lineEnt.id ? res.updatedLine : e.id === arcEnt.id ? res.updatedArc : e,
               ),
-              ...(res.filletArc ? [res.filletArc] : []),
+              ...(res.filletArc ? [cornerWithProperties(res.filletArc, first, hit)] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
@@ -7581,7 +7618,7 @@ function handleCommandPointInner(
             ...prunedDoc,
             entities: [
               ...prunedDoc.entities.map((e) => (e.id === lineEnt.id ? res.updatedLine : e)),
-              res.filletArc,
+              cornerWithProperties(res.filletArc, lineEnt, circleEnt),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
@@ -7684,7 +7721,7 @@ function handleCommandPointInner(
                     ? res.updated2
                     : e,
               ),
-              ...(res.filletArc ? [res.filletArc] : []),
+              ...(res.filletArc ? [cornerWithProperties(res.filletArc, first, hit)] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
@@ -7796,7 +7833,7 @@ function handleCommandPointInner(
           ...prunedDoc,
           entities: [
             ...prunedDoc.entities.map((e) => (e.id === line1.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
-            ...(res.chamferLine ? [res.chamferLine] : []),
+            ...(res.chamferLine ? [cornerWithProperties(res.chamferLine, line1, hit)] : []),
           ],
           settings: { ...prunedDoc.settings, chamferDist1: d1, chamferDist2: d2 },
         };

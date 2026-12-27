@@ -68,6 +68,18 @@ function endpoint(map: Mapping, index: number) {
 function rebind(ref: DimensionAssocRef, map: Mapping): DimensionAssocRef {
   const entityId = map.target.id;
   const { pointRole: role, vertexIndex: index = 0 } = ref;
+  if (ref.wallFraction !== undefined) {
+    const wall = map.walls[index];
+    if (!wall) return ref;
+    const t = map.forward ? ref.wallFraction : 1 - ref.wallFraction;
+    const v = map.target.vertices;
+    const a = v[wall.start], delta = sub(v[wall.end], a);
+    // A previous corner edit can put the nominal point beyond either end of the wall.
+    const point = { x: wall.a.x + t * (wall.b.x - wall.a.x), y: wall.a.y + t * (wall.b.y - wall.a.y) };
+    const wallFraction = dot(sub(point, a), delta) / dot(delta, delta);
+    if (!Number.isFinite(wallFraction)) return ref;
+    return { ...ref, entityId, vertexIndex: wall.start, wallFraction };
+  }
   if (role === 'edge' || role === 'center' || role === 'rim' || role === 'start' || role === 'end') {
     // Polyline arc start/end are in CCW order. An ARC may have been drawn clockwise.
     const flip = map.source.type === 'arc' && map.source.clockwise;

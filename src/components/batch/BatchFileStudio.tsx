@@ -251,9 +251,9 @@ export interface BatchOperation<R> {
     canApply: (item: BatchItem<R>) => boolean;
     /**
      * `ctx.itemCount` = rows in the studio. Return `false` when nothing was applied (e.g. a live re-check
-     * failed): the studio then neither closes nor marks the row as applied.
+     * failed), or a localized explanation to also show in the studio. Both leave the row available.
      */
-    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean;
+    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean | string;
     /** Default true: Apply is one-shot per result. `false` for operations whose row re-checks the live drawing. */
     oneShot?: boolean;
     /** Default false: when true, Apply is also available for uploaded file rows (e.g. importing cleaned .ai directly into the active drawing). */
@@ -1956,7 +1956,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     if (!canApplySelected) return;
     const tokenBefore = props.drawingToken;
-    if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
+    const result = applyAction.apply(selected, { itemCount: items.length });
+    if (typeof result === 'string') {
+      setBanner({ kind: 'error', text: result });
+      return;
+    }
+    if (result === false) return;
     if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
     lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
