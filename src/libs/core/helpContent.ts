@@ -1484,6 +1484,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   }),
   /*#__PURE__*/ makeVideo({
     slug: 'nest',
+    academyCommand: 'NEST',
     category: 'files-plot',
     title: 'Nest Parts on One Sheet and Cut Less Scrap',
     summary: 'Pack parts onto a sheet with minimal scrap using 2D Nesting (NEST) on the Output tab, check sheet utilization, and export a clean DXF.',

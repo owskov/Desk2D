@@ -15290,6 +15290,8 @@ export const App: React.FC = () => {
         {academyActive && academyPanel && (
           // Docked beside the canvas (never over the drawing), before the right-hand Properties dock.
           <AcademyPanel
+            showPreviewFeatures={showPreviewFeatures}
+            hiddenTabs={hiddenRibbonTabs}
             cmd={academyPanel.cmd}
             film={academyPanel.film}
             collapsed={academyCollapsed}
