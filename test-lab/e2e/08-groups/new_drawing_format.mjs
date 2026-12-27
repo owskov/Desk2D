@@ -23,13 +23,22 @@ export default {
         await waitRaf(page);
       };
       const dimensions = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'dimension');
-      const drawDimensionWithMouse = async () => {
+      const checkDimensions = (actual, expected) => {
+        assert(actual.length === expected.length && actual.every(d => d.dimType === 'linear'), 'Wrong linear dimension count');
+        for (const dim of expected) {
+          const matches = actual.filter(other => ['p1', 'p2'].every(k =>
+            Math.hypot(dim[k].x - other[k].x, dim[k].y - other[k].y) < 1e-6));
+          assert(matches.length === 1, 'Expected one linear dimension at each original pair of endpoints');
+        }
+      };
+      let firstDimension;
+      const drawDimensionWithMouse = async (length = 60) => {
         const before = (await dimensions()).length;
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Dim$/i);
         await clickWorld(0, 0);
-        await clickWorld(60, 0);
-        await clickWorld(30, -12);
+        await clickWorld(length, 0);
+        await clickWorld(length / 2, -12);
         await page.keyboard.press('Escape');
         const dims = await dimensions();
         assert(dims.length === before + 1, `Expected one more dimension after three clicks, found ${dims.length - before}`);
@@ -99,7 +108,7 @@ export default {
       await recordStep('Save As still offers DWG and DXF', 'Ctrl+Shift+S', 'Deliberate DWG choice', async () => {
         await page.keyboard.press('Escape');
         await page.getByTestId('ribbon-new').click();
-        await drawDimensionWithMouse();
+        firstDimension = await drawDimensionWithMouse();
         await page.getByTestId('cli-input').press('Control+Shift+s');
         await page.getByTestId('save-as-fmt-f2d').waitFor({ timeout: 4000 });
         assert(await page.getByTestId('save-as-fmt-f2d').getAttribute('aria-checked') === 'true', 'Save As on a new drawing must preselect .f2d');
@@ -127,7 +136,9 @@ export default {
           (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket.dwg'), tabsOpen, { timeout: 15000 });
         const opened = await dimensions();
         assert(opened.length === 1 && opened[0].dimType === 'linear', `The DWG must open with its linear dimension, found ${JSON.stringify(opened.map(d => d.dimType))}`);
-        await drawDimensionWithMouse();
+        checkDimensions(opened, [firstDimension]);
+        const secondDimension = await drawDimensionWithMouse(30);
+        assert(Math.abs(secondDimension.p2.x - firstDimension.p2.x) > 20, 'Expected two distinct measurements');
         const saved = await saveWith(ctrlS, { verify: false });
         assert(saved.name === 'Bracket.dwg', `Ctrl+S on an opened DWG saved "${saved.name}"`);
         const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
@@ -138,6 +149,7 @@ export default {
           (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket'), tabsBefore, { timeout: 15000 });
         const back = await dimensions();
         assert(back.length === 2 && back.every(d => d.dimType === 'linear'), `Reopened DWG must hold 2 linear dimensions, found ${JSON.stringify(back.map(d => d.dimType))}`);
+        checkDimensions(back, [firstDimension, secondDimension]);
         return 'The opened DWG kept its dimension, Ctrl+S saved Bracket.dwg, and reopening it gave both dimensions back as dimensions';
       });
 

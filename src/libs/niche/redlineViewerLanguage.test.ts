@@ -68,21 +68,23 @@ describe('Sharing the same drawing with a second reviewer', () => {
     });
     const { doc, trace } = importRedlinesToTrace(source, reply, 'PrivateLayerA');
     expect(trace?.entities).toHaveLength(3);
-    doc.customProperties = { review: 'PrivateNoteA' };
+    doc.customProperties = { review: 'PrivatePropertyA' };
     doc.activeTraceId = trace!.id;
     const before = JSON.stringify(doc);
     const clean = exportShareableRedlineHtml(doc, doc.name, 'da');
     expect(clean).toBe(exportShareableRedlineHtml(source, source.name, 'da'));
-    expect(clean).not.toMatch(/PrivateNoteA|PrivateReviewerA|PrivateLayerA|PublicNote|<metadata|87654|98765/);
+    expect(clean).not.toMatch(/PrivateNoteA|PrivatePropertyA|PrivateReviewerA|PrivateLayerA|PublicNote|<metadata|87654|98765/);
     const chosen = exportShareableRedlineHtml(doc, doc.name, 'da', new Set([trace!.entities[2]]));
     expect(chosen).toContain('PublicNote');
-    expect(chosen).not.toMatch(/PrivateNoteA|PrivateReviewerA|PrivateLayerA|<metadata|87654|98765/);
+    expect(chosen).not.toMatch(/PrivateNoteA|PrivatePropertyA|PrivateReviewerA|PrivateLayerA|<metadata|87654|98765/);
     expect(JSON.stringify(doc)).toBe(before);
     trace!.visible = false;
     expect(exportShareableRedlineHtml(doc)).not.toContain('PublicNote');
     const all = exportShareableRedlineHtml(doc, doc.name, 'da', new Set(trace!.entities));
     expect(all).toContain('PrivateNoteA');
-    expect(all).toContain('87654');
+    expect(all).toContain('PublicNote');
+    expect(all).toContain('d="M 87654 0 L 98765 -1"');
+    expect(all).not.toMatch(/PrivateLayerA|PrivateReviewerA|PrivatePropertyA|<metadata/);
   });
 });
 

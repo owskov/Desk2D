@@ -431,13 +431,18 @@ export default {
           await clickRibbonTab(page, 'Output');
           const dxfBtn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first();
           await dxfBtn.scrollIntoViewIfNeeded();
-          const dxfDownloadP = page.waitForEvent('download', { timeout: 15000 });
-          await dxfBtn.click();
+          let prematureDownload = false;
+          const beforeChoice = () => { prematureDownload = true; };
+          page.on('download', beforeChoice);
           const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Save DXF anyway/i });
-          if (await confirmBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) {
-            await confirmBtn.click();
+          try {
+            await dxfBtn.click();
+            await confirmBtn.waitFor({ state: 'visible', timeout: 4000 });
+            assert(!prematureDownload, 'DXF downloaded before consent to both image links');
+          } finally {
+            page.off('download', beforeChoice);
           }
-          const dxfDl = await dxfDownloadP;
+          const [dxfDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), confirmBtn.click()]);
           const exportedDxfPath = write('kollega/Køkken plan øst.dxf', fs.readFileSync(await dxfDl.path()));
           const exportedDxfText = fs.readFileSync(exportedDxfPath, 'utf8');
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');

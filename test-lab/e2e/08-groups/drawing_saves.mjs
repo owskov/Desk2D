@@ -1,10 +1,12 @@
+import fs from 'node:fs';
+
 // A browser download can be blocked or cancelled outside Desk2D. Closing requires explicit verification.
 export default {
   id: 'drawing_saves',
   title: 'Save and close an inactive drawing without losing browser recovery',
   commands: ['SAVE', 'SAVEAS', 'CLOSE'],
   async run(ctx) {
-    const { assert, submitCli, recordStep } = ctx;
+    const { assert, submitCli, recordStep, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 } });
     try {
       await recordStep('Confirm a browser download before closing', 'Tab close button', 'Save and Close', async () => {
@@ -18,6 +20,7 @@ export default {
         await draw();
         const verify = page.getByTestId('file-notice-download-verified');
         const original = await active.getAttribute('title');
+        assert(original.includes('*'), 'The original drawing must be dirty before Save');
         await page.getByTestId('ribbon-save').click();
         await verify.waitFor();
         const saveAs = async () => {
@@ -31,6 +34,7 @@ export default {
           await verify.waitFor();
           assert(!await page.getByTestId('confirm-dialog').isVisible(), 'Save As must not block drawing');
           assert(await verify.evaluate(b => b === document.activeElement && !b.classList.contains('danger-btn')), 'Confirm must have focus and be safe');
+          assert(await active.getAttribute('title') === original, 'Unverified Save As changed the name or star');
           return file;
         };
         await saveAs();
@@ -38,18 +42,26 @@ export default {
         assert(await active.getAttribute('title') === original, 'Declining changed the name or cleared the star');
         await saveAs();
         for (const input of ['CIRCLE', '10,5', '2']) await submitCli(page, input);
+        assert(await active.getAttribute('title') === original, 'New edit changed the original name or star');
         await verify.click();
+        await verify.waitFor({ state: 'hidden' });
+        assert(await active.getAttribute('title') === original, 'An older download renamed the edited tab');
         assert((await active.getAttribute('title')).includes('*'), 'An older download cleared a newer edit');
         const saved = await saveAs();
         await page.keyboard.press('Enter');
         await page.locator('.doc-tab.active[title^="Plate.f2d"]:not([title*="*"])').waitFor();
         assert(!await verify.isVisible(), 'Question left behind after Enter');
         const count = await page.locator('.doc-tab').count();
-        const buffer = (await import('node:fs')).readFileSync(await saved.path());
+        const buffer = fs.readFileSync(await saved.path());
         await page.getByTestId('file-open-input').setInputFiles({ name: 'Plate.f2d', mimeType: 'application/octet-stream', buffer });
         await page.getByTestId('file-notice-open-copy').waitFor();
         assert(await page.locator('.doc-tab').count() === count, 'Reopening Plate.f2d duplicated its tab');
-        await draw();
+        const beforeEdit = await getActiveDoc(page);
+        for (const input of ['CIRCLE', '24,5', '3']) await submitCli(page, input);
+        const expected = await getActiveDoc(page);
+        const last = expected.entities.at(-1);
+        assert(expected.entities.length === beforeEdit.entities.length + 1 && last.type === 'circle' &&
+          last.center.x === 24 && last.center.y === 5 && last.radius === 3, 'Missing the last edit before switching tabs');
         await page.getByTestId('ribbon-new').click();
         const other = await active.getAttribute('title');
         const plate = page.locator('.doc-tab[title^="Plate.f2d"]');
@@ -57,6 +69,12 @@ export default {
           await plate.locator('.doc-tab-close').click();
           const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('confirm-dialog-secondary').click()]);
           assert(file.suggestedFilename() === 'Plate.f2d' && await file.path(), 'Expected the inactive Plate.f2d');
+          const text = fs.readFileSync(await file.path(), 'utf8');
+          assert(text.trim().length > 0, 'Inactive tab download is empty');
+          const project = JSON.parse(text);
+          assert(project.format === 'Free2dCad' && project.document.id === expected.id &&
+            JSON.stringify(project.document.entities) === JSON.stringify(expected.entities),
+            'Inactive tab file must include the last edit and all earlier geometry');
           await page.getByTestId('confirm-dialog-confirm').waitFor();
         };
         await close();

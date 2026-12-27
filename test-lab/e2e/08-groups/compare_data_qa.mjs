@@ -696,7 +696,10 @@ export default {
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await clickRibbonTool(page, /^Share for Review$/i);
         const choices = page.getByTestId('share-comments').getByRole('checkbox');
-        assert(await choices.count() > 1 && !(await choices.first().isChecked()), 'Old comments must be opt-in');
+        assert(await choices.count() > 1, 'Expected a layer and a comment');
+        for (let i = 0; i < await choices.count(); i++) {
+          assert(!(await choices.nth(i).isChecked()), `Comment choice ${i} must start unchecked`);
+        }
         await choices.first().check();
         await page.getByTestId('share-save').click();
         const dl = await dlP;
@@ -743,18 +746,33 @@ export default {
           assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
             'Ctrl+A did not select the draft note');
           await viewer.keyboard.type('Flyt bordet');
-          // Save directly with the note editor still open.
+          await viewer.getByRole('button', { name: 'Add', exact: true }).click();
+          await noteInput.waitFor({ state: 'hidden' });
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             return data.some((value, i) => i % 4 === 3 && value > 100);
           });
           assert(hasInk, 'Review page did not render the client stroke');
+          const committedDownload = viewer.waitForEvent('download');
+          await viewer.getByRole('button', { name: 'Save my comments' }).click();
+          const committed = JSON.parse(await readDownload(await committedDownload));
+          assert(committed.notes.length === 1 && committed.notes[0].text === 'Flyt bordet' &&
+            Math.abs(committed.notes[0].x - 3100) < 10 && Math.abs(committed.notes[0].y - 3150) < 10,
+            'Add must save exactly one note at the clicked position');
+          // Keep the stroke, undo just the note and save a different draft without clicking Add.
+          await viewer.getByRole('button', { name: 'Undo', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Add note', exact: true }).click();
+          await viewer.mouse.click(note.x, note.y);
+          await noteInput.fill('Flyt bordet nu');
+          assert(await noteInput.isVisible(), 'The draft editor closed before Save');
           const markupDlP = viewer.waitForEvent('download');
           await viewer.getByRole('button', { name: 'Save my comments' }).click();
           const markupDl = await markupDlP;
           assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
           exportedMarkup = JSON.parse(await readDownload(markupDl));
-          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' &&
+          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes.length === 1 &&
+            exportedMarkup.notes[0].text === 'Flyt bordet nu' && exportedMarkup.notes[0].x === committed.notes[0].x &&
+            exportedMarkup.notes[0].y === committed.notes[0].y &&
             exportedMarkup.strokes.length === 1 && exportedMarkup.strokes[0].points.length === 11,
             'The saved file is missing the reviewer, note or stroke');
           markupFile = path.join(tmpDir, markupDl.suggestedFilename());
@@ -810,9 +828,26 @@ export default {
         assert(await box.locator('input:checked').count() === 0, 'Previous choices persisted');
         const nextDownload = page.waitForEvent('download');
         await page.getByTestId('share-save').click();
-        const second = await readDownload(await nextDownload);
+        const secondFile = await nextDownload;
+        const second = await readDownload(secondFile);
+        assert(second.includes('MeetingRoom_revB') && second.includes("default-src 'none'") &&
+          second.includes('<script>') && second.includes('btnExport') && !/<script[^>]+src=/i.test(second) &&
+          !/https?:\/\/(?!www\.w3\.org)/.test(second), 'B needs an independent offline review document');
+        assert(second.includes('x1="600" y1="0" x2="600" y2="-150"'), 'B lost the left door jamb');
         assert(!/Flyt bordet|Test Client|Test_Client|<metadata|stroke="#f43f5e"/i.test(second), 'A comment leaked into the second file');
         assert((await getActiveDoc(page)).traces.at(-1).entities.length === 2, 'Sharing removed original comments');
+        const recipient = await ctx.browser.newContext({ viewport, offline: true });
+        try {
+          const reader = await recipient.newPage();
+          await reader.goto(pathToFileURL(path.join(tmpDir, secondFile.suggestedFilename())).href);
+          assert(await reader.locator('#wrap svg').isVisible(), 'B cannot see the drawing');
+          const jamb = reader.locator('#wrap svg line[x1="600"][y1="0"][x2="600"][y2="-150"]').first();
+          assert(await jamb.evaluate(line => line.getTotalLength()) === 150, 'Wrong wall geometry for B');
+          await reader.getByRole('button', { name: 'Add note' }).click();
+          assert(await reader.locator('#btnNote').evaluate(b => b.classList.contains('active')), 'B cannot annotate');
+        } finally {
+          await recipient.close();
+        }
         // Another drawing: the Wave 1A in-app ConfirmDialog is cancelled → nothing imported, reason logged.
         await importFile(foreign);
         await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 3000 });

@@ -78,7 +78,9 @@ export default {
         return { activeTabId, tabCount, dirty };
       });
       const checkGeometry = async (label) => {
-        const { entities } = await getActiveDoc(page);
+        const { entities, layers } = await getActiveDoc(page);
+        assert(layers.length === 2 && layers.some(l => l.name === '0') && layers.some(l => l.name === 'WALLS'),
+          `${label}: expected exactly 0 and WALLS, got ${layers.map(l => l.name).join(', ')}`);
         const ring = entities.find(e => e.type === 'circle');
         assert(entities.length === 3 && ring?.layer === '0' && ring.center.x === 50 && ring.center.y === 50 &&
           ring.radius === 10 && ring.visible === false, `${label}: hidden circle changed`);

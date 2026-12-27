@@ -1202,6 +1202,7 @@ describe('Council round 7 regressions', () => {
     a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
     // SVG turns y around: the mark from (-777, -777) to (-555, -555) is drawn from (-777, 777) to (-555, 555).
     const markLine = /x1="-777" y1="777" x2="-555" y2="555"/;
+    expect(exportShareableRedlineHtml(a, a.name, 'en')).not.toMatch(markLine);
     const html = exportShareableRedlineHtml(a, a.name, 'en', new Set([mark]));
     expect(html).toContain('doc-a777b777');
     expect(html).toMatch(markLine);

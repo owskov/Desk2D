@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { trUi } from '@core/i18n';
 import { createBlankDocument, resolveDrawingFileFormat, SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage, type CadDocument, type LayoutConfig } from '@core/index';
 import {
   buildDwgExportFeedback,
@@ -261,7 +262,7 @@ describe('Concise export summary, details list, and log ordering (Req 2)', () =>
     expect(fb.summary).not.toContain('\n');
     expect(fb.details.length).toBeGreaterThanOrEqual(3);
     expect(fb.logLines.at(-1)).toBe(fb.summary);
-    expect(fb.logLines.indexOf(fb.details[0])).toBeLessThan(fb.logLines.length - 1);
+    expect(fb.logLines).toEqual([...fb.details, fb.summary]);
   });
 
   it('DXF: includes version, hidden layer count, keeps Exported ASCII DXF prefix in raw log, and puts summary last', () => {
@@ -318,6 +319,8 @@ describe('Concise export summary, details list, and log ordering (Req 2)', () =>
       expect(feedback.logLines).toEqual(['detail', feedback.summary]);
       expect(feedback.summary).toContain(fileName);
       expect(feedback.summary).toContain('≈5:1');
+      expect(feedback.summary).toContain(trUi('Fit', lang) + ' ≈5:1');
+      if (lang === 'da') expect(feedback.summary).toContain('Vis alt ≈5:1');
       if (lang === 'en') expect(feedback.summary).toContain('Fit ≈5:1');
     }
   });
@@ -364,8 +367,8 @@ describe('Concise export summary, details list, and log ordering (Req 2)', () =>
     expect(fb.summary).toContain('plate.nc');
     expect(fb.summary).toContain('GRBL');
     expect(fb.summary).toContain('G21 mm');
-    expect(fb.summary).toContain('6');
-    expect(fb.summary).toContain('2');
+    expect(fb.summary).toMatch(/\b6 baner\b/);
+    expect(fb.summary).toMatch(/\b2 gennemløb\b/);
     expect(fb.details.length).toBe(1);
     expect(fb.logLines.at(-1)).toBe(fb.summary);
   });

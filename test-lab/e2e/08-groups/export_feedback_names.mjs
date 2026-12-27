@@ -9,7 +9,7 @@ import path from 'node:path';
 //    without renaming user-named / .f2d drawings or adding extra browser dialogs;
 // 3) Distinct PDF filenames per tiled / window / scale / second window print from the same sheet;
 // 4) Save As DXF from .f2d clearly states tab binding and DXF limitations, and regular Save never silently changes format;
-// 5) G-code export publishes filename, format, and path/pass summary.
+// G-code filename, format and path/pass counts are covered in exportFeedback.test.ts.
 
 const CUSTOMER_DXF = [
   '0', 'SECTION', '2', 'HEADER',
@@ -29,6 +29,9 @@ const CUSTOMER_DXF = [
   '0', 'LINE', '8', 'WALLS', '10', '620', '20', '0', '11', '620', '21', '420',
   '0', 'LINE', '8', 'WALLS', '10', '620', '20', '420', '11', '0', '21', '420',
   '0', 'LINE', '8', 'WALLS', '10', '0', '20', '420', '11', '0', '21', '0',
+  // Distinct model strokes inside the two plot windows, each measured in the downloaded PDF.
+  '0', 'LINE', '8', 'WALLS', '10', '80', '20', '95', '11', '117', '21', '95',
+  '0', 'LINE', '8', 'WALLS', '10', '480', '20', '335', '11', '533', '21', '335',
   '0', 'LINE', '8', 'ELECTRIC', '10', '50', '20', '50', '11', '150', '21', '50',
   '0', 'LINE', '8', 'HVAC', '10', '50', '100', '11', '150', '21', '100',
   '0', 'LINE', '8', 'NOTES', '10', '50', '20', '150', '11', '150', '21', '150',
@@ -109,19 +112,29 @@ export default {
               await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first().click();
               await waitRaf(page);
             };
-            const downloadPdf = async () => {
+            const downloadPdf = async (marker) => {
               const [dl] = await Promise.all([
                 page.waitForEvent('download', { timeout: 12000 }),
                 page.getByRole('button', { name: /Download (Tiled|Vector) PDF/ }).click(),
               ]);
-              return dl.suggestedFilename();
+              const name = dl.suggestedFilename();
+              const pdf = fs.readFileSync(await dl.path(), 'latin1');
+              assert.ok(/^%PDF-/.test(pdf) && /%%EOF\s*$/.test(pdf), 'Missing PDF header or trailer');
+              assert.equal(pdf.match(/\/Type\s*\/Page\b/g)?.length, marker ? 1 : 9, 'Wrong PDF page count');
+              if (marker) {
+                const strokes = [...pdf.matchAll(/(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) (-?[\d.]+) l S/g)];
+                assert.ok(strokes.some(([, x, y, x2, y2]) => y === y2 && Math.abs((x2 - x) * 25.4 / 72 - marker) < 0.01),
+                  `Missing ${marker} mm model line from ${name}`);
+                const last = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.at(-1));
+                assert.ok(last.includes(name) && last.includes('A4 landscape, 1:1, window'), `Unexpected final log: ${last}`);
+              }
+              return name;
             };
 
             // 1) Tiled 1:1 A4 (620x420 mm -> 3x3 = 9 sheets)
             await openPlot();
             await page.getByRole('combobox', { name: /Paper Size/ }).selectOption('A4');
             await page.getByRole('combobox', { name: /Orientation/ }).selectOption('landscape');
-            const tiledChk = page.locator('input[type="checkbox"]').filter({ has: page.locator('xpath=..') });
             const tiledLabel = page.locator('label', { hasText: /1:1 Tiled|Poster Print/i }).locator('input[type="checkbox"]').first();
             if (!(await tiledLabel.isChecked())) await tiledLabel.check();
             await waitRaf(page);
@@ -138,13 +151,23 @@ export default {
             await page.getByTestId('plot-area-pick-window').click();
             await waitRaf(page);
             const p1 = await worldToPagePoint(page, 0, 0);
-            const p2 = await worldToPagePoint(page, 200, 150);
+            const p2 = await worldToPagePoint(page, 200, 190);
             await page.mouse.click(p1.x, p1.y);
             await waitRaf(page);
             await page.mouse.click(p2.x, p2.y);
             await waitRaf(page);
-            const win1Name = await downloadPdf();
-            assert.ok(win1Name.includes('_area_') && win1Name !== tiledName, `Window 1 PDF name must differ from tiled: ${win1Name}`);
+            const approveCrop = async () => {
+              const consent = page.getByTestId('plot-crop-consent');
+              await consent.waitFor({ state: 'visible' });
+              assert.ok(!(await consent.isChecked()), 'A new window must not inherit crop consent');
+              const download = page.getByRole('button', { name: 'Download Vector PDF' });
+              assert.ok(await download.isDisabled(), 'A cropped print must wait for explicit consent');
+              await consent.check();
+              assert.ok(await download.isEnabled(), 'Crop consent must enable download');
+            };
+            await approveCrop();
+            const win1Name = await downloadPdf(37);
+            assert.match(win1Name, /^customer-plan_area_1-1_A4(?:_mono)?\.pdf$/);
 
             // 3) Window print #2 (different window box -> distinct _2 suffix)
             await openPlot();
@@ -156,16 +179,9 @@ export default {
             await waitRaf(page);
             await page.mouse.click(p4.x, p4.y);
             await waitRaf(page);
-            // At 1:1 this 170 mm window exceeds the printable height above the title block.
-            const consent = page.getByTestId('plot-crop-consent');
-            await consent.waitFor({ state: 'visible' });
-            assert.ok(!(await consent.isChecked()), 'A new window must not inherit crop consent');
-            assert.ok(await page.getByRole('button', { name: 'Download Vector PDF' }).isDisabled(),
-              'A cropped print must wait for explicit consent');
-            await consent.check();
-            const win2Name = await downloadPdf();
-            assert.ok(win2Name !== win1Name && win2Name !== tiledName, `Window 2 PDF name must differ from window 1: ${win2Name}`);
-            void tiledChk;
+            await approveCrop();
+            const win2Name = await downloadPdf(53);
+            assert.equal(win2Name, win1Name.replace(/\.pdf$/, '_2.pdf'), 'Second window needs its own numbered PDF');
 
             return `Tiled=${tiledName}, Win1=${win1Name}, Win2=${win2Name}`;
           },
@@ -251,24 +267,22 @@ export default {
                 await dSetup.locator('.btn-secondary').click();
                 await dSetup.waitFor({ state: 'detached', timeout: 3000 });
               }
-              await dp.evaluate(() => {
+              const original = 'existing target contents';
+              await dp.evaluate(original => {
                 window.__deskCalls = [];
+                window.__deskFiles = { 'customer-plan_export.dwg': original };
                 window.__TAURI_INTERNALS__ = {
                   invoke: async (cmd, args = {}) => {
                     if (cmd === 'bind_open_drawing') return false;
                     if (cmd !== 'save_exported_file') return null;
-                    window.__deskCalls.push({
-                      filename: args.filename,
-                      saveCopy: Boolean(args.saveCopy),
-                      newFileOnly: Boolean(args.newFileOnly),
-                    });
-                    if (args.saveCopy || args.newFileOnly) {
-                      return { saved: true, path: 'C:/Drawings/' + args.filename };
-                    }
-                    return { saved: true, path: 'C:/Drawings/' + args.filename };
+                    const refused = args.newFileOnly === true && Object.hasOwn(window.__deskFiles, args.filename);
+                    window.__deskCalls.push({ filename: args.filename, saveCopy: args.saveCopy, newFileOnly: args.newFileOnly, refused });
+                    if (refused) throw new Error('Choose a new file name');
+                    window.__deskFiles[args.filename] = args.dataBase64;
+                    return { saved: true, path: args.filename };
                   },
                 };
-              });
+              }, original);
               await dp.setInputFiles('[data-testid="file-open-input"]', customerDxfPath);
               await dp.waitForFunction(
                 () => (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('customer-plan.dxf'),
@@ -278,10 +292,14 @@ export default {
               await waitRaf(dp);
               await dp.locator('.cad-quick-access [data-help-cmd="DWGOUT"], .cad-topbar [data-help-cmd="DWGOUT"], [data-ribbon-cmd="DWGOUT"]').first().click();
               await dp.waitForFunction(() => (window.__deskCalls?.length ?? 0) === 1, null, { timeout: 8000 });
+              await dp.getByTestId('file-notice').filter({ hasText: 'Existing drawings are protected' }).waitFor();
               const [call] = await dp.evaluate(() => window.__deskCalls);
+              const existing = await dp.evaluate(() => window.__deskFiles['customer-plan_export.dwg']);
               assert.equal(call.filename, 'customer-plan_export.dwg', `Desktop suggested ${call.filename}`);
               assert.equal(call.saveCopy, true, 'Desktop quick export must pass saveCopy=true');
               assert.equal(call.newFileOnly, true, 'Desktop quick export must pass newFileOnly=true');
+              assert.equal(call.refused, true, 'An occupied target must be refused');
+              assert.equal(existing, original, 'The occupied file changed');
               assert.equal(desk.guards.telemetry.pageErrors.length, 0, 'Desktop page errors');
               return `Desktop suggested ${call.filename} (saveCopy=${call.saveCopy}, newFileOnly=${call.newFileOnly})`;
             } finally {
