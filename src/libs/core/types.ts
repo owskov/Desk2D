@@ -489,6 +489,8 @@ export interface BaseEntity {
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
   /** Associative array membership metadata */
@@ -1415,6 +1417,8 @@ export type PlotAreaChoice =
   | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
 
 export interface LayoutConfig {
+  /** False protects a typed name even when it resembles a generated sheet name. */
+  autoName?: boolean;
   id: string;
   name: string;
   paperSize: PaperSizeName;

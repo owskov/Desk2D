@@ -244,6 +244,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
     keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal', 'fraction', 'inch'],
     steps: [
+      'Before you press Enter, a gold ring shows the point you typed. An arrow at the edge points to it outside the view. Clear the input to follow the mouse again.',
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
@@ -440,8 +441,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
     summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
-    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'annotative', 'paper height', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
+      'In Model, select dimensions, text, leaders or tables. In Properties, turn on Same height on paper at every scale and enter the height once. Older Annotative text keeps its original size until you turn this on.',
       'Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.',
       'Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.',
       'Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.',
@@ -530,7 +532,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Make print sheets with scaled viewports, hide layers per viewport, publish several sheets to one PDF, and package or exchange the drawing.',
     keywords: ['sheet', 'layout', 'viewport', 'mview', 'vplayer', 'vp freeze', 'page setup', 'publish', 'sheet set', 'index table', 'plotstyle', 'ctb', 'stb', 'pen table', 'etransmit', 'zip', 'template', 'dwt', 'f2dt', 'dwg', 'git'],
     steps: [
-      'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own. Double-click a sheet tab to rename it. Ctrl+Z undoes the rename and Ctrl+Y restores it. A title you typed stays the same. Otherwise the title block shows your sheet name, or the drawing name if the sheet still has its default name. In FIELD, choose Sheet name for the current space.',
+      'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own. Double-click a sheet tab to rename it. Ctrl+Z undoes the rename and Ctrl+Y restores it. A title you typed stays the same. Otherwise the title block shows your sheet name, or the drawing name if the sheet still has its default name. In FIELD, choose Sheet name for the current space. Right-click a sheet tab to copy the sheet or move it one place. You can also use the buttons in Sheets. Drag a tab to the line or press Ctrl+Shift+←/→ to move it. The title block shows the sheet position in the drawing.',
       'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
       'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
       'PAGESETUP sets paper size, orientation, scale, margins (Standard 10 mm or Full page 0 mm), title block, sheet title, drawing number, revision and material. Double-click Desk2D\'s title block on a sheet to open these fields with the title ready to type. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
@@ -770,10 +772,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'getting-started',
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Academy Mode — the short video for the command you start (ACADEMY)',
-    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.',
+    summary: 'Academy shows short videos for commands such as LINE beside the drawing. You can practise offline without playing a video.',
     keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
     steps: [
-      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Turn Academy on or off in View → Academy or Settings. Try LINE on a blank sheet. Click two points and press Enter to finish.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
       'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
       'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
@@ -783,7 +785,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.',
-      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too.',
+      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too. Laser Clean and Nest on Remnant are in Output. When saving a laser DXF, choose whether to include dimensions.',
     ],
     relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },
@@ -856,7 +858,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.',
       'Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.',
       'For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.',
-      'The plates are closed polylines on the current layer.',
+      'The plates are closed polylines on the current layer. Use NEST for the plates or save a laser DXF. Choose whether to include dimensions. Cut List requires Preview.',
     ],
     relatedCommands: ['FINGERBOX', 'NEST', 'DOGBONE', 'DXFOUT', 'SVGOUT'],
   },

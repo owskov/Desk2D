@@ -1,3 +1,4 @@
+import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
@@ -180,12 +181,14 @@ import {
   newCopyValues,
   perCopyBlockFields,
   isTypedCommaModeActive,
+  withTypedCommaMode,
+  type TypedCommaMode,
   lengthReadingLine,
   parseAngleExpr,
   parseCommandNumber,
   withInputUnits,
 } from '@core/index';
-import { commandStepCommaRole } from './commandStepComma';
+import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
 import {
   LENGTHEN_MESSAGES,
   lengthenModeKeyword,
@@ -537,6 +540,10 @@ function withMeasuredExpression(
   return m !== null && Number.isFinite(m) ? { ...spec, expression: exactValueText(m) } : spec;
 }
 
+function modifierTarget(mod: NonNullable<ActiveCommandState['pointModifier']>, point: Point2D): Point2D {
+  return mod.kind === 'm2p' && mod.firstPoint ? midBetween2Points(mod.firstPoint, point) : point;
+}
+
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
 export function clearCommandPointModifier(state: ActiveCommandState | null): ActiveCommandState | null {
   if (!state?.pointModifier) return state;
@@ -605,6 +612,8 @@ export function syncCommandStateWithDoc(
 }
 
 export interface CommandPreview {
+  /** Final world or paper point. Never written to the command or the drawing. */
+  typedPoint?: Point2D;
   entities: CadEntity[];
   rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
 }
@@ -5438,7 +5447,7 @@ function handleCommandPointInner(
           logs: [`M2P first point: (${worldPt.x.toFixed(doc.settings.precision)}, ${worldPt.y.toFixed(doc.settings.precision)})`],
         };
       }
-      const mid = midBetween2Points(mod.firstPoint, worldPt);
+      const mid = modifierTarget(mod, worldPt);
       const restored = clearCommandPointModifier(state)!;
       return handleCommandPoint(restored, mid, doc, pickTol, {
         inferredPreviews: [],
@@ -7538,6 +7547,11 @@ function handleCommandPointInner(
       updated.linetype = src.linetype;
       updated.lineweight = src.lineweight;
       updated.ltscale = src.ltscale;
+      if (acceptsPaperHeight(src) && acceptsPaperHeight(updated)) {
+        const matched = setPaperHeight(doc, updated, src.paperHeightMm);
+        if (matched.paperHeightMm === undefined) delete updated.paperHeightMm;
+        Object.assign(updated, matched);
+      }
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === hit.id ? updated : e)) }),
@@ -8454,6 +8468,18 @@ function hatchPatternSizeInput(state: ActiveCommandState, rawInput: string, doc:
   return { nextState: pick, docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchAngle: angle } }), logs: [`HATCH: Pattern angle set to ${fmtHatch(angle)}°.`] };
 }
 
+interface DraftTarget {
+  point: Point2D;
+  scaleFactor?: number;
+  rotation?: number;
+  deltaRad?: number;
+  entity?: CadEntity;
+  state?: ActiveCommandState;
+  markerOnly?: boolean;
+}
+
+type InspectTarget = (target: DraftTarget) => CommandActionResult;
+
 function handleCommandInputInner(
   state: ActiveCommandState,
   rawInput: string,
@@ -8462,6 +8488,7 @@ function handleCommandInputInner(
   pickTol: number,
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
+  inspect?: InspectTarget,
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
@@ -8478,7 +8505,7 @@ function handleCommandInputInner(
     const sized = hatchPatternSizeInput(state, rawInput, doc, cursorWorld);
     if (sized) return sized;
     // A point (or an option) here: the scale and angle stay, and the input picks the area as before.
-    return handleCommandInputInner({ ...state, mode: undefined, prompt: hatchPickPrompt(state) }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    return handleCommandInputInner({ ...state, mode: undefined, prompt: hatchPickPrompt(state) }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta, inspect);
   }
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
@@ -9145,12 +9172,12 @@ function handleCommandInputInner(
     if (state.mode === PLACEBLOCK_FIELD_VALUES) {
       const placing: ActiveCommandState = { ...state, mode: 'PLACE', entityIds: undefined };
       if (!trimmed) return { nextState: placing, logs: [] };
-      return handleCommandInputInner(placing, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+      return handleCommandInputInner(placing, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta, inspect);
     }
 
     // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
     if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
-      return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+      return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta, inspect);
     }
     if (state.mode === 'ROTATE_INPUT') {
       if (!trimmed) {
@@ -9165,6 +9192,7 @@ function handleCommandInputInner(
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
       const nextRot = ((parsedAng % 360) + 360) % 360;
+      if (inspect && cursorWorld) return inspect({ point: cursorWorld, state: { ...state, numbers: [sx, sy, nextRot] } });
       return {
         nextState: { ...state, mode: 'PLACE', numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
         logs: [`PLACEBLOCK: Rotation set to ${nextRot}°.`],
@@ -9182,8 +9210,10 @@ function handleCommandInputInner(
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
       }
       const signX = sx < 0 ? -1 : 1;
+      const numbers = [signX * parsedSc, parsedSc, rotDeg];
+      if (inspect && cursorWorld) return inspect({ point: cursorWorld, state: { ...state, numbers } });
       return {
-        nextState: { ...state, mode: 'PLACE', numbers: [signX * parsedSc, parsedSc, rotDeg], prompt: makePrompt(signX * parsedSc, parsedSc, rotDeg, state.step) },
+        nextState: { ...state, mode: 'PLACE', numbers, prompt: makePrompt(signX * parsedSc, parsedSc, rotDeg, state.step) },
         logs: [`PLACEBLOCK: Scale set to ${parsedSc}.`],
       };
     }
@@ -9224,6 +9254,7 @@ function handleCommandInputInner(
     }
     const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (coord.kind === 'point') {
+      if (inspect) return inspect({ point: coord.point });
       return handleCommandPoint(state, coord.point, doc, pickTol);
     }
     // Say why the entry was refused and how to type a point; placement goes on (lagpanel-fokus-01).
@@ -9513,6 +9544,7 @@ function handleCommandInputInner(
     if (modParsed.kind === 'point') {
       const targetPt = fromOffsetPoint({ x: 0, y: 0 }, modParsed.point.x, modParsed.point.y);
       const restored = clearCommandPointModifier(state)!;
+      if (inspect) return inspect({ state: restored, point: targetPt });
       return handleCommandPoint(restored, targetPt, doc, pickTol, {
         inferredPreviews: [],
         exactAxisHVOnly: true,
@@ -9856,6 +9888,7 @@ function handleCommandInputInner(
       const isDia = state.mode === 'CD';
       const radius = isDia ? parsed.value * 0.5 : parsed.value;
       const ent: CadEntity = { ...base(), type: 'circle', center: state.points[0], radius };
+      if (inspect) return inspect({ entity: ent, point: directDistancePoint(radius, ent.center, cursorWorld ?? ent.center) });
       return {
         nextState: null,
         docPatch: (d) =>
@@ -9895,6 +9928,7 @@ function handleCommandInputInner(
         const arc = arcFromStartEndRadius(state.points[0], state.points[1], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (SER): Radius too small for chord distance.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(
           arc,
           state.points[0],
@@ -9914,6 +9948,7 @@ function handleCommandInputInner(
         const arc = arcFromStartEndAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (SEA): Invalid included angle.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
@@ -9926,6 +9961,7 @@ function handleCommandInputInner(
         const arc = arcFromStartCenterAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (SCA): Invalid included angle.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
@@ -9938,6 +9974,7 @@ function handleCommandInputInner(
         const arc = arcFromStartCenterLength(state.points[0], state.points[1], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (SCL): Chord length exceeds diameter.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
@@ -9950,6 +9987,7 @@ function handleCommandInputInner(
         const arc = arcFromCenterStartAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (CSA): Invalid included angle.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(arc, state.points[1], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
@@ -9962,6 +10000,7 @@ function handleCommandInputInner(
         const arc = arcFromStartCenterLength(state.points[1], state.points[0], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (CSL): Chord length exceeds diameter.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        if (inspect) return inspect({ entity: ent, point: polarPoint(arc.center, arc.radius, arc.endAngle) });
         const arcMeta = buildArcPointMeta(arc, state.points[1], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
@@ -10010,11 +10049,13 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'WAIT_R' && parsed.kind === 'number') {
+      const numbers = [curChamfer, curFillet, parsed.value];
+      if (inspect && cursorWorld && state.points.length) return inspect({ point: cursorWorld, state: { ...state, numbers } });
       return {
         nextState: {
           ...state,
           mode: undefined,
-          numbers: [curChamfer, curFillet, parsed.value],
+          numbers,
           prompt: state.points.length === 0 ? `RECTANG (Rot=${parsed.value}°) Specify first corner point:` : `RECTANG (Rot=${parsed.value}°) Specify opposite corner or [Dimensions]:`,
           options: state.points.length === 0 ? [{ label: 'Chamfer', keyword: 'C' }, { label: 'Fillet', keyword: 'F' }] : [{ label: 'Dimensions', keyword: 'D' }],
         },
@@ -10035,6 +10076,7 @@ function handleCommandInputInner(
           ? rectangAdvancedVertices(p1, w, parsed.value, { chamfer: curChamfer, fillet: curFillet, rotationRad: rotRad })
           : makeRectVerts(p1, { x: p1.x + w, y: p1.y + parsed.value });
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
+      if (inspect) return inspect({ entity: ent, point: polarPoint(polarPoint(p1, w, rotRad), parsed.value, rotRad + Math.PI / 2) });
       const plainRect = curChamfer === 0 && curFillet === 0 && rotRad === 0;
       const hasCornerCut =
         (curChamfer > 0 || curFillet > 0) && (verts.length !== 4 || dist(verts[0], p1) > 1e-6);
@@ -10255,6 +10297,7 @@ function handleCommandInputInner(
       if (parsed.value <= 0) return { nextState: state, logs: ['Radius must be > 0.'] };
       const sides = state.numbers?.[0] ?? 6;
       const verts = polygonFromTypedRadius(state.points[0], sides, parsed.value, state.mode === 'C', ucsRotation(doc.ucs));
+      if (inspect) return inspect({ point: verts[0], entity: { ...base(), type: 'polyline', vertices: verts, closed: true } });
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       return {
         nextState: null,
@@ -10356,6 +10399,7 @@ function handleCommandInputInner(
     const ry = parsed.value;
     const rot = angleBetweenPoints(center, state.points[1]);
     const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation: rot };
+    if (inspect) return inspect({ entity: ent, point: polarPoint(center, ry, rot + Math.PI / 2) });
     return {
       nextState: null,
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -10444,6 +10488,11 @@ function handleCommandInputInner(
     }
     if (parsed.kind === 'number') {
       const deltaDeg = state.mode === 'REF_NEW' ? parsed.value - (state.numbers?.[0] ?? 0) : parsed.value;
+      if (inspect) {
+        const center = state.points[0];
+        const radius = Math.max(1, cursorWorld ? dist(center, cursorWorld) : 0);
+        return inspect({ point: polarPoint(center, radius, parsed.value * DEG2RAD), rotation: parsed.value, deltaRad: deltaDeg * DEG2RAD });
+      }
       return executeRotate(state, doc, deltaDeg * DEG2RAD, deltaDeg.toFixed(2));
     }
   }
@@ -10472,6 +10521,10 @@ function handleCommandInputInner(
       }
       const center = state.points[0];
       const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
+      if (inspect) {
+        const length = state.mode === 'REF_NEW' ? parsed.value : factor * 100;
+        return inspect({ point: directDistancePoint(length, center, cursorWorld ?? center), scaleFactor: factor });
+      }
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
       const held = holdFixedFigures(doc, ids, isCopy);
@@ -10877,6 +10930,7 @@ function handleCommandInputInner(
   // Explicit Coordinate Entry (e.g. "100,50", "@50,0", "@100<45", "@1e3<1/20", "1000<0.05")
   // Intentionally omits hover `inputMeta` previews so typed coordinates never inherit stale hover previews.
   if (parsed.kind === 'point') {
+    if (inspect) return inspect({ point: parsed.point });
     let autoDim: AutoDimHint | undefined;
     let exactAxisHVOnly = false;
     const isBlankDynCommit = Boolean(inputMeta?.skipAutoDimLength && inputMeta?.skipAutoDimAngle);
@@ -10915,6 +10969,7 @@ function handleCommandInputInner(
   // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
   if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
     const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
+    if (inspect) return inspect({ point: pt });
     const suppressed = Boolean(inputMeta?.suppressConstraints);
     const absLen = Math.abs(parsed.value);
     const autoDim =
@@ -11005,6 +11060,52 @@ export function handleCommandStroke(
   return handleV3CommandStroke(state, strokePts, doc, pixelSize);
 }
 
+// Only route geometry commands whose input reaches a target below. Text, lists, object
+// selection and commands with their own input dispatchers keep their ordinary preview.
+const draftCommands = new Set([
+  'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'ZOOM', 'PDFCLIP', 'POLYGON', 'ELLIPSE',
+  'SPLINE', 'REVCLOUD', 'XLINE', 'RAY', 'MOVE', 'COPY', 'STRETCH', 'MIRROR', 'ROTATE',
+  'SCALE', 'OFFSET', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER',
+  'LEADER', 'DIST', 'AREA', 'MLINE', 'WIPEOUT', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE',
+  'DIMBASELINE', 'PLACETABLE', 'PLACEBLOCK', 'UCS',
+]);
+
+/** Follow Enter up to the point or scalar it would use. Never apply an action, run a
+ * document patch or simulate a click. In particular editing large selections stays cheap. */
+export function inspectCommandDraft(
+  state: ActiveCommandState, raw: string, doc: CadDocument, cursor: Point2D | null, saved: TypedCommaMode | null,
+): DraftTarget | undefined {
+  const text = raw.trim();
+  if (!text || !draftCommands.has(state.name) || !/\d/.test(text) || /[,;.<@#+*/-]$/.test(text) ||
+      text.startsWith("'") || isCommandTextStep(state, text) || state.mode === 'SELECT' || isPickingRotationReference(state)) return;
+  const read = () => {
+    let target: DraftTarget | undefined;
+    if (tryHandleAngleLockInput(state, text, false)) return;
+    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, undefined, value => {
+      target = value;
+      return { nextState: state };
+    }), isAngleInputStep(state));
+    return target;
+  };
+  let target: DraftTarget | undefined;
+  if (text.includes(',') && !text.startsWith('(')) {
+    const run = (mode: TypedCommaMode) => {
+      const { result, readings } = withTypedCommaMode(mode, read);
+      return { result, readings, refused: !result };
+    };
+    const { decision, trial } = resolveCommandComma(state, saved, run);
+    if (decision.kind !== 'submit') return;
+    target = trial.result;
+  } else target = read();
+  if (!target || !Number.isFinite(target.point?.x) || !Number.isFinite(target.point.y)) return;
+  if (state.pointModifier && !target.state) {
+    const mod = state.pointModifier;
+    if (!mod.firstPoint) return { point: target.point, markerOnly: true };
+    return { state: clearCommandPointModifier(state)!, point: modifierTarget(mod, target.point) };
+  }
+  return target;
+}
+
 export function computeCommandPreview(
   state: ActiveCommandState | null,
   cursor: Point2D | null,
@@ -11012,10 +11113,27 @@ export function computeCommandPreview(
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
   /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
-  typed?: { scaleFactor?: number },
+  typed?: {
+    scaleFactor?: number;
+    deltaRad?: number;
+    target?: DraftTarget;
+    draft?: string;
+    commaMode?: TypedCommaMode | null;
+    draftCursor?: Point2D;
+  },
 ): CommandPreview {
   if (!state || (state.name === 'ROTATE' && state.mode === 'REF_BASE')) {
     return { entities: [], rubberBands: [] };
+  }
+  if (typed?.target || typed?.draft) {
+    const target = typed.target ?? inspectCommandDraft(state, typed.draft!, doc, typed.draftCursor ?? cursor, typed.commaMode ?? null);
+    if (target) {
+      const ghost = target.entity || target.markerOnly
+        ? { entities: target.entity ? [target.entity] : [], rubberBands: [] }
+        : computeCommandPreview(target.state ?? state, target.point, doc, viewZoom, { scaleFactor: target.scaleFactor, deltaRad: target.deltaRad });
+      const first = ghost.entities[0];
+      return { ...ghost, typedPoint: state.name === 'PLACEBLOCK' && first?.type === 'insert' ? first.position : target.point };
+    }
   }
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
@@ -11237,7 +11355,7 @@ export function computeCommandPreview(
       }
       if (state.mode === 'REF_NEW' && dist(state.points[0], cursor) <= 1e-9) break;
       if (state.points.length === 1 && state.entityIds) {
-        const ang = rotationFromDirection(state, cursor);
+        const ang = typed?.deltaRad ?? rotationFromDirection(state, cursor);
         const ids = new Set(state.entityIds);
         for (const e of doc.entities) {
           if (ids.has(e.id)) entities.push(rotateEntity(e, state.points[0], ang));
@@ -11251,8 +11369,8 @@ export function computeCommandPreview(
         // Same factor as the click or Enter in this step. Picking the reference length scales nothing yet.
         const ref = state.numbers?.[0] ?? 0;
         const f = state.mode === 'REF_BASE' ? null
-          : state.mode === 'REF_NEW' && ref > 1e-6 ? Math.max(0.001, dist(state.points[0], cursor) / ref)
-          : typed?.scaleFactor ?? scaleFactorFromDrag(state.points[0], cursor);
+          : typed?.scaleFactor ?? (state.mode === 'REF_NEW' && ref > 1e-6 ? Math.max(0.001, dist(state.points[0], cursor) / ref)
+          : scaleFactorFromDrag(state.points[0], cursor));
         const ids = new Set(state.entityIds);
         if (f !== null) {
           for (const e of doc.entities) {

@@ -193,6 +193,7 @@
         "tum"
       ],
       "steps": [
+        "En gul ring visar den inmatade punkten innan du trycker på Enter. Om punkten ligger utanför vyn visar en pil i kanten riktningen. Radera texten för att följa musen igen.",
         "Absoluta koordinater: skriv X,Y (till exempel 100,50) för att placera en punkt relativt origo (0,0).",
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
@@ -579,6 +580,7 @@
         "skala"
       ],
       "steps": [
+        "Markera mått, text, hänvisningslinjer eller tabeller i modellen. Aktivera samma höjd på papperet i alla skalor under Egenskaper och ange höjden en gång. Äldre text med Annotative behåller sin storlek tills dess.",
         "Anteckna → Smart måttsättning (SMARTDIM) förhandsgranskar en plan detalj i Modell. Markera konturen och alla hål först eller använd Välj detalj. Från nollpunkt (Baslinje) mäter från vänster- och nederkant, Kedja från föregående centrum. Tillämpa eller Enter lägger till redigerbara måttsättningar, centrummarkeringar för hål samt verifierade horisontella eller vertikala symmetriaxlar på lagret CENTER. Esc avbryter och Ctrl+Z ångrar. Justera roterade detaljer först. Kontrollera referenser, spårhål, radier, urtag och toleranser separat.",
         "Anteckna → Arbetsritning anpassar en komplett detalj till ett ritningsblad. Börja i Modell och markera eventuellt konturen och alla hål. Granska förhandsvisningen och varningar, välj en lokal bladsprofil eller ange material och tolerans, och klicka sedan på Skapa blad. Använd Plotta för PDF eller Spara som för DXF. Ångra tar bort bladet och de nya måttsättningarna tillsammans.",
         "Auto använder håltabell vid trånga lägen och rundade ändar utan raka referenskanter. En virtuell nedre vänsterpunkt är hörnet på omskrivande rektangel. Bekräfta bearbetningsreferensen separat. P-rader följer en sluten trappstegskontur. Spårhål visar bredd × totallängd och vinkel från X. Avfasade hörn visar horisontell × vertikal katet vid ursprungshörnet. Uppdatera tabeller efter ändringar.",
@@ -735,7 +737,7 @@
         "git"
       ],
       "steps": [
-        "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget. Dubbelklicka på bladfliken för att byta namn på bladet. Ctrl+Z ångrar ändringen och Ctrl+Y gör om den. En titel som du har skrivit själv behålls. Annars visar ritningshuvudet namnet du gav bladet eller ritningens namn om bladet har ett standardnamn. Välj Bladnamn i FIELD för det aktuella utrymmet.",
+        "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget. Dubbelklicka på bladfliken för att byta namn på bladet. Ctrl+Z ångrar ändringen och Ctrl+Y gör om den. En titel som du har skrivit själv behålls. Annars visar ritningshuvudet namnet du gav bladet eller ritningens namn om bladet har ett standardnamn. Välj Bladnamn i FIELD för det aktuella utrymmet. Högerklicka på en bladflik för att kopiera bladet eller flytta det ett steg. Knapparna finns också i Blad. Dra fliken till strecket eller tryck Ctrl+Shift+←/→. Namnrutan visar bladets nummer i ritningen.",
         "MVIEW placerar ett vyfönster med musen: klicka två hörn på bladet. Hörnen snäpper mot bladkant, marginal, ritningshuvud och andra vyfönster. Skriv 50 för 1:50 eller FIT för automatisk skala; ARRANGE fyller bladet med jämna vyfönster. Enter eller Esc avslutar.",
         "VPLAYER döljer eller visar ett lager i endast ett vyfönster: skriv lagernamnet (t.ex. FURNITURE). Skriv det igen för att visa det. Fungerar även från Modellrymd — Desk2D växlar automatiskt till bladet.",
         "PAGESETUP anger pappersformat, riktning, skala, marginaler (Standard 10 mm eller Hel sida 0 mm), ritningshuvud, titel, ritningsnummer, revision och material. Dubbelklicka på Desk2Ds ritningshuvud på bladet för att öppna fälten med titeln redo att skriva i. PLOTSTYLE anger penntabellen: skärmfärg → pappersfärg och linjetjocklek.",
@@ -1107,7 +1109,7 @@
     },
     "academy-mode": {
       "title": "Academy-läge — den korta videon till kommandot du startar (ACADEMY)",
-      "summary": "Ett inlärningsstöd i förhandsversion: medan det är på visar varje kommando du startar från menyfliksområdet eller kommandoraden sin korta video i en smal kolumn bredvid ritningen, till exempel LINE-videon när du startar LINE.",
+      "summary": "Academy visar korta filmer om bland annat LINE bredvid ritningen. Du kan öva offline utan att spela upp en film.",
       "keywords": [
         "academy",
         "academy-läge",
@@ -1122,7 +1124,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå på Inställningar → Visa förhands- / experimentella funktioner, kryssa för Academy-läge under den och klicka på Spara. Du kan också klicka på Visa → Academy, eller skriva ACADEMY, för att slå på och av det.",
+        "Slå på eller av Academy under Visa → Academy eller i inställningarna. Prova LINE på ett tomt ark. Klicka på två punkter och tryck på Enter för att avsluta.",
         "Starta ett kommando som vanligt, med en knapp i menyfliksområdet eller genom att skriva det (till exempel L för LINE). Kommandot körs som vanligt; en smal kolumn bredvid ritningen (aldrig ovanpå den) visar affischbilden och titeln på dess korta video.",
         "Klicka på affischbilden för att se videon. Den öppnas på YouTube i ett separat webbläsarfönster; om webbläsaren inte tillåter det öppnas den i en ny flik som förut. Inget hämtas från YouTube innan du klickar.",
         "Välj längst ned i kolumnen hur den visas. Fäll ut av sig själv (standard): den väntar som en smal remsa vid kanten, öppnas av sig själv när du startar ett kommando med video och fälls ihop igen vid ett kommando utan video. Den öppnas aldrig under muspekaren eller medan du håller ned en musknapp; den väntar tills du flyttar musen. Alltid: den förblir öppen. Manuellt: den förblir en remsa tills du klickar på den.",
@@ -1132,7 +1134,7 @@
       ],
       "tips": [
         "Panelen tar aldrig tangentbordet: Esc i ritningen avbryter först kommandot som körs, och objekt du markerade först förblir markerade.",
-        "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo."
+        "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo. LASERCLEAN och NESTREMNANT ingår som standard. Välj om mått ska tas med när du sparar DXF för laser."
       ]
     },
     "laser-heal": {
@@ -1233,7 +1235,7 @@
         "Konturerna innehåller redan snittbredden: fingrar ritas en snittbredd bredare och spår en snittbredd smalare, så båda blir exakt fingerbredden efter skärning. Ställ kerf-förskjutningen i ditt laserprogram på 0.",
         "Mät snittbredden med ett provsnitt: skär en kvadrat på 20 mm, mät den och använd 20 minus det uppmätta. En för lös skarv behöver större snittbredd, en för stram mindre.",
         "För en CNC-fräs lägger du till hörnavlastningar med Hörnfrigång (DOGBONE) så att de fyrkantiga spårhörnen passar.",
-        "Skivorna är slutna polylinjer på det aktuella lagret."
+        "Skivorna är slutna polylinjer på det aktuella lagret. Använd NEST för skivorna eller spara en laserfil i DXF. Välj om mått ska ingå. Kaplistan kräver Preview."
       ]
     },
     "cnc-cam-workflow": {

@@ -1,3 +1,4 @@
+import { withModelSizes, validPaperHeight, acceptsPaperHeight } from '@core/paperHeight';
 import {
   applyParsedDimAltPost,
   CadDocument,
@@ -24,7 +25,7 @@ import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
-  let outDoc = doc;
+  let outDoc = withModelSizes(doc);
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
     const swapped = [...outDoc.entities];
     [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
@@ -1382,6 +1383,11 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
+      if (ent.paperHeightMm !== undefined && (!validPaperHeight(ent.paperHeightMm) || !acceptsPaperHeight(ent))) {
+        ent = { ...ent };
+        delete ent.paperHeightMm;
+        changed = true;
+      }
       if (ent.type === 'dimension') {
         let nextDim = ent;
         if (nextDim.dimType === 'ordinate' && nextDim.ordinateAxis === undefined) {

@@ -231,7 +231,6 @@ import {
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
-  decideTypedComma,
   isSinglePastedValue,
   formatCommaPoint,
   formatDecimalDistanceNote,
@@ -611,7 +610,7 @@ import {
 } from '@core/commandOutcomePolicy';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
-import { commandStepCommaRole } from './engine/commandStepComma';
+import { commandStepCommaRole, resolveCommandComma } from './engine/commandStepComma';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { useCompareOpen } from './hooks/useCompareOpen';
@@ -637,6 +636,7 @@ import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentCo
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
+import { copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -1022,7 +1022,8 @@ interface ClipboardPayload {
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
 function untitledTabName(tabs: readonly DocTabState[], lang: AppLanguage): string {
-  return nextUntitledDrawingName(tabs.map((t) => t.doc.name), lang);
+  // A file can have been renamed outside Desk2D, independently of its document name.
+  return nextUntitledDrawingName(tabs.flatMap(t => [t.doc.name, (t.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
 }
 
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
@@ -1221,6 +1222,15 @@ function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
   return { ...makeFreshTab(doc, fileName), newDrawing: true };
 }
 
+function makeStartupTab(prefs: StartupPreferences, format: DefaultDrawingFormat): DocTabState {
+  const { doc, example } = createStartupDocument(prefs.drawing, prefs.units, untitledDrawingBase(prefs.language) + '1');
+  // Quick setup can replace the original tab id. An untouched example must still give way to Open.
+  if (example) return { ...makeNewDrawingTab(doc), example };
+  const fromTemplate = prefs.drawing === 'floorplan-empty-mm' || prefs.drawing === 'workshop-part-mm'
+    ? getDrawingTemplate(prefs.drawing).label : undefined;
+  return { ...makeNewDrawingTab(doc, formatDrawingFileName(doc.name, format)), example, fromTemplate };
+}
+
 /**
  * Opening a file named like a new drawing (Drawing1.f2d opened while the unsaved Drawing1 has work in it): the new
  * drawing takes the next free name, as "+ New" would have named it after the file, so the two tabs can be told apart
@@ -1235,7 +1245,7 @@ function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, la
     const t = out[i];
     const own = t.sourceFileName ?? '';
     if (t === opened || !t.newDrawing || own.trim().toLowerCase() !== name || !isUntitledDrawingName(t.doc.name)) continue;
-    const base = nextUntitledDrawingName(out.flatMap((x) => [x.doc.name, (x.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
+    const base = untitledTabName(out, lang);
     const fileName = base + (/\.[^.]+$/.exec(own)?.[0] ?? '');
     const next: DocTabState = {
       ...t,
@@ -1249,6 +1259,18 @@ function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, la
     out = out.map((x, j) => (j === i ? next : x));
   }
   return { tabs: out, renamed };
+}
+
+/** A confirmed Save As (including a name chosen in the system picker) also claims a file name. */
+function resolveSavedTabNames(tabs: DocTabState[], saved: ReadonlyMap<string, DrawingSave>, lang: AppLanguage) {
+  if (!tabs.some(t => t.newDrawing)) return tabs;
+  for (const tab of tabs) {
+    const receipt = saved.get(tab.tabId);
+    if (!tab.newDrawing && receipt && receipt.snapshot.sourceFileName !== tab.sourceFileName) {
+      tabs = renameNewDrawingsNamedLike(tabs, tab, lang).tabs;
+    }
+  }
+  return tabs;
 }
 
 function isCadDoc(v: unknown): v is CadDocument {
@@ -1634,20 +1656,8 @@ export const App: React.FC = () => {
   // The desktop app keeps its start as before.
   const [returningStart] = useState(() => defaults.configured && !getTauriInvoke());
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
-  const [tabs, setTabsState] = useState<DocTabState[]>(() => {
-    const start = createStartupDocument(
-      defaults.drawing,
-      defaults.units,
-      untitledDrawingBase(defaults.language) + '1',
-    );
-    const fromTemplate =
-      defaults.drawing === 'floorplan-empty-mm' || defaults.drawing === 'workshop-part-mm'
-        ? getDrawingTemplate(defaults.drawing).label
-        : undefined;
-    return withSavedCopies([
-      { ...makeFreshTab(start.doc), example: start.example, fromTemplate },
-    ]);
-  });
+  const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
+  const [tabs, setTabsState] = useState<DocTabState[]>(() => withSavedCopies([makeStartupTab(defaults, defaultDrawingFormat)]));
   // Every change of the tab list passes here, so each clean tab always carries its saved copy (see savedDrawing.ts).
   const setTabs = useCallback<React.Dispatch<React.SetStateAction<DocTabState[]>>>(
     (update) => setTabsState((prev) => withSavedCopies(typeof update === 'function' ? update(prev) : update)),
@@ -1738,7 +1748,6 @@ export const App: React.FC = () => {
   const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
   const theme = setup?.theme ?? defaults.theme;
-  const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
@@ -1755,7 +1764,7 @@ export const App: React.FC = () => {
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
   const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
-  // Academy Mode (Preview, off by default): the short guide video for the command just started.
+  // Academy Mode (off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
@@ -2319,7 +2328,9 @@ export const App: React.FC = () => {
 
   const cliInputRef = useRef<HTMLInputElement>(null);
   const cliActions = useRef<CommandBarActions>(null);
-  const [rotationDraft, setRotationDraft] = useState('');
+  // A keystroke invalidates the overlay only. Avoid re-rendering the app and large selection panels.
+  const draftSink = useRef<((text: string) => void) | null>(null);
+  const forwardDraft = useCallback((text: string) => draftSink.current?.(text), []);
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   /** ISOLINK: a direct edit of this linked iso view was undone in the last commit; offer its link actions. */
@@ -2439,11 +2450,17 @@ export const App: React.FC = () => {
   // scene indexes that still pin its geometry so a closed large drawing is released right away.
   const liveTabIdsKey = tabs.map((t) => t.tabId).join('\n');
   const prevLiveTabIdsRef = useRef(liveTabIdsKey);
+  // React retains the previous render (including the old canvas props) until the next commit.
+  // Advance it once on removal, even if the user leaves the window idle after closing a tab.
+  const [, finishTabClose] = React.useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
     const prevIds = prevLiveTabIdsRef.current.split('\n');
     prevLiveTabIdsRef.current = liveTabIdsKey;
     const liveIds = new Set(liveTabIdsKey.split('\n'));
     if (prevIds.every((id) => liveIds.has(id))) return;
+    // Opening a file can also replace a pristine start tab. Only a close shrinks the
+    // list or replaces the last drawing with a new blank one.
+    if (tabsRef.current.length < prevIds.length || tabsRef.current[0]?.newDrawing) finishTabClose();
     const liveEntityArrays = new Set<CadDocument['entities']>();
     const addDocs = (docs: ReadonlyArray<CadDocument>) => {
       for (const d of docs) liveEntityArrays.add(d.entities);
@@ -3020,6 +3037,9 @@ export const App: React.FC = () => {
     })();
   }, []);
 
+  // Index-based handlers (scroll, mutate, Save As, rename and duplicate) also depend on
+  // liveTabIdsKey. Closing the last tab can reuse index 0 for a blank drawing. Reusing the
+  // old callbacks would retain the render that created them and its closed drawings.
   // Auto-scroll newly opened / active drawing tab into view (including after window resizes!)
   useEffect(() => {
     const scrollActive = () => {
@@ -3028,7 +3048,7 @@ export const App: React.FC = () => {
     scrollActive();
     window.addEventListener('resize', scrollActive);
     return () => window.removeEventListener('resize', scrollActive);
-  }, [safeIdx, tabs.length]);
+  }, [safeIdx, liveTabIdsKey]);
 
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
@@ -3232,9 +3252,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty)) || scriptRunActive;
     const anyUnsavedForWindowClose = anyDirty || tabs.some((t) => Boolean(t.beditSession));
-    const anyUserDrawingOpen = tabs.some(
-      (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
-    );
+    const anyUserDrawingOpen = tabs.some(t => {
+      const blankStart = t.tabId === initialTabId && t.newDrawing && !t.fromTemplate;
+      return t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName && !blankStart) || Boolean(t.beditSession);
+    });
     setSwUpdateSafetyContext({
       hasUnsavedWork: anyDirty,
       hasUserDrawingOpen: anyUserDrawingOpen,
@@ -3256,14 +3277,14 @@ export const App: React.FC = () => {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [tabs, appUpdate.bundleKind, scriptRunActive]);
+  }, [tabs, appUpdate.bundleKind, scriptRunActive, initialTabId]);
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
       if (getAppUpdateState().status === 'installing') return;
       setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
     },
-    [safeIdx],
+    [safeIdx, liveTabIdsKey],
   );
 
   const openToolPanel = useCallback(
@@ -3357,12 +3378,15 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
-      if (dlg === 'mtext' && doc.activeSpace !== 'model' && !doc.layouts?.some((l) => l.id === doc.activeSpace)) {
+      // Read the space when opening the dialog. Depending on each drawing's layouts recreates
+      // Ribbon handlers whose previous render can keep an entire closed drawing alive.
+      const { activeSpace, layouts } = liveDocRef.current;
+      if (dlg === 'mtext' && activeSpace !== 'model' && !layouts?.some((l) => l.id === activeSpace)) {
         rejectModelCommandInPaperSpaceRef.current?.('MTEXT');
         return;
       }
       if (dlg === 'palettes') {
-        if (doc.activeSpace !== 'model') {
+        if (activeSpace !== 'model') {
           clearCliHint();
           clearRibbonHighlight();
           appendLogs(['SYMBOLS: Switch to Model Space to place symbols.']);
@@ -3417,7 +3441,7 @@ export const App: React.FC = () => {
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, doc.layouts, openScriptConsole, openToolPanel, openLayersPanel],
+    [currentTab.beditSession, appendLogs, openScriptConsole, openToolPanel, openLayersPanel],
   );
   /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
   const endUxPick = useCallback(
@@ -5075,7 +5099,7 @@ export const App: React.FC = () => {
       setDefaultDrawingFormat(saved);
       mutateTab((tab) => {
         if (
-          !tab.dirty &&
+          tab.newDrawing && !tab.dirty &&
           tab.doc.entities.length === 0 &&
           isUntitledDrawingName(tab.doc.name) &&
           (!tab.sourceFileName || isUntitledDrawingName(tab.sourceFileName, ['dwg', 'dxf', 'f2d']))
@@ -5149,8 +5173,11 @@ export const App: React.FC = () => {
     (enabled: boolean) => {
       const saved = writeAcademyMode(enabled);
       setAcademyMode(saved);
-      if (!saved) setAcademyPanel(null);
       if (saved) {
+        const cmd = activeCommandRef.current?.name;
+        if (cmd && !isAcademyIgnoredCommand(cmd)) {
+          setAcademyPanel({ cmd, film: pickAcademyFilm(cmd, showPreviewFeatures, uiLang) });
+        }
         // Turning Academy on shows the open panel once (except in "manually"), so the user sees what it does.
         academyPopOutPendingRef.current = false;
         setAcademyCollapsed(academyCollapsedAtStart(academyViewRef.current, readAcademyManualCollapsed(), true));
@@ -5166,20 +5193,10 @@ export const App: React.FC = () => {
           : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
-    [appendLogs, uiLang],
+    [appendLogs, showPreviewFeatures, uiLang],
   );
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
-    if (!showPreviewFeatures) {
-      appendLogs([
-        trBi(
-          'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
-          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Indstillinger → Vis Preview / Eksperimentelle funktioner til.',
-          uiLang,
-        ),
-      ]);
-      return;
-    }
     handleUpdateAcademyMode(!academyMode);
   };
   /** Called for every accepted command start (Ribbon, command line, menu): shows its guide or the neutral empty state. */
@@ -5215,8 +5232,10 @@ export const App: React.FC = () => {
     [],
   );
   /** Pops the waiting panel out, unless that would cover the pointer or a click in progress (then it waits). */
-  const tryAcademyPopOutRef = useRef<() => void>(() => {});
-  tryAcademyPopOutRef.current = () => {
+  const academyRestTimer = useRef<number | undefined>(undefined);
+  const tryAcademyPopOutRef = useRef<(rested?: boolean) => void>(() => {});
+  tryAcademyPopOutRef.current = (rested = false) => {
+    window.clearTimeout(academyRestTimer.current);
     if (!academyPopOutPendingRef.current) return;
     if (!academyActiveRef.current || !academyCollapsedRef.current) {
       academyPopOutPendingRef.current = false;
@@ -5233,7 +5252,13 @@ export const App: React.FC = () => {
       const right = el.getBoundingClientRect().right;
       if (canvasRight === null || right > canvasRight) canvasRight = right;
     });
-    if (academyPopOutWouldCover(academyPointerRef.current, dock, openWidth, canvasRight)) return;
+    const pointer = academyPointerRef.current;
+    // Do not open across a moving pointer. If the user pauses on the Ribbon to watch, recheck clearance.
+    if (!rested && dock && pointer && !pointer.outside && !pointer.buttons && pointer.y < dock.top) {
+      academyRestTimer.current = window.setTimeout(() => tryAcademyPopOutRef.current(true), 250);
+      return;
+    }
+    if (academyPopOutWouldCover(pointer, dock, openWidth, canvasRight, rested)) return;
     academyPopOutPendingRef.current = false;
     academyCollapsedRef.current = false;
     setAcademyCollapsed(false);
@@ -5257,6 +5282,7 @@ export const App: React.FC = () => {
     window.addEventListener('pointerup', track, opts);
     window.addEventListener('mouseout', leave, opts);
     return () => {
+      window.clearTimeout(academyRestTimer.current);
       window.removeEventListener('pointermove', track, opts);
       window.removeEventListener('pointerdown', track, opts);
       window.removeEventListener('pointerup', track, opts);
@@ -5651,11 +5677,12 @@ export const App: React.FC = () => {
       return next;
     });
     if (settled) {
-      flushSync(() => setTabs(updated));
-      reconcileInstanceAutosaveForTabs(updated);
+      const resolved = resolveSavedTabNames(updated, byId, uiLang);
+      flushSync(() => setTabs(resolved));
+      reconcileInstanceAutosaveForTabs(resolved);
     }
     return settled === receipts.length && settled > 0;
-  }, [reconcileInstanceAutosaveForTabs]);
+  }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
   // The user confirmed a plain download. Tabs unchanged since are saved; a tab edited since keeps its mark, but the
   // download becomes its saved copy, so Undo or Redo back to the downloaded drawing clears the mark.
@@ -5677,8 +5704,9 @@ export const App: React.FC = () => {
       if (next.dirty) changed.push(t.tabId);
       return next;
     });
-    flushSync(() => setTabs(updated));
-    reconcileInstanceAutosaveForTabs(updated);
+    const resolved = resolveSavedTabNames(updated, byId, uiLang);
+    flushSync(() => setTabs(resolved));
+    reconcileInstanceAutosaveForTabs(resolved);
     if (settled && pending.progress) progress(pending.progress);
     if (changed.length) {
       const notice = trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang);
@@ -6666,7 +6694,7 @@ export const App: React.FC = () => {
       const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
       if (target) openSaveAsFor(target.tabId);
     },
-    [safeIdx, openSaveAsFor],
+    [safeIdx, liveTabIdsKey, openSaveAsFor],
   );
 
   const handleSaveAsConfirm = useCallback(
@@ -6840,8 +6868,10 @@ export const App: React.FC = () => {
           });
           if (updatedTarget) {
             settledTarget = true;
-            flushSync(() => setTabs(nextTabs));
-            reconcileInstanceAutosaveForTabs(nextTabs);
+            const saved = nextTabs.find(t => t.tabId === savedTabId)!;
+            const resolved = renameNewDrawingsNamedLike(nextTabs, saved, uiLang).tabs;
+            flushSync(() => setTabs(resolved));
+            reconcileInstanceAutosaveForTabs(resolved);
           }
         }
         const status = res.via === 'browser' ? 'Download started for' : 'Saved';
@@ -7154,7 +7184,7 @@ export const App: React.FC = () => {
       setRenameTabId(target.tabId);
       openModal('renameDrawing');
     },
-    [safeIdx, openModal],
+    [safeIdx, liveTabIdsKey, openModal],
   );
 
   const handleRenameDrawingConfirm = useCallback(
@@ -7222,7 +7252,7 @@ export const App: React.FC = () => {
       ]);
       if (pendingBlock) setFileNotice(duplicatePendingBlockText(pendingBlock, uiLang));
     },
-    [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
+    [safeIdx, liveTabIdsKey, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
@@ -7314,12 +7344,14 @@ export const App: React.FC = () => {
     }
     const duplicate = tab.sourceFileName ? findOpenDuplicate(next.filter((t) => t !== tab), tab.sourceFileName, tab.openedContentHash ?? null) : null;
     if (duplicate && duplicate.kind !== 'same') {
-      const index = next.indexOf(tab);
+      const labels = drawingTabLabels(next.map(t => ({
+        displayFileName: t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat),
+      })));
       setFileNotice(formatUi(tUi(duplicate.kind === 'differs' ? 'openDuplicate.differs' : 'openDuplicate.unknown', uiLang),
-        { file: tab.sourceFileName ?? '', tab: `${index + 1}. ${tab.sourceFileName}` }));
+        { file: tab.sourceFileName ?? '', tab: labels[next.indexOf(tab)] }));
     }
     return next;
-  }, [importTabs, uiLang, appendLogs]);
+  }, [importTabs, uiLang, appendLogs, defaultDrawingFormat]);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
   const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
@@ -10183,7 +10215,6 @@ export const App: React.FC = () => {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
-      const mode: TypedCommaMode = saved ?? 'separator';
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
       const dryRun = (m: TypedCommaMode) => {
         try {
@@ -10196,14 +10227,8 @@ export const App: React.FC = () => {
           return { readings: [] as CommaReading[], refused: false };
         }
       };
-      const { readings: dry, refused: dryRefused } = dryRun(mode);
-      const role = commandStepCommaRole(activeCommand);
+      const { trial: { readings: dry }, role, decision } = resolveCommandComma(activeCommand, saved, dryRun);
       const expectsNumber = role !== 'point';
-      const separatorValidPoint =
-        mode === 'decimal' && dry.some((r) => r.as === 'rejected')
-          ? dryRun('separator').readings.some((r) => r.as === 'point')
-          : true;
-      const decision = decideTypedComma(dry, saved, role, dryRefused, separatorValidPoint);
       if (decision.kind === 'ask') {
         setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: inputMeta, fromCursorField });
         return;
@@ -10218,7 +10243,7 @@ export const App: React.FC = () => {
       }
       if (decision.asPoint) {
         // 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
-        const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
+        const points = dry.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
         if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
         withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
         return;
@@ -12442,7 +12467,10 @@ export const App: React.FC = () => {
       });
       const restoredDocs = restored.map((r) => r.doc);
       const newTabs = restoredDocs.map((d) => {
-        const rt = makeFreshTab(d, autosaveFileNameOf(d));
+        const file = autosaveFileNameOf(d);
+        const rt = isUntitledDrawingName(d.name) && (!file || isUntitledDrawingName(file, ['f2d', 'dxf', 'dwg']))
+          ? makeNewDrawingTab(d, file ?? formatDrawingFileName(d.name, defaultDrawingFormat))
+          : makeFreshTab(d, file);
         rt.dirty = true;
         // Start restored tabs at editRevision = 1 so they are immediately tracked for durable autosave!
         rt.editRevision = 1;
@@ -13678,7 +13706,7 @@ export const App: React.FC = () => {
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
-            if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
+            if (manual || currentTab.editRevision || currentTab.beditSession || (currentTab.sourceFileName && !currentTab.newDrawing) ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) {
               // nybegynder-emne-01: Save settings (or Start drawing over work already open) only stored the choice, so
               // nothing visible happened. The result bar now asks whether to make a new drawing with it at once, in a
@@ -13697,21 +13725,11 @@ export const App: React.FC = () => {
               draft.language !== defaults.language ||
               (isStartupBlankDrawing(draft.drawing) && currentTab.example)
             ) {
-              const start = createStartupDocument(
-                draft.drawing,
-                draft.units,
-                untitledDrawingBase(draft.language) + '1',
-              );
-              const fileName = start.example ? undefined : formatDrawingFileName(start.doc.name, defaultDrawingFormat);
-              const fromTemplate =
-                draft.drawing === 'floorplan-empty-mm' || draft.drawing === 'workshop-part-mm'
-                  ? getDrawingTemplate(draft.drawing).label
-                  : undefined;
-              const newTab = { ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate };
+              const newTab = makeStartupTab(draft, defaultDrawingFormat);
               setTabs([newTab]);
               if (chosenTpl) {
-                const notice = formatTemplateSetupNotice(chosenTpl.label, start.doc, draft.language);
-                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, start.doc);
+                const notice = formatTemplateSetupNotice(chosenTpl.label, newTab.doc, draft.language);
+                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, newTab.doc);
                 appendLogs([notice]);
               }
             } else if (chosenTpl) {
@@ -13968,6 +13986,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
+        onToggleAcademy={() => toggleAcademyModeRef.current()}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}
@@ -14281,9 +14300,10 @@ export const App: React.FC = () => {
         <CanvasErrorBoundary resetKey={currentTab.tabId}>
         <CadCanvas
           drawingTabId={currentTab.tabId}
-          rotationDraft={rotationDraft}
-          submitRotationDraft={() => cliActions.current?.submit()}
-          clearRotationDraft={() => cliActions.current?.clear()}
+          draftSink={draftSink}
+          commandCursor={cursorWorldRef}
+          submitCommandDraft={() => cliActions.current?.submit()}
+          clearCommandDraft={() => cliActions.current?.clear()}
           onLeaveReferenceAngle={(value, backwards) => cliActions.current?.leaveReferenceAngle(value, backwards)}
           doc={doc}
           selectedIds={selectedIds}
@@ -15004,7 +15024,7 @@ export const App: React.FC = () => {
       <CommandBar
         units={doc.settings.units}
         actionsRef={cliActions}
-        onRotationDraft={setRotationDraft}
+        onDraft={forwardDraft}
         logs={logs}
         logIds={logIds}
         logReset={logReset}
@@ -15326,6 +15346,15 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={switchSpace}
+        onSheetAction={(id, to) => {
+          if (currentTab.beditSession) {
+            appendLogs([finishBlockBeforeLayout]);
+            return;
+          }
+          clearAllCommands();
+          if (to === undefined) setSelectedIds(new Set());
+          commitDocChange(d => to === undefined ? copySheet(d, id) : moveSheet(d, id, to), true);
+        }}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}

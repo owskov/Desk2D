@@ -191,6 +191,7 @@
         "cal"
       ],
       "steps": [
+        "Złoty pierścień wskazuje wpisany punkt przed naciśnięciem Enter. Jeśli punkt jest poza widokiem, strzałka na krawędzi wskazuje jego kierunek. Usuń tekst, aby podgląd znów podążał za myszą.",
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
@@ -549,6 +550,7 @@
         "skala"
       ],
       "steps": [
+        "W modelu zaznacz wymiary, tekst, linie odniesienia lub tabele. We właściwościach włącz tę samą wysokość na papierze w każdej skali i podaj wysokość jeden raz. Do tego czasu starszy tekst z opcją Annotative zachowa swój rozmiar.",
         "Opis → Wymiar inteligentny (SMARTDIM) wyświetla podgląd płaskiej części w obszarze modelu. Zaznacz najpierw kontur i wszystkie otwory lub użyj Wskaż część. Od bazy (bazowy) mierzy od lewej i dolnej krawędzi, a Łańcuchowy od poprzedniego środka. Zastosuj lub Enter dodaje edytowalne wymiary, znaczniki środków otworów oraz zweryfikowane poziome lub pionowe osie symetrii na warstwie CENTER. Esc anuluje, a Ctrl+Z cofa. Obrócone części wyrównaj najpierw. Bazy, otwory podłużne, promienie, wycięcia i tolerancje sprawdź osobno.",
         "Opis → Rysunek roboczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
         "Tryb Auto używa tabeli otworów dla gęsto rozmieszczonych pozycji i zaokrąglonych końców bez prostych krawędzi odniesienia. Wirtualny lewy dolny róg to narożnik prostokąta otaczającego. Bazę obróbczą potwierdź osobno. Wiersze P podążają za zamkniętym schodkowym konturem. Otwory podłużne podają szerokość × długość całkowitą i kąt od osi X. Ścięcia pokazują boki poziomy × pionowy względem pierwotnego narożnika. Po edycji zaktualizuj tabele.",
@@ -702,7 +704,7 @@
         "git"
       ],
       "steps": [
-        "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny. Kliknij dwukrotnie kartę arkusza, aby zmienić jego nazwę. Ctrl+Z cofa zmianę, a Ctrl+Y ją ponawia. Wpisany tytuł pozostaje bez zmian. W przeciwnym razie w tabelce rysunkowej pojawia się nazwa nadana arkuszowi lub nazwa rysunku, jeśli arkusz ma nazwę domyślną. W FIELD wybierz opcję Nazwa arkusza dla bieżącej przestrzeni.",
+        "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny. Kliknij dwukrotnie kartę arkusza, aby zmienić jego nazwę. Ctrl+Z cofa zmianę, a Ctrl+Y ją ponawia. Wpisany tytuł pozostaje bez zmian. W przeciwnym razie w tabelce rysunkowej pojawia się nazwa nadana arkuszowi lub nazwa rysunku, jeśli arkusz ma nazwę domyślną. W FIELD wybierz opcję Nazwa arkusza dla bieżącej przestrzeni. Kliknij kartę prawym przyciskiem myszy, aby skopiować arkusz lub przesunąć go o jedno miejsce. Przyciski są też w oknie Arkusze. Przeciągnij kartę do kreski lub naciśnij Ctrl+Shift+←/→. Tabliczka pokazuje numer arkusza na rysunku.",
         "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50 lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
         "VPLAYER ukrywa lub pokazuje warstwę tylko w jednej rzutni: wpisz nazwę warstwy (np. MEBLE). Wpisz ją ponownie, aby ją pokazać. Działa również z obszaru modelu — Desk2D przełączy się na arkusz.",
         "PAGESETUP ustawia format papieru, orientację, skalę, marginesy (Standardowe 10 mm lub Pełna strona 0 mm), tabelkę rysunkową, tytuł, numer rysunku, rewizję i materiał. Kliknij dwukrotnie tabelkę Desk2D na arkuszu, aby otworzyć te pola z tytułem gotowym do wpisania. PLOTSTYLE definiuje tabelę pisaków: kolor na ekranie → kolor i grubość na papierze.",
@@ -1063,7 +1065,7 @@
     },
     "academy-mode": {
       "title": "Tryb Academy — krótki film do uruchamianego polecenia (ACADEMY)",
-      "summary": "Pomoc w nauce w wersji podglądowej: gdy jest włączona, każde polecenie uruchomione ze wstążki lub z wiersza poleceń pokazuje swój krótki film w wąskiej kolumnie obok rysunku, na przykład film o LINE po uruchomieniu LINE.",
+      "summary": "Academy pokazuje obok rysunku krótkie filmy o poleceniach takich jak LINE. Możesz ćwiczyć bez internetu i bez filmu.",
       "keywords": [
         "academy",
         "tryb academy",
@@ -1078,7 +1080,7 @@
         "youtube"
       ],
       "steps": [
-        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne, zaznacz poniżej Tryb Academy i kliknij Zapisz. Możesz go też włączać i wyłączać przez Widok → Academy lub wpisując ACADEMY.",
+        "Włącz lub wyłącz Academy w menu Widok → Academy lub w ustawieniach. Wypróbuj LINE na pustym arkuszu. Kliknij dwa punkty i naciśnij Enter, aby zakończyć.",
         "Uruchom polecenie jak zwykle, przyciskiem na wstążce lub wpisując je (na przykład L dla LINE). Polecenie działa normalnie; wąska kolumna obok rysunku (nigdy na nim) pokazuje miniaturę i tytuł jego krótkiego filmu.",
         "Kliknij miniaturę, aby obejrzeć film. Otwiera się w serwisie YouTube w osobnym oknie przeglądarki; jeśli przeglądarka na to nie pozwala, otwiera się jak dotąd w nowej karcie. Nic nie jest pobierane z YouTube przed kliknięciem.",
         "Na dole kolumny wybierz, jak ma się pokazywać. Wysuwaj samoczynnie (domyślnie): czeka jako wąski pasek przy krawędzi, wysuwa się sama po uruchomieniu polecenia z filmem i zwija się z powrotem przy poleceniu bez filmu. Nigdy nie otwiera się pod wskaźnikiem myszy ani gdy przytrzymujesz przycisk myszy; czeka, aż odsuniesz mysz. Zawsze: pozostaje otwarta. Ręcznie: pozostaje paskiem, dopóki go nie klikniesz.",
@@ -1088,7 +1090,7 @@
       ],
       "tips": [
         "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
-        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
+        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
       ]
     },
     "laser-heal": {
@@ -1190,7 +1192,7 @@
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
         "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
         "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
-        "Płyty to zamknięte polilinie na bieżącej warstwie."
+        "Płyty to zamknięte polilinie na bieżącej warstwie. Użyj NEST dla płyt lub zapisz DXF do lasera. Wybierz, czy uwzględnić wymiary. Lista cięcia wymaga Preview."
       ]
     },
     "cnc-cam-workflow": {

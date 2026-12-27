@@ -1269,6 +1269,40 @@ body {
   color: #fde68a;
 }
 
+/* The sheet starts 54px below the canvas edge. Keep its header and the first-time hint in
+   that space even when both side panels are open. Hovering or focusing the text reveals the full hint. */
+.canvas-banner-stack:has(.sheet-tools) {
+  top: 4px;
+}
+.canvas-command-banner.sheet-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  gap: 2px 6px;
+  padding: 4px 8px;
+  line-height: 16px;
+}
+.sheet-tools:has(.sheet-mouse-hint) {
+  grid-template-rows: 16px 16px;
+}
+.sheet-tools .cmd-prompt, .sheet-tools .sheet-mouse-hint {
+  grid-column: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.sheet-tools > button {
+  grid-row: 1 / -1;
+}
+.sheet-tools:has(.cmd-prompt:is(:hover, :focus), .sheet-mouse-hint:is(:hover, :focus)) {
+  grid-template-rows: auto;
+}
+.sheet-tools :is(.cmd-prompt, .sheet-mouse-hint):is(:hover, :focus) {
+  white-space: normal;
+}
+
 /* papirrum-skriv: a command working on the sheet says so next to its name (cyan like the sheet frame). */
 .cmd-badge.sheet-badge {
   background: #0e7490;
@@ -2191,6 +2225,28 @@ body {
   font-size: 10.5px;
   cursor: pointer;
 }
+.mini-btn.sheet-action {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.cad-context-menu.sheet-tab-menu {
+  position: fixed;
+  z-index: 100;
+  width: 220px;
+}
+.space-tab[data-insert] { position: relative; }
+.space-tab[data-insert]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  left: -2px;
+}
+.space-tab[data-insert='after']::before { left: auto; right: -2px; }
 .space-tab.active {
   background: var(--accent-strong);
   border-color: var(--accent);

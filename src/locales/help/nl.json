@@ -198,6 +198,7 @@
         "inch"
       ],
       "steps": [
+        "Een gouden ring markeert het ingevoerde punt voordat u op Enter drukt. Ligt het punt buiten beeld, dan geeft een pijl aan de rand de richting aan. Wis de invoer om de muis weer te volgen.",
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
@@ -597,6 +598,7 @@
         "schaal"
       ],
       "steps": [
+        "Selecteer in het model maten, tekst, verwijslijnen of tabellen. Kies in Eigenschappen dezelfde hoogte op papier bij elke schaal en geef de hoogte één keer op. Oudere tekst met Annotative behoudt tot dan zijn grootte.",
         "Annoteren → Slimme maatvoering (SMARTDIM) toont een voorbeeld voor één vlak onderdeel in Modelruimte. Selecteer eerst de contour en alle gaten of gebruik Onderdeel kiezen. Vanaf referentie (Basislijn) meet vanaf de linker- en onderrand, Ketting vanaf het vorige middelpunt. Toepassen of Enter voegt bewerkbare maatvoeringen, middelpuntmarkeringen voor gaten en geverifieerde horizontale of verticale symmetrieassen toe op laag CENTER. Esc annuleert en Ctrl+Z maakt ongedaan. Lijn gedraaide onderdelen eerst uit. Controleer referenties, sleuven, stralen, uitsparingen en toleranties afzonderlijk.",
         "Annoteren → Werktekening plaatst een compleet onderdeel passend op een blad. Start in Modelruimte en selecteer eventueel de contour en alle gaten. Controleer het voorbeeld en de waarschuwingen, kies een lokaal bladprofiel of vul materiaal en tolerantie in, en klik op Blad maken. Gebruik Plotten voor PDF of Opslaan als voor DXF. Ongedaan maken verwijdert het blad en de nieuwe maatvoeringen samen.",
         "Auto gebruikt een gatentabel voor dicht op elkaar liggende posities en gebogen uiteinden zonder rechte referentieranden. Een virtueel punt linksonder is de hoek van het begrenzingskader. Bevestig het bewerkingsnulpunt afzonderlijk. P-rijen volgen een gesloten getrapte contour. Sleuven tonen breedte × totale lengte en hoek vanaf X. Afschuiningen tonen horizontale × verticale benen bij de oorspronkelijke hoek. Werk tabellen na wijzigingen bij.",
@@ -760,7 +762,7 @@
         "git"
       ],
       "steps": [
-        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad. Dubbelklik op het tabblad van een blad om de naam te wijzigen. Ctrl+Z maakt de wijziging ongedaan en Ctrl+Y herstelt deze. Een zelf ingevoerde titel blijft staan. Anders toont het titelblok de naam die u het blad hebt gegeven of, bij de standaardnaam, de naam van de tekening. Kies in FIELD de optie Bladnaam voor de huidige ruimte.",
+        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad. Dubbelklik op het tabblad van een blad om de naam te wijzigen. Ctrl+Z maakt de wijziging ongedaan en Ctrl+Y herstelt deze. Een zelf ingevoerde titel blijft staan. Anders toont het titelblok de naam die u het blad hebt gegeven of, bij de standaardnaam, de naam van de tekening. Kies in FIELD de optie Bladnaam voor de huidige ruimte. Klik met rechts op een tab om het blad te kopiëren of één plaats te verplaatsen. De knoppen staan ook in Bladen. Sleep de tab naar de lijn of druk op Ctrl+Shift+←/→. Het titelblok toont het bladnummer in de tekening.",
         "MVIEW plaatst een viewport met de muis: klik twee hoekpunten op het blad. Hoeken snappen op de bladrand, marge, onderhoek en andere viewports. Typ 50 voor 1:50 of FIT voor automatische schaal; ARRANGE vult het blad met gelijkmatige viewports. Enter of Esc rondt af.",
         "VPLAYER verbergt of toont een laag in slechts één viewport: typ de laagnaam (bijv. MEUBELS). Typ de naam opnieuw om de laag weer te tonen. Werkt ook vanuit Modelruimte — Desk2D schakelt automatisch naar het blad.",
         "PAGESETUP stelt papierformaat, richting, schaal, marges (Standaard 10 mm of Volledige pagina 0 mm), titelblok, titel, tekeningnummer, revisie en materiaal in. Dubbelklik op het titelblok van Desk2D op het blad om deze velden te openen met de titel klaar om te typen. PLOTSTYLE stelt de pentabel in: schermkleur → papierkleur en lijndikte.",
@@ -1131,7 +1133,7 @@
     },
     "academy-mode": {
       "title": "Academy-modus — de korte video bij de opdracht die je start (ACADEMY)",
-      "summary": "Een leerhulp in voorvertoning: zolang die aan staat, toont elke opdracht die je start vanuit het lint of de opdrachtregel zijn korte video in een smalle kolom naast de tekening, bijvoorbeeld de LINE-video wanneer je LINE start.",
+      "summary": "Academy toont naast de tekening korte video’s over opdrachten zoals LINE. Je kunt offline oefenen zonder video.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1146,7 +1148,7 @@
         "youtube"
       ],
       "steps": [
-        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan, vink daaronder Academy-modus aan en klik op Opslaan. Je kunt hem ook aan- en uitzetten met Beeld → Academy of door ACADEMY te typen.",
+        "Zet Academy aan of uit via Beeld → Academy of in de instellingen. Probeer LINE op een leeg blad. Klik op twee punten en druk op Enter om af te sluiten.",
         "Start een opdracht zoals altijd, met een knop op het lint of door hem te typen (bijvoorbeeld L voor LINE). De opdracht werkt gewoon; een smalle kolom naast de tekening (nooit erover) toont de poster en de titel van de korte video.",
         "Klik op de poster om de video te bekijken. Die opent op YouTube in een apart browservenster; staat je browser dat niet toe, dan opent hij zoals vroeger in een nieuw tabblad. Er wordt niets van YouTube geladen voordat je klikt.",
         "Kies onderaan de kolom hoe die wordt getoond. Vanzelf uitklappen (standaard): hij wacht als smalle strook aan de rand, opent vanzelf wanneer je een opdracht met een video start en klapt weer in bij een opdracht zonder video. Hij opent nooit onder de muisaanwijzer of terwijl je een muisknop ingedrukt houdt; hij wacht tot je de muis wegbeweegt. Altijd: hij blijft open. Handmatig: hij blijft een strook tot je erop klikt.",
@@ -1156,7 +1158,7 @@
       ],
       "tips": [
         "Het paneel neemt nooit het toetsenbord over: Esc in de tekening annuleert eerst de lopende opdracht, en objecten die je eerst hebt geselecteerd, blijven geselecteerd.",
-        "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo."
+        "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo. LASERCLEAN en NESTREMNANT staan onder Uitvoer. Kies bij het opslaan van een laser-DXF of de maten meegaan."
       ]
     },
     "laser-heal": {
@@ -1256,7 +1258,7 @@
         "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",
         "Meet de snedebreedte met een proefsnede: snijd een vierkant van 20 mm, meet het en gebruik 20 min de gemeten maat. Een te losse verbinding vraagt een grotere snedebreedte, een te strakke een kleinere.",
         "Voeg voor een CNC-frees hoekvrijdraaiingen toe met Dogbones (DOGBONE), zodat de vierkante sleufhoeken passen.",
-        "De platen zijn gesloten polylijnen op de huidige laag."
+        "De platen zijn gesloten polylijnen op de huidige laag. Gebruik NEST voor de platen of sla een laser-DXF op. Kies of de maten meegaan. De zaaglijst vereist Preview."
       ]
     },
     "cnc-cam-workflow": {

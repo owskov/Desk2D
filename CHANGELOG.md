@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zoom around the pointer with the wheel in the Nesting sheet preview.
 - Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
 - Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.
+- In Properties, give dimensions, text, leaders and tables one height on paper across different viewport scales. Older drawings keep their sizes until you turn this on.
+- View → Academy and its setting are available by default. Turn it on to see short guides. Reopening the panel keeps the current command. The LINE exercise also works offline.
+- Box Maker is available under Output by default. It warns about very thin material and suggests a smaller finger width when a finger exceeds the shortest edge.
+- Copy a sheet from its tab or the Sheets window. Drag tabs or use the keyboard to change the order in the drawing and PDF. The title block shows the sheet number. Automatic sheet names follow the paper size.
+- **See a typed point before pressing Enter.** A gold ring marks the point on the drawing. An arrow points to it when it is outside the view. Clear the entry to follow the mouse again.
 
 ### Added
 
@@ -109,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scripts answer the dash commands.** In a .scr script, -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line. -PLOT writes a PDF of Model and -WBLOCK a drawing file: in the browser they go to Downloads, on the desktop the save dialog asks where. -HATCH P also takes the scale and the angle of the pattern. If an answer is missing, the script stops with the line, the command and the question it waits for. The same commands without a dash still open their windows.
 
 ### Fixed
+
+- When you open or save a file called Drawing1, a new drawing with the same name keeps your work and takes the next free name. This also works after recovery and with templates.
+
+- The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
 
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.
 - 2D Nesting: with Box Maker plates the parts list is a little wider, so at 1366 × 768 the finished size and the cut size are each on one line.
@@ -268,6 +277,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
+- Closing a large drawing now frees its memory so there is room to open the next one.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

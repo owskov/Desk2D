@@ -99,6 +99,11 @@ describe('Academy views (pop out by itself, always, manually)', () => {
     expect(academyPopOutWouldCover({ x: 1250, y: 60, buttons: 0 }, dock, 256)).toBe(true);
     expect(academyPopOutWouldCover({ x: 300, y: 60, buttons: 0 }, dock, 256)).toBe(true);
     expect(academyPopOutWouldCover({ x: 300, y: 790, buttons: 0 }, dock, 256)).toBe(true);
+    // A stationary pointer on the left of the Ribbon can see the guide without moving into the drawing.
+    expect(academyPopOutWouldCover({ x: 300, y: 60, buttons: 0 }, dock, 256, 900, true)).toBe(false);
+    expect(academyPopOutWouldCover({ x: 900, y: 60, buttons: 0 }, dock, 256, 900, true)).toBe(true);
+    expect(academyPopOutWouldCover({ x: 300, y: 60, buttons: 1 }, dock, 256, 900, true)).toBe(true);
+    expect(academyPopOutWouldCover({ x: 300, y: 790, buttons: 0 }, dock, 256, 900, true)).toBe(true);
     // A pointer that left the window may come back anywhere: wait. Never a pointer (keyboard only): pop out.
     expect(academyPopOutWouldCover({ x: 0, y: 0, buttons: 0, outside: true }, dock, 256)).toBe(true);
     // A drag in progress anywhere waits for the button to be released.

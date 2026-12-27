@@ -1,3 +1,4 @@
+import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
@@ -929,7 +930,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  const fileDoc = withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc);
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -1025,6 +1026,7 @@ class R2000Builder {
   private H_APPID_COLOR = 0;
   /** Registered only, no data: MTEXT spacing in this file is the AutoCAD factor (see DESK2D_TEXT_CAP_APPID). */
   private H_APPID_TEXTCAP = 0;
+  private H_APPID_HEIGHT = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -1222,6 +1224,7 @@ class R2000Builder {
     this.H_APPID_DESK2D = this.alloc();
     this.H_APPID_COLOR = this.alloc();
     this.H_APPID_TEXTCAP = this.alloc();
+    if (hasPaperHeight(this.doc)) this.H_APPID_HEIGHT = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1447,7 +1450,7 @@ class R2000Builder {
         const chunks = wireNetXdataStrings(net, prim.v);
         if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
       } else if (label && prim?.k === 'text') {
-        prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
+        prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
       }
     }
     // Associative arrays (dwg-moenster-advarsel-01) are kept as XDATA on their own objects: one object of the file each,
@@ -1513,13 +1516,16 @@ class R2000Builder {
    * the file, hidden, and can be shown again.
    */
   private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
-    if (e?.visible !== false) {
-      this.lowerSafe(out, e, 0, inBlock);
-      return;
-    }
     const mark = out.length;
-    this.lowerSafe(out, { ...e, visible: true }, 0, inBlock);
-    for (let i = mark; i < out.length; i++) out[i] = { ...out[i], sty: { ...out[i].sty, invisible: true } };
+    this.lowerSafe(out, e?.visible === false ? { ...e, visible: true } : e, 0, inBlock);
+    for (let i = mark; i < out.length; i++) {
+      const prim = out[i];
+      if (e.visible === false) prim.sty = { ...prim.sty, invisible: true };
+      if (!this.H_APPID_HEIGHT || !validPaperHeight(e.paperHeightMm)) continue;
+      if (prim.k !== 'text' && prim.k !== 'mtext' && prim.k !== 'dimension') continue;
+      const scale = e.type === 'table' && prim.k === 'text' && e.textHeight > 0 ? prim.t.h / e.textHeight : 1;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_HEIGHT, [String(e.paperHeightMm * scale)])];
+    }
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -2438,7 +2444,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP, this.H_APPID_HEIGHT].filter(Boolean));
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2528,7 +2534,9 @@ class R2000Builder {
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
       [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
       [this.H_APPID_TEXTCAP, DESK2D_TEXT_CAP_APPID],
+      [this.H_APPID_HEIGHT, PAPER_HEIGHT_APP],
     ] as const) {
+      if (!handle) continue;
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
       w.RC(0);

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "7cbba5cd964c7da24a0da00013c49244faeca5d0d0d0f5d10a0e7bdf245458fb",
-    "featureRegistry.ts": "740d3a7cc0fcd3f5e8d73178cd3d508e684f2c6f6a982f483c8ab7731c008e65"
+    "commands.ts": "09d2136e73fa6ac2e260767fb208face328a3af3209749b2f18d1c9a3d815fa2",
+    "featureRegistry.ts": "4c2e5570cb060a78a3273cd272ad06c392ac6228d8d49f38772ec4ba967ceb44"
   },
   "cleanGroups": [
     {
@@ -127,10 +127,8 @@
     },
     {
       "id": "academy_mode",
-      "graduated": false,
-      "previewCommands": [
-        "ACADEMY"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "sketch_dimensions",
@@ -146,10 +144,8 @@
     },
     {
       "id": "laser_box_maker",
-      "graduated": false,
-      "previewCommands": [
-        "FINGERBOX"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_heal",
@@ -166,7 +162,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T22:37:23.084Z",
+  "generatedAt": "2026-12-27T02:03:56.296Z",
   "totals": {
     "declared": 309,
     "v1Active": 306,

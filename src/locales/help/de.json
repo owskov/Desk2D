@@ -191,6 +191,7 @@
         "Zoll"
       ],
       "steps": [
+        "Ein goldener Ring zeigt den eingegebenen Punkt, bevor Sie die Eingabetaste drücken. Liegt er außerhalb der Ansicht, zeigt ein Pfeil am Rand in seine Richtung. Löschen Sie die Eingabe, um wieder der Maus zu folgen.",
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
@@ -592,6 +593,7 @@
         "maßstab"
       ],
       "steps": [
+        "Wählen Sie im Modell Maße, Text, Führungslinien oder Tabellen. Aktivieren Sie in den Eigenschaften die gleiche Höhe auf dem Papier für alle Maßstäbe und geben Sie die Höhe einmal ein. Älterer Text mit Annotative behält bis dahin seine Größe.",
         "Beschriften → Intelligente Bemaßung (SMARTDIM) zeigt eine Vorschau für ein ebenes Bauteil im Modellbereich. Wählen Sie zuvor die Außenkontur und alle Bohrungen aus oder nutzen Sie „Teil wählen“. „Ab Bezug“ (Basislinie) misst von der linken und unteren Kante, „Kette“ vom vorherigen Zentrum. „Anwenden“ oder Enter erzeugt bearbeitbare Bemaßungen, Mittelpunktsmarkierungen und geprüfte horizontale bzw. vertikale Symmetrieachsen auf CENTER. Esc bricht ab, Ctrl+Z macht rückgängig. Richten Sie gedrehte Teile vorher aus. Prüfen Sie Bezüge, Langlöcher, Radien, Ausschnitte und Toleranzen gesondert.",
         "Beschriften → Werkstattzeichnung passt ein vollständiges Bauteil auf ein Zeichenblatt ein. Starten Sie im Modellbereich und wählen Sie optional Außenkontur und alle Bohrungen aus. Prüfen Sie Vorschau und Warnungen, wählen Sie ein lokales Blattprofil oder geben Sie Werkstoff und Toleranz ein und klicken Sie auf „Blatt erstellen“. Nutzen Sie „Plotten“ für PDF oder „Speichern unter“ für DXF. „Rückgängig“ entfernt Blatt und neue Bemaßungen zusammen.",
         "„Auto“ verwendet bei engen Bohrbildern und abgerundeten Enden ohne gerade Bezugskanten automatisch eine Bohrungstabelle. Ein virtueller unterer linker Bezugspunkt ist die Ecke des umschließenden Rechtecks; bestätigen Sie den Bearbeitungsbezug gesondert. P-Zeilen folgen einer geschlossenen gestuften Kontur. Langlöcher zeigen Breite × Gesamtlänge und Winkel zur X-Achse. Eckausklinkungen zeigen horizontale × vertikale Schenkel an der ursprünglichen Ecke. Aktualisieren Sie Tabellen nach Änderungen.",
@@ -749,7 +751,7 @@
         "git"
       ],
       "steps": [
-        "Ausgabe › Pläne & Publizieren › Pläne (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout. Doppelklicken Sie auf eine Planregisterkarte, um den Plan umzubenennen. Ctrl+Z macht die Änderung rückgängig, Ctrl+Y stellt sie wieder her. Ein Titel, den Sie eingegeben haben, bleibt erhalten. Sonst zeigt das Schriftfeld Ihren Plannamen oder bei einem Standardnamen den Zeichnungsnamen. Wählen Sie in FIELD den Plannamen für den aktuellen Bereich.",
+        "Ausgabe › Pläne & Publizieren › Pläne (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout. Doppelklicken Sie auf eine Planregisterkarte, um den Plan umzubenennen. Ctrl+Z macht die Änderung rückgängig, Ctrl+Y stellt sie wieder her. Ein Titel, den Sie eingegeben haben, bleibt erhalten. Sonst zeigt das Schriftfeld Ihren Plannamen oder bei einem Standardnamen den Zeichnungsnamen. Wählen Sie in FIELD den Plannamen für den aktuellen Bereich. Klicken Sie mit der rechten Maustaste auf einen Planreiter, um den Plan zu kopieren oder um eine Stelle zu verschieben. Die Schaltflächen finden Sie auch unter Pläne. Ziehen Sie den Reiter zur Linie oder drücken Sie Ctrl+Shift+←/→. Das Schriftfeld zeigt die Plannummer in der Zeichnung.",
         "MVIEW platziert ein Ansichtsfenster mit der Maus: Klicken Sie zwei Ecken auf dem Blatt an. Die Ecken fangen an Blattrand, Seitenrand, Schriftfeld und anderen Ansichtsfenstern. Geben Sie 50 für 1:50 oder FIT für automatischen Maßstab ein; ARRANGE füllt das Blatt mit gleichmäßigen Ansichtsfenstern. Enter oder Esc beendet.",
         "VPLAYER blendet einen Layer nur in einem einzelnen Ansichtsfenster aus oder ein: Geben Sie den Layernamen ein (z. B. MOEBEL). Eine erneute Eingabe blendet ihn wieder ein. Funktioniert auch aus dem Modellbereich — Desk2D wechselt dann automatisch aufs Blatt.",
         "PAGESETUP legt Papierformat, Ausrichtung, Maßstab, Ränder (Standard 10 mm oder Ganze Seite 0 mm), Schriftfeld, Titel, Zeichnungsnummer, Revision und Werkstoff fest. Doppelklicken Sie auf das Schriftfeld von Desk2D auf dem Blatt, um diese Felder mit dem Titel bereit zur Eingabe zu öffnen. PLOTSTYLE definiert die Stifttabelle: Bildschirmfarbe → Papierfarbe und Strichstärke.",
@@ -1121,7 +1123,7 @@
     },
     "academy-mode": {
       "title": "Academy-Modus — das kurze Video zum Befehl, den Sie starten (ACADEMY)",
-      "summary": "Eine Lernhilfe in der Vorschau: Solange sie eingeschaltet ist, zeigt jeder Befehl, den Sie über die Multifunktionsleiste oder die Befehlszeile starten, sein kurzes Anleitungsvideo in einer schmalen Spalte neben der Zeichnung, z. B. das LINE-Video, wenn Sie LINE starten.",
+      "summary": "Academy zeigt neben der Zeichnung kurze Videos zu Befehlen wie LINE. Sie können auch offline ohne Video üben.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1136,7 +1138,7 @@
         "youtube"
       ],
       "steps": [
-        "Schalten Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen ein, setzen Sie darunter das Häkchen bei Academy-Modus und klicken Sie auf Speichern. Sie können ihn auch mit Ansicht → Academy oder durch Eingabe von ACADEMY ein- und ausschalten.",
+        "Schalten Sie Academy unter Ansicht → Academy oder in den Einstellungen ein oder aus. Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie Enter.",
         "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
         "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
         "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",
@@ -1146,7 +1148,7 @@
       ],
       "tips": [
         "Das Panel übernimmt nie die Tastatur: Esc in der Zeichnung bricht zuerst den laufenden Befehl ab, und zuvor ausgewählte Objekte bleiben ausgewählt.",
-        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
+        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo. LASERCLEAN und NESTREMNANT finden Sie unter Ausgabe. Wählen Sie beim Speichern einer Laser-DXF, ob Sie Maße einschließen möchten."
       ]
     },
     "laser-heal": {
@@ -1250,7 +1252,7 @@
         "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
         "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
         "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
-        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer. Verwenden Sie NEST für die Platten oder speichern Sie eine Laser-DXF. Wählen Sie, ob Maße enthalten sein sollen. Die Zuschnittliste erfordert Preview."
       ]
     },
     "cnc-cam-workflow": {

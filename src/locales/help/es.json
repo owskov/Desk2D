@@ -189,6 +189,7 @@
         "pulgada"
       ],
       "steps": [
+        "Antes de pulsar Intro, un anillo dorado marca el punto introducido. Si queda fuera de la vista, una flecha en el borde indica la dirección. Borre la entrada para volver a seguir el ratón.",
         "Coordenadas absolutas: escribe X,Y (por ejemplo, 100,50) para situar un punto respecto al origen (0,0).",
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
@@ -553,6 +554,7 @@
         "escala"
       ],
       "steps": [
+        "Seleccione cotas, texto, directrices o tablas en Modelo. Active Misma altura en el papel a todas las escalas en Propiedades e introduzca la altura una vez. El texto anterior con Annotative conserva su tamaño hasta que usted active esta opción.",
         "Anotar → Cota inteligente (SMARTDIM) previsualiza una pieza plana en Espacio modelo. Selecciona primero el contorno y todos los taladros o usa Designar pieza. Desde origen (Línea base) acota desde los bordes izquierdo e inferior; Cadena acota desde el centro anterior. Aplicar o Enter añade cotas editables, marcas de centro en taladros y ejes de simetría horizontales o verticales verificados en CENTER. Esc cancela y Ctrl+Z deshace. Alinea primero las piezas giradas y comprueba por separado referencias, ranuras, radios, recortes y tolerancias.",
         "Anotar → Dibujo de trabajo encaja una pieza completa en una hoja. Empieza en Espacio modelo, seleccionando opcionalmente el contorno y todos los taladros. Revisa la vista previa y las advertencias, elige un perfil de hoja local o introduce el material y la tolerancia, y pulsa Crear plano. Usa Trazar para PDF o Guardar como para DXF. Deshacer elimina juntos el plano y las nuevas cotas.",
         "Automático emplea una tabla de taladros cuando hay posiciones muy juntas o extremos curvos sin aristas rectas de referencia. Una esquina inferior izquierda virtual corresponde al cuadro delimitador; confirma por separado el origen de mecanizado. Las filas P siguen un contorno cerrado escalonado. Las ranuras indican ancho × longitud total y ángulo respecto a X. Los recortes de esquina muestran catetos horizontal × vertical en la esquina original. Actualiza las tablas tras editar.",
@@ -709,7 +711,7 @@
         "git"
       ],
       "steps": [
-        "Salida › Planos y publicación › Planos (LAYOUT) enumera tus planos. Desk2D inicia cada dibujo con dos planos automáticos; cambia el nombre de uno o añade una ventana gráfica para hacerlo tuyo. Haga doble clic en la pestaña del plano para cambiarle el nombre. Ctrl+Z deshace el cambio y Ctrl+Y lo rehace. Se conserva el título que usted haya escrito. En caso contrario, el cajetín muestra el nombre que usted dio al plano o, si este conserva el nombre predeterminado, el nombre del dibujo. En FIELD, elija Nombre del plano para el espacio actual.",
+        "Salida › Planos y publicación › Planos (LAYOUT) enumera tus planos. Desk2D inicia cada dibujo con dos planos automáticos; cambia el nombre de uno o añade una ventana gráfica para hacerlo tuyo. Haga doble clic en la pestaña del plano para cambiarle el nombre. Ctrl+Z deshace el cambio y Ctrl+Y lo rehace. Se conserva el título que usted haya escrito. En caso contrario, el cajetín muestra el nombre que usted dio al plano o, si este conserva el nombre predeterminado, el nombre del dibujo. En FIELD, elija Nombre del plano para el espacio actual. Haga clic con el botón derecho en la pestaña para copiar el plano o desplazarlo una posición. También puede usar los botones de Planos. Arrastre la pestaña hasta la línea o pulse Ctrl+Shift+←/→. El cajetín muestra el número de plano en el dibujo.",
         "MVIEW coloca una ventana gráfica con el ratón: haz clic en dos esquinas sobre la hoja. Las esquinas se ajustan al borde de la hoja, margen, cajetín y otras ventanas gráficas. Escribe 50 para 1:50 o FIT para escala automática; ARRANGE rellena la hoja con ventanas gráficas uniformes. Enter o Esc finaliza.",
         "VPLAYER oculta o muestra una capa solo en una ventana gráfica: escribe el nombre de la capa (p. ej. FURNITURE) y vuelve a escribirlo para mostrarla. También funciona desde Espacio modelo: Desk2D cambia a la hoja automáticamente.",
         "PAGESETUP define el tamaño de papel, la orientación, la escala, los márgenes (Estándar 10 mm o Página completa 0 mm), el cajetín, el título, el número de plano, la revisión y el material. Haga doble clic en el cajetín de Desk2D en la hoja para abrir estos campos con el título listo para escribir. PLOTSTYLE define la tabla de plumillas: color en pantalla → color y grosor en papel.",
@@ -1072,7 +1074,7 @@
     },
     "academy-mode": {
       "title": "Modo Academy: el vídeo corto del comando que inicia (ACADEMY)",
-      "summary": "Una ayuda de aprendizaje preliminar: mientras está activada, cada comando que inicia desde la cinta o la línea de comandos muestra su vídeo corto en una columna estrecha junto al dibujo, por ejemplo el vídeo de LINE al iniciar LINE.",
+      "summary": "Academy muestra vídeos breves de comandos como LINE junto al dibujo. Puede practicar sin conexión y sin reproducir un vídeo.",
       "keywords": [
         "academy",
         "modo academy",
@@ -1087,7 +1089,7 @@
         "youtube"
       ],
       "steps": [
-        "Active Ajustes → Mostrar funciones preliminares / experimentales, marque Modo Academy debajo y pulse Guardar. También puede pulsar Vista → Academy, o escribir ACADEMY, para activarlo y desactivarlo.",
+        "Active o desactive Academy en Vista → Academy o en Ajustes. Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Enter para terminar.",
         "Inicie un comando como siempre, con un botón de la cinta o escribiéndolo (por ejemplo L para LINE). El comando funciona con normalidad; una columna estrecha junto al dibujo (nunca encima) muestra la portada y el título de su vídeo corto.",
         "Pulse la portada para ver el vídeo. Se abre en YouTube en una ventana del navegador aparte; si su navegador no lo permite, se abre en una pestaña nueva como antes. No se carga nada de YouTube antes de que pulse.",
         "Elija en la parte inferior de la columna cómo se muestra. Abrir por sí solo (predeterminado): espera como una franja estrecha en el borde, se abre sola cuando inicia un comando con vídeo y se vuelve a plegar con un comando sin vídeo. Nunca se abre bajo el puntero del ratón ni mientras mantiene pulsado un botón del ratón; espera a que lo aparte. Siempre: permanece abierta. Manual: sigue siendo una franja hasta que la pulse.",
@@ -1097,7 +1099,7 @@
       ],
       "tips": [
         "El panel nunca toma el teclado: Esc en el dibujo cancela primero el comando en curso, y los objetos que seleccionó antes siguen seleccionados.",
-        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando."
+        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando. LASERCLEAN y NESTREMNANT están en Salida. Al guardar el DXF para láser, elija si desea incluir las cotas."
       ]
     },
     "laser-heal": {
@@ -1199,7 +1201,7 @@
         "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
         "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
         "Para una fresadora CNC, añada alivios de esquina con Alivios Dogbone (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
-        "Las placas son polilíneas cerradas en la capa actual."
+        "Las placas son polilíneas cerradas en la capa actual. Use NEST para las placas o guarde un DXF para láser. Elija si desea incluir las cotas. La lista de corte requiere Preview."
       ]
     },
     "cnc-cam-workflow": {

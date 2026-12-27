@@ -191,6 +191,7 @@
         "tommer"
       ],
       "steps": [
+        "En gul ring viser punktet du har skrevet inn, før du trykker Enter. Ligger det utenfor visningen, viser en pil i kanten retningen. Slett teksten for å følge musen igjen.",
         "Absolutte koordinater: skriv X,Y (for eksempel 100,50) for å plassere et punkt relativt til origo (0,0).",
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
@@ -570,6 +571,7 @@
         "målestokk"
       ],
       "steps": [
+        "Velg mål, tekst, henvisningslinjer eller tabeller i modellen. Slå på samme høyde på papiret i alle målestokker under Egenskaper og angi høyden én gang. Eldre tekst med Annotative beholder størrelsen til da.",
         "Merknad → Smart målsetting (SMARTDIM) forhåndsviser én flat del i Modellrom. Velg konturen og alle hull først, eller bruk Velg del. Fra nullpunkt (grunnlinje) måler fra venstre og nederste kant, Kjede måler fra forrige sentrum. Bruk eller Enter legger til redigerbare målsettinger, sentermerker for hull og verifiserte horisontale eller vertikale symmetriakser på laget CENTER. Esc avbryter og Ctrl+Z angrer. Rett opp roterte deler først. Kontroller referanser, spor, radier, utskjæringer og toleranser separat.",
         "Merknad → Arbeidstegning tilpasser en komplett del til et tegningsark. Start i Modellrom, eventuelt ved å velge konturen og alle hull først. Kontroller forhåndsvisningen og advarslene, velg en lokal arkprofil eller oppgi materiale og toleranse, og velg Opprett ark. Bruk Plott for PDF eller Lagre som for DXF. Angre fjerner arket og de nye målsettingene samlet.",
         "Auto bruker en hulltabell ved tette hullplasseringer og buede ender uten rette referansekanter. Et virtuelt nedre venstre punkt er hjørnet i omskrivende boks. Bekreft maskineringsreferansen separat. P-rader følger en lukket trinnvis kontur. Spor viser bredde × totallengde og vinkel fra X. Avskjæringer viser horisontal × vertikal katet ved det opprinnelige hjørnet. Oppdater tabeller etter redigeringer.",
@@ -727,7 +729,7 @@
         "git"
       ],
       "steps": [
-        "Utdata › Ark og publisering › Ark (LAYOUT) viser oversikten over arkene dine. Desk2D starter hver tegning med to automatiske ark; gi nytt navn til et ark eller legg til et visningsvindu, så blir det ditt eget. Dobbeltklikk på arkfanen for å gi arket nytt navn. Ctrl+Z angrer endringen og Ctrl+Y gjør den om. En tittel du har skrevet selv, beholdes. Ellers viser tittelfeltet navnet du ga arket, eller tegningens navn hvis arket har standardnavnet. Velg Arknavn i FIELD for å vise navnet på gjeldende rom.",
+        "Utdata › Ark og publisering › Ark (LAYOUT) viser oversikten over arkene dine. Desk2D starter hver tegning med to automatiske ark; gi nytt navn til et ark eller legg til et visningsvindu, så blir det ditt eget. Dobbeltklikk på arkfanen for å gi arket nytt navn. Ctrl+Z angrer endringen og Ctrl+Y gjør den om. En tittel du har skrevet selv, beholdes. Ellers viser tittelfeltet navnet du ga arket, eller tegningens navn hvis arket har standardnavnet. Velg Arknavn i FIELD for å vise navnet på gjeldende rom. Høyreklikk på en arkfane for å kopiere arket eller flytte det én plass. Du kan også bruke knappene i Ark. Dra fanen til streken eller trykk Ctrl+Shift+←/→. Tittelfeltet viser arknummeret i tegningen.",
         "MVIEW plasserer et visningsvindu med musen: klikk på to hjørner på arket. Hjørnene fester seg til arkkanten, margen, tittelfeltet og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk målestokk; ARRANGE fyller arket med jevnt fordelte visningsvinduer. Enter eller Esc avslutter.",
         "VPLAYER skjuler eller viser et lag i bare ett visningsvindu: skriv inn lagnavnet (f.eks. MOBLER). Skriv det igjen for å vise det. Fungerer også fra Modellrom – Desk2D bytter automatisk til arket.",
         "PAGESETUP setter papirformat, retning, målestokk, marger (Standard 10 mm eller Hel side 0 mm), tegningshode, tittel, tegningsnummer, revisjon og materiale. Dobbeltklikk på Desk2Ds tegningshode på arket for å åpne feltene med tittelen klar til å skrive i. PLOTSTYLE setter pennetabellen: skjermfarge → papirfarge og pennetykkelse.",
@@ -1095,7 +1097,7 @@
     },
     "academy-mode": {
       "title": "Academy-modus — den korte videoen til kommandoen du starter (ACADEMY)",
-      "summary": "En læringshjelp i forhåndsvisning: mens den er slått på, viser hver kommando du starter fra båndet eller kommandolinjen, sin korte video i en smal kolonne ved siden av tegningen, for eksempel LINE-videoen når du starter LINE.",
+      "summary": "Academy viser korte filmer om blant annet LINE ved siden av tegningen. Du kan øve uten nett og uten å spille av en film.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1110,7 +1112,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner, kryss av for Academy-modus under den, og klikk Lagre. Du kan også klikke Visning → Academy eller skrive ACADEMY for å slå den av og på.",
+        "Slå Academy av eller på under Visning → Academy eller i innstillingene. Prøv LINE på et tomt ark. Klikk på to punkter og trykk Enter for å avslutte.",
         "Start en kommando som vanlig, fra en knapp på båndet eller ved å skrive den (for eksempel L for LINE). Kommandoen kjører som normalt; en smal kolonne ved siden av tegningen (aldri oppå den) viser plakaten og tittelen på den korte videoen.",
         "Klikk på plakaten for å se videoen. Den åpnes på YouTube i et eget nettleservindu; tillater ikke nettleseren det, åpnes den i en ny fane som før. Ingenting lastes fra YouTube før du klikker.",
         "Velg nederst i kolonnen hvordan den vises. Åpne av seg selv (standard): den venter som en smal stripe i kanten, åpnes av seg selv når du starter en kommando med video, og felles sammen igjen ved en kommando uten video. Den åpnes aldri under musepekeren eller mens du holder en museknapp nede; den venter til du flytter musen bort. Alltid: den forblir åpen. Manuelt: den forblir en stripe til du klikker på den.",
@@ -1120,7 +1122,7 @@
       ],
       "tips": [
         "Panelet tar aldri tastaturet: Esc i tegningen avbryter først kommandoen som kjører, og objekter du merket først, forblir merket.",
-        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo."
+        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo. LASERCLEAN og NESTREMNANT er tilgjengelige som standard. Velg om mål skal tas med i DXF-filen for laser."
       ]
     },
     "laser-heal": {
@@ -1223,7 +1225,7 @@
         "Konturene inkluderer allerede snittbredden: fingre tegnes én snittbredde bredere og spor én snittbredde smalere, så begge blir nøyaktig fingerbredden etter skjæring. Sett kerf-forskyvningen i laserprogrammet til 0.",
         "Mål snittbredden med et prøvekutt: skjær et kvadrat på 20 mm, mål det og bruk 20 minus det målte. En skjøt som er for løs, trenger større snittbredde; en som er for stram, mindre.",
         "For en CNC-fres legger du til hjørneavlastninger med Hjørneavlastninger (DOGBONE), slik at de firkantede sporhjørnene passer.",
-        "Platene er lukkede polylinjer på det gjeldende laget."
+        "Platene er lukkede polylinjer på det gjeldende laget. Bruk NEST til platene eller lagre en laserfil i DXF. Velg om mål skal tas med. Kuttlisten krever Preview."
       ]
     },
     "cnc-cam-workflow": {
