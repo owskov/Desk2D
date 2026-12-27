@@ -1,6 +1,7 @@
 import { createId, joinedEntityStyle, recordReplacementSources, type CadDocument, type CadEntity, type DimensionAssocRef,
   type ParametricConstraint, type PolylineEntity } from '@core/index';
 import { isWholeEntityFix, pruneOrphanedConstraints, resolveSingleConstraintPointPair } from '@parametric/index';
+import { polylineHasWidth } from '@geom/index';
 import { editConflict } from './contourTransfer';
 
 interface Split { source: PolylineEntity; pieces: CadEntity[] }
@@ -79,7 +80,7 @@ export function prepareExplosion(doc: CadDocument, replacements: Map<string, Cad
       continue;
     }
     if (pieces.length !== source.vertices.length - (source.closed ? 0 : 1)) return editConflict.binding;
-    if (source.width) width = true;
+    if (polylineHasWidth(source)) width = true;
     const style = joinedEntityStyle(source);
     const styled = pieces.map(e => ({ ...e, ...style, cutListMeta: source.cutListMeta }));
     if (doc.isoLinks?.length) for (const piece of styled) recordReplacementSources(piece, [source.id]);

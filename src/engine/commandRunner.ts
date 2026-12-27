@@ -9,6 +9,7 @@ import { editConflict, referencedEdges, transferJoinedEdges } from './contourTra
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
+import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, ellipseChoiceInput, ellipseFirstStep, ellipseOf, ellipsePolarOfPoint } from './ellipseSteps';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
@@ -63,6 +64,7 @@ import {
   filletPolylineCorner,
   nearestPolylineSegment,
   normalizeAngle,
+  normalizePolylineWidths,
   normalizeAngleSigned,
   Point2D,
   type PolylineCornerRefusal,
@@ -368,6 +370,14 @@ import {
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 import type { PastePlacement } from './pastePlacement';
 import {
+  plineAngleBulge,
+  plineCenterArc,
+  plinePendingArc,
+  plineTangentBulge,
+  type PlineArcData,
+  type PlineAsk,
+} from './plineArc';
+import {
   tryComputeBlockXrefPreview,
   tryHandleBlockXrefInput,
   tryHandleBlockXrefPoint,
@@ -564,6 +574,14 @@ export interface ActiveCommandState {
   plineExactAxisSegments?: number[];
   /** Polyline vertex indices entered via explicit typed coordinates (line or arc mode; exact 1e-6 ambient tolerance) */
   plineTypedVertices?: number[];
+  /** PLINE Width / Halfwidth: start and end width of the next segment (unset = no width, as before). */
+  plineWidth?: [number, number];
+  /** PLINE: the value or point a Width, Halfwidth or arc choice is waiting for (plineArc.ts). */
+  plineAsk?: PlineAsk;
+  /** PLINE arc choice: the radius, center, included angle or second point given so far. */
+  plineArcData?: PlineArcData;
+  /** ELLIPSE Arc (A): the axes are followed by a start and an end angle (ellipseSteps.ts). */
+  ellipseArc?: boolean;
   /** True when the initial start/center point was entered via explicit typed coordinates (tightens ambient start coincidence to 1e-6). */
   startWasTyped?: boolean;
   /** True when an explicit ARC center pick was entered via typed coordinates. */
@@ -713,6 +731,15 @@ function orientLibraryTag(ins: InsertEntity, block: BlockDefinition): void {
       align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
     },
   };
+}
+
+/**
+ * CENTERLINE: the first picked line (or straight polyline segment, or line in a block) as a line the canvas marks as
+ * selected while the second line is picked. Before, nothing showed which line was taken (K6, tegn-pline-ellipse-01).
+ */
+export function centerLineFirstPick(state: ActiveCommandState | null | undefined, doc: CadDocument): CadEntity | null {
+  if (state?.name !== 'CENTERLINE' || state.step !== 1 || state.points.length < 3) return null;
+  return { ...makeBaseProps(doc), id: 'CENTERLINE#first', type: 'line', p1: state.points[0], p2: state.points[1] } as CadEntity;
 }
 
 export function createPlaceBlockCommandState(
@@ -3725,15 +3752,7 @@ function startCommandInner(
       };
 
     case 'ELLIPSE':
-      return {
-        nextState: {
-          name: 'ELLIPSE',
-          step: 0,
-          prompt: doc.settings.isometricSnap ? 'ELLIPSE Specify center point or [Isocircle]:' : 'ELLIPSE Specify center point:',
-          options: doc.settings.isometricSnap ? [{ label: 'Isocircle', keyword: 'I' }] : [],
-          points: [],
-        },
-      };
+      return { nextState: ellipseFirstStep({ name: 'ELLIPSE', step: 0, prompt: '', options: [], points: [] }, false, false, doc.settings.isometricSnap) };
 
     case 'SPLINE':
       return {
@@ -4367,16 +4386,130 @@ function polylineGuidance(count: number, mode: string | undefined) {
   const canClose = count >= 3;
   const finish = count >= 2;
   const toggle = arc ? { label: 'Line', labelDa: 'Linje', keyword: 'L' } : { label: 'Arc', labelDa: 'Bue', keyword: 'A' };
+  // Arc choices (tegn-pline-ellipse-01): A stays the arc toggle, so Angle is AN and Center is CE.
+  const arcChoices = arc
+    ? [
+        { label: 'Radius', labelDa: 'Radius', keyword: 'R' },
+        { label: 'Center', labelDa: 'Centrum', keyword: 'CE' },
+        { label: 'Angle', labelDa: 'Vinkel', keyword: 'AN' },
+        { label: 'Second pt', labelDa: 'Andet punkt', keyword: 'S' },
+      ]
+    : [];
+  const options = [
+    toggle,
+    ...arcChoices,
+    { label: 'Width', labelDa: 'Bredde', keyword: 'W' },
+    { label: 'Halfwidth', labelDa: 'Halv bredde', keyword: 'H' },
+    ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
+    { label: 'Undo', labelDa: 'Fortryd', keyword: 'U' },
+  ];
   return {
     step: count,
-    prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
+    prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${options.map((o) => o.label).join('/')}]${finish ? ' (Enter to finish)' : ''}:`,
     promptDa: undefined,
-    options: [
-      toggle,
-      ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
-      { label: 'Undo', labelDa: 'Fortryd', keyword: 'U' },
-    ],
+    options,
+    plineAsk: undefined,
+    plineArcData: undefined,
   };
+}
+
+/** PLINE: the prompt for a Width, Halfwidth or arc choice that waits for a value or point. */
+function polylineAskState(state: ActiveCommandState, ask: PlineAsk, data?: PlineArcData, startWidth?: number): ActiveCommandState {
+  const cur = state.plineWidth ?? [0, 0];
+  const fmt = (v: number) => String(Number(v.toFixed(6)));
+  const prompts: Record<PlineAsk, string> = {
+    W0: `PLINE Specify starting width <${fmt(cur[1])}>:`,
+    W1: `PLINE Specify ending width <${fmt(startWidth ?? cur[1])}>:`,
+    H0: `PLINE Specify starting half-width <${fmt(cur[1] / 2)}>:`,
+    H1: `PLINE Specify ending half-width <${fmt((startWidth ?? cur[1]) / 2)}>:`,
+    R: 'PLINE Specify radius of arc:',
+    R_END: `PLINE Specify endpoint of arc (R=${fmt(data?.radius ?? 0)}):`,
+    CE: 'PLINE Specify center point of arc:',
+    CE_END: 'PLINE Specify endpoint of arc, or type the included angle:',
+    AN: 'PLINE Specify included angle:',
+    AN_END: `PLINE Specify endpoint of arc (angle=${fmt(data?.angleDeg ?? 0)}°):`,
+    S2: 'PLINE Specify second point on arc:',
+    S_END: 'PLINE Specify end point of arc:',
+  };
+  return {
+    ...state,
+    prompt: prompts[ask],
+    promptDa: undefined,
+    options: [],
+    plineAsk: ask,
+    plineArcData: data,
+    numbers: startWidth !== undefined ? [startWidth] : undefined,
+  };
+}
+
+const PLINE_ARC_ONLY = new Set(['R', 'RADIUS', 'CE', 'CENTER', 'AN', 'ANGLE', 'S', 'SECOND']);
+
+/**
+ * PLINE Width, Halfwidth and the arc choices (tegn-pline-ellipse-01). Typed values are read here; a point the
+ * choice waits for goes on to handleCommandPoint. Returns null for everything PLINE already handled before.
+ */
+function tryHandlePlineChoiceInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult | null {
+  if (state.name !== 'PLINE' || !(state.polyVerts?.length)) return null;
+  const trimmed = rawInput.trim();
+  const upper = trimmed.toUpperCase();
+  const back = () => ({ ...state, ...polylineGuidance(state.polyVerts!.length, state.mode), numbers: undefined });
+  const ask = state.plineAsk;
+  if (!ask) {
+    if (upper === 'W' || upper === 'WIDTH') return { nextState: polylineAskState(state, 'W0') };
+    if (upper === 'H' || upper === 'HALFWIDTH') return { nextState: polylineAskState(state, 'H0') };
+    if (!PLINE_ARC_ONLY.has(upper)) return null;
+    if (state.mode !== 'arc') {
+      return { nextState: state, logs: ['PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.'] };
+    }
+    const first = upper[0] === 'R' ? 'R' : upper.startsWith('C') ? 'CE' : upper.startsWith('A') ? 'AN' : 'S2';
+    return { nextState: polylineAskState(state, first) };
+  }
+  // A choice waiting for its value: Enter keeps the shown default for widths; U goes back to the PLINE step.
+  if (upper === 'U') return { nextState: back() };
+  const isWidth = ask === 'W0' || ask === 'W1' || ask === 'H0' || ask === 'H1';
+  const half = ask === 'H0' || ask === 'H1';
+  if (isWidth) {
+    const cur = state.plineWidth ?? [0, 0];
+    const first = ask === 'W0' || ask === 'H0';
+    const shown = first ? cur[1] : (state.numbers?.[0] ?? cur[1]);
+    let value: number;
+    if (trimmed === '') value = shown;
+    else {
+      const parsed = parseCommandNumber(trimmed);
+      if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+        return { nextState: state, logs: ['PLINE: Enter a width of 0 or more.'] };
+      }
+      value = half ? parsed * 2 : parsed;
+    }
+    if (first) return { nextState: polylineAskState(state, half ? 'H1' : 'W1', undefined, value) };
+    const start = state.numbers?.[0] ?? cur[1];
+    return { nextState: { ...back(), plineWidth: [start, value] } };
+  }
+  if (ask === 'R' || ask === 'AN' || ask === 'CE_END') {
+    if (trimmed === '') return { nextState: back() };
+    // After Center, x,y is the endpoint direction and one number the included angle.
+    if (ask === 'CE_END' && parseCadInput(trimmed, state.basePoint, null, doc.ucs).kind !== 'number') return null;
+    const parsed = parseCommandNumber(trimmed);
+    if (parsed === null || !Number.isFinite(parsed)) {
+      if (ask === 'CE_END') return null; // a point
+      return { nextState: state, logs: [ask === 'R' ? 'PLINE: Enter a radius greater than 0.' : 'PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    }
+    if (ask === 'R') {
+      if (parsed <= 0) return { nextState: state, logs: ['PLINE: Enter a radius greater than 0.'] };
+      return { nextState: polylineAskState(state, 'R_END', { radius: parsed }) };
+    }
+    if (plineAngleBulge(parsed) === null) {
+      return { nextState: state, logs: ['PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    }
+    if (ask === 'AN') return { nextState: polylineAskState(state, 'AN_END', { angleDeg: parsed }) };
+    const verts = state.polyVerts!;
+    const arc = state.plineArcData?.center ? plineCenterArc(verts[verts.length - 1], state.plineArcData.center, null, parsed) : null;
+    if (!arc) return { nextState: state, logs: ['PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    // The typed angle fixes the endpoint; the point step draws it like a clicked endpoint.
+    return handleCommandPoint({ ...state, plineArcData: { ...state.plineArcData, angleDeg: parsed } }, arc.end, doc, 0);
+  }
+  if (trimmed === '') return { nextState: back() };
+  return null;
 }
 
 function rotationFromDirection(state: ActiveCommandState, target: Point2D): number {
@@ -4538,6 +4671,7 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'DIMEDIT' && state.step === 1) return 'angle';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
   if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
+  if (state.name === 'ELLIPSE' && state.step >= 3) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
@@ -5314,6 +5448,7 @@ function describeStepUndoLog(prev: ActiveCommandState, next: ActiveCommandState)
     case 'ELLIPSE':
     case 'ELLIPSEARC':
     case 'SPIRAL':
+      if (cmd === 'ELLIPSE' && next.mode === 'AXIS' && prev.points.length === 0 && next.points.length === 1) return 'ELLIPSE: Axis endpoint cleared.';
       if (prev.points.length === 0 && next.points.length === 1) return `${cmd}: Center point cleared.`;
       break;
     case 'POLYGON':
@@ -6424,27 +6559,46 @@ function handleCommandPointInner(
         };
       }
       const lastIdx = verts.length - 1;
+      const ask = state.plineAsk;
+      // Arc choices that wait for a point first: the center or the second point on the arc.
+      if (ask === 'CE' || ask === 'S2') {
+        if (dist(verts[lastIdx], worldPt) < 1e-6) {
+          return { nextState: state, logs: [ask === 'CE' ? 'PLINE: The center must be away from the current point.' : 'PLINE: Pick the second point away from the current point.'] };
+        }
+        return { nextState: polylineAskState(state, ask === 'CE' ? 'CE_END' : 'S_END', ask === 'CE' ? { center: worldPt } : { second: worldPt }) };
+      }
+      if (ask && ask !== 'R_END' && ask !== 'CE_END' && ask !== 'AN_END' && ask !== 'S_END') {
+        // Width, radius or angle: a click is no answer here.
+        return { nextState: state, logs: [ask === 'R' ? 'PLINE: Enter a radius greater than 0.' : ask === 'AN' ? 'PLINE: Enter an included angle between -360 and 360, not 0.' : 'PLINE: Enter a width of 0 or more.'] };
+      }
+      const pending = ask ? plinePendingArc(ask, state.plineArcData, verts, worldPt) : null;
+      if (ask && !pending) {
+        return {
+          nextState: state,
+          logs: [ask === 'R_END'
+            ? 'PLINE: That endpoint is more than twice the radius away. Pick a nearer point or type R for a larger radius.'
+            : ask === 'S_END' ? 'PLINE: The three points are on one line. Pick an end point off that line.'
+              : 'PLINE: Zero-length segment ignored — specify a distinct next point.'],
+        };
+      }
+      if (pending && dist(pending.end, worldPt) > 1e-6) {
+        // The arc choice moved the endpoint (Center): a snap at the clicked point must not tie the new vertex.
+        worldPt = pending.end;
+        pointMeta = { suppressConstraints: true };
+      }
       // Same rule as LINE: a point on top of the last vertex would add a zero-length segment (gns-tegn-01).
       if (dist(verts[lastIdx], worldPt) < 1e-6) {
         return { nextState: state, logs: ['PLINE: Zero-length segment ignored — specify a distinct next point.'] };
       }
-      if (state.mode === 'arc') {
-        // Compute smooth tangent arc bulge from previous direction or 90-deg curve
-        const prev = verts[lastIdx];
-        let bulge = 0.41421356; // 90 deg CCW default
-        if (verts.length >= 2) {
-          const before = verts[lastIdx - 1];
-          // If the previous segment was an arc, its exit tangent is chordAngle + 2 * atan(bulge)!
-          const tanAngle = angleBetweenPoints(before, prev) + 2 * Math.atan(before.bulge ?? 0);
-          const chordAngle = angleBetweenPoints(prev, worldPt);
-          let delta = chordAngle - tanAngle;
-          while (delta > Math.PI) delta -= Math.PI * 2;
-          while (delta < -Math.PI) delta += Math.PI * 2;
-          bulge = Math.tan(delta * 0.5);
-          if (!Number.isFinite(bulge) || Math.abs(bulge) > 10) bulge = 0.41421356;
-          if (Math.abs(bulge) < 1e-6) bulge = 0;
-        }
-        verts[lastIdx] = { ...prev, bulge };
+      if (pending) {
+        verts[lastIdx] = { ...verts[lastIdx], bulge: Math.abs(pending.bulge) < 1e-9 ? 0 : pending.bulge };
+      } else if (state.mode === 'arc') {
+        // Smooth tangent arc from the previous direction, or a 90° counter-clockwise curve to start with.
+        verts[lastIdx] = { ...verts[lastIdx], bulge: plineTangentBulge(verts, worldPt) };
+      }
+      // Width / Halfwidth: the segment gets the set start and end width; the end width carries on (as AutoCAD).
+      if (state.plineWidth) {
+        verts[lastIdx] = { ...verts[lastIdx], startWidth: state.plineWidth[0], endWidth: state.plineWidth[1] };
       }
       verts.push({ x: worldPt.x, y: worldPt.y });
       const newVertIdx = verts.length - 1;
@@ -6460,7 +6614,7 @@ function handleCommandPointInner(
         !nextPreviews.some(
           (p) =>
             p.kind === 'coincident' &&
-            p.targetEntityId === pointMeta.endSnap?.entityId &&
+            p.targetEntityId === pointMeta?.endSnap?.entityId &&
             p.sourcePointIndex === newVertIdx,
         )
       ) {
@@ -6531,6 +6685,8 @@ function handleCommandPointInner(
         nextState: {
           ...state,
           ...polylineGuidance(verts.length, state.mode),
+          numbers: undefined,
+          ...(state.plineWidth ? { plineWidth: [state.plineWidth[1], state.plineWidth[1]] as [number, number] } : {}),
           polyVerts: verts,
           basePoint: worldPt,
           inferredPreviews: nextPreviews,
@@ -7002,6 +7158,8 @@ function handleCommandPointInner(
         };
         return finishIso(state, isoEllipse(doc, state.points[0], worldPt, state.mode === 'ISO_D'));
       }
+      if (state.step >= 3) return ellipseArcAngle(state, ellipsePolarOfPoint(state, worldPt), base(), prec);
+      if (state.mode === 'AXIS' && state.step < 2) return ellipseAxisPoint(state, worldPt);
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
@@ -7015,17 +7173,7 @@ function handleCommandPointInner(
       const center = state.points[0];
       const rx = dist(center, state.points[1]);
       const ry = dist(center, worldPt);
-      if (rx < 1e-4 || ry < 1e-4) {
-        return { nextState: state, logs: ['ELLIPSE: Major and minor axis radii must be greater than 0.'] };
-      }
-      const rotation = angleBetweenPoints(center, state.points[1]);
-      const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-        pushUndo: true,
-        logs: [`ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`],
-      };
+      return ellipseAfterAxes(state, ry, base(), `ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`);
     }
 
     case 'SPLINE': {
@@ -9511,6 +9659,10 @@ function handleCommandInputInner(
     if (!doc.settings.isometricSnap) return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircleWord] };
     return { nextState: { ...state, mode: 'ISO', prompt: 'ELLIPSE (ISO) Specify center point:', options: [] } };
   }
+  const plineChoice = tryHandlePlineChoiceInput(state, rawInput, doc);
+  if (plineChoice) return plineChoice;
+  const ellipseChoice = ellipseChoiceInput(state, rawInput);
+  if (ellipseChoice) return ellipseChoice;
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -10507,8 +10659,10 @@ function handleCommandInputInner(
     }
     if (state.name === 'PLINE') {
       const verts = state.polyVerts ?? [];
+      // Enter inside a Width or arc choice only leaves that choice (tryHandlePlineChoiceInput); here it finishes.
       if (verts.length >= 2) {
-        const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: false };
+        const widths = normalizePolylineWidths(verts, false, undefined);
+        const ent: CadEntity = { ...base(), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) };
         const plineMeta: CommandPointMeta = {
           startSnap: state.startSnap ?? null,
           startExactTol: Boolean(state.startWasTyped),
@@ -10851,9 +11005,16 @@ function handleCommandInputInner(
       if (verts.length > 1) {
         const nextV = verts.slice(0, -1);
         const removedSegIdx = nextV.length - 1;
-        // An arc's bulge belongs to its starting vertex, which survives undo.
+        // An arc's bulge and the segment's widths belong to its starting vertex, which survives undo.
         const last = nextV[removedSegIdx];
-        if (last.bulge !== undefined) nextV[removedSegIdx] = { x: last.x, y: last.y };
+        if (last.bulge !== undefined || last.startWidth !== undefined || last.endWidth !== undefined) {
+          nextV[removedSegIdx] = { x: last.x, y: last.y };
+        }
+        // Undo gives back the width the removed segment was drawn with, so it can be drawn again the same way.
+        const undoneWidth: [number, number] | undefined =
+          last.startWidth !== undefined || last.endWidth !== undefined
+            ? [last.startWidth ?? 0, last.endWidth ?? 0]
+            : cleanState.plineWidth;
         const removedVertIdx = nextV.length;
         const nextSuppressed = (cleanState.suppressedSegments ?? []).filter((idx) => idx < removedSegIdx);
         const nextSuppressedVerts = (cleanState.suppressedVertices ?? []).filter((idx) => idx < removedVertIdx);
@@ -10868,6 +11029,7 @@ function handleCommandInputInner(
           nextState: {
             ...cleanState,
             ...polylineGuidance(nextV.length, cleanState.mode),
+            plineWidth: undoneWidth,
             polyVerts: nextV,
             basePoint: nextV[nextV.length - 1],
             suppressedSegments: nextSuppressed,
@@ -10886,7 +11048,12 @@ function handleCommandInputInner(
     }
     if (upper === 'C' || upper === 'CLOSE') {
       if (verts.length < 3) return { nextState: state, logs: ['PLINE: Place at least 3 points to close the polyline.'] };
-      const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
+      // The closing segment gets the current width like any other segment.
+      const closeVerts = state.plineWidth
+        ? verts.map((v, i) => (i === verts.length - 1 ? { ...v, startWidth: state.plineWidth![0], endWidth: state.plineWidth![1] } : v))
+        : verts;
+      const widths = normalizePolylineWidths(closeVerts, true, undefined);
+      const ent: CadEntity = { ...base(), type: 'polyline', vertices: widths.vertices, closed: true, ...(widths.width ? { width: widths.width } : {}) };
       const closeExactSegs = new Set<number>(state.plineExactAxisSegments ?? []);
       // Closing segment connects two already-placed vertices (matches LINE Close 1:1): only infer H/V on exact cardinal angles (1e-9).
       closeExactSegs.add(verts.length - 1);
@@ -11558,14 +11725,12 @@ function handleCommandInputInner(
     const rx = Math.max(1e-4, dist(center, state.points[1]));
     const ry = parsed.value;
     const rot = angleBetweenPoints(center, state.points[1]);
-    const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation: rot };
-    if (inspect) return inspect({ entity: ent, point: polarPoint(center, ry, rot + Math.PI / 2) });
-    return {
-      nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-      pushUndo: true,
-      logs: [`ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${ry.toFixed(prec)}).`],
-    };
+    if (inspect) return inspect({ entity: ellipseOf(state, ry, base()), point: polarPoint(center, ry, rot + Math.PI / 2) });
+    return ellipseAfterAxes(state, parsed.value, base(), `ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${parsed.value.toFixed(prec)}).`);
+  }
+  // ELLIPSE Arc: a typed start or end angle in degrees, counter-clockwise from the major axis (tegn-pline-ellipse-01).
+  if (state.name === 'ELLIPSE' && state.step >= 3 && parsed.kind === 'number') {
+    return ellipseArcAngle(state, (parsed.value * Math.PI) / 180, base(), prec);
   }
 
   // OFFSET distance
@@ -11592,7 +11757,9 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: 0 } }),
       };
     }
-    if (state.mode === 'R') {
+    // A number typed before the first pick sets the radius, exactly as R and then the number does.
+    const firstPrompt = state.mode === undefined && state.step === 0 && (state.entityIds?.length ?? 0) === 0;
+    if (state.mode === 'R' || (firstPrompt && parsed.kind === 'number')) {
       // The radius prompt takes only a radius: a typed point or word must not pick geometry or fall through.
       const value = filletRadiusValue(trimmed, parsed);
       if (value === null) return { nextState: state, logs: [FILLET_RADIUS_HINT] };
@@ -12219,6 +12386,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [message] };
   }
   if (state.name === 'PLINE') {
+    // A word that is no PLINE choice says so and names the keys that work, instead of only asking for a point.
+    if (/^[A-Za-z]+$/.test(trimmed) && state.options.length && !state.plineAsk) {
+      return { nextState: state, logs: [`PLINE: "${trimmed}" is not a choice here. Type ${state.options.map((o) => o.keyword).join(', ')}, or click a point or enter coordinates, e.g. 10,20.`] };
+    }
     return { nextState: state, logs: ['PLINE: Click a point or enter coordinates, e.g. 10,20.'] };
   }
   return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
@@ -12367,8 +12538,9 @@ export function computeCommandPreview(
   // the mouse is over the Ribbon or the command-line chips.
   if (!cursor) {
     if (state.name === 'PLINE' && state.polyVerts && state.polyVerts.length >= 2) {
+      const widths = normalizePolylineWidths(state.polyVerts, false, undefined);
       return {
-        entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: state.polyVerts, closed: false }],
+        entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) }],
         rubberBands: [],
       };
     }
@@ -12414,23 +12586,30 @@ export function computeCommandPreview(
     case 'PLINE': {
       const verts = [...(state.polyVerts ?? [])];
       if (verts.length > 0) {
-        if (state.mode === 'arc') {
-          const prev = verts[verts.length - 1];
-          let bulge = 0.41421356;
-          if (verts.length >= 2) {
-            const before = verts[verts.length - 2];
-            const tanAngle = angleBetweenPoints(before, prev) + 2 * Math.atan(before.bulge ?? 0);
-            const chordAngle = angleBetweenPoints(prev, cursor);
-            let delta = chordAngle - tanAngle;
-            while (delta > Math.PI) delta -= Math.PI * 2;
-            while (delta < -Math.PI) delta += Math.PI * 2;
-            bulge = Math.tan(delta * 0.5);
-            if (!Number.isFinite(bulge) || Math.abs(bulge) > 10) bulge = 0.41421356;
+        const ask = state.plineAsk;
+        const last = verts.length - 1;
+        if (ask === 'CE' || ask === 'S2') {
+          rubberBands.push({ p1: verts[last], p2: cursor, dashed: true });
+        } else if (ask === 'CE_END' || ask === 'S_END' || ask === 'R_END' || ask === 'AN_END') {
+          // The arc the click will draw, from the same function as the click (plineArc.ts).
+          const pending = plinePendingArc(ask, state.plineArcData, verts, cursor);
+          if (state.plineArcData?.center) rubberBands.push({ p1: state.plineArcData.center, p2: cursor, dashed: true });
+          if (pending) {
+            verts[last] = { ...verts[last], bulge: pending.bulge };
+            verts.push({ x: pending.end.x, y: pending.end.y });
           }
-          verts[verts.length - 1] = { ...prev, bulge };
+        } else if (!ask) {
+          if (state.mode === 'arc') verts[last] = { ...verts[last], bulge: plineTangentBulge(verts, cursor) };
+          verts.push({ x: cursor.x, y: cursor.y });
         }
-        verts.push({ x: cursor.x, y: cursor.y });
-        entities.push({ ...base(), type: 'polyline', vertices: verts, closed: false });
+        // Width / Halfwidth shows on the segment being drawn, too.
+        if (state.plineWidth && verts.length > last + 1) {
+          verts[last] = { ...verts[last], startWidth: state.plineWidth[0], endWidth: state.plineWidth[1] };
+        }
+        if (verts.length >= 2) {
+          const widths = normalizePolylineWidths(verts, false, undefined);
+          entities.push({ ...base(), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) });
+        }
       }
       break;
     }
@@ -12524,17 +12703,31 @@ export function computeCommandPreview(
       if (state.points.length) rubberBands.push({ p1: state.points[0], p2: cursor });
       break;
     case 'ELLIPSE':
-      if (state.points.length === 1) {
+      if (state.step >= 3 && state.points.length === 2) {
+        // Arc: the whole ellipse until the start angle is set, then the arc from the start angle to the cursor.
+        const ry = state.numbers?.[0] ?? 1;
+        const phi = ellipsePolarOfPoint(state, cursor);
+        entities.push(state.step === 3 ? ellipseOf(state, ry, base()) : ellipseArcEntity(state, ry, state.numbers?.[1] ?? 0, phi, base()));
+        rubberBands.push({ p1: state.points[0], p2: cursor });
+      } else if (state.points.length === 1) {
+        rubberBands.push({ p1: state.points[0], p2: cursor });
         if (state.mode === 'ISO' || state.mode === 'ISO_D') {
           const e = isoEllipse(doc, state.points[0], cursor, state.mode === 'ISO_D');
           if (e) entities.push(e);
         }
-        rubberBands.push({ p1: state.points[0], p2: cursor });
+        if (state.mode === 'AXIS' && dist(state.points[0], cursor) > 1e-3) {
+          // Axis end: the axis so far with a half as long other axis, until the distance is given.
+          const first = state.points[0];
+          const center = { x: (first.x + cursor.x) / 2, y: (first.y + cursor.y) / 2 };
+          const rx = dist(center, cursor);
+          entities.push({ ...base(), type: 'ellipse', center, rx, ry: rx / 2, rotation: angleBetweenPoints(center, cursor) });
+        }
       } else if (state.points.length === 2) {
         const center = state.points[0];
         const rx = Math.max(1e-3, dist(center, state.points[1]));
         const ry = Math.max(1e-3, dist(center, cursor));
         entities.push({ ...base(), type: 'ellipse', center, rx, ry, rotation: angleBetweenPoints(center, state.points[1]) });
+        rubberBands.push({ p1: center, p2: cursor });
       }
       break;
 

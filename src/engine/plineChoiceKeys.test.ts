@@ -35,7 +35,8 @@ function plineSteps() {
 describe('PLINE choices name the key that works', () => {
   it.each(TRANSLATED)('%s: every choice reads "<chip> (<key>)" in the prompt', (lang) => {
     const { steps } = plineSteps();
-    expect(steps.map((s) => s.options.map((o) => o.keyword).join())).toEqual(['A,U', 'A,U', 'A,C,U', 'L,C,U']);
+    // Width (W) and Halfwidth (H) always; the arc choices Radius, Center, Angle and Second pt in arc mode (tegn-pline-ellipse-01).
+    expect(steps.map((s) => s.options.map((o) => o.keyword).join())).toEqual(['A,W,H,U', 'A,W,H,U', 'A,W,H,C,U', 'L,R,CE,AN,S,W,H,C,U']);
     for (const state of steps) {
       const prompt = commandPrompt(state, lang);
       for (const opt of state.options) expect(prompt).toContain(`${chipLabel(opt, lang)} (${opt.keyword})`);
@@ -46,7 +47,7 @@ describe('PLINE choices name the key that works', () => {
 
   it('Danish shows Luk (C); C closes and L only keeps drawing lines', () => {
     const { doc, three } = plineSteps();
-    expect(commandPrompt(three, 'da')).toBe('PLINE Angiv næste punkt · Bue (A), Luk (C), Fortryd (U) · Enter afslutter');
+    expect(commandPrompt(three, 'da')).toBe('PLINE Angiv næste punkt · Bue (A), Bredde (W), Halv bredde (H), Luk (C), Fortryd (U) · Enter afslutter');
     expect(handleCommandInput(three, 'C', doc, null, 0).docPatch!(doc).entities[0]).toMatchObject({ type: 'polyline', closed: true });
     const l = handleCommandInput(three, 'L', doc, null, 0);
     expect(l.docPatch).toBeUndefined();
@@ -56,10 +57,10 @@ describe('PLINE choices name the key that works', () => {
   it('English keeps the AutoCAD option list', () => {
     const { steps } = plineSteps();
     expect(steps.map((s) => commandPrompt(s, 'en'))).toEqual([
-      'PLINE Specify next point [Arc/Undo]:',
-      'PLINE Specify next point [Arc/Undo] (Enter to finish):',
-      'PLINE Specify next point [Arc/Close/Undo] (Enter to finish):',
-      'PLINE Specify arc endpoint [Line/Close/Undo] (Enter to finish):',
+      'PLINE Specify next point [Arc/Width/Halfwidth/Undo]:',
+      'PLINE Specify next point [Arc/Width/Halfwidth/Undo] (Enter to finish):',
+      'PLINE Specify next point [Arc/Width/Halfwidth/Close/Undo] (Enter to finish):',
+      'PLINE Specify arc endpoint [Line/Radius/Center/Angle/Second pt/Width/Halfwidth/Close/Undo] (Enter to finish):',
     ]);
   });
 });

@@ -166,6 +166,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // ELLIPSE
   ["prompt.ellipse.specifyEndpointMajor", "Specify endpoint of major axis:"],
   ["prompt.ellipse.specifyDistanceOther", "Specify distance to other axis:"],
+  // ELLIPSE Axis end and Arc (tegn-pline-ellipse-01)
+  ["prompt.ellipse.axisEnd", "Specify axis endpoint of ellipse or {o0}:"],
+  ["prompt.ellipse.arcAxisEnd", "Specify axis endpoint of elliptical arc or {o0}:"],
+  ["prompt.ellipse.arcCenter", "Specify center of elliptical arc or {o0}:"],
+  ["prompt.ellipse.otherEnd", "Specify other endpoint of axis:"],
+  ["prompt.ellipse.startAngle", "Specify start angle:"],
+  ["prompt.ellipse.endAngle", "Specify end angle:"],
   // SPLINE
   ["prompt.spline.specifyNextFit", "Specify next fit point or {o0} (Enter to finish):"],
   // XLINE
@@ -473,6 +480,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // FILLETRAD
   ["prompt.filletrad.enterNewFillet", "Enter new fillet radius:"],
   ["prompt.filletrad.pickRememberedSmart", "Pick a remembered smart fillet arc to update its radius:"],
+  ["prompt.filletrad.typeOrPick", "Type a radius for the next FILLET <{v0}>, or pick a fillet arc to change its radius:"],
   // MSTRETCH
   ["prompt.mstretch.specifyFirstCorner", "Specify first corner of crossing window #{v0} (press Enter when done selecting windows):"],
   // ARRAYEDIT

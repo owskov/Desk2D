@@ -18,6 +18,7 @@ import {
   type ExactLoopArea,
   midpoint,
   normalizeAngle,
+  normalizePolylineWidths,
   Point2D,
   PolylineVertex,
   sampleArc,
@@ -1846,7 +1847,6 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
-      let vertWidth = 0;
       const vertices: PolylineVertex[] = [];
       let cur: PolylineVertex | null = null;
       for (const p of pairs) {
@@ -1859,15 +1859,16 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           const b = parseFloat(p.value);
           if (Number.isFinite(b) && Math.abs(b) > 1e-7) cur.bulge = flipOcsX ? -b : b;
         } else if ((p.code === 40 || p.code === 41) && cur) {
-          const w = parseFloat(p.value) || 0;
-          if (w > 0 && vertWidth === 0) vertWidth = w;
+          const w = Math.max(0, parseFloat(p.value) || 0);
+          if (p.code === 40) cur.startWidth = w;
+          else cur.endWidth = w;
         }
       }
       if (cur) vertices.push(cur);
       if (vertices.length < 2) return null;
-      const rawWidth = constWidth > 0 ? constWidth : vertWidth;
-      const width = rawWidth > 0 ? rawWidth : undefined;
-      return { ...base, type: 'polyline', vertices, closed, width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
+      // Start and end width per segment (40/41) win over the constant width (43), as in the file format.
+      const widths = normalizePolylineWidths(vertices, closed, constWidth > 0 ? constWidth : undefined);
+      return { ...base, type: 'polyline', vertices: widths.vertices, closed, width: widths.width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
     }
 
     case 'CIRCLE': {
@@ -3022,7 +3023,6 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       const closed = (flags & 1) === 1;
       const defaultStartW = parseFloat(polyPairs.find((p) => p.code === 40)?.value ?? '0') || 0;
       const defaultEndW = parseFloat(polyPairs.find((p) => p.code === 41)?.value ?? '0') || 0;
-      let vertWidth = 0;
       // Largest Z the 2D import drops (POLYLINE elevation + vertex Z), reported by PREEXPORTAUDIT.
       let polyZ = 0;
       for (const p of polyPairs) {
@@ -3038,6 +3038,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'VERTEX') {
           i++;
           let x = 0, y = 0, bulge = 0, vFlag = 0;
+          // A vertex without its own widths uses the polyline's default start and end width (40/41 on POLYLINE).
+          let sw = defaultStartW, ew = defaultEndW;
           while (i < pairs.length && pairs[i].code !== 0) {
             if (pairs[i].code === 5) recordAuxiliaryHandle(pairs[i]);
             else if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
@@ -3045,10 +3047,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (pairs[i].code === 30) { const z = Math.abs(parseFloat(pairs[i].value)); if (Number.isFinite(z) && z > polyZ) polyZ = z; }
             else if (pairs[i].code === 42) bulge = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 70) vFlag = parseInt(pairs[i].value, 10) || 0;
-            else if (pairs[i].code === 40 || pairs[i].code === 41) {
-              const w = parseFloat(pairs[i].value) || 0;
-              if (w > 0 && vertWidth === 0) vertWidth = w;
-            }
+            else if (pairs[i].code === 40) sw = Math.max(0, parseFloat(pairs[i].value) || 0);
+            else if (pairs[i].code === 41) ew = Math.max(0, parseFloat(pairs[i].value) || 0);
             i++;
           }
           // Skip spline-frame control vertices (70 & 16) and polyface mesh face index records ((70 & 128) && !(70 & 64))
@@ -3057,7 +3057,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           }
           const wx = flipOcsX ? -x : x;
           const wb = flipOcsX ? -bulge : bulge;
-          vertices.push(Math.abs(wb) > 1e-7 ? { x: wx, y, bulge: wb } : { x: wx, y });
+          vertices.push({ ...(Math.abs(wb) > 1e-7 ? { x: wx, y, bulge: wb } : { x: wx, y }), startWidth: sw, endWidth: ew });
         } else {
           i++;
         }
@@ -3068,8 +3068,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         const layer = decodeDxfSymbolName(polyPairs.find((p) => p.code === 8)?.value || '0') || '0';
         const aciStr = polyPairs.find((p) => p.code === 62)?.value;
         const aci = aciStr ? parseInt(aciStr, 10) : undefined;
-        const rawWidth = defaultStartW > 0 ? defaultStartW : defaultEndW > 0 ? defaultEndW : vertWidth;
-        const width = rawWidth > 0 ? rawWidth : undefined;
+        const widths = normalizePolylineWidths(vertices, closed, undefined);
+        const width = widths.width;
         const visFlag = parseInt(polyPairs.find((p) => p.code === 60)?.value ?? '0', 10);
         const rawPolyHandle = (polyPairs.find((p) => p.code === 5)?.value ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
         const polyDxfHandle =
@@ -3087,7 +3087,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           lineweight: dxfEntityLineweight(polyPairs.find((p) => p.code === 370)?.value),
           ltscale: 1,
           visible: visFlag !== 1,
-          vertices,
+          vertices: widths.vertices,
           closed,
           ...(width ? { width } : {}),
           ...(polyZ > 1e-9 ? { importedZ: polyZ } : {}),

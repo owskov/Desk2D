@@ -58,6 +58,8 @@ import {
   rotatePoint,
   pathArrayPlaces,
   type PathSample,
+  polylineHasVertexWidths,
+  polylineHasWidth,
   sampleAlongPrimitives,
   type SampleAlongOptions,
   sampleEllipse,
@@ -65,6 +67,7 @@ import {
   type SplineGeomResult,
   trimArcByAngles,
   trimCircleByAngles,
+  transferPolylineWidths,
   trimSegmentByParams,
   TWO_PI,
   unitDir,
@@ -353,13 +356,16 @@ export function closedCurveHasSingleCut(
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
  * Returns `{ removeIds, addEntities }` or null if nothing can be trimmed.
  */
+/** TRIM one object. A wide or tapered polyline's pieces keep the width they had where they lie (polylineWidth.ts). */
 export function trimEntityAtPoint(
   doc: CadDocument,
   target: CadEntity,
   clickPoint: Point2D,
   cuttingEdgeIds?: ReadonlySet<string>,
 ): { removeIds: string[]; addEntities: CadEntity[] } | null {
-  return prepareTrim(doc, target, cuttingEdgeIds)?.(clickPoint, false) ?? null;
+  const res = prepareTrim(doc, target, cuttingEdgeIds)?.(clickPoint, false) ?? null;
+  if (!res || target.type !== 'polyline' || !polylineHasWidth(target)) return res;
+  return { ...res, addEntities: res.addEntities.map((e) => (e.type === 'polyline' ? transferPolylineWidths([target], e) : e)) };
 }
 
 // Arclength intervals for polylines and splines. A closed span may cross the seam.
@@ -883,7 +889,19 @@ export function prepareCurveEdit(
 /**
  * Perform AutoCAD EXTEND on `target` entity near `clickPoint` toward nearest boundary intersection.
  */
+/** EXTEND one object. An extended wide polyline end keeps the end segment's width. */
 export function extendEntityAtPoint(
+  doc: CadDocument,
+  target: CadEntity,
+  clickPoint: Point2D,
+  boundaryIds?: ReadonlySet<string>,
+): CadEntity | null {
+  const res = extendEntityAtPointRaw(doc, target, clickPoint, boundaryIds);
+  if (!res || res.type !== 'polyline' || target.type !== 'polyline' || !polylineHasWidth(target)) return res;
+  return transferPolylineWidths([target], res);
+}
+
+function extendEntityAtPointRaw(
   doc: CadDocument,
   target: CadEntity,
   clickPoint: Point2D,
@@ -1069,7 +1087,31 @@ export interface OffsetEntityResult {
 }
 
 /** Perform CAD OFFSET on an entity, returning all non-self-intersecting result parts and status. */
+/** OFFSET one object. The copy of a wide or tapered polyline keeps the widths of the segments it follows. */
 export function offsetEntityDetailed(
+  entity: CadEntity,
+  distance: number,
+  sidePoint: Point2D,
+): OffsetEntityResult {
+  const res = offsetEntityDetailedRaw(entity, distance, sidePoint);
+  if (entity.type !== 'polyline' || !polylineHasWidth(entity)) return res;
+  // The copy lies `distance` beside the source: read the widths off the source moved onto the copy's side.
+  return { ...res, entities: res.entities.map((e) => (e.type === 'polyline' ? offsetWidths(entity, e) : e)) };
+}
+
+/** Widths for an offset copy: segment i of the copy follows segment i of the source when the counts match. */
+function offsetWidths(src: PolylineEntity, copy: PolylineEntity): PolylineEntity {
+  const sameShape = copy.vertices.length === src.vertices.length && copy.closed === src.closed;
+  if (!sameShape) return transferPolylineWidths([src], copy);
+  const vertices = copy.vertices.map((v, i) => {
+    const { startWidth, endWidth } = src.vertices[i];
+    const { startWidth: _s, endWidth: _e, ...rest } = v;
+    return startWidth === undefined && endWidth === undefined ? rest : { ...rest, startWidth, endWidth };
+  });
+  return { ...copy, vertices, ...(src.width ? { width: src.width } : {}) };
+}
+
+function offsetEntityDetailedRaw(
   entity: CadEntity,
   distance: number,
   sidePoint: Point2D,
@@ -2477,7 +2519,8 @@ export function purgeDocument(
 export function filletPolylineEntity(pl: PolylineEntity, radius: number): PolylineEntity {
   const copy = cloneEntity(pl);
   copy.vertices = filletPolylineVertices(pl.vertices, pl.closed, radius);
-  return copy;
+  // A rounded corner of a wide polyline gets the width of the corner it replaces.
+  return polylineHasVertexWidths(pl) ? transferPolylineWidths([pl], copy) : copy;
 }
 
 /** AutoCAD FILLET Polyline with R=0: turns every tangent corner fillet arc back into its sharp corner. */

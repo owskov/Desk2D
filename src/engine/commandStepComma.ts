@@ -68,7 +68,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'R' ? 'number-only' : 'point';
 
     case 'FILLETRAD':
-      return step === 1 ? 'number-only' : 'point';
+      // Step 0 takes the radius of the next FILLET or a pick; a pick is a click, so a typed 8,5 is a number.
+      return 'number-only';
 
     case 'CHAMFER':
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';
@@ -89,8 +90,17 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
 
     case 'DIMEDIT':
       return step === 1 ? 'number-or-point' : 'point';
+    case 'PLINE': {
+      // Width, Halfwidth, Radius and Angle wait for one number; the Center choice's endpoint takes a point or an angle.
+      const ask = state.plineAsk;
+      if (ask === 'W0' || ask === 'W1' || ask === 'H0' || ask === 'H1' || ask === 'R' || ask === 'AN') return 'number-only';
+      if (ask === 'CE_END') return 'number-or-point';
+      return 'point';
+    }
+
     case 'ELLIPSE':
-      return step === 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
+      // Step 2 is the other axis; steps 3 and 4 are the start and end angle of an Arc (tegn-pline-ellipse-01).
+      return step >= 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
 
     case 'POLYGON':
       if (step === 0 && mode !== 'EDGE' && mode !== 'CENTER') return 'number-only';

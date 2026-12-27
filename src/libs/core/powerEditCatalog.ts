@@ -60,7 +60,7 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
         { cmd: 'SPLINEDIT', label: 'Edit Spline', icon: 'SPLINE', when: 'Switch a spline between Fit points (curve passes through) and Control points (curve is pulled towards), close/open or reverse it — the shape stays.' },
       ],
       [
-        { cmd: 'FILLETRAD', label: 'Fillet Radius', icon: 'FILLET', when: 'Change the radius of a rounding made with FILLET between two lines.' },
+        { cmd: 'FILLETRAD', label: 'Fillet Radius', icon: 'FILLET', when: 'Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.' },
         { cmd: 'RESTORECORNER', label: 'Restore Corner', icon: 'CHAMFER', when: 'Remove a fillet or chamfer again and get the sharp corner back.' },
       ],
     ],

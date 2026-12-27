@@ -258,11 +258,12 @@ export function tryStartV4Command(
           },
         };
       }
+      // A number first sets the radius of the next FILLET, as the FILLETRAD setting does (K6, tegn-pline-ellipse-01).
       return {
         nextState: {
           name: 'FILLETRAD',
           step: 0,
-          prompt: 'FILLETRAD: Pick a remembered smart fillet arc to update its radius:',
+          prompt: `FILLETRAD: Type a radius for the next FILLET <${doc.settings.filletRadius}>, or pick a fillet arc to change its radius:`,
           options: [],
           points: [],
         },
@@ -1089,12 +1090,27 @@ export function tryHandleV4CommandInput(
     }
 
     case 'FILLETRAD': {
+      if (state.step === 0) {
+        const trimmed = rawInput.trim();
+        if (trimmed === '') return null;
+        const r = parseCommandNumber(trimmed);
+        if (r === null || !Number.isFinite(r) || r < 0) {
+          return { nextState: state, logs: ['FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.'] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: r } }),
+          logs: [historyLine('FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.', { radius: r })],
+        };
+      }
       if (state.step === 1 && state.entityIds?.[0]) {
         const trimmed = rawInput.trim();
         const parsedR = trimmed === '' ? null : parseCommandNumber(trimmed);
         const newR = parsedR === null ? Number.NaN : parsedR;
         if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
+        const picked = doc.entities.find((x) => x.id === fid);
+        const oldRadius = picked?.type === 'arc' ? Number(picked.radius.toFixed(6)) : undefined;
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = updateSmartFilletRadius(doc, fid, newR, resolvePairFast);
@@ -1131,7 +1147,12 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.updated ? (d) => updateSmartFilletRadius(d, fid, newR, resolvePairFast).doc : undefined,
           pushUndo: check.updated,
-          logs: [check.updated ? historyLine('FILLETRAD: Updated smart fillet radius to {radius}.', { radius: newR }) : 'FILLETRAD: Could not rebuild fillet with that radius.'],
+          // Say what changed: this arc only, not the radius of the next FILLET (K6, tegn-pline-ellipse-01).
+          logs: [check.updated
+            ? historyLine('FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.', {
+              radius: newR, old: oldRadius ?? newR, next: doc.settings.filletRadius,
+            })
+            : 'FILLETRAD: Could not rebuild fillet with that radius.'],
         };
       }
       return null;
