@@ -180,11 +180,10 @@ add('make kerf', (l) => cam.camMakeKerfForBitText(toolDiaDoc, units, l), (l) => 
 
 // ---- Package export, parametric panels, sheets, tolerance and sheet set messages (same trFmt keys as the dialogs)
 const k = (key: string, vars: Record<string, string | number>) => (l: AppLanguage) => trFmt(key, vars, l);
-add('dwg kept', k('Desk2D reopens {v0} saved viewports from the {v1} file. Other CAD programs show the sheets from this file without these viewports.', { v0: 2, v1: '.dwt' }), (l) => pick(l,
-  'Desk2D reopens 2 saved viewports from the .dwt file. Other CAD programs show the sheets from this file without these viewports.',
-  'Desk2D genåbner 2 gemte visningsvinduer fra .dwt-filen. Andre CAD-programmer viser arkene fra denne fil uden disse visningsvinduer.'));
-add('dwg limits', k('Viewport export limits: {v0} omitted, {v1} saved without layer settings.', { v0: 1, v1: 3 }), (l) => pick(l,
-  'Viewport export limits: 1 omitted, 3 saved without layer settings.', 'Grænser for eksport af visningsvinduer: 1 udeladt, 3 gemt uden lagindstillinger.'));
+add('dwg kept', k('Native paper-space viewports in {v1} — {v0}', { v0: 2, v1: '.dwt' }), (l) => pick(l,
+  'Native paper-space viewports in .dwt — 2', 'Visningsvinduer på ark i .dwt — 2'));
+add('dwg limits', k('Some Desk2D settings were too large to save for {v0} viewports.', { v0: 3 }), (l) => pick(l,
+  'Some Desk2D settings were too large to save for 3 viewports.', 'Nogle Desk2D-indstillinger var for store til at gemme for 3 visningsvinduer.'));
 add('dwg simplified', k('Written as basic geometry: {v0}.', { v0: 'SPLINE × 2' }), (l) => pick(l, 'Written as basic geometry: SPLINE × 2.', 'Skrevet som grundgeometri: SPLINE × 2.'));
 add('dwg skipped', k('Omitted objects: {v0}.', { v0: 'IMAGE × 1' }), (l) => pick(l, 'Omitted objects: IMAGE × 1.', 'Udeladte objekter: IMAGE × 1.'));
 add('dwg block meta', k('Desk2D block settings omitted: {v0}.', { v0: 'A, B' }), (l) => pick(l, 'Desk2D block settings omitted: A, B.', 'Desk2D-blokindstillinger udeladt: A, B.'));
