@@ -3679,15 +3679,15 @@ export function tryHandleV3CommandPoint(
         };
       }
       const parts = breakEntityAtPoints(target, pt, pt);
-      if (!parts || parts.length === 0) {
-        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
-      }
       const isClosedCurve = (target.type === 'polyline' || target.type === 'spline') && Boolean(target.closed);
-      if (!isClosedCurve && parts.length < 2) {
+      if (!isClosedCurve && (!parts || parts.length < 2)) {
         return {
           nextState: state,
           logs: ['BREAKATPOINT: Pick a point between the endpoints of the object.'],
         };
+      }
+      if (!parts || parts.length === 0) {
+        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
       }
       const { next, removed, detached } = prepareSplitTransfer(doc, target, parts, resolveSplitPair);
       return {

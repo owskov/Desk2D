@@ -8430,7 +8430,7 @@
   "BREAK: Object is on a locked layer.": "BREAK: O objeto está em uma camada bloqueada.",
   "BREAK: Select a line, polyline, circle, or arc.": "BREAK: Selecione uma linha, polilinha, círculo ou arco.",
   "BREAK: Parametric FIX constraint prevents breaking anchored object.": "BREAK: A restrição paramétrica FIX impede quebrar o objeto fixado.",
-  "BREAK: Could not break entity.": "BREAK: Não foi possível quebrar o objeto.",
+  "BREAK: Object unchanged. Pick two different points or split between the endpoints.": "BREAK: O objeto não foi alterado. Escolha dois pontos diferentes ou divida o objeto entre as extremidades.",
   "BREAK: Resulting pieces: {count}.": "BREAK: Peças resultantes: {count}.",
   "DIST: Distance = {distance} {unit} | Angle = {angle}° | dX = {dx} | dY = {dy}": "DIST: Distância = {distance} {unit} | Ângulo = {angle}° | dX = {dx} | dY = {dy}",
   "AREA: Area = {area} {unit}² | Perimeter = {perimeter} {unit}": "AREA: Área = {area} {unit}² | Perímetro = {perimeter} {unit}",

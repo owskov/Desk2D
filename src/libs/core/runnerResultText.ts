@@ -154,7 +154,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
   'BREAK: Pick two different points farther apart on the closed curve.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
-  'BREAK: Could not break entity.',
+  'BREAK: Object unchanged. Pick two different points or split between the endpoints.',
   'BREAK: Select one object at a time — click the object to break.',
   'AREA: Click a closed circle, polyline, ellipse, region or hatch.',
   'AREA: Object is not a closed boundary.',

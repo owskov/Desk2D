@@ -8183,15 +8183,16 @@ function handleCommandPointInner(
       // Check the actual clicks too: a change in tracking or snap candidate can move a repeated click.
       const closed = isClosedCurveEntity(target);
       const tolerance = pointMeta?.snapAperture ?? 0;
-      const repeatedClick = closed && state.clickPoints?.[0] && pointMeta?.rawWorldPt &&
-        dist(state.clickPoints[0], pointMeta.rawWorldPt) <= tolerance;
+      const repeatedClick = state.clickPoints?.[0] && pointMeta?.rawWorldPt &&
+        dist(state.clickPoints[0], pointMeta.rawWorldPt) <= (closed ? tolerance : 1e-6) &&
+        (closed || dist(state.points[0], worldPt) > 1e-6);
       const pieces = repeatedClick ? null : breakEntityAtPoints(target, state.points[0], worldPt, tolerance);
       if (!pieces) {
         return {
           nextState: null,
           logs: [closed
             ? 'BREAK: Pick two different points farther apart on the closed curve.'
-            : 'BREAK: Could not break entity.'],
+            : 'BREAK: Object unchanged. Pick two different points or split between the endpoints.'],
         };
       }
       const { next, removed, detached } = prepareSplitTransfer(doc, target, pieces, resolveSplitPair);
