@@ -17,7 +17,7 @@ const COMMANDS = [
 ];
 
 /** Commands that legitimately act immediately on 0 selection (whole-drawing queries / restore / Z cleanup). */
-const IMMEDIATE = new Set(['OOPS', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO', 'FLATTEN', 'PURE2D']);
+const IMMEDIATE = new Set(['OOPS', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO', 'FLATTEN']);
 
 const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
 
@@ -404,10 +404,9 @@ export default {
           const after = await summary();
           if (after.activeCommand) problems.push(`${cmd} not cancelled by Esc`);
           if (!IMMEDIATE.has(cmd) && after.entityCount !== before.entityCount) problems.push(`${cmd} left orphans after Esc`);
-          if (cmd === 'PURE2D') await cli('PURE2D', 'OFF'); // restore the setting for later steps
         }
         assert(problems.length === 0, problems.join('\n'));
-        return '22 object/placement tools ask for picks; 8 whole-drawing tools act with an explicit report; Esc leaves no orphans';
+        return '23 tools ask for picks or a choice; 7 whole-drawing tools act with an explicit report; Esc leaves no orphans';
       });
 
       await recordStep('CALIBRATE never scales silently', 'Ribbon › Calibrate Scale', 'Verb-First, explicit Whole drawing, confirm', async () => {
@@ -825,10 +824,18 @@ export default {
         await tool('FLATTEN');
         assert(/Nothing to flatten/.test((await summary()).lastLogs.at(-1) ?? ''), 'Flatten Z explains that nothing had Z');
         await tool('PURE2D');
+        const pureImports = () => page.evaluate(() => localStorage.getItem('desk2d_pure_2d_imports_v1') === '1');
+        assert(!(await pureImports()), 'Keep 2D waits for consent');
+        await chip(/^This drawing only$/);
+        assert(!(await pureImports()), 'One-time flatten leaves the preference off');
+        await tool('PURE2D');
+        await chip(/^Also enable pure 2D$/);
+        assert(await pureImports(), 'Explicit opt-in keeps imports flat');
         const logs = (await summary()).lastLogs.join(' ');
         assert(/PURE2D: Setting "Enforce pure 2D" is now ON/.test(logs), 'Keep 2D explains the hidden setting');
         await tool('PURE2D');
         await chip(/^Turn Off$/);
+        assert(!(await pureImports()), 'Off also clears the preference for subsequent files');
         assert(/now OFF/.test((await summary()).lastLogs.at(-1) ?? ''), 'Keep 2D can be turned off');
         return 'Simplify Curves, Flatten Z message, Keep 2D on/off';
       });

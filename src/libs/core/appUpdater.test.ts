@@ -710,6 +710,26 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(getAppUpdateState().releaseNotes?.downloadUrl).toBe('https://desk2d.com/dl/win-portable');
   });
 
+  it('a timed-out manual web check ends in a check error', async () => {
+    vi.useFakeTimers();
+    try {
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.5',
+        runtime: 'web',
+        storage: makeMemoryStorage(),
+        fetchFn: (_, init) => new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+        }),
+        startupDelayMs: Infinity,
+      });
+      const result = checkForAppUpdates({ manual: true });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await result).toMatchObject({ status: 'error', errorPhase: 'check', errorCode: 'offline' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports honest offline error on manual check and separates manual checks from skipped background checks', async () => {
     const store = makeMemoryStorage();
     const fetchMock = vi.fn().mockRejectedValue(new Error('Network offline'));

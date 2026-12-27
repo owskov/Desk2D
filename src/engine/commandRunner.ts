@@ -1512,6 +1512,8 @@ export interface CommandActionOutcome {
 }
 
 export interface CommandActionResult {
+  /** An explicit PURE2D choice, independent of the drawing and its undo stack. */
+  pure2DImports?: boolean;
   nextState: ActiveCommandState | null;
   docPatch?: (doc: CadDocument) => CadDocument;
   /**

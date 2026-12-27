@@ -380,12 +380,12 @@ export function enforcePure2DDocument(doc: CadDocument): { doc: CadDocument; zVa
   for (const e of doc.entities) scan(e);
   for (const b of Object.values(doc.blocks ?? {})) scan(b.entities);
   const flatDoc = flattenDocument2D(doc);
-  flatDoc.settings = { ...flatDoc.settings, enforcePure2D: true };
+  const enforced = { ...flatDoc, settings: { ...flatDoc.settings, enforcePure2D: true } };
   const report =
     zValuesFound > 0
       ? `Pure 2D (Z=0) enforced: flattened ${zValuesFound} non-zero Z coordinate(s).`
       : 'Pure 2D (Z=0) verified: zero 3D drift detected.';
-  return { doc: flatDoc, zValuesFound, report };
+  return { doc: enforced, zValuesFound, report };
 }
 
 /**

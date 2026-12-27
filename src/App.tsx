@@ -296,7 +296,10 @@ import {
   mergeAliases,
   entityBBox as entityBBoxForReveal,
   resolveDrawingFileFormat,
-  enforcePure2DDocument,
+  readPure2DImports,
+  writePure2DImports,
+  countDocumentZ,
+  flattenDocument2D,
   AppLanguage,
   SUPPORTED_APP_LANGUAGES,
   appLanguageTag,
@@ -8649,7 +8652,7 @@ export const App: React.FC = () => {
         ],
         entities: [...d.entities, ...res.doc.entities],
       };
-      return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
+      return merged;
     }, true);
     recordUsageFileOpen('svg');
     appendLogs([
@@ -9154,6 +9157,11 @@ export const App: React.FC = () => {
         setCamResume(resume.scope);
         setDialog(current => current ?? 'camStudio');
       };
+      const saveImportChoice = () => {
+        if (res.pure2DImports !== undefined && !writePure2DImports(res.pure2DImports)) {
+          appendLogs([tUi('pure2d.sessionOnly', editLangRef.current)]);
+        }
+      };
       const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
       if (res.undoRedo === 'undo' && res.nextState !== null) {
         runInCommandUndo(res, (outcome) => {
@@ -9485,6 +9493,7 @@ export const App: React.FC = () => {
           undoLabel: res.undoLabel,
           ...(res.amendsLastStep ? { amendsLastStep: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
+            if (applied && !rejected) saveImportChoice();
             if (engravePark && engraveParkRef.current === engravePark) {
               engraveParkRef.current = null;
               setEngraveParked(false);
@@ -9597,6 +9606,7 @@ export const App: React.FC = () => {
           setSelectedIds(res.selection);
           resumeStudio();
         }
+        if (!blockedByTrace) saveImportChoice();
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
         }
@@ -10403,8 +10413,11 @@ export const App: React.FC = () => {
       if (resolved === 'CHECKUPDATE') {
         recordUsageCommand(resolved, effectiveSource);
         openModal('update');
-        void checkForAppUpdates({ manual: true });
-        appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
+        appendLogs([`> ${upper}`]);
+        const reportFailure = () => appendLogs([`CHECKUPDATE: ${tUi('update.dialog.errorCheckTitle', editLangRef.current)}`]);
+        void checkForAppUpdates({ manual: true }).then((result) => {
+          if (result.status === 'error' || result.errorPhase === 'check') reportFailure();
+        }, reportFailure);
         return;
       }
       // Laser-Heal (F-002) is a Preview feature. Typed commands meet the shared Preview gate above; from any other
@@ -12161,6 +12174,10 @@ export const App: React.FC = () => {
           opened.camera = fitDockedCamera(opened.camera, canvas);
         }
         if (getAppUpdateState().status === 'installing') return;
+        // Keep the parsed drawing as the saved copy. Flattening is a visible, undoable edit.
+        const flattenOnOpen = (asDxf || lower.endsWith('.dwg')) && readPure2DImports();
+        const flat = flattenOnOpen && countDocumentZ(opened).zValues ? flattenDocument2D(opened) : opened;
+        const flatNote = flat !== opened ? tUi('pure2d.opened', uiLang) : '';
         let createdTabId: string | undefined;
         setTabs((prev) => {
           let nextTab: DocTabState;
@@ -12172,6 +12189,14 @@ export const App: React.FC = () => {
             nextTab = { ...makeNewDrawingTab(namedDoc, fileName), fromTemplate: file.name };
           } else {
             nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
+            if (flat !== opened) {
+              const snapshot = historySnapshot(opened);
+              nameUndoStep(snapshot, 'PURE2D');
+              nextTab = {
+                ...withSavedCopies([nextTab])[0], doc: flat, dirty: true, editRevision: 1,
+                undoStack: [snapshot],
+              };
+            }
           }
           createdTabId = nextTab.tabId;
           const next = placeImportedTab(prev, nextTab);
@@ -12206,7 +12231,7 @@ export const App: React.FC = () => {
             : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
               file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
             });
-        const openNotice = [productionNote, releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
+        const openNotice = [flatNote, productionNote, releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
@@ -12216,6 +12241,7 @@ export const App: React.FC = () => {
           ...(picturesNote ? [picturesNote] : []),
           ...(clipNote ? [clipNote] : []),
           ...(guessedNote ? [guessedNote] : []),
+          ...(flatNote ? [flatNote] : []),
         ], true);
         if (openNotice) {
           setFileNotice(openNotice);
@@ -16866,6 +16892,7 @@ export const App: React.FC = () => {
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}
+        onOpenFile={() => openFilesDialogRef.current()}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}

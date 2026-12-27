@@ -81,7 +81,6 @@ const LINES: ReadonlySet<string> = new Set([
   "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
-  'Opened Desk2D Software Update dialog and checked for updates.',
   // Connect AI Agent exists only in builds with MCP; the browser build must not carry its text (verify-release-frontend clean).
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['Opened Connect AI Agent. Check connection options for this edition.'] : []),
   'Autosave warning: the open drawings together are too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
