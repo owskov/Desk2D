@@ -1933,8 +1933,11 @@ function checkEditedEdges(state: ActiveCommandState, doc: CadDocument, res: Comm
       (prev.associativeIds?.some((id, i) => id && !e.associativeIds?.[i]) ||
        prev.associativeLoopGroups?.some((g, i) => g && !e.associativeLoopGroups?.[i]))) message = splitWarnings(0, 1)[0];
   }
+  // Keep the command's exact count in history, and show the undo hint on the canvas.
+  const reported = message && res.logs?.some(line => line === message ||
+    (message === editConflict.removed && line.includes('invalidated constraint(s)')));
   return { ...res, docPatch: d => d === doc ? next : checkEditedEdges(state, d, res).docPatch?.(d) ?? d,
-    ...(message ? { logs: [...(res.logs ?? []), ...((res.logs ?? []).includes(message) ? [] : [message])],
+    ...(message ? { logs: reported ? res.logs : [...(res.logs ?? []), message],
       outcome: { cmd, summary: message, tone: 'warn' as const, persistent: true } } : {}) };
 }
 

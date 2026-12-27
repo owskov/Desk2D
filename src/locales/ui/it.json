@@ -7074,7 +7074,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Il contorno è aperto{gap} — apertura segnata nell'area di disegno.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: L'apertura{gap} è troppo larga per essere chiusa automaticamente — chiudi prima l'apertura.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Creata una spline di raccordo liscia (tangente) tra le due curve sul layer {layer}.",
-  "cmd.history::Nothing changed. The edges belong to different groups. Select edges from one group.": "Nessuna modifica. I bordi appartengono a gruppi diversi. Selezionare i bordi di un solo gruppo.",
+  "cmd.history::Nothing changed. The edges belong to different groups. Select edges from one group.": "Nessuna modifica. I bordi appartengono a gruppi diversi. Seleziona i bordi di un solo gruppo.",
   "cmd.history::Nothing changed. The links, parts list entries or polyline widths do not match.": "Nessuna modifica. I collegamenti, i dati della distinta o le larghezze delle polilinee sono diversi.",
   "cmd.history::Nothing changed. Unlock the fixed point or object first.": "Nessuna modifica. Sbloccare prima il punto o l’oggetto fisso.",
   "cmd.history::Nothing changed. A constraint, dimension or fill cannot follow the new edges.": "Nessuna modifica. Impossibile trasferire un vincolo, una quota o un tratteggio ai nuovi bordi.",
