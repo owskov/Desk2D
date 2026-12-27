@@ -131,7 +131,8 @@ it('keeps the common tip when a nearly straight boundary would cross a hole', ()
 });
 
 // Keep the two failing seeds in the ordinary suite. D2D_HEAVY=1 exercises the full matrix.
-const heavy = process.env.D2D_HEAVY === '1';
+const heavy =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.D2D_HEAVY === '1';
 const seeds = heavy ? Array.from({ length: 200 }, (_, i) => i) : [74, 139];
 for (const s of seeds) {
   for (const trim of heavy ? [false, true] : [true]) {
