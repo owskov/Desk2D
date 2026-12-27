@@ -1163,6 +1163,32 @@
         "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo. LASERCLEAN en NESTREMNANT staan onder Uitvoer. Kies bij het opslaan van een laser-DXF of de maten meegaan."
       ]
     },
+    "quick-band": {
+      "title": "Snelbalk — je recente en meest gebruikte opdrachten één klik weg (QUICKBAR)",
+      "summary": "Een rij pictogramknoppen (voorvertoning) direct onder het lint, in drie groepen: Recent gebruikt, Meest gebruikt en Voorgesteld als volgende. Elke knop heeft hetzelfde pictogram als in het lint; wijs hem aan om de naam te zien.",
+      "keywords": [
+        "snelbalk",
+        "quickbar",
+        "recent",
+        "meest gebruikt",
+        "favorieten",
+        "voorstellen",
+        "volgende",
+        "quick bar"
+      ],
+      "steps": [
+        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan en klik op Opslaan: de snelbalk verschijnt direct onder het lint. Klik op Beeld → Snelbalk, of typ QUICKBAR, om hem te verbergen en weer te tonen. Je keuze wordt onthouden.",
+        "Recent gebruikt toont de opdrachten die je het laatst startte, de nieuwste eerst. Op een smal scherm toont hij minder knoppen in plaats van kleinere. Een opdracht die al bij Meest gebruikt of Voorgesteld als volgende staat, wordt hier niet nog een keer getoond.",
+        "Meest gebruikt begint met de opdrachten die de meeste mensen gebruiken en wisselt naar die van jou zodra je een opdracht vijf keer hebt gebruikt. Hij wordt bepaald wanneer de balk verschijnt, zodat de knoppen nooit van plaats wisselen terwijl je werkt.",
+        "Voorgesteld als volgende, in een eigen kader, toont vier opdrachten die vaak volgen: na een lijn bijvoorbeeld Offset, Trimmen, Maat en Afronden. Als je na een opdracht drie keer hetzelfde hebt gedaan, komt je eigen gewoonte eerst. Met geselecteerde objecten toont hij dezelfde opdrachten als het contextmenu. Een opdracht die al bij Meest gebruikt staat, wordt daar met een gestippeld kader gemarkeerd in plaats van twee keer getoond.",
+        "Wijs een knop aan, of ga erheen met Tab en de pijltoetsen, om de naam te zien, hoe je hem typt en waarom hij wordt voorgesteld. Klik om de opdracht te starten, zoals in het lint.",
+        "De knop ⋯ aan het rechteruiteinde zet Voorgesteld als volgende uit of aan en wist de geschiedenis; de pijl ernaast verbergt de balk. Verborgen neemt hij geen ruimte in."
+      ],
+      "tips": [
+        "De knoppen blijven staan zolang de aanwijzer boven de balk is of een knop de focus heeft; ze veranderen kort nadat je weggaat.",
+        "De geschiedenis bevat alleen opdrachtnamen en aantallen en blijft op deze computer. Ze wordt nooit verstuurd en hoort niet bij de gebruiksstatistieken. Instellingen → Geschiedenis wissen maakt haar meteen leeg."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Illustrator → Laser Studio (LASERHEAL)",
       "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Illustrator → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",

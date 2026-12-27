@@ -1104,6 +1104,32 @@
         "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando. LASERCLEAN y NESTREMNANT están en Salida. Al guardar el DXF para láser, elija si desea incluir las cotas."
       ]
     },
+    "quick-band": {
+      "title": "Barra rápida: sus comandos recientes y más usados a un clic (QUICKBAR)",
+      "summary": "Una fila de botones de icono en vista previa justo debajo de la cinta, en tres grupos: Usados recientemente, Más usados y Sugeridos a continuación. Cada botón tiene el mismo icono que en la cinta; señálelo para ver su nombre.",
+      "keywords": [
+        "barra rápida",
+        "quickbar",
+        "recientes",
+        "más usados",
+        "favoritos",
+        "sugerencias",
+        "siguiente",
+        "quick bar"
+      ],
+      "steps": [
+        "Active Ajustes → Mostrar funciones preliminares / experimentales y haga clic en Guardar: la barra rápida aparece justo debajo de la cinta. Haga clic en Vista → Barra rápida, o escriba QUICKBAR, para ocultarla y volver a mostrarla. Su elección se recuerda.",
+        "Usados recientemente muestra los comandos que inició por última vez, el más nuevo primero. En una pantalla estrecha muestra menos botones en lugar de botones más pequeños. Un comando que ya está en Más usados o Sugeridos a continuación no se muestra aquí una segunda vez.",
+        "Más usados empieza con los comandos que más gente usa y cambia a los suyos cuando ha usado un comando cinco veces. Se calcula cuando aparece la barra, así los botones nunca cambian de sitio mientras trabaja.",
+        "Sugeridos a continuación, en su propio marco, muestra cuatro comandos que suelen venir después: tras una línea, por ejemplo Desfase, Recortar, Cota y Empalme. Cuando ha hecho lo mismo tres veces después de un comando, su propio hábito va primero. Con objetos seleccionados muestra los mismos comandos que el menú contextual. Un comando que ya está en Más usados se marca allí con un marco discontinuo en lugar de mostrarse dos veces.",
+        "Señale un botón, o llegue a él con Tab y las flechas, para ver su nombre, cómo escribirlo y por qué se sugiere. Haga clic para iniciar el comando, como en la cinta.",
+        "El botón ⋯ del extremo derecho desactiva o activa Sugeridos a continuación y borra el historial; la flecha de al lado oculta la barra. Oculta no ocupa espacio."
+      ],
+      "tips": [
+        "Los botones se quedan quietos mientras el puntero está sobre la barra o un botón tiene el foco; cambian poco después de que se aleje.",
+        "El historial solo contiene nombres de comandos y recuentos y se queda en este equipo. Nunca se envía y no forma parte de las estadísticas de uso. Ajustes → Borrar historial lo vacía al instante."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Plan de acción según el ancho de corte en el Estudio Illustrator → Láser (LASERHEAL)",
       "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Illustrator → Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y su valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",

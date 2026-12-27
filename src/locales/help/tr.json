@@ -1094,6 +1094,32 @@
         "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur. LASERCLEAN ve NESTREMNANT varsayılan olarak kullanılabilir. Lazer DXF dosyasını kaydederken ölçüleri dahil edip etmeyeceğinizi seçin."
       ]
     },
+    "quick-band": {
+      "title": "Hızlı çubuk — son ve en çok kullandığınız komutlar bir tık uzakta (QUICKBAR)",
+      "summary": "Şeridin hemen altında üç gruplu bir sıra simge düğmesi (önizleme): Son kullanılanlar, En çok kullanılanlar ve Sonraki öneriler. Her düğmenin şeritteki ile aynı simgesi vardır; adını görmek için üzerine gelin.",
+      "keywords": [
+        "hızlı çubuk",
+        "quickbar",
+        "son kullanılanlar",
+        "en çok kullanılanlar",
+        "favoriler",
+        "öneriler",
+        "sonraki",
+        "quick bar"
+      ],
+      "steps": [
+        "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açıp Kaydet'e tıklayın: hızlı çubuk şeridin hemen altında görünür. Gizlemek ve yeniden göstermek için Görünüm → Hızlı çubuk'a tıklayın veya QUICKBAR yazın. Seçiminiz hatırlanır.",
+        "Son kullanılanlar en son başlattığınız komutları en yenisi önce olacak şekilde gösterir. Dar bir ekranda daha küçük değil, daha az düğme gösterir. En çok kullanılanlar veya Sonraki öneriler içinde zaten olan bir komut burada ikinci kez gösterilmez.",
+        "En çok kullanılanlar çoğu kişinin kullandığı komutlarla başlar ve bir komutu beş kez kullandığınızda sizinkilere geçer. Çubuk göründüğünde hesaplanır, böylece düğmeler siz çalışırken asla yer değiştirmez.",
+        "Sonraki öneriler, kendi çerçevesinde, sık sık ardından gelen dört komutu gösterir: bir çizgiden sonra örneğin Ötele, Kırp, Ölçü ve Köşe yuvarlatma. Bir komuttan sonra aynı şeyi üç kez yaptığınızda kendi alışkanlığınız önce gelir. Seçili nesneler varken sağ tık menüsüyle aynı komutları gösterir. En çok kullanılanlar'da zaten olan bir komut iki kez gösterilmek yerine orada kesikli bir çerçeveyle işaretlenir.",
+        "Adını, nasıl yazılacağını ve neden önerildiğini görmek için bir düğmenin üzerine gelin veya Tab ve ok tuşlarıyla ona gidin. Komutu başlatmak için şeritteki gibi tıklayın.",
+        "Sağ uçtaki ⋯ düğmesi Sonraki önerileri kapatır veya açar ve geçmişi temizler; yanındaki ok çubuğu gizler. Gizliyken hiç yer kaplamaz."
+      ],
+      "tips": [
+        "İşaretçi çubuğun üzerindeyken veya bir düğmede odak varken düğmeler yerinde durur; uzaklaştıktan kısa süre sonra değişir.",
+        "Geçmiş yalnızca komut adlarını ve sayıları içerir ve bu bilgisayarda kalır. Asla gönderilmez ve kullanım istatistiklerinin parçası değildir. Ayarlar → Geçmişi temizle onu hemen boşaltır."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Illustrator → Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
       "summary": "Preview özelliği: Illustrator → Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",

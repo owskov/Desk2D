@@ -854,7 +854,7 @@
     "tag": "Cookie & Privacy Policy",
     "title": "Cookie & Privacy Policy.",
     "lede": "We keep measurement minimal and transparent on the desk2d.com website: cookie-free daily totals on the server, and more detailed statistics only with your consent. The Desk2D app has its own anonymous usage counts, described below. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
-    "updatedLabel": "Last updated: 2026-12-26",
+    "updatedLabel": "Last updated: 2026-12-27",
     "backHome": "← Back to overview",
     "statusHeading": "Your current cookie setting",
     "statusPending": "Not chosen yet — optional analytics is currently OFF.",
@@ -907,7 +907,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), plus local UTC calendar markers (day/week/month) and aggregated local feature/command/format/Help counters (cleared immediately if turned off). Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), local UTC calendar markers (day/week/month) and aggregated local feature/command/format/Help counters (cleared immediately if turned off), as well as the Quick Bar’s local list of your most recently and most frequently used commands (it never leaves your device; clear it in Settings). Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",

@@ -114,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search the Symbol Library for heating and welding symbols. Enter weld dimensions and choose both sides or all around before placing a copy.
 - Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
 - Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
+- **Quick Bar (Preview).** With Preview features on, a row of icon buttons right below the Ribbon shows Recently used, Most used and Suggested next. Every button has exactly the icon of its Ribbon button; its name, how to type it and why it is suggested show on hover and keyboard focus. Suggested next follows a fixed rule first, your own habit after three times, and with objects selected the right-click menu's commands; it can be turned off on its own. The buttons hold still while you point at them. Hide or show the bar with one click in View › Quick Bar or with `QUICKBAR`; hidden it takes no space. The history stays on this computer only, is not part of the usage statistics, and Settings › Clear history empties it.
 
 ### Fixed
 

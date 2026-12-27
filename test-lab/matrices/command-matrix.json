@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "2a626a16d5eb193f7eb53fcbb01dd8d5e38c7f648e187e4b0bb609f40e5684f0",
-    "featureRegistry.ts": "003f2e70c9a2a8734122596c0a34cb859ba0823b266dc552257a5e89911dc862"
+    "commands.ts": "c15d9555d3574e33c6dda212bce3577182ba69750f34a2bdb5af88545d01bd08",
+    "featureRegistry.ts": "10320644433e0febf44af9e668fac61658daed1ebac63569ac101859d2a559df"
   },
   "cleanGroups": [
     {
@@ -131,6 +131,13 @@
       "previewCommands": []
     },
     {
+      "id": "quick_band",
+      "graduated": false,
+      "previewCommands": [
+        "QUICKBAR"
+      ]
+    },
+    {
       "id": "sketch_dimensions",
       "graduated": false,
       "previewCommands": [
@@ -155,11 +162,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T22:58:34.620Z",
+  "generatedAt": "2026-12-27T01:46:07.410Z",
   "totals": {
-    "declared": 308,
-    "v1Active": 305,
-    "v2Active": 308,
+    "declared": 309,
+    "v1Active": 306,
+    "v2Active": 309,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -167,7 +174,7 @@
       "annotate": 37,
       "blocks": 24,
       "inquiry": 15,
-      "view": 23,
+      "view": 24,
       "settings": 33,
       "layers": 16,
       "file": 34,
@@ -176,7 +183,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 247,
+      "L1": 248,
       "L2": 33,
       "L3": 25
     }
@@ -6147,6 +6154,33 @@
         "LEARNINGMODE"
       ],
       "label": "Academy Mode",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "QUICKBAR",
+      "aliases": [
+        "QUICKBAND"
+      ],
+      "label": "Quick Bar",
       "category": "view",
       "v1Active": true,
       "v2Active": true,

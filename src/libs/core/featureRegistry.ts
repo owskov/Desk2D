@@ -50,6 +50,7 @@ export type FeatureGroupId =
   | 'dxf_laser_cleanup'
   | 'ai_laser_studio'
   | 'academy_mode'
+  | 'quick_band'
   | 'sketch_dimensions'
   | 'find_blocks'
   | 'laser_box_maker'
@@ -436,6 +437,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/academy_mode.mjs',
     commands: ['ACADEMY'],
     primaryCommands: ['ACADEMY'],
+    ribbonTabs: ['view'],
+  },
+  {
+    id: 'quick_band',
+    label: 'Quick Bar (recent, most used, suggested next)',
+    summary: 'A row of icon buttons right below the Ribbon: the commands you used last, the ones you use most, and suggestions for the next one. Shown or hidden with one click; the history stays on this computer only.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/quick_band.mjs',
+    commands: ['QUICKBAR'],
+    primaryCommands: ['QUICKBAR'],
     ribbonTabs: ['view'],
   },
   {

@@ -1095,6 +1095,32 @@
         "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu. LASERCLEAN i NESTREMNANT są dostępne domyślnie. Zapisując DXF do lasera, wybierz, czy uwzględnić wymiary."
       ]
     },
+    "quick-band": {
+      "title": "Szybki pasek — ostatnie i najczęściej używane polecenia o jedno kliknięcie (QUICKBAR)",
+      "summary": "Rząd przycisków z ikonami (podgląd) tuż pod wstążką, w trzech grupach: Ostatnio używane, Najczęściej używane i Sugerowane następne. Każdy przycisk ma tę samą ikonę co na wstążce; wskaż go, aby zobaczyć nazwę.",
+      "keywords": [
+        "szybki pasek",
+        "quickbar",
+        "ostatnio używane",
+        "najczęściej używane",
+        "ulubione",
+        "sugestie",
+        "następne",
+        "quick bar"
+      ],
+      "steps": [
+        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne i kliknij Zapisz: szybki pasek pojawi się tuż pod wstążką. Kliknij Widok → Szybki pasek albo wpisz QUICKBAR, aby go ukryć i pokazać ponownie. Wybór zostaje zapamiętany.",
+        "Ostatnio używane pokazuje ostatnio uruchomione polecenia, najnowsze najpierw. Na wąskim ekranie pokazuje mniej przycisków zamiast mniejszych. Polecenie, które już jest w Najczęściej używanych lub Sugerowanych następnych, nie pojawia się tu drugi raz.",
+        "Najczęściej używane zaczyna od poleceń, których używa najwięcej osób, i przechodzi na Twoje, gdy użyjesz polecenia pięć razy. Jest wyliczane, gdy pasek się pojawia, więc przyciski nigdy nie zmieniają miejsc podczas pracy.",
+        "Sugerowane następne, we własnej ramce, pokazuje cztery polecenia, które często następują potem: po linii na przykład Odsuń, Utnij, Wymiar i Zaokrąglenie. Gdy trzy razy zrobisz to samo po danym poleceniu, najpierw pojawi się Twój własny nawyk. Przy zaznaczonych obiektach pokazuje te same polecenia co menu kontekstowe. Polecenie, które już jest w Najczęściej używanych, jest tam oznaczone przerywaną ramką zamiast pokazywać się dwa razy.",
+        "Wskaż przycisk albo przejdź do niego klawiszem Tab i strzałkami, aby zobaczyć jego nazwę, sposób wpisania i powód sugestii. Kliknij, aby uruchomić polecenie, jak na wstążce.",
+        "Przycisk ⋯ na prawym końcu wyłącza lub włącza Sugerowane następne i czyści historię; strzałka obok ukrywa pasek. Ukryty nie zajmuje miejsca."
+      ],
+      "tips": [
+        "Przyciski stoją w miejscu, gdy wskaźnik jest nad paskiem lub przycisk ma fokus; zmieniają się chwilę po odsunięciu wskaźnika.",
+        "Historia zawiera tylko nazwy poleceń i liczby i zostaje na tym komputerze. Nigdy nie jest wysyłana i nie należy do statystyk użytkowania. Ustawienia → Wyczyść historię od razu ją opróżnia."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
       "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
