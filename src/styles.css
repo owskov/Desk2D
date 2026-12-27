@@ -906,6 +906,70 @@ body {
   margin-left: 3px;
   vertical-align: middle;
 }
+/* Home › Layers & Blocks › Linetype (stregtype-indgang-01): drawn sample, name, and who the choice is for. */
+.linetype-quick-col { width: 100px; }
+.linetype-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 12px 0 4px;
+  position: relative;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+.linetype-picker-btn::after {
+  content: '▾';
+  position: absolute;
+  right: 3px;
+  color: var(--text-muted);
+}
+.linetype-picker-btn:hover { border-color: var(--accent); }
+.linetype-picker-btn .linetype-sample { flex: none; }
+.linetype-picker-name, .linetype-picker-for {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.linetype-picker-for {
+  font-size: 10px;
+  line-height: 20px;
+  color: var(--accent);
+}
+.linetype-list {
+  width: 244px;
+  max-height: min(70vh, 380px);
+  overflow-y: auto;
+  outline: none;
+}
+.linetype-list-heading {
+  padding: 3px 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.linetype-option {
+  display: grid;
+  grid-template-columns: 12px 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.linetype-option.active { background: var(--bg-hover); outline: 1px solid var(--accent); outline-offset: -1px; }
+.linetype-option.selected .linetype-option-name { font-weight: 600; }
+.linetype-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linetype-option-code { font-size: 9.5px; color: var(--text-muted); font-family: var(--font-mono, monospace); }
+.linetype-check { color: var(--accent); font-size: 11px; }
 .layer-dropdown {
   height: 23px;
   background: var(--bg-chrome);
@@ -2988,6 +3052,10 @@ body {
   border-radius: 4px;
   padding: 6px 8px;
   font-size: 12px;
+}
+.modal-body textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.72;
 }
 .alias-shortcut-filter {
   margin: 6px 0;

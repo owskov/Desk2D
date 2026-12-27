@@ -31,7 +31,7 @@ const sample = (template: string): string[] => {
     return [ternary[1], ternary[2]].flatMap((pick) => sample(template.replace(ternary[0], pick)));
   }
   return [template.replace(/\$\{([^{}]*)\}/g, (_, expr: string) =>
-    /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
+    expr === 'fileName' ? '2_5-1_A4.pdf' : /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
 };
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
@@ -102,7 +102,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2" (A4 landscape, 2).']));
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
   });
 

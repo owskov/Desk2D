@@ -65,10 +65,10 @@ export default {
           return 'TEXT draft retained';
         });
         await recordStep(lang + ' MTEXT', 'Type ABCU, Ctrl+Z, edit height, U', 'Keep ABC and undo height', async () => {
-          await cli('MTEXT');
+          await cli('MTEXT', '0,0');
           const body = page.locator('.modal-body').filter({ has: page.getByTestId('mtext-pick-point-btn') });
           const text = body.locator('textarea');
-          await text.selectText();
+          assert((await text.inputValue()) === '', 'MTEXT opens empty');
           await text.pressSequentially('ABCU');
           await text.press('Control+z');
           assert(await text.inputValue() === 'ABC', 'Keep the earlier letters in MTEXT');

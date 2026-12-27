@@ -47,7 +47,7 @@ import {
   PROPERTIES_TABLE_ROWS,
   resizeTableForTextHeight,
   sanitizeCustomProperties,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
@@ -71,6 +71,8 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { dimensionTextMovable } from '@core/entityOps';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
@@ -593,7 +595,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const numSet = <K extends string>(types: readonly string[], key: K, v: number) => (e: CadEntity): CadEntity => {
     if (!types.includes(e.type)) return e;
     const cur = (e as unknown as Record<K, number | undefined>)[key];
-    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v } as CadEntity);
+    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v, ...(key === 'height' ? { standardHeight: undefined } : {}) } as CadEntity);
   };
   const ROUND = ['circle', 'arc'] as const;
   const TEXTS = ['text', 'mtext'] as const;
@@ -758,7 +760,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
@@ -1133,21 +1135,33 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
               <div className="prop-row">
                 <label>{tr("Linetype")}</label>
-                <select
-                  disabled={allLocked}
-                  value={String(commonVal((e) => e.linetype))}
-                  onChange={(e) => {
-                    const lt = e.target.value as LinetypeName;
-                    if ((lt as string) === '*VARIES*') return;
-                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
-                  }}
-                >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
-                  <option value="BYLAYER">{tr("ByLayer")}</option>
-                  {ALL_LINETYPES.map((lt) => (
-                    <option key={lt} value={lt}>{lt}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const ltShown = commonVal((e) => e.linetype);
+                  // A file's own linetype name (DASHED_X, FENCELINE1) is shown as it is; the stored name never changes here.
+                  const ownName = ltShown === '*VARIES*' ? undefined : commonVal((e) => linetypeOwnName(e.linetype, e.linetypeName, doc.settings));
+                  const own = ownName !== '*VARIES*' ? ownName : undefined;
+                  return (
+                    <select
+                      disabled={allLocked}
+                      value={own ? OWN_LINETYPE_VALUE + own : String(ownName === '*VARIES*' ? ownName : ltShown)}
+                      onChange={(e) => {
+                        const lt = e.target.value as LinetypeName;
+                        if ((lt as string) === '*VARIES*' || e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                        updateUnlockedSelected((ent) => {
+                          const { linetypeName: _fileName, ...rest } = ent;
+                          return { ...rest, linetype: lt } as CadEntity;
+                        });
+                      }}
+                    >
+                      {(ltShown === '*VARIES*' || ownName === '*VARIES*') && <option value="*VARIES*">{tr("Varies")}</option>}
+                      {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                      <option value="BYLAYER">{linetypeOptionText(tr, 'BYLAYER')}</option>
+                      {ALL_LINETYPES.map((lt) => (
+                        <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
 
               {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
@@ -1186,7 +1200,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="-1">{tr("ByLayer")}</option>
                   <option value="-2">{tr("ByBlock")}</option>
                   {commonVal((e) => e.lineweight) === -3 && <option value="-3">{tr("Default")}</option>}
-                  {STANDARD_LINEWEIGHTS.map((w) => (
+                  {lineweightChoices(commonVal((e) => e.lineweight)).map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
                 </select>
@@ -1689,7 +1703,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0 && c.textHeight !== v) { c.textHeight = v; delete c.standardHeight; } }))}
                     {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
@@ -1864,6 +1878,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
                       if (c.type === 'table' && v > 0) {
                         const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        if (c.textHeight !== resized.textHeight) delete c.standardHeight;
                         c.textHeight = resized.textHeight;
                         c.colWidths = resized.colWidths;
                         c.rowHeights = resized.rowHeights;
@@ -2194,7 +2209,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <option value="concave">{tr("Concave (Inside)")}</option>
                       </select>
                     </div>
-                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5 && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
                     {numField('Offset', single.offsetFromArc ?? 0, (v) => updateSingle((c) => { if (c.type === 'arctext') c.offsetFromArc = v; }))}
                   </>
                 )}

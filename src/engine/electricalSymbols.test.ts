@@ -89,9 +89,17 @@ describe('electrical symbols', () => {
     expect(tags(fixComponentDesignators(duplicate).doc)).toEqual(['K1','K1','K2','K2','K1','K3']);
   });
 
-  it('makes wire numbers smaller than the 3.5 mm designators', () => {
+  it('honors the reference picker even when a newer coil would supply a default', () => {
+    const doc = stamp(stamp(createBlankDocument('control', 'mm'), 'RELAY-COIL', 0), 'RELAY-COIL', 80);
+    expect(tags(stamp(doc, 'CONTACT-NO', 160))).toEqual(['K1', 'K2', 'K2']);
+    expect(tags(stamp(doc, 'CONTACT-NO', 160, 'K1'))).toEqual(['K1', 'K2', 'K1']);
+    expect(tags(stamp(doc, 'CONTACT-NO', 160, ''))).toEqual(['K1', 'K2', 'K3']);
+    expect(tags(stamp(doc, 'CONTACT-NC', 160))).toEqual(['K1', 'K2', 'K3']);
+  });
+
+  it('matches new wire numbers to the 3.5 mm designators', () => {
     const doc = stamp(stamp(createBlankDocument('schematic', 'mm'), 'FUSE', 0), 'RELAY-COIL', 100);
     const wire = connectBlockPinsWithWire(doc, { insertId: doc.entities[0].id, pinId: '2' }, { insertId: doc.entities[1].id, pinId: 'A1' });
-    expect(wire.doc.entities.find(e => e.id === wire.wireNet?.labelEntityId)).toMatchObject({ text: 'W001', height: 2.5 });
+    expect(wire.doc.entities.find(e => e.id === wire.wireNet?.labelEntityId)).toMatchObject({ text: 'W001', height: 3.5 });
   });
 });

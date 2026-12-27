@@ -388,7 +388,8 @@ function isValidConnectionPin(p: unknown): boolean {
     typeof p.name === 'string' &&
     p.name.length > 0 &&
     isValidPoint(p.position) &&
-    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down')
+    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down') &&
+    (p.labelTag === undefined || (typeof p.labelTag === 'string' && p.labelTag.length > 0))
   );
 }
 
@@ -934,6 +935,33 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   return true;
 }
 
+/** DXF groups as a file wrote them: `[code, text]`, at most `max`. */
+function isValidRawPairs(v: unknown, max: number): boolean {
+  return Array.isArray(v) && v.length <= max && v.every((p) => Array.isArray(p) && p.length === 2
+    && typeof p[0] === 'number' && Number.isInteger(p[0]) && p[0] >= 0 && p[0] <= 1071
+    && typeof p[1] === 'string' && p[1].length <= 4096);
+}
+
+/** `DrawingSettings.linetypeDefinitions` (linjetyper-bevares-01). */
+function isValidLinetypeDefinitions(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  const entries = Object.entries(v);
+  if (entries.length > 4096) return false;
+  for (const [k, d] of entries) {
+    if (isForbiddenKey(k) || k.length > 255 || !isPlainObject(d)) return false;
+    if (d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 255)) return false;
+    if (d.description !== undefined && (typeof d.description !== 'string' || d.description.length > 4096)) return false;
+    if (d.complex !== undefined) {
+      const c = d.complex;
+      if (!isPlainObject(c)) return false;
+      if (c.pairs !== undefined && !isValidRawPairs(c.pairs, 2048)) return false;
+      if (c.styles !== undefined && !(Array.isArray(c.styles) && c.styles.length <= 64 && c.styles.every((st) =>
+        isPlainObject(st) && typeof st.name === 'string' && st.name.length <= 255 && isValidRawPairs(st.pairs, 256)))) return false;
+    }
+  }
+  return true;
+}
+
 function isValidDrawingSettings(s: unknown): boolean {
   if (!isPlainObject(s)) return false;
   if (s.units !== undefined && (typeof s.units !== 'string' || !VALID_UNITS.has(s.units))) return false;
@@ -979,6 +1007,7 @@ function isValidDrawingSettings(s: unknown): boolean {
       if (isForbiddenKey(k) || k.length > 255 || !Array.isArray(v) || v.length > 64 || !v.every((x) => isFiniteNum(x))) return false;
     }
   }
+  if (s.linetypeDefinitions !== undefined && !isValidLinetypeDefinitions(s.linetypeDefinitions)) return false;
   if (s.pdmode !== undefined && (typeof s.pdmode !== 'number' || !Number.isInteger(s.pdmode) || s.pdmode < 0 || s.pdmode > 100)) return false;
   if (s.pdsize !== undefined && (!isFiniteNum(s.pdsize) || s.pdsize < -1000 || s.pdsize > 1e6)) return false;
   for (const k of ['filletRadius', 'chamferDist1', 'chamferDist2', 'offsetDist', 'donutInner', 'donutOuter']) {
@@ -995,6 +1024,7 @@ function isValidDrawingSettings(s: unknown): boolean {
   if (s.mlineJustification !== undefined && s.mlineJustification !== 'top' && s.mlineJustification !== 'zero' && s.mlineJustification !== 'bottom') return false;
   if (s.annotativeScale !== undefined && (!isFiniteNum(s.annotativeScale) || s.annotativeScale <= 0 || s.annotativeScale > 1e6)) return false;
   if (s.defaultTransparency !== undefined && (!isFiniteNum(s.defaultTransparency) || s.defaultTransparency < 0 || s.defaultTransparency > 1)) return false;
+  if (s.currentLinetype !== undefined && (typeof s.currentLinetype !== 'string' || s.currentLinetype.length > 64)) return false;
   if (s.osmode !== undefined && (typeof s.osmode !== 'number' || !Number.isInteger(s.osmode) || s.osmode < 0 || s.osmode > 32767)) return false;
   if (s.autosnap !== undefined && (typeof s.autosnap !== 'number' || !Number.isInteger(s.autosnap) || s.autosnap < 0 || s.autosnap > 63)) return false;
   if (s.dynmode !== undefined && (typeof s.dynmode !== 'number' || !Number.isInteger(s.dynmode) || s.dynmode < -3 || s.dynmode > 3)) return false;
