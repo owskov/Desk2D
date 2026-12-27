@@ -42,13 +42,12 @@ function escapeRegExp(text: string): string {
 
 /**
  * True for a name Desk2D gave a new drawing in any UI language (Drawing1, Tegning2 …), optionally with one of
- * the drawing extensions. Only languages whose catalog is loaded are known; English is always included.
+ * the drawing extensions. A recovery copy can predate the current language choice.
  */
 export function isUntitledDrawingName(name: string, extensions: readonly string[] = []): boolean {
-  const bases = new Set<string>(['drawing']);
+  const bases = new Set<string>();
   for (const lang of SUPPORTED_APP_LANGUAGES) {
-    const value = UI_TRANSLATIONS[lang]?.[UNTITLED_DRAWING_BASE_KEY];
-    if (value && value.trim()) bases.add(value.trim().toLowerCase());
+    bases.add(untitledDrawingBase(lang).toLowerCase());
   }
   const ext = extensions.length ? `(?:\\.(?:${extensions.map(escapeRegExp).join('|')}))` : '';
   const re = new RegExp(`^(?:${[...bases].map(escapeRegExp).join('|')})\\d+${ext}$`, 'i');
