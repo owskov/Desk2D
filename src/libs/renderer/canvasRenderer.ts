@@ -719,7 +719,13 @@ class StrokeBatcher {
     this.dashesFor = linetypeDashesLookup(doc);
   }
 
-  private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
+  private getBucket(
+    entity: CadEntity,
+    parentColor?: string,
+    overrideColor?: string,
+    widthBoost = 0,
+    parentIsColor7?: boolean,
+  ): StrokeBucket {
     const isSimpleByLayer =
       !this.plotCtx &&
       !parentColor &&
@@ -744,7 +750,7 @@ class StrokeBatcher {
       color = overrideColor;
     } else if (this.plotCtx) {
       const rawObjCol = resolveEntityColor(entity, this.doc, 'dark', parentColor);
-      const resolved = resolvePlotEntityColorAndWeight(entity, this.doc, this.plotCtx, rawObjCol, rawLw, parentColor);
+      const resolved = resolvePlotEntityColorAndWeight(entity, this.doc, this.plotCtx, rawObjCol, rawLw, parentColor, parentIsColor7);
       color = resolved.color;
       lwMm = resolved.lineweight;
     } else {
@@ -950,6 +956,7 @@ class StrokeBatcher {
     bboxMaxY?: number,
     overrideColor?: string,
     widthBoost = 0,
+    parentIsColor7?: boolean,
   ): boolean {
     const z = this.zoom;
     const cx = this.camX;
@@ -981,7 +988,7 @@ class StrokeBatcher {
         const x2 = scx + (entity.p2.x - cx) * z;
         const y2 = scy - (entity.p2.y - cy) * z;
         if (Math.abs(x2 - x1) < 0.35 && Math.abs(y2 - y1) < 0.35) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.segs.push(x1, y1, x2, y2);
         b.ops++;
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -991,7 +998,7 @@ class StrokeBatcher {
       case 'circle': {
         const r = entity.radius * z;
         if (r < 0.3) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.arcs.push(scx + (entity.center.x - cx) * z, scy - (entity.center.y - cy) * z, r, 0, Math.PI * 2, 0);
         b.ops++;
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -1001,7 +1008,7 @@ class StrokeBatcher {
       case 'arc': {
         const r = entity.radius * z;
         if (r < 0.3) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.arcs.push(
           scx + (entity.center.x - cx) * z,
           scy - (entity.center.y - cy) * z,
@@ -1019,7 +1026,7 @@ class StrokeBatcher {
         if (entity.width && entity.width > 0) return false;
         const pieces = getCachedPolylinePieces(entity);
         if (pieces.length === 0) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
           b.segs.push(
             scx + (bboxMinX - cx) * z,
@@ -1081,7 +1088,7 @@ class StrokeBatcher {
       }
 
       case 'ellipse': {
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         const effSpan = Number.isFinite(spanPx) ? spanPx : Math.max(entity.rx, entity.ry) * 2 * z;
         if (effSpan < 0.35) return true;
         if (effSpan < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
@@ -1128,7 +1135,7 @@ class StrokeBatcher {
       }
 
       case 'spline': {
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
           b.segs.push(
             scx + (bboxMinX - cx) * z,
@@ -1239,6 +1246,9 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 1] : undefined,
           hasBb ? lb[i4 + 2] : undefined,
           hasBb ? lb[i4 + 3] : undefined,
+          undefined,
+          0,
+          ownIsColor7,
         )
       ) {
         return;
@@ -1256,6 +1266,7 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 3] : undefined,
           SELECTED_STROKE_COLOR,
           SELECTED_WIDTH_BOOST,
+          ownIsColor7,
         )
       ) {
         return;
@@ -1273,6 +1284,7 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 3] : undefined,
           undefined,
           0.9,
+          ownIsColor7,
         )
       ) {
         return;

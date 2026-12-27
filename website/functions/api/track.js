@@ -170,6 +170,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'find-blocks',
   'symbol-library-domain-tools',
   'dimensions-annotation',
+  'tables-formulas',
   'dimension-value-place',
   'parametric-constraints',
   'layouts-plotting-pdf',
