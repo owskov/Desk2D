@@ -465,6 +465,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
+  const currentLayer = getLayer(doc, doc.currentLayer);
   const showPreview = props.showPreviewFeatures === true;
   const aiEnabled = showPreview && (COMPILE_ENABLE_AI || COMPILE_ENABLE_MCP) && props.aiEnabled === true;
   const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
@@ -1127,15 +1128,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <span>{tr("Layers")}</span>
                 </RibbonHintButton>
                 <div className="layer-quick-col">
-                  <label className="mini-label">{tr("Current Layer")}</label>
+                  <label className="mini-label">
+                    {tr("Current Layer")}
+                    {currentLayer.locked && <CadIcon name="LAYLCK" size={12} />}
+                  </label>
                   <select
                     className="layer-dropdown"
-                    value={getLayer(doc, doc.currentLayer).name}
+                    value={currentLayer.name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (
                       <option key={l.name} value={l.name}>
-                        ● {l.name} {l.locked ? '🔒' : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
+                        ● {l.name} {l.locked ? tr('(Locked)') : ''} {l.frozen ? '❄' : ''} {!l.visible ? tr('(Off)') : ''}
                       </option>
                     ))}
                   </select>

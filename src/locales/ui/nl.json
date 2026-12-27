@@ -10206,6 +10206,7 @@
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Aan: de afbeelding wordt op het scherm gedimd, zodat de lijnen die je erop tekent zichtbaar blijven (handig voor een scan). Uit: de afbeelding wordt op volle sterkte getoond, zoals ze wordt afgedrukt (handig voor foto's en logo's).",
   "Layer for new dimensions": "Laag voor nieuwe maten",
   "New objects on this hidden layer will not be visible.": "Nieuwe objecten op deze verborgen laag zijn niet zichtbaar.",
+  "(Locked)": "(Vergrendeld)",
   "Show layer": "Laag tonen",
   "Current layer": "Huidige laag",
   "(missing)": "(ontbreekt)",

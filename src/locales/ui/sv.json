@@ -10206,6 +10206,7 @@
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "På: bilden tonas ned på skärmen så att linjerna du ritar ovanpå syns (bra för en skanning). Av: bilden visas med full styrka, som den skrivs ut (bra för foton och logotyper).",
   "Layer for new dimensions": "Lager för nya mått",
   "New objects on this hidden layer will not be visible.": "Nya objekt på det här dolda lagret syns inte.",
+  "(Locked)": "(Låst)",
   "Show layer": "Visa lagret",
   "Current layer": "Aktuellt lager",
   "(missing)": "(saknas)",

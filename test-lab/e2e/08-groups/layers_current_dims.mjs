@@ -85,6 +85,12 @@ export default {
         await openPanel();
         const cards = await panel.locator('.layer-list .layer-card').count();
         assert(cards === 9, `Layers panel lists ${cards}`);
+        const row = panel.locator('.layer-card.current');
+        await row.locator('button[title="Lock Layer"] svg').click();
+        await row.locator('button[title="Unlock Layer"] svg').waitFor({ state: 'visible' });
+        assert.match(await page.locator('.layer-dropdown option:checked').textContent(), /VAEG.*\(Locked\)/);
+        await row.getByTitle('Unlock Layer', { exact: true }).click();
+        await row.locator('button[title="Lock Layer"] svg').waitFor({ state: 'visible' });
         return 'Opened with 9 layers in file order; panel 9, message 9';
       });
 
@@ -122,6 +128,7 @@ export default {
         await waitRaf(page);
         assert((await layerOf('VAEG')).visible && !(await reveal.isVisible()), 'Restore the current layer in one click');
         assert((await layerOf('MOEBEL')).frozen, 'Restoring VAEG must not thaw MOEBEL');
+        await notice().filter({ hasText: /The current layer "VAEG" is turned off or frozen/ }).waitFor({ state: 'hidden', timeout: 4000 });
         return 'Line drawn on the off layer and the screen says so';
       });
 

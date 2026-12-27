@@ -10206,6 +10206,7 @@
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Attivo: l'immagine è attenuata sullo schermo, così le linee che disegni sopra restano visibili (utile per una scansione). Disattivo: l'immagine è mostrata a piena intensità, come in stampa (utile per foto e loghi).",
   "Layer for new dimensions": "Layer per le nuove quote",
   "New objects on this hidden layer will not be visible.": "I nuovi oggetti su questo layer nascosto non saranno visibili.",
+  "(Locked)": "(Bloccato)",
   "Show layer": "Mostra layer",
   "Current layer": "Layer corrente",
   "(missing)": "(mancante)",

@@ -902,6 +902,10 @@ body {
   font-size: 10px;
   color: var(--text-muted);
 }
+.layer-quick-col .mini-label svg {
+  margin-left: 3px;
+  vertical-align: middle;
+}
 .layer-dropdown {
   height: 23px;
   background: var(--bg-chrome);
@@ -2001,6 +2005,9 @@ body {
   flex-shrink: 0;
 }
 .ltog {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   width: 18px;
   height: 18px;
   border: 1px solid transparent;
@@ -12630,6 +12637,8 @@ body {
 .trace-layer-actions .mini-btn { flex: 0 0 auto; white-space: nowrap; }
 .trace-layer-actions .trace-delete-confirm { height: auto; min-height: 20px; padding-block: 2px; }
 .preflight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+/* The dock already scrolls. A second scrollbar can leave the first finding half hidden. */
+.tool-dock-inner .preflight-list { max-height: none; overflow: visible; }
 .preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
 .preflight-confirm-list { max-height: 160px; overflow-y: auto; margin: 2px 0 6px; padding-left: 18px; }
 .preflight-list li.has-issue { border-color: #f59e0b; }

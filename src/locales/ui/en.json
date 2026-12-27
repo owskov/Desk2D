@@ -10206,6 +10206,7 @@
   "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).",
   "Layer for new dimensions": "Layer for new dimensions",
   "New objects on this hidden layer will not be visible.": "New objects on this hidden layer will not be visible.",
+  "(Locked)": "(Locked)",
   "Show layer": "Show layer",
   "Current layer": "Current layer",
   "(missing)": "(missing)",

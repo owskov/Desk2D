@@ -14,6 +14,7 @@ import {
   type XrefLayerPatch,
 } from '@core/index';
 import { XrefLayerGroups } from './XrefLayerGroups';
+import { CadIcon } from './CadIcons';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
@@ -335,10 +336,11 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
                       aria-pressed={layer.locked}
+                      aria-label={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
-                      {layer.locked ? '🔒' : '🔓'}
+                      <CadIcon name={layer.locked ? 'LAYLCK' : 'LAYULK'} size={14} />
                     </button>
                     <button
                       type="button"
