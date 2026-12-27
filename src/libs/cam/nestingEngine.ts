@@ -274,6 +274,8 @@ export interface NestOptions {
    * agents nest as before) or `mark` (Nesting Studio: nothing on it is cut before the user has chosen).
    */
   undecidedLayers?: NestLayerChoice;
+  /** Studio's answer for untagged CAM_KERF loops in a mixed drawing. Other callers retain their existing policy. */
+  legacyKerf?: 'omit' | 'pack';
   /** Text that travels with a part as marking: as text (default) or as the lines of its letters. */
   markTextAs?: 'text' | 'strokes';
   /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
@@ -480,6 +482,9 @@ export interface PartExtractionResult {
   doubtfulLayers?: NestDoubtfulLayer[];
   /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
   detachedHoleCount: number;
+  legacyKerfCount?: number;
+  /** Already accounted for by the toolpath question, not unassigned marks. */
+  omittedKerfIds?: Set<string>;
 }
 
 export interface NestedPartPlacement {
@@ -4612,6 +4617,7 @@ type NestExtractOptions = Pick<
   | 'excludeNonCuttingLayers'
   | 'layerChoices'
   | 'undecidedLayers'
+  | 'legacyKerf'
 > & { exchangeSources?: ReadonlySet<string> };
 
 /**
@@ -4687,7 +4693,7 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
       for (const [partId, cnt] of perPart) partRow(layer, partId).closed += cnt;
     }
   }
-  for (const [partId, m] of marksOnParts(doc, once.result.parts)) {
+  for (const [partId, m] of marksOnParts(doc, once.result.parts, once.result.omittedKerfIds)) {
     for (const l of m.byLayer) {
       const layer = nestLayerName(l.layer);
       if (!asked(layer, false) || l.lines + l.texts === 0) continue;
@@ -4707,6 +4713,11 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
 }
 
 const NEST_TEXT_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'arctext']);
+
+function isLegacyKerfLoop(loop: RawExtractedLoop): boolean {
+  return nestLayerName(loop.layer).toUpperCase() === 'CAM_KERF' &&
+    loop.entities.every(e => nestLayerName(e.layer).toUpperCase() === 'CAM_KERF' && !e.nestCopy);
+}
 
 function collectNestLoops(
   doc: CadDocument,
@@ -4958,8 +4969,15 @@ function collectNestLoops(
   const docOrderById = new Map<string, number>();
   for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
 
+  let omittedKerfIds: Set<string> | undefined;
   for (const ent of doc.entities) {
-    if (idSet && !idSet.has(ent.id)) continue;
+    if (idSet && !idSet.has(ent.id)) {
+      // marksOnParts scans the whole drawing. Don't ask about offsets outside the current selection.
+      if (options?.legacyKerf && nestLayerName(ent.layer).toUpperCase() === 'CAM_KERF') {
+        (omittedKerfIds ??= new Set()).add(ent.id);
+      }
+      continue;
+    }
     collectEntity(ent, ent.id, false);
   }
 
@@ -5007,6 +5025,32 @@ function collectNestLoops(
         });
       }
     }
+  }
+
+  // Decide before containment. An old offset outside the outline would otherwise turn the part into a hole.
+  // Count loops (including chains and block contents), independently for each drawing in a batch.
+  let legacyKerfCount = 0;
+  if (options?.legacyKerf && rawLoops.some(isLegacyKerfLoop)) {
+    const mixed = new Set<string>();
+    for (const loop of rawLoops) {
+      const layer = nestLayerName(loop.layer);
+      if (layer.toUpperCase() !== 'CAM_KERF' && !isMarkingLayer(layer) && !isNonCuttingLayer(layer)) {
+        mixed.add(sourceBoundaryKey(loop.sourceEntityIds[0]));
+      }
+    }
+    let kept = 0;
+    for (const loop of rawLoops) {
+      if (isLegacyKerfLoop(loop) && mixed.has(sourceBoundaryKey(loop.sourceEntityIds[0]))) {
+        legacyKerfCount++;
+        if (options.legacyKerf === 'omit') {
+          omittedKerfIds ??= new Set();
+          for (const id of loop.sourceEntityIds) omittedKerfIds.add(id);
+          continue;
+        }
+      }
+      rawLoops[kept++] = loop;
+    }
+    rawLoops.length = kept;
   }
 
   // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
@@ -5119,7 +5163,7 @@ function collectNestLoops(
     }
   }
 
-  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds,
     groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc };
 }
 
@@ -5153,7 +5197,9 @@ export function nestDrawingScope(
   if (!selected || all.every(id => picked.has(id))) return { ids: all, picked, skippedHoles: false };
   if (!picked.size) return { ids: [], picked, skippedHoles: false };
 
-  const { rawLoops, parentIdx, depth, looseMarks } = collectNestLoops(doc, all, options, null);
+  // Always expand the original outline without treating a surrounding offset as its parent.
+  const scopeOptions: NestExtractOptions = options.legacyKerf ? { ...options, legacyKerf: 'omit' } : options;
+  const { rawLoops, parentIdx, depth, looseMarks, omittedKerfIds } = collectNestLoops(doc, all, scopeOptions, null);
   const included = new Set<number>();
   const closed = new Set<string>();
   const ids = new Set<string>();
@@ -5181,11 +5227,24 @@ export function nestDrawingScope(
   // Match partLocator for open marks and text, including layers the user may still choose to engrave.
   for (const { ent, originId } of looseMarks) if (inside(ent)) ids.add(originId);
   for (const e of candidates) {
-    if (closed.has(e.id) || ids.has(e.id)) continue;
+    if (closed.has(e.id) || ids.has(e.id) || (omittedKerfIds?.has(e.id) && !picked.has(e.id))) continue;
     if (picked.has(e.id) || ((NEST_TEXT_TYPES.has(e.type) || e.type === 'line' || e.type === 'arc' ||
       e.type === 'polyline' || e.type === 'ellipse' || e.type === 'spline') && isEntityVisible(e, doc) && inside(e))) ids.add(e.id);
   }
-  return { ids: all.filter(id => ids.has(id)), picked, skippedHoles };
+  const scoped = all.filter(id => ids.has(id));
+  // The other cutting layer establishes the ambiguity even when only offsets were picked.
+  // Keep the question available with zero parts, without importing unselected outlines as holes.
+  if (!outlines.length && omittedKerfIds && scoped.some(id => omittedKerfIds.has(id))) {
+    const chosen = collectNestLoops(doc, scoped, options, null);
+    const selectedKerfCount = chosen.rawLoops.filter(isLegacyKerfLoop).length;
+    if (selectedKerfCount && !chosen.legacyKerfCount) {
+      return {
+        ids: options.legacyKerf === 'pack' ? scoped : scoped.filter(id => !omittedKerfIds.has(id)),
+        picked, skippedHoles, selectedKerfCount,
+      };
+    }
+  }
+  return { ids: scoped, picked, skippedHoles };
 }
 
 function extractPartsOnce(
@@ -5194,7 +5253,7 @@ function extractPartsOnce(
   options: NestExtractOptions | undefined,
   markedLayers: ReadonlySet<string> | null,
 ): PartsOnce {
-  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds,
     groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc } = collectNestLoops(doc, entityIds, options, markedLayers);
   const holeLayers = new Map<string, number>();
   const holeLayersByPart = new Map<string, Map<string, number>>();
@@ -5665,7 +5724,7 @@ function extractPartsOnce(
     }
   }
 
-  return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
+  return { result: { parts, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds }, holeLayers, holeLayersByPart, outlineLayers };
 }
 
 /** Compare dimensions and hole positions independently of where and how a part was rotated on the sheet. */
@@ -7501,6 +7560,7 @@ function nestPartsByMaterialGroups(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const qtyOfPart = (p: ExtractedNestPart): number => {
@@ -7742,6 +7802,7 @@ function nestParts2DOnClock(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const jobs: PreparedPart[] = [];
@@ -8122,7 +8183,7 @@ function nestParts2DOnClock(
   const nestRun = createId();
   // Objects on a part that are neither cut nor carried as marking (notes, centre lines, dimensions, text on a cutting
   // layer) are left out: count them per layer for every copy placed, so Nesting Studio can name them.
-  const marks = marksOnParts(doc, extraction.parts);
+  const marks = marksOnParts(doc, extraction.parts, extraction.omittedKerfIds);
   const byLayerAll: NonNullable<NestLeftOut['byLayer']> = [];
   const sheetMarks = finalPlan.sheets.map((sh) => {
     let texts = 0;

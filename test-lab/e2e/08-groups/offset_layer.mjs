@@ -196,8 +196,28 @@ export default {
           const dePrompt = await promptEl.textContent();
           assert(dePrompt.includes('Quelllayer'), `DE prompt must show Quelllayer, got "${dePrompt}"`);
           assert(await page.locator('.cli-opt-chip', { hasText: 'Quelllayer' }).isVisible(), 'DE Quelllayer chip must be visible');
+          await page.locator('.cli-opt-chip', { hasText: 'Aktueller Layer' }).click();
           await page.keyboard.press('Escape');
           await waitRaf(page);
+
+          for (const width of [1280, 1366, 1920]) {
+            await page.setViewportSize({ width, height: 800 });
+            await waitRaf(page);
+            const viewport = page.getByTestId('cad-viewport');
+            const before = await viewport.boundingBox();
+            await page.locator('.cad-ribbon-strip [data-ribbon-cmd="OFFSET"]').first().click();
+            await waitRaf(page);
+            const after = await viewport.boundingBox();
+            assert(after.height === before.height, `DE OFFSET at ${width}: canvas changed from ${before.height} to ${after.height}`);
+            const choices = page.locator('.cli-opt-chip');
+            assert(await choices.count() === 6, 'All distance and layer choices must remain available');
+            assert(await choices.evaluateAll(buttons => buttons.every(b => {
+              const rect = b.getBoundingClientRect();
+              return rect.width && rect.left >= 0 && rect.right <= innerWidth && b.scrollWidth <= b.clientWidth;
+            })), 'OFFSET choices must fit without scrolling');
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+          }
 
           await selectLanguage(page, 'en');
           return 'DA (Kildelag) and DE (Quelllayer) prompts and chips verified';

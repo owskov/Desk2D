@@ -109,6 +109,8 @@ export interface SymmetricOffsetResult {
   entities: CadEntity[];
   /** When `status === 'partial'`, indicates which side could not be offset at this distance. */
   omittedSide?: 'inward' | 'one';
+  /** Count the pieces on the split side before combining the two results. */
+  split?: { side: 'inward' | 'outward' | 'one' | 'both'; parts: number };
 }
 
 /**
@@ -217,6 +219,15 @@ export function offsetEntitySymmetricDetailed(
       });
     }
     if (leftOk && rightOk) {
+      const left = leftRes.polylines.length;
+      const right = rightRes.polylines.length;
+      if (left > 1 || right > 1) {
+        if (left > 1 && right > 1) return { status: 'ok', entities: out, split: { side: 'both', parts: out.length } };
+        const parts = Math.max(left, right);
+        if (!ent.closed) return { status: 'ok', entities: out, split: { side: 'one', parts } };
+        const inward = polylineSignedArea(ent.vertices, true) >= 0 ? left : right;
+        return { status: 'ok', entities: out, split: { side: inward > 1 ? 'inward' : 'outward', parts } };
+      }
       return { status: 'ok', entities: out };
     }
     let omittedSide: 'inward' | 'one' = 'one';
