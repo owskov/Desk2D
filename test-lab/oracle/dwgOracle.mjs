@@ -12,7 +12,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { pointDistance } from './geomInvariants.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOSS_SPEC = JSON.parse(fs.readFileSync(path.join(__dirname, 'dwgLossSpec.json'), 'utf8'));
@@ -94,12 +93,36 @@ function extractRawPolylineVertices(rawEnt) {
     }));
 }
 
-function polylineVerticesMatch(srcVerts, rawVerts, isClosed, tol = 1e-2, bulgeTol = 1e-3) {
+// Compare the round-trippable decimal coordinates, not a rounded subtraction:
+// 1.01 - 1 exceeds 0.01 in binary, and a rounded norm can hide a real excess.
+function decimalParts(value) {
+  const [mantissa, exponent = '0'] = String(value).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: BigInt(whole + fraction), places: fraction.length - Number(exponent) };
+}
+
+function withinMm(ax, bx, ay, by) {
+  if (![ax, bx, ay, by].every(Number.isFinite)) return false;
+  if (ax === bx && ay === by) return true;
+
+  // Use one integer scale for both axes and the inclusive 0.01 mm limit.
+  const parts = [ax, bx, ay, by].map(decimalParts);
+  const places = Math.max(2, ...parts.map(p => p.places));
+  const [x1, x2, y1, y2] = parts.map(p => p.digits * 10n ** BigInt(places - p.places));
+  const limit = 10n ** BigInt(places - 2);
+  const dx = x1 - x2, dy = y1 - y2;
+  return dx * dx + dy * dy <= limit * limit;
+}
+
+const pointsMatch = (a, b) => withinMm(a?.x, b?.x, a?.y, b?.y);
+const lengthsMatch = (a, b) => withinMm(a, b, 0, 0);
+
+function polylineVerticesMatch(srcVerts, rawVerts, isClosed, bulgeTol = 1e-3) {
   if (!Array.isArray(srcVerts) || !Array.isArray(rawVerts)) return false;
   if (!rawVerts.every(v => Number.isFinite(v.x) && Number.isFinite(v.y))) return false;
   // Drop redundant closing duplicate vertex if present on closed polyline
   const trimClosing = (arr) => {
-    if (isClosed && arr.length >= 2 && pointDistance(arr[0], arr[arr.length - 1]) <= tol) {
+    if (isClosed && arr.length >= 2 && pointsMatch(arr[0], arr[arr.length - 1])) {
       return arr.slice(0, -1);
     }
     return arr;
@@ -113,7 +136,7 @@ function polylineVerticesMatch(srcVerts, rawVerts, isClosed, tol = 1e-2, bulgeTo
   const checkSeq = (offset, dir) => {
     for (let i = 0; i < n; i++) {
       const ri = ((offset + dir * i) % n + n) % n;
-      if (pointDistance(s[i], r[ri]) > tol) return false;
+      if (!pointsMatch(s[i], r[ri])) return false;
       if (i < segCount) {
         const sb = s[i].bulge === undefined || s[i].bulge === null ? 0 : Number(s[i].bulge);
         // Forward: segment s[i]->s[i+1] matches r[ri]->r[ri+1] with bulge r[ri].bulge.
@@ -134,27 +157,19 @@ function polylineVerticesMatch(srcVerts, rawVerts, isClosed, tol = 1e-2, bulgeTo
   return false;
 }
 
-const finitePoint = p => Number.isFinite(p?.x) && Number.isFinite(p?.y);
-
-function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
+function matchesRawPrimitive(srcEnt, rawEnt) {
   const t = String(rawEnt.type || '').toUpperCase();
   if (srcEnt.type === 'line' && t === 'LINE') {
     const sp = rawEnt.startPoint || rawEnt.start || rawEnt.p1;
     const ep = rawEnt.endPoint || rawEnt.end || rawEnt.p2;
-    if (!finitePoint(sp) || !finitePoint(ep)) return false;
-    const fwd = pointDistance(srcEnt.p1, sp) <= tol && pointDistance(srcEnt.p2, ep) <= tol;
-    const rev = pointDistance(srcEnt.p1, ep) <= tol && pointDistance(srcEnt.p2, sp) <= tol;
-    return fwd || rev;
+    return (pointsMatch(srcEnt.p1, sp) && pointsMatch(srcEnt.p2, ep)) ||
+      (pointsMatch(srcEnt.p1, ep) && pointsMatch(srcEnt.p2, sp));
   }
   if (srcEnt.type === 'circle' && t === 'CIRCLE') {
-    const c = rawEnt.center;
-    if (!finitePoint(c) || !Number.isFinite(rawEnt.radius)) return false;
-    return pointDistance(srcEnt.center, c) <= tol && Math.abs(rawEnt.radius - srcEnt.radius) <= tol;
+    return pointsMatch(srcEnt.center, rawEnt.center) && lengthsMatch(rawEnt.radius, srcEnt.radius);
   }
   if (srcEnt.type === 'arc' && t === 'ARC') {
-    const c = rawEnt.center;
-    if (!finitePoint(c) || !Number.isFinite(rawEnt.radius)) return false;
-    if (pointDistance(srcEnt.center, c) > tol || Math.abs(rawEnt.radius - srcEnt.radius) > tol) return false;
+    if (!pointsMatch(srcEnt.center, rawEnt.center) || !lengthsMatch(rawEnt.radius, srcEnt.radius)) return false;
     // DWG arcs are always CCW; Desk2D clockwise arcs swap startAngle <-> endAngle on write
     const expStart = srcEnt.clockwise ? srcEnt.endAngle : srcEnt.startAngle;
     const expEnd = srcEnt.clockwise ? srcEnt.startAngle : srcEnt.endAngle;
@@ -163,18 +178,16 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
   }
   if (srcEnt.type === 'point' && t === 'POINT') {
     const p = rawEnt.position || rawEnt.point;
-    return finitePoint(p) && pointDistance(srcEnt.position, p) <= tol;
+    return pointsMatch(srcEnt.position, p);
   }
   if (srcEnt.type === 'text' && t === 'TEXT') {
     const txt = String(rawEnt.text ?? rawEnt.string ?? '').trim();
     if (txt !== String(srcEnt.text ?? '').trim()) return false;
     const pos = rawEnt.startPoint || rawEnt.position || rawEnt.insertionPoint;
-    if (!finitePoint(pos) || pointDistance(srcEnt.position, pos) > tol) return false;
+    if (!pointsMatch(srcEnt.position, pos)) return false;
     const rawH = rawEnt.textHeight ?? rawEnt.height;
     if (typeof srcEnt.height === 'number' && srcEnt.height > 0) {
-      if (typeof rawH !== 'number' || !Number.isFinite(rawH) || Math.abs(rawH - srcEnt.height) > tol) {
-        return false;
-      }
+      if (!lengthsMatch(rawH, srcEnt.height)) return false;
     }
     const srcRot = Number(srcEnt.rotation ?? 0);
     const hasRawRot = typeof rawEnt.rotation === 'number' && Number.isFinite(rawEnt.rotation);
@@ -190,7 +203,7 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
     const srcClosed = Boolean(srcEnt.closed);
     if (rawClosed !== srcClosed) return false;
     const rawVerts = extractRawPolylineVertices(rawEnt);
-    return polylineVerticesMatch(srcEnt.vertices || [], rawVerts, srcClosed, tol);
+    return polylineVerticesMatch(srcEnt.vertices || [], rawVerts, srcClosed);
   }
   return false;
 }

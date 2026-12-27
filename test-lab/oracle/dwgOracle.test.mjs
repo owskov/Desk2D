@@ -13,6 +13,77 @@ const paper = (raw) => raw.blocks.find(b => b.handle === sheet(raw).paperSpaceTa
 const model = (raw) => raw.blocks.find(b => b.name === '*Model_Space');
 const roundTrip = (doc) => readDwgRawDatabase(serializeDrawingDwg(doc).bytes);
 
+describe('inclusive 0.01 mm DWG tolerance', () => {
+  const types = ['line', 'circle', 'arc', 'polyline', 'point', 'text'];
+
+  function drawing(x, y) {
+    const doc = deserializeProject(fixture);
+    const primitives = space => types.map(type => {
+      const e = structuredClone(doc.entities.find(entity => entity.type === type));
+      e.id = `${space}-${type}`;
+      Object.assign(e.p1 ?? e.center ?? e.vertices?.[0] ?? e.position, { x, y });
+      return e;
+    });
+    doc.layouts[0].paperEntities = primitives('paper');
+    doc.entities = primitives('model');
+    return doc;
+  }
+
+  async function check(expected, actual, valid) {
+    const raw = await roundTrip(actual);
+    expect(measure(raw, actual).undeclaredLosses).toEqual([]);
+    const errors = measure(raw, expected).undeclaredLosses;
+    if (valid) expect(errors).toEqual([]);
+    else {
+      for (const space of ['model', 'paper']) {
+        for (const type of types) {
+          expect(errors).toContainEqual(expect.stringContaining(`(${space}-${type})`));
+        }
+      }
+      expect(errors.filter(e => e.startsWith('Unexpected extra'))).toHaveLength(12);
+    }
+  }
+
+  // Form the coordinates from integer nanometres, without accumulating binary offsets.
+  it.each([0, 1, -1, 100, 10000, 123456789.125, 1e9, -1e9])('checks all six types in both spaces at %s mm', async origin => {
+    const at = nm => (origin * 1e6 + nm) / 1e6;
+    const base = drawing(origin, origin);
+    for (const sign of [-1, 1]) {
+      for (const nm of [9999, 10000, 10001]) {
+        await check(base, drawing(origin, at(sign * nm)), nm <= 10000);
+      }
+      await check(base, drawing(at(sign * 6000), at(8000)), true);
+      await check(base, drawing(at(sign * 6000), at(8001)), false);
+    }
+  });
+
+  it('distinguishes adjacent stored coordinates at a large offset', async () => {
+    const base = drawing(1e9, 1e9);
+    await check(base, drawing(1000000000.0099999, 1e9), true);
+    await check(base, drawing(1000000000.01, 1e9), true);
+    await check(base, drawing(1000000000.0100001, 1e9), false);
+  });
+
+  it.each([
+    [0, 0.010000000000000002], [1e-10, 0.01], [1e-200, 0.01],
+  ])('rejects an outside distance even if rounding hides it (%s, %s)', async (x, y) => {
+    await check(drawing(0, 0), drawing(x, y), false);
+  });
+
+  it.each([1.009999, 1.01, 1.010001])('checks radii and text heights of %s mm', async value => {
+    const dimensions = size => {
+      const doc = drawing(1, 1);
+      for (const e of [...doc.entities, ...doc.layouts[0].paperEntities]) {
+        if (e.type === 'circle' || e.type === 'arc') e.radius = size;
+        if (e.type === 'text') e.height = size;
+      }
+      return doc;
+    };
+    const errors = measure(await roundTrip(dimensions(value)), dimensions(1)).undeclaredLosses;
+    expect(errors.filter(e => e.includes('geometry missing'))).toHaveLength(value <= 1.01 ? 0 : 6);
+  });
+});
+
 describe.each(['model', 'paper'])('one-to-one primitive matching in %s space', space => {
   function drawing(ys) {
     const doc = deserializeProject(fixture);
