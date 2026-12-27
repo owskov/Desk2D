@@ -1,4 +1,6 @@
 import { usePanelState } from './panelUndo';
+import { SheetActions } from './SheetActions';
+import { copySheet, moveSheet } from '@core/sheetOrder';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
@@ -23,7 +25,7 @@ import {
 } from '@core/index';
 import {
   arrangeViewports,
-  autoLayoutNameForPaper,
+  resizedSheetName,
   computeViewportModelTransform,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
@@ -295,7 +297,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     setNameTakenFor(null);
     const layoutId = activeLayout.id;
     onCommitDoc(
-      (d) => refreshDocumentFields({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, name: trimmed } : l)) }),
+      (d) => refreshDocumentFields({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, name: trimmed, autoName: false } : l)) }),
       true,
     );
     onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
@@ -311,11 +313,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onCommitDoc(
       (d) => {
         const nextLayouts = d.layouts.filter((l) => l.id !== activeLayout.id);
-        return {
+        return refreshDocumentFields({
           ...d,
           layouts: nextLayouts,
           activeSpace: d.activeSpace === activeLayout.id ? (nextLayouts[0]?.id ?? 'model') : d.activeSpace,
-        };
+        });
       },
       true,
     );
@@ -335,6 +337,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const nl: LayoutConfig = {
       id: createId('layout'),
       name,
+      autoName: !typed,
       paperSize: newSize,
       orientation: newOrientation,
       scale: 0,
@@ -345,7 +348,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       drawingNumber: '',
       revision: '',
     };
-    onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
+    onCommitDoc((d) => refreshDocumentFields({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
     setSelId(nl.id);
     setNewName('');
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
@@ -354,11 +357,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   // An auto-named sheet ("Layout 1 (A3)") follows its paper, as in Plot, so the tab never names the wrong paper.
-  // A typed name stays, and so does the name when the new one is already used by another sheet.
   const changePaperSize = (paperSize: PaperSizeName) => {
     if (!activeLayout) return;
-    const name = autoLayoutNameForPaper(activeLayout.name, paperSize);
-    const keep = name === activeLayout.name || sheetNameTaken(doc.layouts, name, activeLayout.id, reservedNames);
+    const name = resizedSheetName(activeLayout, paperSize, doc.layouts);
+    const keep = name === activeLayout.name;
     const layoutId = activeLayout.id;
     onCommitDoc(
       (d) => {
@@ -679,7 +681,21 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     </span>
                     {nameTakenFor === 'rename' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint">{tr('Name already used.')}</span>}
                   </div>
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    <SheetActions
+                      lang={uiLang}
+                      index={doc.layouts.indexOf(activeLayout)}
+                      count={doc.layouts.length}
+                      onCopy={() => {
+                        const id = createId('layout');
+                        onCommitDoc(d => copySheet(d, activeLayout.id, id), true);
+                        setSelId(id);
+                      }}
+                      onMove={to => {
+                        setConfirmDeleteId(null);
+                        onCommitDoc(d => moveSheet(d, activeLayout.id, to), true);
+                      }}
+                    />
                     {doc.layouts.length > 1 && (
                       <button
                         type="button"

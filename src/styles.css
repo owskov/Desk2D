@@ -2191,6 +2191,24 @@ body {
   font-size: 10.5px;
   cursor: pointer;
 }
+.cad-context-menu.sheet-tab-menu {
+  position: fixed;
+  z-index: 100;
+  width: 220px;
+}
+.space-tab[data-insert] { position: relative; }
+.space-tab[data-insert]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  left: -2px;
+}
+.space-tab[data-insert='after']::before { left: auto; right: -2px; }
 .space-tab.active {
   background: var(--accent-strong);
   border-color: var(--accent);
