@@ -394,7 +394,10 @@ export default {
           if (narrow) return {
             ref, leftLine: inkAt(-27.5, 25), leftText: inkInRect(-42, 28, -12, 39),
             rightLine: inkAt(61.5, 25), rightText: inkInRect(47, 28, 77, 39),
-            leader: inkInRect(14, 28, 17, 39), lifted: inkInRect(15, 43, 46, 55),
+            // The horizontal leader at y=44 can exceed the text threshold on its own.
+            // Sample it past the elbow at x=15 and count the digits only above it.
+            leader: inkInRect(14, 28, 17, 39), shelf: inkInRect(18, 43, 46, 45),
+            lifted: inkInRect(15, 46, 46, 55),
           };
           // The top of each 2.5 mm label is clear of the 1.25 mm extension above the dimension line.
           const labels = [5, 15, 27].map((x) => {
@@ -451,7 +454,8 @@ export default {
             if (narrow) {
               assert(m.leftLine && m.leftText > 40, `${tab}: missing left value on the free side. ${evidence}`);
               assert(m.rightLine && m.rightText > 40, `${tab}: missing right value on the free side. ${evidence}`);
-              assert(m.leader > 10 && m.lifted > 40, `${tab}: missing middle leader or lifted value. ${evidence}`);
+              assert(m.leader > 10 && m.shelf > 10, `${tab}: missing middle leader. ${evidence}`);
+              assert(m.lifted > 40, `${tab}: missing lifted value. ${evidence}`);
             } else {
               for (const label of m.labels) {
                 assert(label.count > 40 && Math.abs(label.offset) < 0.75, `${tab}: value not centered at x=${label.x}. ${evidence}`);
