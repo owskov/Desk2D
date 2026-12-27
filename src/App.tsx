@@ -75,7 +75,7 @@ import {
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
-import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
+import { analyzeHatchDensity, bboxCenter, bboxFromRect, bboxSize, DEG2RAD, formatHatchScale, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
   hasManualDimensionText,
@@ -9318,15 +9318,28 @@ export const App: React.FC = () => {
                   ? recordRepeatingCommandStep(cur, ent.id) : cur);
               }
               setUxOverlay(null);
+              const denseGapNote =
+                ent.type === 'hatch' && !ent.customPatternName
+                  ? (() => {
+                      const d = analyzeHatchDensity(ent.loops, ent.pattern, ent.angle, ent.scale);
+                      return d.isThinned
+                        ? historyLine(
+                            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+                            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(d.suggestedScale) },
+                          )
+                        : null;
+                    })()
+                  : null;
               appendLogs([
                 `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+                ...(denseGapNote ? [denseGapNote] : []),
               ]);
               publishOutcome(
                 {
                   cmd: hatchOffer.command,
-                  summary:
+                  summary: denseGapNote ? denseGapNote.replace(/^HATCH:\s*/, '') :
                     trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
-                  tone: 'success',
+                  tone: denseGapNote ? 'info' : 'success',
                   changedIds: [...closingIds, ent.id],
                 },
                 finalDoc ?? doc,
@@ -9345,6 +9358,11 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
+      // Keep Search patterns available for a normal preselected hatch, without a command warning.
+      if (res.hatchPatternTarget && !res.outcome) {
+        const { id, pattern } = res.hatchPatternTarget;
+        res = { ...res, outcome: { cmd: 'HATCH', summary: pattern, changedIds: [id] } };
+      }
       const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
         ? dogboneReturn.current : null;
       const resumeStudio = () => {

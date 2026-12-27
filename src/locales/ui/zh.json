@@ -12360,5 +12360,6 @@
   "roomtag::Included the connected rooms across the {widths} openings.": "已通过 {widths} 开口包含相连房间。",
   "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "已跨过 {widths} 开口测量整个区域（宽于 {limit}）。",
   "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "已跨过 {widths} 开口测量整个区域（宽于 {limit}）。",
-  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "已跨过多个开口（{widths}）测量整个区域 — 请画一条线分隔房间。"
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "已跨过多个开口（{widths}）测量整个区域 — 请画一条线分隔房间。",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: 比例 {scale} 对此区域过密 — 已按稀疏方式显示。比例 {suggested} 适合此区域。"
 }

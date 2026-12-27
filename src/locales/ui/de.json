@@ -12292,5 +12292,6 @@
   "roomtag::Included the connected rooms across the {widths} openings.": "Angrenzende Räume über die Öffnungen ({widths}) einbezogen.",
   "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Gesamte Fläche über die Öffnung ({widths}) gemessen (breiter als {limit}).",
   "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Gesamte Fläche über die Öffnungen ({widths}) gemessen (breiter als {limit}).",
-  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Gesamte Fläche über die Öffnungen ({widths}) gemessen — zeichnen Sie eine Linie, um die Räume zu teilen."
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Gesamte Fläche über die Öffnungen ({widths}) gemessen — zeichnen Sie eine Linie, um die Räume zu teilen.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Maßstab {scale} ist für diese Fläche zu dicht — wird ausgedünnt angezeigt. Maßstab {suggested} passt zu dieser Fläche."
 }

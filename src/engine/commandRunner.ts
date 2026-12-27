@@ -24,6 +24,7 @@ import {
   measurePolygonPoints,
 } from './measureGeom';
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   angleOf,
   Arc2D,
@@ -61,6 +62,7 @@ import {
   intersectSegments,
   isBBoxValid,
   filletPolylineCorner,
+  formatHatchScale,
   nearestPolylineSegment,
   normalizeAngle,
   normalizeAngleSigned,
@@ -1528,6 +1530,8 @@ export interface CommandActionOutcome {
 }
 
 export interface CommandActionResult {
+  /** Target for the pattern picker after hatching preselected boundaries, even without a density notice. */
+  hatchPatternTarget?: { id: string; pattern: string };
   /** An explicit PURE2D choice, independent of the drawing and its undo stack. */
   pure2DImports?: boolean;
   nextState: ActiveCommandState | null;
@@ -3893,14 +3897,28 @@ function startCommandInner(
           ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
+        const density = analyzeHatchDensity(selLoops, hEntity.pattern, hEntity.angle, hEntity.scale);
+        const denseLog = density.isThinned
+          ? historyLine(
+              'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+              { scale: formatHatchScale(hEntity.scale), suggested: formatHatchScale(density.suggestedScale) },
+            )
+          : null;
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
-          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
+          ...(denseLog || isMaterial(hEntity.pattern)
+            ? { outcome: {
+                cmd: 'HATCH', changedIds: [hEntity.id],
+                summary: denseLog ? denseLog.replace(/^HATCH:\s*/, '') : hEntity.pattern,
+                tone: denseLog ? 'info' as const : 'success' as const,
+              } }
+            : { hatchPatternTarget: { id: hEntity.id, pattern: hEntity.pattern } }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
             { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote,
+            ...(denseLog ? [denseLog] : []),
             ...(materialLimited(hEntity) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : [])],
         };
       }
@@ -7202,6 +7220,15 @@ function handleCommandPointInner(
         ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
+      const density = !customPatName
+        ? analyzeHatchDensity(loops, ent.pattern, ent.angle, ent.scale)
+        : null;
+      const denseLog = density?.isThinned
+        ? historyLine(
+            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(density.suggestedScale) },
+          )
+        : null;
       return {
         nextState: {
           ...state,
@@ -7217,7 +7244,18 @@ function handleCommandPointInner(
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
           ...(materialLimited(ent) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : []),
+          ...(denseLog ? [denseLog] : []),
         ],
+        ...(denseLog
+          ? {
+              outcome: {
+                cmd: 'HATCH',
+                summary: denseLog.replace(/^HATCH:\s*/, ''),
+                tone: 'info' as const,
+                changedIds: [ent.id],
+              },
+            }
+          : {}),
       };
     }
 

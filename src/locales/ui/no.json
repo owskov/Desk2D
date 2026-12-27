@@ -12292,5 +12292,6 @@
   "roomtag::Included the connected rooms across the {widths} openings.": "Tilkoblede rom er tatt med gjennom åpningene på {widths}.",
   "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Hele området er målt gjennom åpningen på {widths} (bredere enn {limit}).",
   "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Hele området er målt gjennom åpningene på {widths} (bredere enn {limit}).",
-  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Hele området er målt gjennom åpningene ({widths}) — tegn en linje for å dele rommene."
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Hele området er målt gjennom åpningene ({widths}) — tegn en linje for å dele rommene.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Skala {scale} er for tett for denne flaten — vises uttynnet. Skala {suggested} passer til flaten."
 }

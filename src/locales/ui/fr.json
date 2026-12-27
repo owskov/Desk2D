@@ -12292,5 +12292,6 @@
   "roomtag::Included the connected rooms across the {widths} openings.": "Pièces reliées incluses via les ouvertures de {widths}.",
   "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Surface entière mesurée à travers l’ouverture de {widths} (plus large que {limit}).",
   "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Surface entière mesurée à travers les ouvertures de {widths} (plus larges que {limit}).",
-  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Surface entière mesurée à travers les ouvertures ({widths}) — tracez une ligne pour séparer les pièces."
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Surface entière mesurée à travers les ouvertures ({widths}) — tracez une ligne pour séparer les pièces.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: L'échelle {scale} est trop dense pour cette zone — affichée allégée. L'échelle {suggested} convient à cette zone."
 }

@@ -12359,5 +12359,6 @@
   "roomtag::Included the connected rooms across the {widths} openings.": "{widths} açıklıklarından bağlı odalar dahil edildi.",
   "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "{widths} açıklığı boyunca tüm alan ölçüldü ({limit} sınırından geniş).",
   "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "{widths} açıklıkları boyunca tüm alan ölçüldü ({limit} sınırından geniş).",
-  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Açıklıklar ({widths}) boyunca tüm alan ölçüldü — odaları ayırmak için bir çizgi çizin."
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Açıklıklar ({widths}) boyunca tüm alan ölçüldü — odaları ayırmak için bir çizgi çizin.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: {scale} ölçeği bu alan için çok sık — seyreltilmiş olarak gösteriliyor. {suggested} ölçeği bu alana uygundur."
 }
