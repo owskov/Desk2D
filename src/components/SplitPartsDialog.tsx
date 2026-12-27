@@ -74,7 +74,7 @@ import {
 } from './splitPartsView';
 import { useUiI18n } from './UiLanguageContext';
 import {
-  splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice,
+  splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice, splitTextActionSummary,
 } from './splitPartsSaveText';
 import { NumberInput } from './NumberInput';
 import { formatUi, trFmt, tUi } from '@core/i18n';
@@ -1631,16 +1631,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   };
 
   // Export actions
+  const textActionSummary = splitTextActionSummary(profile, uiLang);
   const handleExportZip = () => {
     if (enabledParts.length === 0) return;
     try {
       const batch = buildSplitPartsExportBatch(workingDoc, analysis, profile, partEdits);
       if (!batch.zip) return;
       onDownloadBinary(batch.zip.fileName, batch.zip.bytes, batch.zip.mimeType);
-      const freeName = profile.freeFieldName.trim() || 'PartInfo';
       onLog([
         splitExportedLog(batch.artifacts.length, profile.exportFormat, batch.zip.fileName, batch.zip.bytes.length),
-        `Text action: ${profile.textAction}${profile.textAction !== 'delete-only' ? ` (free property: "${freeName}")` : ''}.`,
+        textActionSummary,
         ...batch.zip.notices.slice(0, 3).map((n) => `Split export notice: ${n}`),
       ]);
       setStatusNotice({
@@ -1842,10 +1842,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       overrides: { frameIgnoreOverrides: overrides.frameIgnoreOverrides },
     });
   }, [activeExtDoc, analysis, nestScoped, overrides.frameIgnoreOverrides, workingDoc]);
+  const hasSourceChoice = externalDocs.length > 0 || selectedIds.size > 0;
   const removal = useMemo(() => sourceSheet && (analysis.hasUnselectedGeometry || enabledParts.length < resolvedParts.length)
     ? planSplitPartRemoval(workingDoc, resolvedParts, sourceSheet)
     : null, [analysis.hasUnselectedGeometry, enabledParts, resolvedParts, sourceSheet, workingDoc]);
 
+  const showRemovalWarning = removal?.blocked && enabledParts.length > 0;
   // A drawing-wide text cleanup still respects the export profile and its property limits.
   const cleanupPreview = useMemo(() => countSplitCleanupTargets(
     workingDoc, removal || activeExtDoc ? [] : resolvedParts, Boolean(analysis.scopedSelection),
@@ -2252,9 +2254,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || removal?.blocked || cleanupPreview.blockedByPropertyLimit) && (
+        {(hasSourceChoice || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || showRemovalWarning || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
-            <div className="split-source-chips">
+            {hasSourceChoice && <div className="split-source-chips">
               <button
                 type="button"
                 className={`mini-btn split-active-source${activeSourceId === 'active-all' ? ' accent' : ''}`}
@@ -2294,7 +2296,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   </button>
                 </span>
               ))}
-            </div>
+            </div>}
             {nestScoped && (
               <div className="split-notice" role="note" data-testid="split-nest-scope">
                 <span>{nestSplitPartsNotice(uiLang)}</span>
@@ -2480,7 +2482,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </button>
               </div>
             )}
-            {removal?.blocked && enabledParts.length > 0 && (
+            {showRemovalWarning && (
               <div className="split-notice warn" role="alert">
                 {tr("Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.")}
               </div>
@@ -4402,15 +4404,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <span>·</span>
             <span>{profile.exportFormat.toUpperCase()}</span>
             <span>·</span>
-            <span>
-              {profile.textAction === 'move-to-property'
-                ? `${tr("Text → ")}${profile.freeFieldName || 'PartInfo'}`
-                : profile.textAction === 'delete-only'
-                  ? tr("Delete text")
-                  : profile.textAction === 'move-to-layer'
-                    ? `${tr("Layer: ")}${profile.targetTextLayer}`
-                    : tr("Keep text")}
-            </span>
+            <span>{textActionSummary}</span>
           </div>
 
           <div className="split-footer-buttons">
