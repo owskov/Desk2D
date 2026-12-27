@@ -604,15 +604,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <label>{label}</label>
           {control}
           <button type="button" className="mini-btn" title={reset} aria-label={label + ' — ' + reset}
-            disabled={targetsLocked || !dims.some((e) => e.styleOverrides?.[key] !== undefined)}
+            disabled={targetsLocked || !dims.some((e) =>
+              e.styleOverrides?.[key === 'tolerancePrecision' && e.dimType === 'angular' ? 'angularPrecision' : key] !== undefined)}
             onClick={() => change(key, label, undefined)}>↶</button>
         </div>
       );
     };
     const number = (key: 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision', label: string) => {
       const precision = key === 'tolerancePrecision';
-      const value = sharedValue(styles, (s) => key === 'toleranceLower' ? -(s.toleranceLower ?? 0)
-        : precision ? s.tolerancePrecision : s.toleranceUpper ?? 0);
+      const value = precision
+        ? sharedValue(dims, (e) => {
+            const style = resolveDimStyle(e, doc);
+            return e.dimType === 'angular' ? style.angularPrecision : style.tolerancePrecision;
+          })
+        : sharedValue(styles, (s) => key === 'toleranceLower' ? -(s.toleranceLower ?? 0) : s.toleranceUpper ?? 0);
       return row(key, label, <CommitNumberInput
         aria-label={label} step={precision ? 1 : 0.01} cancelOnEscape
         value={typeof value === 'number' ? value : null}

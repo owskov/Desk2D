@@ -1928,7 +1928,9 @@ function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], close
 /** A whole circle's steps that print smooth at this sheet scale: at least `min`, at most 512. */
 function pdfCircleSteps(radius: number, ptPerUnit: number, min = 64): number {
   const chord = pdfArcChord(radius, ptPerUnit);
-  return chord ? Math.min(512, Math.max(min, Math.ceil((2 * Math.PI * radius) / chord))) : min;
+  // Include all four extrema so the plotted width and height stay equal to the diameter.
+  const steps = chord ? Math.max(min, (2 * Math.PI * radius) / chord) : min;
+  return Math.min(512, 4 * Math.ceil(steps / 4));
 }
 
 function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {

@@ -380,7 +380,16 @@ export function editDimTolerance<K extends DimToleranceField>(
   if (!hasMeasuredValue(dim)) return dim;
   const style = resolveDimStyle(dim, doc);
   const own = { ...dim.styleOverrides };
-  if (value === undefined) {
+  // DIMADEC governs both the angle and its deviations. Leave any imported DIMTDEC intact.
+  if (key === 'tolerancePrecision' && dim.dimType === 'angular') {
+    if (value === undefined) {
+      if (own.angularPrecision === undefined) return dim;
+      delete own.angularPrecision;
+    } else {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 8 || value === own.angularPrecision) return dim;
+      own.angularPrecision = value;
+    }
+  } else if (value === undefined) {
     if (own[key] === undefined) return dim;
     delete own[key];
     if (key === 'toleranceUpper' && style.toleranceMode === 'symmetrical') delete own.toleranceLower;
