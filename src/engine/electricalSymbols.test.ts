@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, getAllBuiltInSymbols, resolveBlockAttributeTexts, searchSymbolLibrary, type CadDocument, type InsertEntity } from '@core/index';
 import { connectBlockPinsWithWire, findDuplicateDesignators, fixComponentDesignators } from '@niche/index';
-import { createPlaceBlockCommandState, handleCommandPoint, switchPlaceBlockSymbol } from './commandRunner';
+import { computeCommandPreview, createPlaceBlockCommandState, handleCommandPoint, switchPlaceBlockSymbol } from './commandRunner';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
 import { prepareSelectionCopy } from './copySelection';
 
@@ -52,9 +52,13 @@ describe('electrical symbols', () => {
   it.each([[90, 90], [135, -45], [180, 0], [270, 90], [-45, -45]])('keeps reference text readable at %i degrees', (angle, expected) => {
     const doc = createBlankDocument('panel', 'mm');
     const b = block('PUSHBUTTON-NC');
-    const state = createPlaceBlockCommandState(b.name, 1, 1, angle, b);
-    const placed = handleCommandPoint({ ...state, fromSymbolLibrary: true }, { x: 10, y: 20 }, doc, 2).docPatch!(doc);
+    const state = { ...createPlaceBlockCommandState(b.name, 1, 1, angle, b), fromSymbolLibrary: true };
+    const cursor = { x: 10, y: 20 };
+    const ghost = computeCommandPreview(state, cursor, doc).entities[0] as InsertEntity;
+    const placed = handleCommandPoint(state, cursor, doc, 2).docPatch!(doc);
     const [tag] = resolveBlockAttributeTexts(placed.entities[0] as InsertEntity, b);
+    const [preview] = resolveBlockAttributeTexts(ghost, b);
+    expect(preview).toMatchObject({ rotation: tag.rotation, position: tag.position });
     expect(Math.cos(tag.rotation - expected * Math.PI / 180)).toBeCloseTo(1);
   });
 
