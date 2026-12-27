@@ -1,3 +1,4 @@
+import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
@@ -615,7 +616,7 @@ import {
   type SidePanelId,
   type SidePanelLayout,
 } from '@core/sidePanelLayout';
-import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { MY_BLOCK_ID_PREFIX, requestSymbolLibraryCategory, SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { currentMyBlocks } from './components/useMyBlocks';
 import { insertConflicts, prepareInsert } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
@@ -3431,7 +3432,7 @@ export const App: React.FC = () => {
         return;
       }
       if (dlg === 'palettes') {
-        if (activeSpace !== 'model') {
+        if (activeSpace !== 'model' && !layouts?.some(l => l.id === activeSpace)) {
           clearCliHint();
           clearRibbonHighlight();
           appendLogs(['SYMBOLS: Switch to Model Space to place symbols.']);
@@ -3864,7 +3865,7 @@ export const App: React.FC = () => {
           return prev.map((t, i) => (i === targetIdx ? nextTab : t));
         }
 
-        let nextDoc = patch(tab.doc);
+        let nextDoc = updateSheetBars(tab.doc, patch(tab.doc));
         if (nextDoc === tab.doc) {
           recordOutcome(false, []);
           return prev;
@@ -4479,7 +4480,7 @@ export const App: React.FC = () => {
       workflowId?: UsageWorkflowId,
       weldValues?: Record<string, string>,
     ) => {
-      if (doc.activeSpace !== 'model') {
+      if (doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
         return;
       }
@@ -4537,7 +4538,7 @@ export const App: React.FC = () => {
       }
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
-      if (cur?.name === 'PLACEBLOCK') {
+      if (cur?.name === 'PLACEBLOCK' && (weldValues || cur.pendingText !== blockKey || Math.abs(cur.numbers?.[0] ?? 1) === scale)) {
         if (weldValues) {
           // A variant has its own definition. Keep the current rotation, mirror and scale,
           // and attach the dimensions to each new INSERT, never to an earlier copy.
@@ -10261,6 +10262,7 @@ export const App: React.FC = () => {
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
+        'TOOLPALETTES', 'SCALEBAR', 'NORTHARROW',
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
@@ -10437,6 +10439,17 @@ export const App: React.FC = () => {
       let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
         keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
       });
+      if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
+        if (doc.activeTraceId) {
+          appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+          return;
+        }
+        requestSymbolLibraryCategory('Site');
+        if (!res.openDialog) openModal('palettes');
+        const def = res.nextState?.pendingBlockDef;
+        if (def) setPlacingSymbol({ key: def.name, label: trUi(resolved === 'SCALEBAR' ? 'Scale bar' : 'North arrow', uiLang),
+          sourceName: resolved === 'SCALEBAR' ? def.name : 'NORTH-ARROW' });
+      }
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {
@@ -14938,7 +14951,7 @@ export const App: React.FC = () => {
                   panelPinned.layers &&
                   sidePanelLayout.layers.side === 'right' &&
                   !isNarrowViewport &&
-                  (toolPanel || (symbolPaletteOpen && doc.activeSpace === 'model') || scriptConsole.open || showAiPanel)
+                  (toolPanel || (symbolPaletteOpen && (doc.activeSpace === 'model' || !!activePaperLayout(doc))) || scriptConsole.open || showAiPanel)
                 ),
             )}
             badges={{ props: selectedIds.size, layers: 0 }}
@@ -15322,7 +15335,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {symbolPaletteOpen && doc.activeSpace === 'model' && (
+        {symbolPaletteOpen && (doc.activeSpace === 'model' || !!activePaperLayout(doc)) && (
           <SymbolPalettePanel
             doc={doc}
             placing={
@@ -15337,7 +15350,7 @@ export const App: React.FC = () => {
                     sourceName:
                       placingSymbol && placingSymbol.key === activeCommand.pendingText ? placingSymbol.sourceName : (activeCommand.pendingText ?? ''),
                     count: activeCommand.step ?? 0,
-                    rotDeg: activeCommand.numbers?.[2] ?? 0,
+                    rotDeg: displayNorthAngle(activeCommand.pendingText, activeCommand.numbers?.[2] ?? 0),
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,
                     scale: Math.abs(activeCommand.numbers?.[0] ?? 1),
                   }
@@ -15371,6 +15384,13 @@ export const App: React.FC = () => {
                   : 'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.']);
               }
             }}
+            pickingNorth={activeCommand?.mode === 'NORTH_BASE' || activeCommand?.mode === 'NORTH_DIRECTION'}
+            onNorthAngle={angle => setActiveCommand(prev => {
+              if (prev?.name !== 'PLACEBLOCK') return prev;
+              if (angle === undefined) return { ...prev, mode: prev.mode === 'PLACE' ? 'NORTH_BASE' : 'PLACE', points: [] };
+              const input = handleCommandInputInSpace(prev, 'A', doc, null, 0).nextState;
+              return input ? handleCommandInputInSpace(input, String(angle), doc, null, 0).nextState : prev;
+            })}
             onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
             onFlip={() => handleCliSubmit('F')}
             onDone={() => finishPlaceBlock()}

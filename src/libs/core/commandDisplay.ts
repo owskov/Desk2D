@@ -282,13 +282,20 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   return null;
 }
 
-type PromptState = { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
+type PromptState = { mode?: string; prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
 
 /**
  * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  if (state.name === 'PLACEBLOCK') {
+    if (state.mode === 'NORTH_BASE' || state.mode === 'NORTH_DIRECTION') {
+      return trUi('Click the base, then the north direction.', lang, 'site');
+    }
+    const bar = /^PLACEBLOCK "SCALEBAR 1:([^"]+)" .*rot ([^°]+)°/.exec(state.prompt);
+    if (bar) return trUi('Scale bar', lang) + ' 1:' + bar[1] + ' · ' + bar[2] + '° · R +90° · Esc / Enter';
+  }
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
