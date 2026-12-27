@@ -3447,7 +3447,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 />
                                 <span className="split-dim-badge" title={tr("Bounding box size")}>
                                   {item.part.width.toFixed(1)}×{item.part.height.toFixed(1)} {workingDoc.settings.units}
-                                  {item.part.holeCount > 0 ? ` · ${item.part.holeCount}h` : ''}
+                                  {item.part.holeCount > 0 ? ` · ${trFmt('{count}h', { count: item.part.holeCount }, uiLang, 'splitParts')}` : ''}
                                 </span>
                                 <button
                                   type="button"
@@ -4460,9 +4460,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       : undefined
                   }
                 >
-                  {da
-                    ? `Åbn i faner (${Math.min(20, enabledParts.length)}${enabledParts.length > 20 ? '/20 maks' : ''})`
-                    : `Open in Tabs (${Math.min(20, enabledParts.length)}${enabledParts.length > 20 ? ' max' : ''})`}
+                  {tr('Open in Tabs', 'splitParts')} ({Math.min(20, enabledParts.length)}{enabledParts.length > 20 ? `/${enabledParts.length}` : ''})
                 </button>
                 {canPickFolder && (
                   <button

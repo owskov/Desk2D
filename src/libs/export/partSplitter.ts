@@ -1,3 +1,4 @@
+import { CUT_LIST_LAYER } from '@core/cutLayerNames';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { withoutImages } from '@core/imageExchange';
 import {
@@ -2138,6 +2139,7 @@ function collectCandidateTexts(
 }
 
 interface WorkingPartCluster {
+  stockName?: string;
   id: string;
   entityIds: string[];
   entities: CadEntity[];
@@ -2593,6 +2595,7 @@ export function analyzeSplitParts(
       : null;
   const mergedIdByMemberId = new Map<string, string>();
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
   const effectiveGap =
     profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
 
@@ -3970,6 +3973,8 @@ export function analyzeSplitParts(
         bbox: exactBb,
         area: outer.area,
         holeCount: Math.max(0, memberIdxs.length - 1),
+        stockName: outer.loop.sourceEntityIds.length === 1
+          ? workingEntById.get(outer.loop.sourceEntityIds[0])?.cutListMeta?.partName?.trim() : undefined,
         outerPolygon: outer.loop.outerPolygon,
         contourKey: isArchiveContour
           ? splitArchiveContour(outer.loop.layer, outer.bbox, outer.area, doc.settings.units) : undefined,
@@ -4856,6 +4861,8 @@ export function analyzeSplitParts(
       const quantity = Number(stored.Quantity);
       if (Number.isSafeInteger(quantity) && quantity > 0) parsed.quantity = quantity;
     }
+    // An explicit name on the outer panel wins over a nearby label, never a name on a hole.
+    if (cl.stockName) parsed.partName = cl.stockName;
     for (const w of parsed.warnings) regexWarningsSet.add(w);
 
     const layerSet = new Set<string>();
@@ -5176,6 +5183,7 @@ export function buildSplitPartDocument(
   const stripBlockText = resolved.textAction === 'delete-only' || resolved.textAction === 'move-to-property';
   const moveBlockText = resolved.textAction === 'move-to-layer';
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  excludedSet.add(CUT_LIST_LAYER); // A reopened DXF stores the table as ordinary lines and text.
 
   const collectReferencedBlocks = (ent: CadEntity) => {
     if (ent.type === 'insert' && sourceDoc.blocks[ent.blockName] && !usedBlocks.has(ent.blockName)) {
