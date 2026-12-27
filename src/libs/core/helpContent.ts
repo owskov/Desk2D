@@ -706,6 +706,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },
   {
+    id: 'sheet-unfold',
+    requiresFeatures: ['sheet_unfold'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: "Unfold sheet (UNFOLD)",
+    summary: "Flat pattern with bend lines",
+    keywords: ["Unfold sheet","Bend allowance","Bend deduction from outside dimensions","K = 0.44 is a starting point. Check it with a test bend on your machine and material.","Bend labels","K","BA","BD"],
+    steps: ["On Output, choose Unfold sheet. Select a profile or enter the lengths to the virtual sharp corners. Angles are changes in direction.","Enter thickness, inside radius and width. For each bend choose K, BA or BD. Click to place. R rotates the part and Esc ends placement."],
+    tips: ["Flat length","Nesting carries BEND with CUT. Laser file omits BEND. Keep the source profile out of the cutting file by exporting only the nested sheets."],
+    relatedCommands: ['UNFOLD', 'PLINE', 'NEST', 'LASERFILE'],
+  },
+  {
     id: 'nesting-remnant',
     requiresFeatures: ['nesting_remnant'],
     category: 'files-plot',

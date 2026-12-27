@@ -677,6 +677,8 @@ export function tryStartV4Command(
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
     case 'NESTREMNANT':
       return startNestRemnant(doc, selectedIds);
+    case 'UNFOLD':
+      return { nextState: null, openDialog: 'unfold' };
     case 'FINGERBOX':
       return {
         nextState: null,

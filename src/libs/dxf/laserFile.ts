@@ -33,13 +33,16 @@ export function withoutLaserFileExtras(doc: CadDocument): CadDocument {
 
 /** Keeping dimensions and sheets never opts into cutting saved comparison marks. */
 export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDocument {
+  // BEND carries both fold axes and instructions. Normal drawing DXF keeps them.
+  const excluded = (e: CadEntity) => isRevisionCloudLayer(e.layer) || e.layer.toUpperCase() === 'BEND'
+    || (!keepExtras && e.type === 'dimension');
   function filter(entities: CadEntity[]): CadEntity[] {
-    return entities.filter(e => !isRevisionCloudLayer(e.layer) && (keepExtras || e.type !== 'dimension'))
+    return entities.filter(e => !excluded(e))
       .map(e => e.type === 'xref' ? { ...e, entities: filter(e.entities) } : e);
   }
   const blocks = { ...doc.blocks };
   for (const [name, block] of Object.entries(blocks)) {
-    if (!block.entities.some(e => isRevisionCloudLayer(e.layer) || e.type === 'xref' || (!keepExtras && e.type === 'dimension'))) continue;
+    if (!block.entities.some(e => excluded(e) || e.type === 'xref')) continue;
     const entities = filter(block.entities);
     const dynamicParams = remapDynamicVisibilityIndices(block.entities, entities, block.dynamicParams);
     blocks[name] = { ...block, entities, dynamicParams };

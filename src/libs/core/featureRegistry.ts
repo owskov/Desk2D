@@ -32,6 +32,7 @@ export type FeatureGroupId =
   | 'experimental_ai'
   | 'core_drafting'
   | 'nesting_2d'
+  | 'sheet_unfold'
   | 'nesting_remnant'
   | 'parametric_constraints'
   | 'cam_nesting'
@@ -168,6 +169,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['NEST'],
     primaryCommands: ['NEST'],
     ribbonTabs: ['tools', 'output'],
+  },
+  {
+    id: 'sheet_unfold',
+    label: 'Unfold sheet',
+    summary: 'Flat pattern with bend lines',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/sheet_unfold.mjs',
+    commands: ['UNFOLD'],
+    primaryCommands: ['UNFOLD'],
+    ribbonTabs: ['output'],
   },
   {
     id: 'nesting_remnant',

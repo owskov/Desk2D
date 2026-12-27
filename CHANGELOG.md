@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Unfold sheet (UNFOLD, Preview) on Output turns a profile into a flat pattern with bend lines. Ordinary DXF keeps the BEND layer. Laser file (DXF) leaves out objects on BEND.
+
 ### Changed
 
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.

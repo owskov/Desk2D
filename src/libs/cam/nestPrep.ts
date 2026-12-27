@@ -21,7 +21,7 @@ import {
 } from '@core/index';
 import { arcEndpoints, decomposePolyline, dist, distPointToSegment, pointInPolygon, type Point2D } from '@geom/index';
 // nestingEngine imports removePolylineSpikes from here; both are only called after the modules have loaded.
-import { extractNestableParts, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
+import { extractNestableParts, isBendInstruction, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
 
 const UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const mmToDoc = (doc: CadDocument, mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
@@ -996,7 +996,7 @@ function textAnchors(doc: CadDocument): Point2D[] {
   const pts: Point2D[] = [];
   let inserts = 0;
   const visit = (e: CadEntity, depth: number) => {
-    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim()) pts.push(e.position);
+    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim() && !isBendInstruction(e)) pts.push(e.position);
     else if (e.type === 'insert' && depth < 2 && inserts++ < 400) {
       for (const child of explodeEntity(e, doc) ?? []) visit(child, depth + 1);
     }

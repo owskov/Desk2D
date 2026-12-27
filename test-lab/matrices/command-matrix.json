@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "05be63b631826935023211a1cdcc0c94cd5282b3bf822be2b2ca17cdbd912259",
-    "featureRegistry.ts": "10320644433e0febf44af9e668fac61658daed1ebac63569ac101859d2a559df"
+    "commands.ts": "7a2cf773239f4c2efcc39bcfaa9ad71ed37385cd0dd5356d0380d4cb693d36a0",
+    "featureRegistry.ts": "509a377acf95303e12417b09162ecc19eecdd899ca9687ca565a2eafbe272e23"
   },
   "cleanGroups": [
     {
@@ -18,6 +18,13 @@
       "id": "nesting_2d",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "sheet_unfold",
+      "graduated": false,
+      "previewCommands": [
+        "UNFOLD"
+      ]
     },
     {
       "id": "nesting_remnant",
@@ -162,11 +169,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T02:19:23.577Z",
+  "generatedAt": "2026-12-27T06:21:22.686Z",
   "totals": {
-    "declared": 309,
-    "v1Active": 306,
-    "v2Active": 309,
+    "declared": 310,
+    "v1Active": 307,
+    "v2Active": 310,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -179,13 +186,13 @@
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 25
+      "express": 26
     },
     "byMaturity": {
       "L0": 3,
       "L1": 248,
       "L2": 33,
-      "L3": 25
+      "L3": 26
     }
   },
   "commands": [
@@ -8143,6 +8150,38 @@
         "l1Engine": true,
         "l2UiChrome": false,
         "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "UNFOLD",
+      "aliases": [
+        "UDFOLD",
+        "PLADEUDFOLDNING",
+        "AFVIKLING",
+        "BUKKETILLÆG",
+        "FLATPATTERN"
+      ],
+      "label": "Unfold sheet",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {

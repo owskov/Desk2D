@@ -62,6 +62,8 @@ export interface NumberInputProps extends NativeInputProps {
   onDraftChange?: (text: string) => void;
   /** Optional: a typed character was refused (a letter), so the parent can say why the field did not change. */
   onRejectedInput?: (text: string) => void;
+  /** Keep rejected typing visible in forms with live field validation. */
+  keepInvalidDraft?: boolean;
   min?: number | string;
   max?: number | string;
   step?: number | string;
@@ -86,7 +88,7 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, ...rest },
+  { value, onChange, onDraftChange, onRejectedInput, keepInvalidDraft, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, ...rest },
   ref,
 ) {
   const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''), angle);
@@ -162,7 +164,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
           // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
           const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
-          if (!isNumberishDraft(e.target.value) && !pasted && !deleting) {
+          if (!keepInvalidDraft && !isNumberishDraft(e.target.value) && !pasted && !deleting) {
             onRejectedInput?.(e.target.value);
             return;
           }

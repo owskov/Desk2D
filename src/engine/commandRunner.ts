@@ -506,6 +506,7 @@ export interface ActiveCommandState {
   placeAnchor?: Point2D;
   /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
   placeNoun?: string;
+  placeReport?: string[];
   /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
   placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** PLACEENTITIES stamping (geometry parts): rotation in degrees (R = +90°), how many copies are placed, and the
@@ -1575,6 +1576,7 @@ export interface CommandActionResult {
     | 'dataLink'
     | 'nesting'
     | 'laserClean'
+    | 'unfold'
     | 'fingerBox'
     | 'aiToLaser'
     | 'engrave'
@@ -5856,6 +5858,9 @@ function handleCommandPointInner(
     const hit = removing
       ? (pickEntityAt(selectDoc, worldPt, pickTol, (e) => current.has(e.id)) ?? pickEntityAt(selectDoc, worldPt, pickTol))
       : pickEntityAt(selectDoc, worldPt, pickTol);
+    if (hit && state.name === 'UNFOLD') {
+      return { nextState: null, selection: new Set([hit.id]), openDialog: 'unfold' };
+    }
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };

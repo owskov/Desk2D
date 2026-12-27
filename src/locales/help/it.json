@@ -967,6 +967,28 @@
         "La finestra di nesting sfrutta l’intera finestra del browser con un bordo sottile e mostra un riepilogo fogli con materiale, spessore, formato, parti, utilizzo e scarto, oltre al totale per materiale (numero di fogli, area e parti) e alle parti non posizionate. I fogli identici sono raggruppati in una riga (es. «3 × Foglio 1»); fai clic su una riga o usa le frecce e Invio per ingrandire il foglio. Lo stesso riepilogo viene esportato come prima pagina in Esporta PDF e come CSV compatibile con Excel (Esporta CSV), e le etichette delle parti si rimpiccioliscono, usano un numero spiegato nel riepilogo oppure vengono omesse per non uscire mai dal contorno."
       ]
     },
+    "sheet-unfold": {
+      "title": "Sviluppa lamiera (UNFOLD)",
+      "summary": "Sviluppo con linee di piega",
+      "keywords": [
+        "Sviluppa lamiera",
+        "Sviluppo della piega",
+        "Deduzione di piega dalle quote esterne",
+        "K = 0,44 è un valore iniziale. Verificalo con una piega di prova sulla tua macchina con il tuo materiale.",
+        "Etichette delle pieghe",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "In Output scegli Sviluppa lamiera. Seleziona un profilo o inserisci le lunghezze fino agli spigoli teorici. L’angolo indica il cambio di direzione.",
+        "Inserisci spessore, raggio interno e larghezza. Scegli K, BA o BD per ogni piega. Fai clic per posizionare. R ruota il pezzo ed Esc termina."
+      ],
+      "tips": [
+        "Lunghezza sviluppata",
+        "Il nesting mantiene BEND con CUT. Il file laser esclude BEND. Esporta solo le lamiere annidate per escludere il profilo originale dal taglio."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nesting su un ritaglio (NESTREMNANT)",
       "summary": "Usa un ritaglio come lamiera: seleziona un contorno chiuso sul disegno (un avanzo irregolare, un resto a L o una lamiera con fori) e posiziona le parti al suo interno con margine dal bordo, distanza, larghezza di taglio e rotazione.",

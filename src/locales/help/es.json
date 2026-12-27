@@ -976,6 +976,28 @@
         "La ventana de anidado aprovecha toda la ventana del navegador con un borde estrecho y muestra un resumen de chapas con material, espesor, medida, piezas, aprovechamiento y desperdicio, junto con el total por material (número de chapas, área y piezas) y las piezas sin colocar. Las chapas idénticas se agrupan en una fila (p. ej., «3 × Chapa 1»); haga clic en una fila o utilice las flechas y la tecla Intro para ver la chapa en grande. El mismo resumen se incluye como primera página en Exportar PDF y como archivo CSV compatible con Excel (Exportar CSV), y las etiquetas de piezas se reducen, usan un número explicado en el resumen o se omiten para no salirse nunca de la pieza."
       ]
     },
+    "sheet-unfold": {
+      "title": "Desplegar chapa (UNFOLD)",
+      "summary": "Desarrollo con líneas de pliegue",
+      "keywords": [
+        "Desplegar chapa",
+        "Tolerancia de pliegue",
+        "Deducción de pliegue de las medidas exteriores",
+        "K = 0,44 es un valor inicial. Compruébelo con un pliegue de prueba en su máquina con su material.",
+        "Rótulos de pliegue",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "En Salida, elija Desplegar chapa. Seleccione un perfil o introduzca las longitudes hasta los vértices teóricos. El ángulo indica el cambio de dirección.",
+        "Introduzca el espesor, el radio interior y el ancho. Elija K, BA o BD para cada pliegue. Haga clic para colocar. R gira la pieza y Esc finaliza."
+      ],
+      "tips": [
+        "Longitud desarrollada",
+        "El anidado mantiene BEND con CUT. El archivo láser omite BEND. Exporte solo las chapas anidadas para excluir el perfil original del corte."
+      ]
+    },
     "nesting-remnant": {
       "title": "Anidar en un retal (NESTREMNANT)",
       "summary": "Use un retal como chapa: seleccione un contorno cerrado en el lienzo (un retal irregular, un resto en L o una chapa con agujeros) y anide piezas dentro con margen de borde, hueco, ancho de corte y rotación.",

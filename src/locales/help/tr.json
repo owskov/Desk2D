@@ -964,6 +964,28 @@
         "Yerleştirme penceresi dar bir kenarlıkla tüm tarayıcı penceresini kullanır; malzeme, kalınlık, plaka boyutu, parçalar, kullanım ve fire oranıyla birlikte malzemeye göre toplamı (plaka sayısı, alan ve parça sayısı) ve yerleştirilemeyen parçaları gösteren bir plaka özeti sunar. Özdeş plakalar tek satırda gruplanır (ör. \"3 × Plaka 1\"); bir satıra tıklayın veya ok tuşları ve Enter ile plakayı büyük görün. Aynı özet PDF dışa aktar çıktısının ilk sayfası ve Excel uyumlu CSV (CSV dışa aktar) olarak dışa aktarılır; parça etiketleri küçültülür, özette açıklanan numarayla gösterilir veya parçanın dışına taşmaması için gizlenir."
       ]
     },
+    "sheet-unfold": {
+      "title": "Sac açınımı (UNFOLD)",
+      "summary": "Büküm çizgileriyle açınım",
+      "keywords": [
+        "Sac açınımı",
+        "Büküm payı",
+        "Dış ölçülerden büküm düşümü",
+        "K = 0,44 bir başlangıç değeridir. Makinenizde kendi malzemenizle deneme bükümü yaparak kontrol edin.",
+        "Büküm etiketleri",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "Çıktı sekmesinde Sac açınımı seçeneğini seçin. Profil seçin veya teorik keskin köşelere kadar olan uzunlukları girin. Açı yön değişimini gösterir.",
+        "Kalınlığı, iç yarıçapı ve genişliği girin. Her büküm için K, BA veya BD seçin. Yerleştirmek için tıklayın. R döndürür ve Esc bitirir."
+      ],
+      "tips": [
+        "Açınım uzunluğu",
+        "Yerleştirme işleminde BEND ve CUT birlikte taşınır. Lazer dosyası BEND katmanını dışarıda bırakır. İlk profili kesmemek için yalnızca yerleşim yapılan sacları dışa aktarın."
+      ]
+    },
     "nesting-remnant": {
       "title": "Artık parçaya yerleştirme (NESTREMNANT)",
       "summary": "Artık bir levhayı levha olarak kullanın: çizim alanında kapalı bir kontur seçin (eğri bir artık, L biçimli artık veya delikli levha) ve parçaları kenar boşluğu, aralık, kesim aralığı ve döndürmeyle içine yerleştirin.",

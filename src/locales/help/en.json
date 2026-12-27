@@ -971,6 +971,28 @@
         "Nesting Studio fills the browser window with a narrow border and shows a Sheet Overview listing each sheet’s material, thickness, size, parts, utilization, and scrap, plus totals by material (sheet count, area, and parts) and any unplaced parts. Identical sheets are grouped into one row (such as \"3 × Sheet 1\"); click a row or use Arrow keys and Enter to inspect that sheet large. Export PDF includes this overview on page 1, Export CSV downloads the same overview formatted for Excel, and part labels shrink, fall back to a part number explained in the overview, or are omitted so they never overflow a part."
       ]
     },
+    "sheet-unfold": {
+      "title": "Unfold sheet (UNFOLD)",
+      "summary": "Flat pattern with bend lines",
+      "keywords": [
+        "Unfold sheet",
+        "Bend allowance",
+        "Bend deduction from outside dimensions",
+        "K = 0.44 is a starting point. Check it with a test bend on your machine and material.",
+        "Bend labels",
+        "K",
+        "BA",
+        "BD"
+      ],
+      "steps": [
+        "On Output, choose Unfold sheet. Select a profile or enter the lengths to the virtual sharp corners. Angles are changes in direction.",
+        "Enter thickness, inside radius and width. For each bend choose K, BA or BD. Click to place. R rotates the part and Esc ends placement."
+      ],
+      "tips": [
+        "Flat length",
+        "Nesting carries BEND with CUT. Laser file omits BEND. Keep the source profile out of the cutting file by exporting only the nested sheets."
+      ]
+    },
     "nesting-remnant": {
       "title": "Nest on a Remnant (NESTREMNANT)",
       "summary": "Use a leftover plate as the sheet: pick any closed outline on the canvas (a skewed offcut, an L-shaped rest or a plate with holes) and nest parts inside it with edge margin, gap, kerf and rotation.",
