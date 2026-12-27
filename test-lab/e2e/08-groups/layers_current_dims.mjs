@@ -88,7 +88,8 @@ export default {
         const row = panel.locator('.layer-card.current');
         await row.locator('button[title="Lock Layer"] svg').click();
         await row.locator('button[title="Unlock Layer"] svg').waitFor({ state: 'visible' });
-        assert.match(await page.locator('.layer-dropdown option:checked').textContent(), /VAEG.*\(Locked\)/);
+        const label = await page.locator('.layer-dropdown option:checked').textContent();
+        assert(/VAEG.*\(Locked\)/.test(label), `Expected locked VAEG in ribbon, got ${label}`);
         await row.getByTitle('Unlock Layer', { exact: true }).click();
         await row.locator('button[title="Lock Layer"] svg').waitFor({ state: 'visible' });
         return 'Opened with 9 layers in file order; panel 9, message 9';
