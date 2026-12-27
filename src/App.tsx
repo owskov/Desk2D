@@ -8893,6 +8893,17 @@ export const App: React.FC = () => {
                   gapPoints: res.outcome.gapPoints,
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
+                  ...(res.outcome.cmd === 'HATCH' && res.outcome.changedIds?.length === 1
+                    ? { extraAction: {
+                        label: trUi('Search patterns', uiLang), tone: 'primary' as const, testId: 'outcome-hatch-pattern',
+                        onClick: () => {
+                          const id = res.outcome!.changedIds![0];
+                          setCommandOutcome(null);
+                          setSelectedIds(new Set([id]));
+                          openPropsPanel();
+                        },
+                      } }
+                    : {}),
                   ...(res.outcome.dimLayerMove && finalDoc
                     ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
@@ -15931,6 +15942,13 @@ export const App: React.FC = () => {
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
         onUpdateSettings={(patch, opts) => {
           updateSettings(patch, opts);
+          if (patch.hatchPattern && activeCommand?.name === 'HATCH') {
+            const pattern = patch.hatchPattern;
+            setActiveCommand(cur => cur?.name === 'HATCH' ? {
+              ...cur, pendingText: undefined,
+              prompt: cur.prompt.replace(/Pattern=[^,)]+/, `Pattern=${pattern}`),
+            } : cur);
+          }
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }

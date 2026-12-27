@@ -1,3 +1,5 @@
+import { isMaterial } from '@geom/index';
+import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
 import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
@@ -3337,8 +3339,8 @@ function startCommandInner(
           type: 'hatch',
           loops: selLoops,
           pattern: doc.settings.hatchPattern,
-          scale: doc.settings.hatchScale,
-          angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
+          ...placedHatch(doc.settings.hatchPattern, selLoops, doc.settings.units, doc.settings.hatchScale,
+            doc.settings.hatchAngle + ucsRotationDeg(doc.ucs)),
           ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
           ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
@@ -3346,10 +3348,12 @@ function startCommandInner(
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
+          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
-            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote],
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote,
+            ...(materialLimited(hEntity) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : [])],
         };
       }
       return {
@@ -6329,8 +6333,8 @@ function handleCommandPointInner(
         type: 'hatch',
         loops,
         pattern: activePattern,
-        scale: doc.settings.hatchScale,
-        angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
+        ...placedHatch(activePattern, loops, doc.settings.units, doc.settings.hatchScale,
+          doc.settings.hatchAngle + ucsRotationDeg(doc.ucs)),
         islandMode,
         ...(customPatName ? { customPatternName: customPatName } : {}),
         ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
@@ -6345,6 +6349,7 @@ function handleCommandPointInner(
           `HATCH: Created ${customPatName ?? activePattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
+          ...(materialLimited(ent) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : []),
         ],
       };
     }
@@ -10364,9 +10369,12 @@ function handleCommandInputInner(
     if (state.mode === 'WAIT_PAT') {
       const builtIn = resolveBuiltInHatchPattern(trimmed);
       if (builtIn) {
+        const settings = { ...doc.settings, hatchPattern: builtIn };
+        if (isMaterial(builtIn)) settings.hatchScale = materialUnitScale(settings.units);
+        else if (isMaterial(doc.settings.hatchPattern)) settings.hatchScale = createDefaultSettings(settings.units).hatchScale;
         return {
-          nextState: hatchScaleState({ ...state, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` }, doc),
-          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn } }),
+          nextState: hatchScaleState({ ...state, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` }, { ...doc, settings }),
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn, hatchScale: settings.hatchScale } }),
           logs: [`HATCH: Active pattern set to "${builtIn}".`],
         };
       }

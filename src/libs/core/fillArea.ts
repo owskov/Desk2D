@@ -1,3 +1,4 @@
+import { placedHatch } from './hatchSize';
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, HATCH_DEFINITIONS, isBBoxValid, matBlockTransform, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea, type HatchPatternName } from '@geom/index';
 import type { AssociativeFillBoundary, BlockDefinition, CadDocument, CadEntity, CircleEntity, GradientStyle, InsertEntity, Layer, RegionEntity, XrefEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, entityToPrimitives, exactFillLoopTags, extractClosedLoop, extractLooseClosedLoops, getTracedLoopSourceIds, makeBaseProps, transformEntityByMatrix } from './entityOps';
@@ -1070,9 +1071,8 @@ export function buildOneShotGapFill(
     type: 'hatch',
     loops: detected.loops,
     pattern: builtInPat ?? doc.settings.hatchPattern,
-    scale: doc.settings.hatchScale,
-    // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
-    angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
+    ...placedHatch(builtInPat ?? doc.settings.hatchPattern, detected.loops, doc.settings.units,
+      doc.settings.hatchScale, doc.settings.hatchAngle + ucsRotationDeg(doc.ucs)),
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
     ...(customPatName ? { customPatternName: customPatName } : {}),
     ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),

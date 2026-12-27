@@ -112,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Typing BOX on the command line opens the Box Maker.
 - **Scripts answer the dash commands.** In a .scr script, -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line. -PLOT writes a PDF of Model and -WBLOCK a drawing file: in the browser they go to Downloads, on the desktop the save dialog asks where. -HATCH P also takes the scale and the angle of the pattern. If an answer is missing, the script stops with the line, the command and the question it waits for. The same commands without a dash still open their windows.
 - Search the Symbol Library for heating and welding symbols. Enter weld dimensions and choose both sides or all around before placing a copy.
+- Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. Choosing AR-BRICK in the gallery starts with 220 × 110 mm bricks. Saved brick patterns keep their size. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
+- Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
 
 ### Fixed
 

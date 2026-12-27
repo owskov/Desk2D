@@ -1,7 +1,13 @@
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
+import { HatchGallery, usePatternLabel } from './HatchGallery';
+import { getActiveAnnotationScale } from '@core/annotationOps';
+import {
+  hatchDrawingToPaper, hatchFieldNumber, hatchPaperScales, hatchPaperToDrawing, hatchPaperUnit,
+  hatchPatternSize, hatchScaleForSize, hatchSizeForScale, materialLimited, materialUnitScale, placedHatch,
+} from '@core/hatchSize';
+import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
@@ -218,22 +224,6 @@ interface PropertiesPanelProps {
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
 }
 
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-];
-
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
@@ -443,8 +433,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     rule: NumberRule = 'any',
     step = 1,
     sizeEdit = false,
+    unit = '',
   ) => {
-    const shown = tr(label, 'prop');
+    const shown = unit ? `${tr(label)} (${unit})` : tr(label, 'prop');
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     return (
@@ -567,10 +558,53 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const polylineWidthField = () =>
     sharedNum('Global Width', (e) => (e.type === 'polyline' ? e.width ?? 0 : 0),
       (e, v) => e.type === 'polyline' && !unchangedNumber(e.width ?? 0, v) ? { ...e, width: v > 0 ? v : undefined } : e, 'nonNegative', 0.5);
+  const patternLabel = usePatternLabel();
+  const changePattern = (e: CadEntity, v: string): CadEntity =>
+    e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
+      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined,
+          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle)
+            : v === 'AR-BRICK' ? { scale: 22 * materialUnitScale(doc.settings.units) } : {}) } : e;
+  const [paperDenominator, setPaperDenominator] = useState<number>();
+  const hatchSizes = () => {
+    const first = sharedFrom[0];
+    if (first?.type !== 'hatch' || !hatchPatternSize(first.pattern) || doc.settings.unsupportedSourceUnits ||
+        !sharedFrom.every(e => e.type === 'hatch' && !e.customPatternName && e.pattern === first.pattern)) return null;
+    const units = doc.settings.units;
+    const sheet = getActiveAnnotationScale(doc);
+    const choices = hatchPaperScales(units, sheet);
+    const denom = paperDenominator && choices.includes(paperDenominator) ? paperDenominator : sheet;
+    const size = (e: CadEntity) => e.type === 'hatch' ? hatchSizeForScale(e.pattern, e.scale) ?? 0 : 0;
+    const setSize = (e: CadEntity, v: number) => {
+      if (e.type !== 'hatch') return e;
+      const scale = hatchScaleForSize(e.pattern, v);
+      return scale ? numSet(['hatch'], 'scale', scale)(e) : e;
+    };
+    return (
+      <>
+        {sharedNum('Size in the drawing', e => hatchFieldNumber(size(e)), setSize, 'positive', 0.1, false, units)}
+        <div className="prop-row">
+          <label>{tr('Sheet scale')}</label>
+          <select aria-label={tr('Sheet scale')} data-testid="props-hatch-paper-scale" value={denom}
+            disabled={targetsLocked} onChange={e => setPaperDenominator(Number(e.target.value))}>
+            {choices.map(n => <option key={n} value={n}>1:{n}</option>)}
+          </select>
+        </div>
+        {sharedNum('Size on paper', e => hatchFieldNumber(hatchDrawingToPaper(size(e), denom, units)),
+          (e, v) => setSize(e, hatchPaperToDrawing(v, denom, units)), 'positive', 0.1, false, hatchPaperUnit(units))}
+      </>
+    );
+  };
   const hatchFields = () => (
     <>
-      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
-        (e, v) => e.type === 'hatch' && (e.pattern !== v || e.customPatternName) ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e)}
+      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
+      {hatchSizes()}
+      {!targetsLocked && <details open>
+        <summary>{tr('Search patterns')}</summary>
+        <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
+          onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
+      </details>}
+      {sharedFrom.some(e => e.type === 'hatch' && materialLimited(e)) &&
+        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.', 'cmd.history')}</p>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>

@@ -689,12 +689,15 @@ function renderEntitySvg(
           }
         }
       } else {
-        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, strokeScale * 0.5) : entity.scale;
+        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale);
         if (segs.length > 0) {
           const d = segs
             .map((s) => `M ${fmt(s.p1.x)} ${Y(s.p1.y)} L ${fmt(s.p2.x)} ${Y(s.p2.y)}`)
             .join(' ');
-          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw * 0.75)}" fill="none"/>`);
+          const width = dots ? Math.min(lw * 0.75, scale * 0.8) : lw * 0.75;
+          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(width)}"${dots ? ' stroke-linecap="round"' : ''} fill="none"/>`);
         }
       }
       break;
