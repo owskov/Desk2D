@@ -50,17 +50,17 @@ export const ACI_STANDARD_COLORS: Record<number, string> = {
 /** `nameDa` is the Danish label shown in the Properties color picker. */
 export const CAD_SWATCH_PALETTE: Array<{ name: string; nameDa: string; hex: string; aci: number }> = [
   { name: 'White/Default', nameDa: 'Hvid/standard', hex: '#e6edf3', aci: 7 },
-  { name: 'Red', nameDa: 'RÃ¸d', hex: '#ff3b30', aci: 1 },
+  { name: 'Red', nameDa: 'Rød', hex: '#ff3b30', aci: 1 },
   { name: 'Orange', nameDa: 'Orange', hex: '#f97316', aci: 30 },
   { name: 'Yellow', nameDa: 'Gul', hex: '#facc15', aci: 2 },
-  { name: 'Green', nameDa: 'GrÃ¸n', hex: '#4ade80', aci: 3 },
+  { name: 'Green', nameDa: 'Grøn', hex: '#4ade80', aci: 3 },
   { name: 'Cyan', nameDa: 'Cyan', hex: '#38bdf8', aci: 4 },
-  { name: 'Blue', nameDa: 'BlÃ¥', hex: '#3b82f6', aci: 5 },
+  { name: 'Blue', nameDa: 'Blå', hex: '#3b82f6', aci: 5 },
   { name: 'Violet', nameDa: 'Violet', hex: '#a78bfa', aci: 190 },
   { name: 'Magenta', nameDa: 'Magenta', hex: '#e879f9', aci: 6 },
-  { name: 'Gray', nameDa: 'GrÃ¥', hex: '#94a3b8', aci: 8 },
-  { name: 'Light Gray', nameDa: 'LysegrÃ¥', hex: '#cbd5e1', aci: 9 },
-  { name: 'Dark Slate', nameDa: 'MÃ¸rk skifergrÃ¥', hex: '#64748b', aci: 252 },
+  { name: 'Gray', nameDa: 'Grå', hex: '#94a3b8', aci: 8 },
+  { name: 'Light Gray', nameDa: 'Lysegrå', hex: '#cbd5e1', aci: 9 },
+  { name: 'Dark Slate', nameDa: 'Mørk skifergrå', hex: '#64748b', aci: 252 },
 ];
 
 export function aciToHex(aci: number): string {
@@ -68,7 +68,7 @@ export function aciToHex(aci: number): string {
   if (ACI_STANDARD_COLORS[n]) return ACI_STANDARD_COLORS[n];
   if (n >= 10 && n <= 249) {
     // AutoCAD official ACI ramp for 10..249: even subs are saturated, odd subs are 50%-white pastel tints!
-    const hueIndex = Math.floor((n - 10) / 10); // 0..23 (15Â° hue steps starting at 0Â° red)
+    const hueIndex = Math.floor((n - 10) / 10); // 0..23 (15° hue steps starting at 0° red)
     const hue = (hueIndex * 15) % 360;
     const sub = (n - 10) % 10;
     const satTable = [1.0, 1.0, 1.0, 0.55, 1.0, 0.55, 1.0, 0.55, 1.0, 0.55];
@@ -506,14 +506,14 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
 }
 
-/** WCAG 2 contrast ratio of two colours, 1 â€¦ 21. */
+/** WCAG 2 contrast ratio of two colours, 1 … 21. */
 export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** sRGB hex â†’ OKLCh (lightness 0 â€¦ 1, chroma, hue in radians). */
+/** sRGB hex → OKLCh (lightness 0 … 1, chroma, hue in radians). */
 export function hexToOklch(hex: string): [number, number, number] {
   const [r8, g8, b8] = hexToRgb(hex);
   const r = linearChannel(r8), g = linearChannel(g8), b = linearChannel(b8);
@@ -526,7 +526,7 @@ export function hexToOklch(hex: string): [number, number, number] {
   return [L, Math.hypot(A, B), Math.atan2(B, A)];
 }
 
-/** OKLCh â†’ linear sRGB, or null outside the sRGB gamut. */
+/** OKLCh → linear sRGB, or null outside the sRGB gamut. */
 function oklchToLinear(L: number, C: number, h: number): [number, number, number] | null {
   const A = C * Math.cos(h), B = C * Math.sin(h);
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
@@ -1042,7 +1042,7 @@ export function resolvePlotEntityColorAndWeight(
   return { color: out, lineweight };
 }
 
-/** The colour of a run inside MTEXT (`{\C1;â€¦}`, `{\câ€¦;â€¦}`, `\C256;`, `\C0;`), as `parseRichMText` gives it. */
+/** The colour of a run inside MTEXT (`{\C1;…}`, `{\c…;…}`, `\C256;`, `\C0;`), as `parseRichMText` gives it. */
 export interface InlineTextColor {
   color?: string;
   colorAci?: number;

@@ -595,7 +595,7 @@ describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, view
       ],
     } as CadEntity);
 
-    // Three rooms matching K7: 23.52 mÂ² (4200x5600), 11.22 mÂ² (3300x3400), 6.93 mÂ² (3300x2100)
+    // Three rooms matching K7: 23.52 m² (4200x5600), 11.22 m² (3300x3400), 6.93 m² (3300x2100)
     // Plus a narrow room (1400x3000) and a tiny closet (850x850)
     doc.entities.push(
       mkRect(0, 0, 4200, 5600),
@@ -606,7 +606,7 @@ describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, view
     );
 
     const rLarge = createRoomAreaTag(doc, { x: 2100, y: 2800 }, 'Vardagsrum');
-    const rMed = createRoomAreaTag(rLarge.doc, { x: 6000, y: 3900 }, 'KÃ¶k');
+    const rMed = createRoomAreaTag(rLarge.doc, { x: 6000, y: 3900 }, 'Kök');
     const rSmall = createRoomAreaTag(rMed.doc, { x: 6000, y: 1050 }, 'Hall / Kontor');
     const rNarrow = createRoomAreaTag(rSmall.doc, { x: 8700, y: 1500 }, 'Hall / Kontor');
     const rTiny = createRoomAreaTag(rNarrow.doc, { x: 10425, y: 425 }, 'Teknisk rum');
@@ -675,7 +675,7 @@ describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, view
     };
     doc.entities = [ins];
     const resolved = resolveDynamicInsertEntities(ins, doc);
-    expect(resolved).toHaveLength(4); // hinge jamb, latch jamb, leaf along X (0..900, 0..40), dashed 90Â° arc
+    expect(resolved).toHaveLength(4); // hinge jamb, latch jamb, leaf along X (0..900, 0..40), dashed 90° arc
     const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, makeLayout({ scale: 50 })));
     // 3 closed polylines (`h S`) + 1 open arc (`S`) in the model stream
     const stream = [...pdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((m) => m[1])[0];

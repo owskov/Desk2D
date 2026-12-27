@@ -2,9 +2,9 @@ import { atPaperHeight, validPaperHeight } from '@core/paperHeight';
 /**
  * Printed size of dimension text and arrowheads for a plot scale (PDF / plot pre-check).
  *
- * A dimension is drawn in model units: its text is `textHeight Ã— (dimScale ?? style.scale)` model
+ * A dimension is drawn in model units: its text is `textHeight × (dimScale ?? style.scale)` model
  * units high, exactly as the PDF exporter draws it. On paper at 1:N that becomes
- * `height Ã— mmPerUnit / N` millimetres. Desk2D's default ISO-25 style (text 10, arrow 6, scale 1, mm)
+ * `height × mmPerUnit / N` millimetres. Desk2D's default ISO-25 style (text 10, arrow 6, scale 1, mm)
  * therefore prints 0.2 mm text at 1:50 and 0.1 mm at 1:100.
  *
  * Limits (documented in the plot dialog tooltip and in the tests):
@@ -13,7 +13,7 @@ import { atPaperHeight, validPaperHeight } from '@core/paperHeight';
  * - ISO 129-1 sizes the dimension-line terminations (arrowheads, ticks, dots) with the
  *   lettering, so arrowheads use the same 1.8 mm floor.
  * - The one-click fix aims at h = 2.5 mm text (the usual ISO 129-1 / ISO 3098 size for
- *   dimensions on A4â€“A1 sheets) while keeping arrowheads at or above 1.8 mm, rounded up to a
+ *   dimensions on A4–A1 sheets) while keeping arrowheads at or above 1.8 mm, rounded up to a
  *   whole overall scale (DIMSCALE) so the value is easy to read back in the style dialog.
  *
  * Pure functions only (no DOM, no React).
@@ -81,8 +81,8 @@ function roundNicePositive(value: number, mode: 'up' | 'nearest'): number {
 }
 
 /**
- * Smallest whole overall dimension scale that prints `style` text at â‰¥ 2.5 mm and arrowheads at
- * â‰¥ 1.8 mm on paper at 1:N. Returns null when the style has no text and no arrows to size.
+ * Smallest whole overall dimension scale that prints `style` text at ≥ 2.5 mm and arrowheads at
+ * ≥ 1.8 mm on paper at 1:N. Returns null when the style has no text and no arrows to size.
  */
 export function legibleDimScaleFactor(
   style: Pick<DimStyle, 'textHeight' | 'arrowSize'>,
@@ -608,7 +608,7 @@ function baseDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
   return (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
 }
 
-/** The dimension carries its own overall scale (Properties â†’ Dim Scale, or DIMSCALE in a DXF/DWG override). */
+/** The dimension carries its own overall scale (Properties → Dim Scale, or DIMSCALE in a DXF/DWG override). */
 function hasOwnScale(dim: DimensionEntity): boolean {
   return dim.dimScale !== undefined;
 }
@@ -716,7 +716,7 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
 //   'style'     the usual fix; no other sheet ends up with illegible dimensions (they are named).
 //   'common'    the usual fix would break another sheet, but one scale prints legibly on all of them.
 //   'sheetOnly' no shared scale exists; the illegible dimensions that print on this sheet only get
-//               their own dimension scale (the same field as Properties â†’ Dim Scale).
+//               their own dimension scale (the same field as Properties → Dim Scale).
 //   'blocked'   no shared scale, and every illegible dimension also prints on another sheet.
 // ---------------------------------------------------------------------------------------------
 
@@ -831,7 +831,7 @@ function niceFactorIn(lo: number, hi: number, ideal: number): number | null {
   return mid >= lo - EPS && mid <= hi + EPS ? mid : null;
 }
 
-/** Overall scales that print every use legibly (text 1.8â€“8 mm, arrowheads at most 8 mm). */
+/** Overall scales that print every use legibly (text 1.8–8 mm, arrowheads at most 8 mm). */
 function legibleRange(uses: readonly DimUse[], u: number): { lo: number; hi: number } {
   let lo = 0;
   let hi = Infinity;
