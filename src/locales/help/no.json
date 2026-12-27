@@ -608,6 +608,45 @@
         "Når du flytter, strekker, roterer eller skalerer geometri i en åpnet tegning der målene ikke er koblet, viser resultatlinjen hvor mange mål som ikke fulgte med, med knappene Vis og Koble målene. Ingenting kobles uten ditt valg, og tvetydige treff hoppes over med en melding. Før PDF-eksport advarer kontrollen før eksport også hvis et slikt mål fortsatt ikke treffer geometri."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabeller og formelfeil (#VALUE!, #ERR!)",
+      "summary": "Rediger tabellceller og formler i Egenskaper, bruk desimalkomma og enheter, og rett #VALUE!, #ERR!, #CIRC! og #DIV/0!.",
+      "keywords": [
+        "tabell",
+        "tabeller",
+        "stykkliste",
+        "bom",
+        "formel",
+        "formler",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "feil",
+        "sum",
+        "average",
+        "count",
+        "enheter",
+        "desimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dobbeltklikk på en celle i en tabell i tegningen (eller velg tabellen og åpne Egenskaper med Ctrl+1) for å redigere tekst eller formler. Enter eller å forlate feltet lagrer endringen som ett angretrinn; Esc beholder forrige verdi.",
+        "Formler begynner med = og støtter SUM, AVERAGE, MIN, MAX, COUNT, cellehenvisninger som C2 eller C2:C5, regnetegn (+, -, *, /) og \";\" eller \",\" mellom argumenter. Bruk \";\" mellom argumenter når formelen inneholder desimalkomma (f.eks. =SUM(15,5; 4,5)).",
+        "Tall med desimalkomma (f.eks. 15,5 eller 15,5 mm) eller desimalpunktum (15.5) fungerer på alle språk. Entydige tusenskilletegn (1.250,00, 1,250.00 eller 1 250,50) leses automatisk. Tvetydige verdier med ett skilletegn og tre sifre etter (f.eks. 1,234 eller 1.234) viser #VALUE! slik at en lagret fil aldri skifter betydning mellom språk.",
+        "Tabellformler regner ikke om enheter automatisk. Celler i samme formel må ha samme enhet (f.eks. alle mm) eller ingen enheter. Å blande mm og cm, eller skrive tekst i en tallcelle, gir #VALUE!.",
+        "Når en celle viser #VALUE!, #ERR!, #CIRC! eller #DIV/0!, pek på cellen eller velg tabellen for å se nøyaktig årsak, hvilken celle som utløser feilen, og hvordan du retter den — både ved cellen og i Egenskaper. Forklaringen vises bare på skjermen og kommer aldri med på utskrift eller i filen. Før PDF-eksport advarer utskriftsdialogen om tabellfeil og gir ett klikk rett til cellen uten å sperre for utskrift.",
+        "Med forhåndsvisningsfunksjoner slått på kan du sette inn nye tabeller med TABLE eller importere CSV-/Excel-ark med DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betyr ulike enheter, tekst i stedet for tall eller en tvetydig verdi som 1,234. #ERR! betyr ugyldig formel, en enhet skrevet inne i formelen (som =12 cm), ukjent funksjon eller henvisning til en celle utenfor tabellen. #CIRC! betyr at formler peker på hverandre. #DIV/0! betyr divisjon med null."
+      ]
+    },
     "dimension-value-place": {
       "title": "Flytt et måltall eller sett det utenfor",
       "summary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
@@ -814,7 +853,7 @@
       "steps": [
         "Verktøy › DWG-sammenligning: åpne begge revisjonene og klikk på Sammenlign; dialogen foreslår hvilken tegning som er eldst ut fra revisjonen, datoen lagret i filen, filens dato eller rekkefølgen de ble åpnet i, spør når ingenting avgjør det, og Bytt om snur rekkefølgen. Rød − = fjernet, grønn + = lagt til, blå → = flyttet, oransje Δ = endret (før → etter; klikk på en linje i listen over endringer for å zoome til den), regnet fra eldre til nyere tegning. Resultatkortet blir liggende ved siden av tegningen med filtre, Eksporter CSV og «Kopier tillagte objekter» (hopper over duplikater og linjer med lengde null). «Lagre skyer i tegningen» beholder endringsskyene som revisjonsskyer på et eget lag, REVISION_CLOUDS: ett Ctrl+Z fjerner dem, de lagres i F2D, DXF og DWG, og de kommer aldri med i en skjærefil. Er bare én tegning åpen, lar «Åpne tegning for sammenligning →» Sammenlign være åpen og sammenligner med tegningen du velger; tegninger i ulike enheter sammenlignes i riktig størrelse.",
         "Verktøy › Tell: teller hele tegningen eller utvalget ditt, advarer om blokker som ligger stablet oppå hverandre («Velg ekstra kopier» og deretter Delete), og plasserer en telletabell der du klikker. Blokker inni andre blokker telles også: en rad viser f.eks. «KRAKK 4 (1 i tegningen, 3 i andre blokker)», og Velg merker de løse kopiene og blokkene som inneholder resten.",
-        "Verktøy › Deleliste (BOM): én rad per blokk med Antall og én kolonne per attributt (f.eks. varenummer). Velg rader, blokktyper og kolonner, og velg deretter Last ned CSV (bruk \";\" for norsk/europeisk Excel) eller plasser tabellen på tegneflaten med forhåndsvisning og objektfang. «Tell blokker inni andre blokker» er på som standard: en blokk som inneholder andre (f.eks. en kjøkkenøy), har sin egen rad, og hver blokk inni den telles én gang i sin egen rad, så ingenting telles to ganger. Slå det av for bare å vise blokkene som ligger direkte i tegningen. Tell, delelisten, tabellen og CSV-filen gir de samme tallene. Objekter på skjulte eller frosne lag telles ikke, heller ikke inni blokker, med mindre du huker av for «Inkluder objekter på skjulte lag».",
+        "Verktøy › Deleliste (BOM): én rad per blokk med Antall og én kolonne per attributt (f.eks. varenummer). Velg rader, blokktyper og kolonner, og velg deretter Last ned CSV (bruk \";\" for norsk/europeisk Excel) eller plasser tabellen på tegneflaten med forhåndsvisning og objektfang. «Tell blokker inni andre blokker» er på som standard: en blokk som inneholder andre (f.eks. en kjøkkenøy), har sin egen rad, og hver blokk inni den telles én gang i sin egen rad, så ingenting telles to ganger. Slå det av for bare å vise blokkene som ligger direkte i tegningen. Tell, delelisten, tabellen og CSV-filen gir de samme tallene. Objekter på skjulte eller frosne lag telles ikke, heller ikke inni blokker, med mindre du huker av for «Inkluder objekter på skjulte lag». For hvert blokknavn samles et felt hvis alle kopier har hver sin utfylte verdi. Andre forskjeller gir egne rader. Tabellen følger endringer i blokkene.",
         "Verktøy › Kontroll før eksport → Rydd og klargjør forhåndsviser reparasjoner, overlappende linjer og valgfri sammenslåing på samme lag (0,001 mm). Bruk én gang, angre med Ctrl+Z. Gjennomgå eventuelle gjenværende funn før DXF-eksport. Kontrollen lister opp tegningsfeil, objekter med lengde null, høydeverdier (Z), løse linjeender, overlappende målsettinger og stablede kopier – hver med «Velg og zoom» og en rettelse. Kontroller og reparer spør før noe slettes (Ctrl+Z angrer). Åpnet fra PDF-dialogen nevner sjekken punktet som skal ses på, og tilbyr ‹ Tilbake til PDF-dialogen med valgene dine beholdt. For laser og CNC følger åpne ender og doble baner de samme reglene som Laser-studio, med ett klikk videre til opprydding i Laser-studio. En tegning som ikke ser ut som skjærearbeid, for eksempel en plantegning, får i stedet én kort merknad. AUDIT kontrollerer bare tegningens data, ikke om filen kan skjæres. På et ark ryddes det bare i modellen. Arket forblir åpent. Esc avbryter forhåndsvisningen. Ved bekreftelse avsluttes en aktiv gjennomgang og kommentarene beholdes.",
         "Visning › Gjennomgå Trace: et rødt kommentarlag oppå tegningen; selve tegningen endres aldri. Verktøy › Del til gjennomgang lagrer en frakoblet HTML-side til kunden; kundens lagrede .json-fil tas inn igjen med Importer merknader som et nytt (inaktivt) gjennomgangslag. Siden er på appens språk, og filen lagres bare på datamaskinen din: ingenting sendes."
       ]

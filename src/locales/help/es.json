@@ -591,6 +591,47 @@
         "Cuando usted desplaza, estira, gira o escala geometría en un dibujo abierto cuyas cotas no están vinculadas, la barra de resultados indica cuántas cotas no acompañaron al cambio y ofrece Mostrar y Vincular cotas. Nada se vincula sin su elección, y las coincidencias ambiguas se omiten con un aviso. Antes de exportar a PDF, la Comprobación previa a la exportación también avisa si alguna de esas cotas sigue sin tocar geometría."
       ]
     },
+    "tables-formulas": {
+      "title": "Tablas y errores de fórmula (#VALUE!, #ERR!)",
+      "summary": "Edite celdas y fórmulas de tabla en Propiedades, use comas decimales y unidades, y corrija #VALUE!, #ERR!, #CIRC! y #DIV/0!.",
+      "keywords": [
+        "tabla",
+        "tablas",
+        "lista de piezas",
+        "bom",
+        "fórmula",
+        "formula",
+        "fórmulas",
+        "formulas",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "error",
+        "sum",
+        "average",
+        "count",
+        "unidades",
+        "decimal",
+        "coma",
+        "csv"
+      ],
+      "steps": [
+        "Haga doble clic en cualquier celda de una tabla en el dibujo (o seleccione la tabla y abra Propiedades con Ctrl+1) para editar su texto o fórmulas. Enter o salir del campo guarda el cambio como un paso de Deshacer; Esc conserva el valor anterior.",
+        "Las fórmulas comienzan con = y admiten SUM, AVERAGE, MIN, MAX, COUNT, referencias de celda como C2 o C2:C5, aritmética (+, -, *, /) y \";\" o \",\" entre argumentos. Use \";\" entre argumentos cuando la fórmula contenga comas decimales (por ejemplo =SUM(15,5; 4,5)).",
+        "Los números con coma decimal (como 15,5 o 15,5 mm) o punto decimal (15.5) funcionan en todos los idiomas. Los separadores de miles inequívocos (1.250,00, 1,250.00 o 1 250,50) se leen automáticamente. Los valores ambiguos con un solo separador y tres dígitos finales (como 1,234 o 1.234) muestran #VALUE! para que un archivo guardado nunca cambie de significado entre idiomas.",
+        "Las fórmulas de tabla no convierten unidades automáticamente. Las celdas de una misma fórmula deben usar la misma unidad (por ejemplo, todas en mm) o no llevar unidades. Mezclar mm y cm, o escribir texto en una celda numérica, muestra #VALUE!.",
+        "Cuando una celda muestra #VALUE!, #ERR!, #CIRC! o #DIV/0!, pase el cursor o seleccione la tabla para ver la causa exacta, qué celda la provoca y cómo solucionarlo junto a la celda y en Propiedades. Estas explicaciones solo se muestran en pantalla y nunca se imprimen ni se guardan en el archivo. Antes de exportar a PDF, el diálogo de impresión avisa si alguna celda de tabla tiene error y permite saltar a esa celda con un clic sin bloquear la impresión.",
+        "Con las funciones de vista previa activadas, inserte nuevas tablas con TABLE o importe hojas CSV/Excel con DATALINK."
+      ],
+      "tips": [
+        "#VALUE! indica unidades mezcladas, texto en lugar de número o un valor ambiguo como 1,234. #ERR! indica una fórmula no válida, una unidad escrita dentro de la fórmula (como =12 cm), una función desconocida o una referencia a una celda fuera de la tabla. #CIRC! indica fórmulas que se refieren entre sí. #DIV/0! indica división por cero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Mover el valor de una cota o ponerlo fuera",
       "summary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
@@ -795,7 +836,7 @@
       "steps": [
         "Herramientas › Comparar DWG: abre ambas revisiones y haz clic en Comparar; el diálogo sugiere qué dibujo es el anterior a partir de la revisión, la fecha guardada en el archivo, la fecha del archivo o el orden de apertura, pregunta cuando nada lo indica, e Intercambiar invierte el orden. Rojo − = eliminado, verde + = añadido, azul → = desplazado, naranja Δ = modificado (antes → después; un clic en una línea de la lista de cambios la amplía), contado del dibujo antiguo al nuevo. La tarjeta de resultados permanece junto al dibujo con filtros, Exportar CSV y «Copiar objetos añadidos» (omite duplicados y líneas de longitud cero). «Guardar nubes en el dibujo» conserva las nubes de cambios como nubes de revisión en su propia capa, REVISION_CLOUDS: un Ctrl+Z las quita, se guardan en F2D, DXF y DWG y nunca pasan a un archivo de corte. Con un solo dibujo abierto, «Abrir dibujo para comparar →» mantiene Comparar abierto y compara con el dibujo que usted elija; los dibujos en unidades distintas se comparan a su tamaño real.",
         "Herramientas › Contar: cuenta todo el dibujo o tu selección, avisa sobre bloques apilados unos encima de otros («Seleccionar copias sobrantes» y luego Suprimir) y coloca una tabla de recuento donde hagas clic. También se cuentan los bloques dentro de otros bloques: una fila muestra p. ej. «TABURETE 4 (1 en el dibujo, 3 dentro de otros bloques)», y Seleccionar elige las copias sueltas y los bloques que contienen las demás.",
-        "Herramientas › Lista de piezas (BOM): una fila por bloque con Cantidad y una columna por atributo (p. ej., código de artículo). Elige filas, tipos de bloque y columnas, y luego Descargar CSV (usa «;» para Excel europeo) o coloca la tabla en el lienzo con vista previa fantasma y referencias a objetos. «Contar bloques dentro de otros bloques» está activado de forma predeterminada: un bloque que contiene otros (p. ej., una isla de cocina) conserva su propia fila, y cada bloque que contiene se cuenta una vez en su propia fila, así que nada se cuenta dos veces. Desactívelo para listar solo los bloques colocados directamente en el dibujo. Contar, la lista de piezas, su tabla y el CSV dan las mismas cifras. Los objetos en capas ocultas o inutilizadas no se cuentan, tampoco dentro de bloques, salvo que marque «Incluir objetos en capas ocultas».",
+        "Herramientas › Lista de piezas (BOM): una fila por bloque con Cantidad y una columna por atributo (p. ej., código de artículo). Elige filas, tipos de bloque y columnas, y luego Descargar CSV (usa «;» para Excel europeo) o coloca la tabla en el lienzo con vista previa fantasma y referencias a objetos. «Contar bloques dentro de otros bloques» está activado de forma predeterminada: un bloque que contiene otros (p. ej., una isla de cocina) conserva su propia fila, y cada bloque que contiene se cuenta una vez en su propia fila, así que nada se cuenta dos veces. Desactívelo para listar solo los bloques colocados directamente en el dibujo. Contar, la lista de piezas, su tabla y el CSV dan las mismas cifras. Los objetos en capas ocultas o inutilizadas no se cuentan, tampoco dentro de bloques, salvo que marque «Incluir objetos en capas ocultas». Para cada nombre de bloque se agrupan los campos con un valor distinto y no vacío en cada copia. Las demás diferencias generan filas separadas. La tabla se actualiza al editar los bloques.",
         "Herramientas › Revisión pre-exportación → Limpiar y preparar previsualiza reparaciones, líneas solapadas y la unión opcional en la misma capa (0.001 mm). Aplica en un paso y deshaz con Ctrl+Z. Revisa los problemas restantes antes de exportar DXF. La comprobación enumera errores de dibujo, objetos de longitud cero, valores de cota Z, extremos sueltos, cotas solapadas y copias apiladas — cada uno con «Seleccionar y enfocar» y una corrección. Revisar y reparar pregunta antes de borrar nada (Ctrl+Z deshace). Abierta desde el cuadro PDF, nombra el punto que revisar y ofrece ‹ Volver al cuadro PDF con tus opciones intactas. Para láser y CNC, los extremos abiertos y los trayectos duplicados siguen las mismas reglas que Estudio Láser, con un clic para limpiarlos en Estudio Láser; un dibujo que no parece un trabajo de corte, como un plano, recibe en su lugar una nota breve. AUDIT solo comprueba los datos del dibujo, no si el archivo se puede cortar. Desde una hoja solo se limpia el modelo y la hoja sigue abierta. Pulse Esc para cancelar la vista previa. Al confirmar, termina la revisión activa y se conservan los comentarios.",
         "Vista › Trazo de revisión: una capa roja de comentarios sobre el dibujo; el dibujo en sí nunca cambia. Herramientas › Compartir para revisión guarda una página HTML sin conexión para tu cliente; su archivo .json guardado vuelve mediante Importar marcas como una nueva capa de revisión (inactiva). La página está en el idioma de la aplicación y el archivo se guarda solo en su equipo: no se envía nada."
       ]
