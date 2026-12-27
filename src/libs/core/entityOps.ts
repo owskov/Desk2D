@@ -139,6 +139,7 @@ import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColor
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
+import { peekCachedStraightDimensionNeighborLayout, resolveStraightDimensionNeighborLayout, type NeighborResolverHelpers } from './dimensionNeighbors';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
@@ -2434,7 +2435,9 @@ export function resetDimensionTextPosition<T extends CadEntity>(entity: T): T {
   return rest as T;
 }
 
-type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'> & {
+  textOutside?: boolean;
+};
 
 /**
  * Where the value, the arrows and any further strokes of a linear or aligned dimension go (maal-tekst-udenfor-01),
@@ -2519,6 +2522,7 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
     ...(extra.length ? { extraLines: extra } : {}),
     ...(arrowsOut ? { arrowsOutside: true } : {}),
     ...(arrowsOut && ds.lineInside === false ? { dimLineHidden: true } : {}),
+    ...(textOut ? { textOutside: true } : {}),
   };
 }
 
@@ -3141,6 +3145,15 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
+let solvingDimensionNeighbors = false;
+const neighborResolverHelpers: NeighborResolverHelpers = {
+  resolveDimStyle,
+  computeBase: (d, doc) => computeDimensionGeometry(d, doc, false),
+  computeTextPos: (g, textHeight) => computeDimensionTextPos(g as ComputedDimension, textHeight),
+  wrapLabel: wrapDimLabel,
+  labelWidth: dimensionLabelWidth,
+};
+
 export function computeDimensionGeometry(
   dim: DimensionEntity,
   doc: CadDocument,
@@ -3213,7 +3226,22 @@ export function computeDimensionGeometry(
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
-    const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+    const cachedLayout = !solvingDimensionNeighbors ? peekCachedStraightDimensionNeighborLayout(dim, doc) : undefined;
+    let layout: Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+    if (cachedLayout) {
+      layout = cachedLayout;
+    } else {
+      const { textOutside, ...baseLayout } = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+      layout = baseLayout;
+      if (cachedLayout === undefined && !solvingDimensionNeighbors && textOutside && !dim.userTextPos) {
+        solvingDimensionNeighbors = true;
+        try {
+          layout = resolveStraightDimensionNeighborLayout(dim, doc, neighborResolverHelpers) ?? baseLayout;
+        } finally {
+          solvingDimensionNeighbors = false;
+        }
+      }
+    }
 
     return {
       value: val,

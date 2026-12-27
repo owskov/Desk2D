@@ -142,6 +142,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Narrow neighboring dimensions no longer collide when their values move outside.** When two or more narrow linear or aligned dimensions stand side by side (including chains of three or more, vertical and angled dimensions, and dimensions viewed in a sheet viewport), Desk2D automatically places each value on its free side or lifts it with a short leader so it never covers a neighbor's number, arrows, or extension lines. Single narrow dimensions and manually moved values stay where they are, placement is independent of zoom and creation order and matches across screen, sheet viewports, PDF, SVG, DXF, DWG, and reopen, and dragging a dimension value's grip in one mouse drag now moves it directly (with click-move-click preserved and one Undo restoring it).
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.
 - **2D Nesting** keeps holes and markings when you select just the outside of a part. It tells you how many holes came with the part.

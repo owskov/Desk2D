@@ -2997,7 +2997,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDynamicGripCommit(grip.entityId, grip.gripId, wp);
         return;
       }
-      if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
+      if (grip.isDynamic || blockEditorFields?.has(grip.entityId) || grip.gripId === 'text') {
         blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
       gripOwnerRef.current = getEntityById(doc, grip.entityId) ?? null;
@@ -3029,7 +3029,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const { grip, screen, pane: startPane } = blockGripPress.current;
       blockGripPress.current = null;
       const release = getLocalScreenPt(e);
-      if (activeGrip === grip && dist(screen, release) >= 6) {
+      if ((activeGrip === grip || activeGrip === null) && dist(screen, release) >= 6) {
         const pane = getPanes().find(p => p.index === startPane.index) ?? getActivePane();
         finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
       }
