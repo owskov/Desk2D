@@ -63,17 +63,27 @@ export default {
     };
     const closeMenu = async (page) => { await page.keyboard.press('Escape'); await waitRaf(page); };
     const notice = (page) => page.getByTestId('file-notice');
-    const recentDbCount = (page) => page.evaluate(() => new Promise((resolve) => {
+    const recentDbRows = (page) => page.evaluate(() => new Promise((resolve, reject) => {
       const req = indexedDB.open('desk2d_recent_files_v1');
       req.onsuccess = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains('entries')) { db.close(); return resolve(0); }
+        if (!db.objectStoreNames.contains('entries')) { db.close(); return resolve([]); }
         const all = db.transaction('entries').objectStore('entries').getAll();
-        all.onsuccess = () => { db.close(); resolve(all.result.length); };
-        all.onerror = () => { db.close(); resolve(-1); };
+        all.onsuccess = () => {
+          db.close();
+          resolve(all.result.sort((a, b) => b.at - a.at).map(({ name, copy }) => ({ name, hasCopy: !!copy })));
+        };
+        all.onerror = () => { db.close(); reject(all.error); };
       };
-      req.onerror = () => resolve(-1);
+      req.onerror = () => reject(req.error);
     }));
+    const checkLatestDrawings = (entries) => {
+      const expected = Array.from({ length: 10 }, (_, i) => `fill-${11 - i}.dxf`);
+      const names = entries.map((entry) => entry.name);
+      assert(names.length === expected.length && names.every((name, i) => name === expected[i]),
+        `Expected the 10 newest drawings, got ${names.length}: ${names.join(', ')}`);
+      assert(!entries.some((entry) => entry.hasCopy), 'A local copy was stored despite limited space');
+    };
     const autosaveRows = (page) => page.evaluate(() => new Promise((resolve) => {
       const req = indexedDB.open('free2dcad_autosave_idb_v1');
       req.onsuccess = () => {
@@ -277,11 +287,11 @@ export default {
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="recent-drawings-menu"] [data-testid="recent-row"]').length === 3, null, { timeout: 6000 });
         await menuList.getByTestId('recent-row-remove').first().click();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="recent-drawings-menu"] [data-testid="recent-row"]').length === 2, null, { timeout: 6000 });
-        assert(await recentDbCount(page) === 2, 'Removing a line did not delete it from the browser');
+        assert((await recentDbRows(page)).length === 2, 'Removing a line did not delete it from the browser');
         await menuList.getByTestId('recent-clear').click();
         await page.getByTestId('recent-clear-confirm').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="recent-drawings-menu"]'), null, { timeout: 6000 });
-        assert(await recentDbCount(page) === 0, 'Clear list left lines or copies in the browser');
+        assert((await recentDbRows(page)).length === 0, 'Clear list left lines or copies in the browser');
         await closeMenu(page);
         await reload(page);
         assert(await page.getByTestId('recent-drawings-welcome').count() === 0, 'An empty list is shown on Welcome');
@@ -333,7 +343,15 @@ export default {
           await chooser.setFiles([{ name: `fill-${i}.dxf`, mimeType: 'application/dxf', buffer: Buffer.from(circleDxf(i + 1)) }]);
           await page.waitForFunction((n) => (document.querySelector('.cad-doc-tabs-scroll .doc-tab.active > span')?.textContent ?? '').includes(n), `fill-${i}`, { timeout: 8000 });
         }
-        assert(await recentDbCount(page) === 10, `The list does not keep its own limit of 10 (${await recentDbCount(page)})`);
+        // The tab opens before the separate insert and eviction transactions finish.
+        // The File menu receives the new list only after both have committed.
+        await fileMenu(page);
+        await page.waitForFunction(() => {
+          const first = document.querySelector('[data-testid="recent-drawings-menu"] [data-testid="recent-row-name"]');
+          return first?.textContent === 'fill-11.dxf';
+        }, null, { timeout: 6000 });
+        checkLatestDrawings(await recentDbRows(page));
+        await closeMenu(page);
         // Unsaved work, then F5: crash recovery is still offered next to the list.
         await drawLine(page, 200);
         await page.waitForTimeout(2500);
@@ -346,8 +364,20 @@ export default {
         const rows = welcome.getByTestId('recent-drawings-welcome').getByTestId('recent-row');
         assert(await rows.count() > 0, 'Welcome shows no lines after F5');
         assert(await welcome.getByTestId('recent-row-copy').count() === 0, 'A local copy was kept although the browser has little space left');
+        checkLatestDrawings(await recentDbRows(page));
+        const target = welcome.getByTestId('recovery-row').filter({ hasText: 'fill-11.dxf' });
+        await target.waitFor({ timeout: 8000 });
+        const restoreOne = target.getByTestId('recovery-restore-one');
+        if (await restoreOne.count()) await restoreOne.click();
+        else await welcome.getByTestId('recovery-restore-all').click();
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length === 2,
+          null, { timeout: 8000 });
+        const { entities } = await activeDoc(page);
+        assert(entities.some((e) => e.type === 'circle' && e.radius === 12), 'Restore lost the opened circle');
+        assert(entities.some((e) => e.type === 'line' && e.p1.x === 200 && e.p1.y === 0 && e.p2.x === 240 && e.p2.y === 0),
+          'Restore lost the unsaved line');
         noErrors(page);
-        return `little space: lines kept without copies; 13 drawings → 10 lines; recovery still offered after F5 (${during.length} autosave rows)`;
+        return `little space: 10 newest drawings without copies before and after F5; circle and unsaved line restored (${during.length} autosave rows)`;
       } finally { await context.close(); }
     });
 
