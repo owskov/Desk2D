@@ -823,7 +823,7 @@ async function runBrowserSession(browser, baseUrl, fix, mode, workDir) {
   };
 
   const runCmd = async (text) => {
-    const cli = p.getByPlaceholder(/Type a drawing command/i);
+    const cli = p.getByTestId('cli-input');
     await cli.click({ timeout: 15000 });
     await p.keyboard.type(text);
     await p.keyboard.press('Enter');

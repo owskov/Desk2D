@@ -1015,7 +1015,8 @@ interface ClipboardPayload {
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
 function untitledTabName(tabs: readonly DocTabState[], lang: AppLanguage): string {
-  return nextUntitledDrawingName(tabs.map((t) => t.doc.name), lang);
+  // A file can have been renamed outside Desk2D, independently of its document name.
+  return nextUntitledDrawingName(tabs.flatMap(t => [t.doc.name, (t.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
 }
 
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
@@ -1214,6 +1215,15 @@ function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
   return { ...makeFreshTab(doc, fileName), newDrawing: true };
 }
 
+function makeStartupTab(prefs: StartupPreferences, format: DefaultDrawingFormat): DocTabState {
+  const { doc, example } = createStartupDocument(prefs.drawing, prefs.units, untitledDrawingBase(prefs.language) + '1');
+  // Quick setup can replace the original tab id. An untouched example must still give way to Open.
+  if (example) return { ...makeNewDrawingTab(doc), example };
+  const fromTemplate = prefs.drawing === 'floorplan-empty-mm' || prefs.drawing === 'workshop-part-mm'
+    ? getDrawingTemplate(prefs.drawing).label : undefined;
+  return { ...makeNewDrawingTab(doc, formatDrawingFileName(doc.name, format)), example, fromTemplate };
+}
+
 /**
  * Opening a file named like a new drawing (Drawing1.f2d opened while the unsaved Drawing1 has work in it): the new
  * drawing takes the next free name, as "+ New" would have named it after the file, so the two tabs can be told apart
@@ -1228,7 +1238,7 @@ function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, la
     const t = out[i];
     const own = t.sourceFileName ?? '';
     if (t === opened || !t.newDrawing || own.trim().toLowerCase() !== name || !isUntitledDrawingName(t.doc.name)) continue;
-    const base = nextUntitledDrawingName(out.flatMap((x) => [x.doc.name, (x.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
+    const base = untitledTabName(out, lang);
     const fileName = base + (/\.[^.]+$/.exec(own)?.[0] ?? '');
     const next: DocTabState = {
       ...t,
@@ -1242,6 +1252,18 @@ function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, la
     out = out.map((x, j) => (j === i ? next : x));
   }
   return { tabs: out, renamed };
+}
+
+/** A confirmed Save As (including a name chosen in the system picker) also claims a file name. */
+function resolveSavedTabNames(tabs: DocTabState[], saved: ReadonlyMap<string, DrawingSave>, lang: AppLanguage) {
+  if (!tabs.some(t => t.newDrawing)) return tabs;
+  for (const tab of tabs) {
+    const receipt = saved.get(tab.tabId);
+    if (!tab.newDrawing && receipt && receipt.snapshot.sourceFileName !== tab.sourceFileName) {
+      tabs = renameNewDrawingsNamedLike(tabs, tab, lang).tabs;
+    }
+  }
+  return tabs;
 }
 
 function isCadDoc(v: unknown): v is CadDocument {
@@ -1627,20 +1649,8 @@ export const App: React.FC = () => {
   // The desktop app keeps its start as before.
   const [returningStart] = useState(() => defaults.configured && !getTauriInvoke());
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
-  const [tabs, setTabsState] = useState<DocTabState[]>(() => {
-    const start = createStartupDocument(
-      defaults.drawing,
-      defaults.units,
-      untitledDrawingBase(defaults.language) + '1',
-    );
-    const fromTemplate =
-      defaults.drawing === 'floorplan-empty-mm' || defaults.drawing === 'workshop-part-mm'
-        ? getDrawingTemplate(defaults.drawing).label
-        : undefined;
-    return withSavedCopies([
-      { ...makeFreshTab(start.doc), example: start.example, fromTemplate },
-    ]);
-  });
+  const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
+  const [tabs, setTabsState] = useState<DocTabState[]>(() => withSavedCopies([makeStartupTab(defaults, defaultDrawingFormat)]));
   // Every change of the tab list passes here, so each clean tab always carries its saved copy (see savedDrawing.ts).
   const setTabs = useCallback<React.Dispatch<React.SetStateAction<DocTabState[]>>>(
     (update) => setTabsState((prev) => withSavedCopies(typeof update === 'function' ? update(prev) : update)),
@@ -1731,7 +1741,6 @@ export const App: React.FC = () => {
   const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
   const theme = setup?.theme ?? defaults.theme;
-  const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
@@ -3230,9 +3239,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty)) || scriptRunActive;
     const anyUnsavedForWindowClose = anyDirty || tabs.some((t) => Boolean(t.beditSession));
-    const anyUserDrawingOpen = tabs.some(
-      (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
-    );
+    const anyUserDrawingOpen = tabs.some(t => {
+      const blankStart = t.tabId === initialTabId && t.newDrawing && !t.fromTemplate;
+      return t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName && !blankStart) || Boolean(t.beditSession);
+    });
     setSwUpdateSafetyContext({
       hasUnsavedWork: anyDirty,
       hasUserDrawingOpen: anyUserDrawingOpen,
@@ -3254,7 +3264,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [tabs, appUpdate.bundleKind, scriptRunActive]);
+  }, [tabs, appUpdate.bundleKind, scriptRunActive, initialTabId]);
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
@@ -5048,7 +5058,7 @@ export const App: React.FC = () => {
       setDefaultDrawingFormat(saved);
       mutateTab((tab) => {
         if (
-          !tab.dirty &&
+          tab.newDrawing && !tab.dirty &&
           tab.doc.entities.length === 0 &&
           isUntitledDrawingName(tab.doc.name) &&
           (!tab.sourceFileName || isUntitledDrawingName(tab.sourceFileName, ['dwg', 'dxf', 'f2d']))
@@ -5624,11 +5634,12 @@ export const App: React.FC = () => {
       return next;
     });
     if (settled) {
-      flushSync(() => setTabs(updated));
-      reconcileInstanceAutosaveForTabs(updated);
+      const resolved = resolveSavedTabNames(updated, byId, uiLang);
+      flushSync(() => setTabs(resolved));
+      reconcileInstanceAutosaveForTabs(resolved);
     }
     return settled === receipts.length && settled > 0;
-  }, [reconcileInstanceAutosaveForTabs]);
+  }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
   // The user confirmed a plain download. Tabs unchanged since are saved; a tab edited since keeps its mark, but the
   // download becomes its saved copy, so Undo or Redo back to the downloaded drawing clears the mark.
@@ -5650,8 +5661,9 @@ export const App: React.FC = () => {
       if (next.dirty) changed.push(t.tabId);
       return next;
     });
-    flushSync(() => setTabs(updated));
-    reconcileInstanceAutosaveForTabs(updated);
+    const resolved = resolveSavedTabNames(updated, byId, uiLang);
+    flushSync(() => setTabs(resolved));
+    reconcileInstanceAutosaveForTabs(resolved);
     if (settled && pending.progress) progress(pending.progress);
     if (changed.length) {
       const notice = trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang);
@@ -6806,8 +6818,10 @@ export const App: React.FC = () => {
           });
           if (updatedTarget) {
             settledTarget = true;
-            flushSync(() => setTabs(nextTabs));
-            reconcileInstanceAutosaveForTabs(nextTabs);
+            const saved = nextTabs.find(t => t.tabId === savedTabId)!;
+            const resolved = renameNewDrawingsNamedLike(nextTabs, saved, uiLang).tabs;
+            flushSync(() => setTabs(resolved));
+            reconcileInstanceAutosaveForTabs(resolved);
           }
         }
         const status = res.via === 'browser' ? 'Download started for' : 'Saved';
@@ -7280,12 +7294,14 @@ export const App: React.FC = () => {
     }
     const duplicate = tab.sourceFileName ? findOpenDuplicate(next.filter((t) => t !== tab), tab.sourceFileName, tab.openedContentHash ?? null) : null;
     if (duplicate && duplicate.kind !== 'same') {
-      const index = next.indexOf(tab);
+      const labels = drawingTabLabels(next.map(t => ({
+        displayFileName: t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat),
+      })));
       setFileNotice(formatUi(tUi(duplicate.kind === 'differs' ? 'openDuplicate.differs' : 'openDuplicate.unknown', uiLang),
-        { file: tab.sourceFileName ?? '', tab: `${index + 1}. ${tab.sourceFileName}` }));
+        { file: tab.sourceFileName ?? '', tab: labels[next.indexOf(tab)] }));
     }
     return next;
-  }, [importTabs, uiLang, appendLogs]);
+  }, [importTabs, uiLang, appendLogs, defaultDrawingFormat]);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
   const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
@@ -12376,7 +12392,10 @@ export const App: React.FC = () => {
       });
       const restoredDocs = restored.map((r) => r.doc);
       const newTabs = restoredDocs.map((d) => {
-        const rt = makeFreshTab(d, autosaveFileNameOf(d));
+        const file = autosaveFileNameOf(d);
+        const rt = isUntitledDrawingName(d.name) && (!file || isUntitledDrawingName(file, ['f2d', 'dxf', 'dwg']))
+          ? makeNewDrawingTab(d, file ?? formatDrawingFileName(d.name, defaultDrawingFormat))
+          : makeFreshTab(d, file);
         rt.dirty = true;
         // Start restored tabs at editRevision = 1 so they are immediately tracked for durable autosave!
         rt.editRevision = 1;
@@ -13612,7 +13631,7 @@ export const App: React.FC = () => {
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
-            if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
+            if (manual || currentTab.editRevision || currentTab.beditSession || (currentTab.sourceFileName && !currentTab.newDrawing) ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) {
               // nybegynder-emne-01: Save settings (or Start drawing over work already open) only stored the choice, so
               // nothing visible happened. The result bar now asks whether to make a new drawing with it at once, in a
@@ -13631,21 +13650,11 @@ export const App: React.FC = () => {
               draft.language !== defaults.language ||
               (isStartupBlankDrawing(draft.drawing) && currentTab.example)
             ) {
-              const start = createStartupDocument(
-                draft.drawing,
-                draft.units,
-                untitledDrawingBase(draft.language) + '1',
-              );
-              const fileName = start.example ? undefined : formatDrawingFileName(start.doc.name, defaultDrawingFormat);
-              const fromTemplate =
-                draft.drawing === 'floorplan-empty-mm' || draft.drawing === 'workshop-part-mm'
-                  ? getDrawingTemplate(draft.drawing).label
-                  : undefined;
-              const newTab = { ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate };
+              const newTab = makeStartupTab(draft, defaultDrawingFormat);
               setTabs([newTab]);
               if (chosenTpl) {
-                const notice = formatTemplateSetupNotice(chosenTpl.label, start.doc, draft.language);
-                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, start.doc);
+                const notice = formatTemplateSetupNotice(chosenTpl.label, newTab.doc, draft.language);
+                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, newTab.doc);
                 appendLogs([notice]);
               }
             } else if (chosenTpl) {
