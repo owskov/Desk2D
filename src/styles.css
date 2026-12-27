@@ -14909,13 +14909,11 @@ div.ribbon-smart-wide {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* Leave room for a long focused or active layout between Model and Add sheet. */
   .cad-statusbar .status-toggles { gap: 1px; }
-  .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
+  .cad-statusbar .status-toggles .st-btn,
+  .cad-statusbar .space-tab { padding-inline: 2px; }
   .cad-statusbar .status-coords { min-width: 0; }
-}
-/* Leave room for a long focused layout between the pinned Model and Add sheet buttons. */
-@media (min-width: 1000px) and (width < 1024px) {
-  .cad-statusbar .status-toggles .st-btn { padding-inline: 2px; }
 }
 /* Keep focus inside the bar, including the bottom edge of the active tab. */
 .cad-topbar .topbar-label { pointer-events: none; }
