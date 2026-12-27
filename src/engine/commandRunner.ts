@@ -1,3 +1,4 @@
+import { paperViewLayoutId } from '@core/paperSpaceView';
 import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
 import { isMaterial } from '@geom/index';
 import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
@@ -1698,6 +1699,10 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** Focus the command line immediately (e.g. MTEXT waiting for placement point). */
+  focusCli?: boolean;
+  /** Placement point picked for MTEXT before opening its text dialog. */
+  mtextPoint?: Point2D;
   /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
   uxPickPoint?: Point2D;
   /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
@@ -2863,7 +2868,18 @@ function startCommandInner(
     case 'BEDIT':
       return { nextState: null, openDialog: 'bedit' };
     case 'MTEXT':
-      return { nextState: null, openDialog: 'mtext' };
+      // Sheets already place through the paper-mm dialog and its canvas picker.
+      if (opts?.fromScript || paperViewLayoutId(doc)) return { nextState: null, openDialog: 'mtext' };
+      return {
+        nextState: {
+          name: 'MTEXT',
+          step: 0,
+          prompt: 'MTEXT Specify start point:',
+          options: [],
+          points: [],
+        },
+        focusCli: true,
+      };
     case 'TABLE':
       return { nextState: null, openDialog: 'table' };
     case 'FIND':
@@ -4193,7 +4209,9 @@ function startCommandInner(
 
     // ---- ANNOTATE COMMANDS ----
     case 'TEXT': {
-      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
+      const style = doc.textStyles?.find((s) => s.name === doc.currentTextStyle);
+      const defTextH = style?.annotative ? defaultTextHeightForUnits(doc.settings.units)
+        : doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
@@ -8522,6 +8540,14 @@ function handleCommandPointInner(
       return { nextState: state };
     }
 
+    case 'MTEXT':
+      return {
+        nextState: null,
+        openDialog: 'mtext',
+        mtextPoint: worldPt,
+        logs: [`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`],
+      };
+
     case 'DIMLINEAR':
     case 'DIMALIGNED': {
       const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
@@ -9738,6 +9764,8 @@ function handleCommandInputInner(
       position: state.points[0],
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
+      ...(!state.textHeightEntered && !activeStyle?.height && !activeStyle?.annotative
+        ? { standardHeight: state.numbers?.[0] } : {}),
       // The rotation is typed from the UCS X axis (0 = along the UCS), as in AutoCAD LT (tekst-i-drejet-ucs-01).
       rotation: (state.numbers?.[1] ?? 0) * DEG2RAD + ucsRotation(doc.ucs),
       align: state.textCentered ? 'center' : 'left',
@@ -9779,6 +9807,7 @@ function handleCommandInputInner(
       points: state.points,
       text: trimmed || 'NOTE',
       textHeight: activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : leaderTextH,
+      ...(!activeStyle?.height && !activeStyle?.annotative ? { standardHeight: leaderTextH } : {}),
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,

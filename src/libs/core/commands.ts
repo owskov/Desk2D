@@ -79,7 +79,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // ANNOTATE
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
-  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
+  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Pick a placement point, then write multiline text' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
   { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },

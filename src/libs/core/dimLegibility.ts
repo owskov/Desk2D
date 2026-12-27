@@ -19,6 +19,8 @@ import { atPaperHeight, validPaperHeight } from '@core/paperHeight';
  * Pure functions only (no DOM, no React).
  */
 import { formatDrawingScale, parseDrawingScale } from './drawingScale';
+import { inspectNotes, resizeNote, type PlotNotes } from './plotText';
+import { scaledTextSettings, upsertDimStyle } from './annotationOps';
 import { getLayer } from './colors';
 import { entityBBox, resolveDimStyle } from './entityOps';
 import { isEntityPlotted, plotExtents } from './plotExtents';
@@ -206,8 +208,8 @@ export function plotScalesForLayout(
   const isFullPage = layout.pageMargin === 'full';
   const fit = estimateFit(
     areaDoc,
-    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 3,
-    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
+    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 8 * 25.4 / 72,
+    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 8 * 25.4 / 72,
     undefined,
     windowBox,
   );
@@ -238,6 +240,7 @@ function estimateFit(
 }
 
 export interface DimLegibilityResult {
+  notes?: PlotNotes;
   /** Worst plot scale denominator considered, e.g. 50 for 1:50 (1 for dimensions drawn on the sheet itself). */
   scale: number;
   /** True when `scale` is an estimate of Fit to paper. */
@@ -574,10 +577,42 @@ export function dimLegibilityOfUses(doc: CadDocument, uses: readonly DimUse[]): 
   return groups.size ? summarizeDimLegibility(doc, [...groups.values()]) : null;
 }
 
-/** Check one sheet; null when all dimensions print within [1.8, 8] mm (or there is no scale to judge). */
-export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice): DimLegibilityResult | null {
-  const viewportSheet = !layout.tiledPrint && Boolean(layout.viewports?.length);
-  return dimLegibilityOfUses(viewportSheet ? doc : resolvePlotArea(doc, plotArea).doc, sheetDimUses(doc, layout, plotArea));
+/** Plot checks notes in the same windows as dimensions. Publish uses just the dimension results. */
+export function checkDimLegibility(
+  doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice, uses = sheetDimUses(doc, layout, plotArea),
+): DimLegibilityResult | null {
+  const views: Parameters<typeof inspectNotes>[0] = [];
+  if (layout.paperEntities?.length && !layout.tiledPrint) {
+    views.push({ doc: { ...doc, entities: layout.paperEntities }, scale: 1, estimated: false, paper: true });
+  }
+  let areaDoc = doc;
+  if (!layout.tiledPrint && layout.viewports?.length) {
+    for (const vp of layout.viewports) {
+      if (inspectSingleViewport(doc, layout, vp, false).length) continue;
+      const win = viewportWindow(doc, layout, vp);
+      if (!win) continue;
+      const vpDoc = viewportDocument(doc, vp);
+      const polys = effectiveViewportPaperPolys(vp.scale > 0 ? vp : fitPlotViewport(layout, vp));
+      views.push({
+        doc: vpDoc, scale: win.scale, estimated: win.estimated, frozen: lowerFrozenSet(vp.frozenLayers),
+        visible: (note) => shownInViewport(entityBBox(atPaperHeight(vpDoc, note, win.t.paperMmPerModelUnit), vpDoc), win.t, polys),
+      });
+    }
+  } else {
+    const area = resolvePlotArea(doc, plotArea);
+    areaDoc = area.doc;
+    for (const sc of plotScalesForLayout(doc, layout, plotArea)) views.push({ doc: areaDoc, ...sc, windowBox: area.windowBox });
+  }
+  const dims = dimLegibilityOfUses(areaDoc, uses);
+  const notes = inspectNotes(views, MIN_PRINTED_DIM_TEXT_MM, MAX_PRINTED_DIM_TEXT_MM);
+  if (!notes) return dims;
+  if (dims) return { ...dims, notes };
+  return {
+    notes, scale: notes.scale, estimated: notes.estimated, checked: 0,
+    tooSmall: 0, tooLarge: 0, status: notes.small ? 'tooSmall' : 'tooLarge', textMm: 0, arrowMm: 0,
+    fixKind: notes.automatic ? 'scale' : null,
+    fixFactor: legibleDimScaleFactorDown(doc.dimStyle, docMmPerUnit(doc), notes.scale) ?? doc.dimStyle.scale,
+  };
 }
 
 /** The dimension check of one sheet for Publish: its name, paper and the same result as Plot. */
@@ -705,9 +740,31 @@ function legiblePatch(doc: CadDocument, uses: ReadonlyArray<DimSizing & { scale:
  * dimensions print too large (> 8 mm) so dimensions print legibly near 2.5 mm at 1:N.
  * Returns the document unchanged when nothing needs fixing.
  */
-export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
-  if (!(scaleDenominator > 0)) return doc;
-  return applyDimScalePatch(doc, legiblePatch(doc, sizeDims(doc, scaleDenominator).map((s) => ({ ...s, scale: scaleDenominator }))));
+export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number, includeCustom = false, scopedNotes?: PlotNotes): CadDocument {
+  if (!(scaleDenominator > 0) || !Number.isFinite(scaleDenominator)) return doc;
+  const notes = scopedNotes ?? inspectNotes([{ doc, scale: scaleDenominator, estimated: false }], MIN_PRINTED_DIM_TEXT_MM, MAX_PRINTED_DIM_TEXT_MM);
+  const patch = legiblePatch(doc, sizeDims(doc, scaleDenominator).map((s) => ({ ...s, scale: scaleDenominator })));
+  return applyPlotFix(doc, patch, notes, includeCustom);
+}
+
+/** Apply only the planned dimension changes and the notes selected by Plot in one undo step. */
+export function applyPlotFix(doc: CadDocument, patch: DimScalePatch, notes?: PlotNotes, includeCustom = false): CadDocument {
+  let fixed = applyDimScalePatch(doc, patch);
+  const mm = docMmPerUnit(doc);
+  if (notes && (notes.automatic || (includeCustom && notes.custom))) {
+    const scaleDenominator = notes.scale;
+    // A text-only drawing has no dimensions from which to infer the next DIMSCALE.
+    if (fixed === doc && !modelDims(doc.entities).some((dim) => isEntityPlotted(dim, doc))) {
+      const factor = legibleDimScaleFactorDown(doc.dimStyle, mm, scaleDenominator);
+      if (factor && factor !== doc.dimStyle.scale) {
+        fixed = upsertDimStyle(doc, { ...doc.dimStyle, scale: factor }, true);
+      }
+    }
+    fixed = { ...fixed, entities: fixed.entities.map(e => notes.ids.has(e.id)
+      ? resizeNote(e, mm, scaleDenominator, includeCustom) : e) };
+  }
+  if (fixed === doc || (fixed.dimStyle.scale === doc.dimStyle.scale && !notes?.automatic)) return fixed;
+  return { ...fixed, settings: scaledTextSettings(fixed, fixed.dimStyle.scale) };
 }
 
 // ---------------------------------------------------------------------------------------------
