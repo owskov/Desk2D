@@ -236,9 +236,9 @@ import {
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
-import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { historyJoin, historyLine, historyLineCount, historyPart, historyWordText } from '@core/historyMessage';
 import { layerNameMatches } from '@core/layerFilter';
-import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
+import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, lockedSkippedPart, splitLocked, type LockedSplit } from '@core/lockedLayers';
 import { openingPlacement, cutPlacedOpening, healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   angularArcHoverBands,
@@ -2395,7 +2395,7 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts);
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts, split.locked.length);
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
@@ -2407,6 +2407,7 @@ function startCommandInner(
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
   opts?: StartCommandOptions,
+  lockedCount = 0,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
@@ -2993,7 +2994,7 @@ function startCommandInner(
         }
       }
       if (removeIds.size === 0) {
-        return { nextState: null, logs: ['EXPLODE: Selected object(s) cannot be exploded further.'] };
+        return explodeRefusal(null, selEntities, lockedCount);
       }
       return {
         nextState: null,
@@ -4647,6 +4648,24 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
   const start = wrapped < 1e-12 || step - wrapped < 1e-12 ? 0 : wrapped;
   // In a rotated UCS the bottom edge lies along the UCS X axis (tekst-i-drejet-ucs-01).
   return regularPolygonVertices(center, n, radius, ucsRot === 0 ? start : start + ucsRot, circumscribed);
+}
+
+/** A failed pick can be retried immediately. A completed selection keeps the notice until dismissed. */
+function explodeRefusal(state: ActiveCommandState | null, objects: readonly CadEntity[], lockedCount = 0): CommandActionResult {
+  const isText = (e: CadEntity) => e.type === 'text' || e.type === 'mtext';
+  const guidance = objects.every(isText)
+    ? historyPart('Text cannot be exploded here. Use TXTEXP to convert text to lines.')
+    : objects.some(isText)
+      ? historyPart('Nothing here can be exploded. Select a block or polyline. Use TXTEXP for text.')
+      : objects.every((e) => e.type === 'line' || e.type === 'circle' || e.type === 'arc')
+        ? historyPart('Nothing exploded. Lines, circles and arcs are already simple objects. Select a block or polyline.')
+        : historyPart('No parts to separate. Select another block or polyline.');
+  const summary = historyWordText(lockedCount ? historyJoin([guidance, lockedSkippedPart(lockedCount)], ' ') : guidance);
+  return {
+    nextState: state,
+    outcome: { cmd: 'EXPLODE', summary, tone: 'warn', zero: true, persistent: state === null },
+    logs: [historyLine('{cmd}: {guidance}', { cmd: 'EXPLODE', guidance })],
+  };
 }
 
 /**
@@ -6797,7 +6816,7 @@ function handleCommandPointInner(
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXPLODE', hit, doc);
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
-      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
+      if (!res?.length) return explodeRefusal(state, [hit]);
       return {
         nextState: null,
         docPatch: (d) =>
@@ -9940,26 +9959,21 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'ALL' || upper === 'L' || upper === 'LAST' || upper === 'P' || upper === 'PREVIOUS') {
-      const unlockedIds = doc.entities.filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id);
-      const unlockedSet = new Set(unlockedIds);
-      const pickedIds =
-        upper === 'ALL'
-          ? unlockedIds
-          : upper === 'P' || upper === 'PREVIOUS'
-            ? Array.from(prevSelectionIds ?? []).filter((id) => unlockedSet.has(id))
-            : (() => {
-                const last = [...doc.entities].reverse().find((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
-                return last ? [last.id] : [];
-              })();
-      if (pickedIds.length === 0) {
-        // ALL over a drawing whose visible objects are all locked: name the layers instead of "nothing found".
-        const lockedVisible = upper === 'ALL' ? splitLocked(doc, doc.entities.filter((e) => isEntityVisible(e, doc))) : null;
-        if (lockedVisible && lockedVisible.locked.length > 0) return lockedRefusal(null, state.name, lockedVisible);
-        return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
-      }
+      // Let startCommand split locked objects too, so a failed mixed selection can explain both reasons.
+      const visible = doc.entities.filter((e) => isEntityVisible(e, doc));
+      let pickedIds: string[];
       if (upper === 'ALL') {
-        const lockedCount = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
-        return withLockedSkipped(startCommand(state.name, doc, new Set(pickedIds)), state.name, lockedCount);
+        pickedIds = visible.map((e) => e.id);
+      } else if (upper === 'P' || upper === 'PREVIOUS') {
+        pickedIds = visible.filter((e) => prevSelectionIds?.has(e.id)).map((e) => e.id);
+      } else {
+        // Prefer the last editable object. If all are locked, name the last object's layer.
+        visible.reverse();
+        const last = visible.find((e) => !isEntityLocked(e, doc)) ?? visible[0];
+        pickedIds = last ? [last.id] : [];
+      }
+      if (pickedIds.length === 0) {
+        return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
       }
       return startCommand(state.name, doc, new Set(pickedIds));
     }
