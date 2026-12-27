@@ -19,6 +19,8 @@ import {
 import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { type AppLanguage, trUi } from './i18n';
 import { getTauriInvoke } from './appPreferences';
+import type { HelpVideoTutorial } from './helpContent';
+import agentPlace from './helpAgentPlace.json';
 import placesJson from './helpPlaces.json';
 
 export type HelpPlaceAt = 'ribbon' | 'qat' | 'file' | 'status' | 'context';
@@ -56,6 +58,8 @@ export interface HelpPlacesData {
 
 const PLACES_DATA = placesJson as unknown as HelpPlacesData;
 export const HELP_PLACES: readonly HelpPlace[] = PLACES_DATA.places;
+// Generated alongside helpPlaces.json. A separate import keeps the agent out of web-only builds.
+const AGENT_PLACE = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__ ? agentPlace as HelpPlace : undefined;
 
 const AT_RANK: Record<HelpPlaceAt, number> = { ribbon: 0, qat: 1, file: 2, status: 3, context: 4 };
 
@@ -211,6 +215,33 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
     });
   }
   return out;
+}
+
+/** Use the command taught by a short guide, or the first button in a multi-command workflow.
+ * Nested parts and split parts are also under Tools, but the films demonstrate them on Output. */
+export function helpVideoPath(
+  video: HelpVideoTutorial,
+  ctx: HelpPlaceContext,
+  buttons: ReadonlyMap<string, HelpFunction>,
+) {
+  const commands = video.academyCommand ? [video.academyCommand] : video.relatedCommands;
+  for (const id of commands) {
+    const fn = buttons.get(id);
+    // In a desktop build opened in a plain browser the film is present but its button isn't.
+    // Identify the installed app explicitly instead of directing the user to an unrelated export.
+    if (AGENT_PLACE?.cmd === id && ctx.showPreviewFeatures) {
+      const place = AGENT_PLACE;
+      const hidden = Boolean(fn && place.tab && ctx.hiddenTabs?.includes(place.tab));
+      return { place, steps: placeSteps(place, ctx), preview: isCommandInPreview(id), hidden, desktopOnly: !fn };
+    }
+    if (!fn) continue;
+    const hidden = fn.places.length === 0;
+    const places = hidden ? fn.hiddenPlaces : fn.places;
+    const output = id === 'NEST' || id === 'SPLITPARTS';
+    const place = (output && places.find(p => p.tab === 'output')) || places[0];
+    if (place) return { place, steps: placeSteps(place, ctx, fn.name), preview: fn.preview, hidden };
+  }
+  return undefined;
 }
 
 export interface HelpRibbonSection {

@@ -3465,9 +3465,6 @@ body {
 .help-card-show:hover {
   filter: brightness(1.15);
 }
-.help-card-video {
-  margin-top: 0;
-}
 /* The small Ribbon map: tabs, then the groups of the tab with the button marked. */
 .help-map {
   display: flex;
@@ -3888,6 +3885,28 @@ body {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+.help-video-link-group {
+  min-width: 0;
+  max-width: 100%;
+}
+.help-video-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.help-video-path .help-path {
+  font: inherit;
+  color: var(--text-main);
+}
+.help-video-link-group .help-video-path,
+.academy-body .help-video-path {
+  margin-top: 4px;
+}
+.help-video-preview {
+  font-weight: 600;
 }
 .help-video-inline-link {
   display: inline-flex;

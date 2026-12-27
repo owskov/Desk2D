@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { openExternalHelpUrl, trBi, trFmt, type AppLanguage, type HelpVideoTutorial } from '@core/index';
 import { openHelpVideoWindow, type AcademyView, type HelpVideoOpenResult } from '@core/index';
+import { getHelpFunctions, type HelpPlaceContext } from '@core/helpButtons';
+import { HelpVideoPath, useNarrowHelpRibbon } from './HelpButtonsView';
 import { AcademyResizeHandle, AcademyViewPicker, AcademyWidthButtons, keepFocus } from './AcademyControls';
 
 type PosterMap = Readonly<Record<string, { readonly src: string; readonly ratio: number }>>;
@@ -25,6 +27,8 @@ export interface AcademyPanelProps {
   film: HelpVideoTutorial | null;
   collapsed: boolean;
   uiLang: AppLanguage;
+  showPreviewFeatures?: boolean;
+  hiddenTabs?: HelpPlaceContext['hiddenTabs'];
   onToggleCollapsed: () => void;
   onClose: () => void;
   /** How the panel shows itself (F-061). Without it the panel behaves as before (fold button, no picker). */
@@ -40,7 +44,7 @@ export interface AcademyPanelProps {
 /**
  * Academy Mode: a slim, non-modal column docked beside the canvas with the short guide for the
  * command just started. It sits next to the drawing, never on top of it, and never takes focus by itself,
- * so the command keeps the keyboard and mouse. Only the self-hosted poster and the title are shown; YouTube
+ * so the command keeps the keyboard and mouse. The poster, title and button path stay in the app; YouTube
  * opens in the browser on Play.
  */
 export const AcademyPanel: React.FC<AcademyPanelProps> = ({
@@ -48,6 +52,8 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
   film,
   collapsed,
   uiLang,
+  showPreviewFeatures = false,
+  hiddenTabs,
   onToggleCollapsed,
   onClose,
   view,
@@ -57,6 +63,11 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
   onPlayed,
 }) => {
   const L = (en: string, da: string) => trBi(en, da, uiLang);
+  const narrow = useNarrowHelpRibbon();
+  const buttons = React.useMemo(() => {
+    const functions = getHelpFunctions({ lang: uiLang, showPreviewFeatures, hiddenTabs });
+    return new Map(functions.map(fn => [fn.id, fn]));
+  }, [uiLang, showPreviewFeatures, hiddenTabs]);
   const bodyId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const [posters, setPosters] = useState<PosterMap | null>(null);
@@ -257,6 +268,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
               <span className="academy-duration" aria-hidden="true">{film.duration}</span>
             </button>}
             <h3 className="academy-film-title" data-testid="academy-film-title">{film.title}</h3>
+            <HelpVideoPath video={film} ctx={{ lang: uiLang, showPreviewFeatures, hiddenTabs, narrow }} buttons={buttons} />
             {online && <p className="academy-note">
               {L('Click to play on YouTube in your browser.', 'Klik for at afspille på YouTube i din browser.')}
             </p>}
