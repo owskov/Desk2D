@@ -11314,5 +11314,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Kies twee punten in het voorbeeld. Gele punten zijn vangpunten. De afbeelding blijft ongewijzigd.",
   "Known length": "Bekende lengte",
   "Pick distinct points and enter a positive length.": "Kies twee verschillende punten en voer een positieve lengte in.",
-  "Insert geometry": "Geometrie invoegen"
+  "Insert geometry": "Geometrie invoegen",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} op laag {layer}."
 }

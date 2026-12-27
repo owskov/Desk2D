@@ -11381,5 +11381,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Önizlemede iki nokta seçin. Sarı noktalar yakalama noktalarıdır. Görüntü değişmez.",
   "Known length": "Bilinen uzunluk",
   "Pick distinct points and enter a positive length.": "İki farklı nokta seçip pozitif bir uzunluk girin.",
-  "Insert geometry": "Geometri ekle"
+  "Insert geometry": "Geometri ekle",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {layer} katmanında {objects}."
 }

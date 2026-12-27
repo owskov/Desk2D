@@ -1040,7 +1040,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   ).doc.entities : createdEntities;
                   const applied = onApplyDoc(
                     d => ({ ...d, entities: [...d.entities, ...scaled], layers: tracePreview.doc.layers }),
-                    'IMAGETRACE · ' + traceStats + ' · ' + createdEntities[0].layer,
+                    historyLine('IMAGETRACE: {objects} on layer {layer}.', { objects: traceStats, layer: createdEntities[0].layer }),
                     new Set(createdIds), calibrate,
                   );
                   if (applied) onClose();

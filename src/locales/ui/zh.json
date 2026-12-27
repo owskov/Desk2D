@@ -11382,5 +11382,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "在预览中选择两个点。可捕捉黄色点。原图保持不变。",
   "Known length": "已知长度",
   "Pick distinct points and enter a positive length.": "请选择两个不同的点并输入正长度。",
-  "Insert geometry": "插入几何图形"
+  "Insert geometry": "插入几何图形",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE：图层 {layer} 上有 {objects}。"
 }

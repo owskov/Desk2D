@@ -11314,5 +11314,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Välj två punkter i förhandsvisningen. Gula punkter är fästpunkter. Bilden förblir oförändrad.",
   "Known length": "Känt mått",
   "Pick distinct points and enter a positive length.": "Välj två olika punkter och ange en positiv längd.",
-  "Insert geometry": "Infoga geometri"
+  "Insert geometry": "Infoga geometri",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} på lag {layer}."
 }

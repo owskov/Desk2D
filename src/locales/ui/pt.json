@@ -11314,5 +11314,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Escolha dois pontos na pré-visualização. Os pontos amarelos permitem o encaixe. A imagem não muda.",
   "Known length": "Comprimento conhecido",
   "Pick distinct points and enter a positive length.": "Escolha dois pontos distintos e introduza um comprimento positivo.",
-  "Insert geometry": "Inserir geometria"
+  "Insert geometry": "Inserir geometria",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} na camada {layer}."
 }

@@ -11314,5 +11314,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Scegli due punti nell’anteprima. I punti gialli consentono lo snap. L’immagine resta invariata.",
   "Known length": "Lunghezza nota",
   "Pick distinct points and enter a positive length.": "Scegli due punti distinti e inserisci una lunghezza positiva.",
-  "Insert geometry": "Inserisci geometria"
+  "Insert geometry": "Inserisci geometria",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} sul layer {layer}."
 }

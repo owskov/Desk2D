@@ -11373,5 +11373,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Vælg to punkter i forhåndsvisningen. Du kan snappe til de gule punkter. Billedet forbliver uændret.",
   "Known length": "Kendt mål",
   "Pick distinct points and enter a positive length.": "Vælg to forskellige punkter, og angiv en positiv længde.",
-  "Insert geometry": "Indsæt geometri"
+  "Insert geometry": "Indsæt geometri",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} på laget {layer}."
 }

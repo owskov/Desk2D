@@ -11314,5 +11314,6 @@
   "Pick two points in the preview. Yellow dots snap. The image stays unchanged.": "Wybierz dwa punkty na podglądzie. Żółte punkty służą do przyciągania. Obraz pozostaje bez zmian.",
   "Known length": "Znana długość",
   "Pick distinct points and enter a positive length.": "Wybierz dwa różne punkty i podaj dodatnią długość.",
-  "Insert geometry": "Wstaw geometrię"
+  "Insert geometry": "Wstaw geometrię",
+  "cmd.history::IMAGETRACE: {objects} on layer {layer}.": "IMAGETRACE: {objects} na warstwie {layer}."
 }
