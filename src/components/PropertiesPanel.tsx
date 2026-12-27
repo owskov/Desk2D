@@ -582,12 +582,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           : e)}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
       {linearOnly && sharedSelect('Dimension format',
-        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr),
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr, single?.type === 'dimension' ? resolveDimStyle(single, doc).unitFormat : undefined),
         (e, v) => {
           if (e.type !== 'dimension') return e;
           const style = resolveDimStyle(e, doc);
           if ((style.unitFormat ?? 2) === Number(v)) return e;
-          return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v)) } };
+          return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v), true) } };
         })}
       {linearOnly && single?.type === 'dimension' && hasLinearOverride(single) && (
         <div className="prop-row">
@@ -607,7 +607,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           })} />
       )}
       {fractionOnly ? sharedSelect('Precision',
-        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).precision) : '', fractionOptions(6),
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).precision) : '', fractionOptions(single?.type === 'dimension' ? resolveDimStyle(single, doc).precision : 6),
         (e, v) => dimOverride('precision', Number(v))(e)) : sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
   );

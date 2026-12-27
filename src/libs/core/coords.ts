@@ -335,7 +335,7 @@ let commaReadings: CommaReading[] = [];
 /** True for text that is both a valid x,y point and a number with a decimal comma: "12,5", "-2,5", "1,250". */
 export function isAmbiguousCommaNumber(raw: string): boolean {
   return /^[-+]?\d+,\d+$/.test(raw.trim()) ||
-    (isImperialUnits(currentInputUnits()) && /^[-+]?\d+,\d+['"′″]/.test(raw.trim()) && readFeetInches(raw) != null);
+    (isImperialUnits(currentInputUnits()) && /\d,\d/.test(raw.trim()) && readFeetInches(raw) != null);
 }
 
 /**

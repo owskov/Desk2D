@@ -257,7 +257,7 @@ export function applyUnitChange(
   if (options?.adaptSizes || empty || !hasDims) {
     const includeGrid = Boolean(options?.adaptSizes || empty);
     const adaptedDoc = adaptDrawingSizesToUnit(
-      { ...doc, settings: { ...cleanBase, ...cleanPatch } },
+      { ...relabelInchDimensions(doc, nextUnits), settings: { ...cleanBase, ...cleanPatch } },
       nextUnits,
       { includeGrid, adaptCameraIfEmpty: empty },
     );

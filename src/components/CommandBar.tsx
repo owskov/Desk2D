@@ -1,5 +1,5 @@
 import { lengthSpace } from '@core/coords';
-import { isAngleInputStep } from '../engine/angleInput';
+import { isLengthSpaceStep } from '../engine/commandStepComma';
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/commands';
@@ -540,7 +540,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
     // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
     // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
-    if (e.key === ' ' && activeCommand && !isAngleInputStep(activeCommand) && lengthSpace(text, units)) return;
+    if (e.key === ' ' && activeCommand && lengthSpace(text, units) && isLengthSpaceStep(activeCommand)) return;
     const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
       if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;

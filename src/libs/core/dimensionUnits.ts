@@ -46,13 +46,33 @@ export const linearFormats = ['Decimal', 'Engineering', 'Architectural', 'Fracti
 export const fractional = (fmt?: number) => fmt === 4 || fmt === 5;
 const inchDisplay = (fmt?: number) => fmt === 3 || fractional(fmt);
 
+// DIMRND and tolerances use the displayed unit. DIMALTF converts *from* that unit.
+const displayFields = ['linearFactor', ...SHOWN_LENGTHS, 'altScale'] as const;
+function rescaleDisplay(style: Partial<DimStyle>, ratio: number): DimStyleOverrides {
+  const change: DimStyleOverrides = {};
+  if (ratio === 1) return change;
+  for (const key of SHOWN_LENGTHS) {
+    if (style[key] !== undefined) change[key] = style[key] * ratio;
+  }
+  if (style.altScale || style.altUnits) change.altScale = (style.altScale || 1 / 25.4) / ratio;
+  return change;
+}
+
 /** Only a user change chooses defaults. Imported styles already contain their effective DIMLFAC. */
-export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: number): Partial<DimStyle> {
+export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: number, local = false): Partial<DimStyle> {
   const change: Partial<DimStyle> = { unitFormat };
   if (style.unitFormat === unitFormat) return change;
   if (units === 'ft' && inchDisplay(unitFormat) !== inchDisplay(style.unitFormat)) {
     const factor = style.linearFactor ?? 1;
-    if (factor > 0) change.linearFactor = factor * (inchDisplay(unitFormat) ? 12 : 1 / 12);
+    if (factor > 0) {
+      const ratio = inchDisplay(unitFormat) ? 12 : 1 / 12;
+      Object.assign(change, rescaleDisplay(style, ratio), { linearFactor: factor * ratio });
+      // A local DIMTM different from DIMTP means deviation in exchange files.
+      // A dormant lower bound in a symmetric style must not turn it into one.
+      if (local && style.toleranceMode === 'symmetrical' && change.toleranceUpper !== undefined && change.toleranceLower !== undefined) {
+        change.toleranceLower = change.toleranceUpper;
+      }
+    }
   }
   if (fractional(unitFormat) && !fractional(style.unitFormat)) {
     change.precision = 4;
@@ -70,12 +90,21 @@ export function overridesForDimStyle(dim: DimensionEntity, doc: CadDocument, nex
   if (doc.settings.units !== 'ft' || dim.dimType === 'angular' || !own) return own;
   const previous = doc.dimStyles?.find(s => s.name === dim.styleName) ?? doc.dimStyle;
   if (inchDisplay(previous.unitFormat) === inchDisplay(next.unitFormat)) return own;
+  const result = { ...own };
   if (own.unitFormat !== undefined) {
-    if (own.linearFactor !== undefined || (previous.linearFactor ?? 1) === (next.linearFactor ?? 1)) return own;
-    return { ...own, linearFactor: previous.linearFactor ?? 1 };
+    // The local format stays put. Keep the display settings it used to inherit.
+    for (const key of displayFields) {
+      if (own[key] !== undefined) continue;
+      const before = previous[key] ?? (key === 'linearFactor' ? 1 : undefined);
+      if (before !== undefined && before !== (next[key] ?? (key === 'linearFactor' ? 1 : undefined))) result[key] = before;
+    }
+  } else if ((own.linearFactor ?? previous.linearFactor ?? 1) > 0) {
+    const ratio = inchDisplay(next.unitFormat) ? 12 : 1 / 12;
+    const scaled = rescaleDisplay({ ...previous, ...own }, ratio);
+    for (const key of displayFields) if (own[key] !== undefined && scaled[key] !== undefined) result[key] = scaled[key];
+    if (own.linearFactor !== undefined) result.linearFactor = own.linearFactor * ratio;
   }
-  if (own.linearFactor === undefined || own.linearFactor <= 0) return own;
-  return { ...own, linearFactor: inchDisplay(next.unitFormat) ? own.linearFactor * 12 : own.linearFactor / 12 };
+  return result;
 }
 
 const formatFields = ['unitFormat', 'fractionFormat', 'precision', 'zeroSuppression'] as const;
@@ -88,12 +117,16 @@ export function hasLinearOverride(dim: DimensionEntity): boolean {
 export function followLinearFormat(dim: DimensionEntity, base: DimStyle, units: CadUnit): DimensionEntity {
   if (!hasLinearOverride(dim)) return dim;
   const overrides = { ...dim.styleOverrides };
-  if (overrides.unitFormat !== undefined && overrides.linearFactor !== undefined) {
-    // Undo the display-unit conversion made by chooseLinearFormat, preserving custom factors.
-    const factor = chooseLinearFormat({ ...base, ...overrides }, units, base.unitFormat ?? 2).linearFactor
-      ?? overrides.linearFactor;
-    if (factor === (base.linearFactor ?? 1)) delete overrides.linearFactor;
-    else overrides.linearFactor = factor;
+  if (overrides.unitFormat !== undefined) {
+    const adjusted = chooseLinearFormat({ ...base, ...overrides }, units, base.unitFormat ?? 2);
+    for (const key of displayFields) {
+      if (overrides[key] === undefined) continue;
+      const value = adjusted[key] ?? overrides[key];
+      const inherited = key === 'toleranceLower' && base.toleranceMode === 'symmetrical'
+        ? base.toleranceUpper : base[key] ?? (key === 'linearFactor' ? 1 : undefined);
+      if (inherited !== undefined && Math.abs(value - inherited) <= Number.EPSILON * 4 * Math.max(Math.abs(value), Math.abs(inherited))) delete overrides[key];
+      else overrides[key] = value;
+    }
   }
   for (const key of formatFields) delete overrides[key];
   const next = { ...dim };
@@ -140,7 +173,7 @@ export function relabelInchDimensions(doc: CadDocument, to: CadUnit): CadDocumen
 export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit, to: CadUnit): T {
   const factor = docUnitToMm(from) / docUnitToMm(to);
   const out: SwitchStyle = scaleDimLengths(s, factor);
-  if (s.altScale || s.altUnits) out.altScale = (s.altScale || 1 / 25.4) / factor;
+
   // A new ANSI inch drawing uses feet/inches on switching to feet. An explicitly
   // chosen decimal style remains decimal. Never infer a factor while reading files.
   const ansi = from === 'in' && to === 'ft' && s.name === 'ANSI-IN' && s.unitFormat === undefined
@@ -155,7 +188,6 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
   const fromInches = from === 'ft' && inchDisplay(s.unitFormat) && (s.linearFactor ?? 1) > 0;
   if (fromInches) {
     out.linearFactor = (s.linearFactor ?? 1) / 12;
-    for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * factor / 12;
   }
   if (out.unitFormat === 3 || out.unitFormat === 4 || (fromInches && out.unitFormat === 5)) {
     if (from === 'in' || fromInches) out.inchFormat = out.unitFormat;
@@ -163,11 +195,12 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
   } else if ((to === 'in' || to === 'ft') && out.unitFormat === 2 && inchDisplay(out.inchFormat)) {
     if (to === 'ft' && (s.linearFactor ?? 1) > 0) {
       out.linearFactor = (s.linearFactor ?? 1) * 12;
-      for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * factor * 12;
     }
     out.unitFormat = out.inchFormat;
     delete out.inchFormat;
   }
+  const displayRatio = factor * (out.linearFactor === s.linearFactor ? 1 : (out.linearFactor ?? 1) / (s.linearFactor ?? 1));
+  Object.assign(out, rescaleDisplay(s, displayRatio));
   const shift = digits[to] - digits[from];
   if (s.precision !== undefined && s.unitFormat !== 1) out.precision = clamp(s.precision + shift);
   if (s.tolerancePrecision !== undefined) out.tolerancePrecision = clamp(s.tolerancePrecision + shift);
@@ -309,7 +342,7 @@ export function fitDimDisplay<T extends Partial<DimStyle>>(s: T, host: Host, bas
   delete out.autoToleranceDigits;
   if (to === 'ft' && inchDisplay(format) && (s.linearFactor ?? 1) > 0 && (primaryLabel(s)?.label.unit ?? to) === to) {
     out.linearFactor = (s.linearFactor ?? 1) * 12;
-    for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * 12;
+    Object.assign(out, rescaleDisplay(s, 12));
   }
   if (base.decimalSeparator !== undefined) out.decimalSeparator = base.decimalSeparator;
   else delete out.decimalSeparator;
@@ -371,12 +404,17 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
   }
   if (!e.styleOverrides) return e;
   const from = doc.settings.units;
-  if ((from === 'in' && to === 'ft') || from === 'ft') {
+  if (to === 'ft' || from === 'ft' || from === 'in' || to === 'in') {
     // Convert the effective style, then store only the differences. A local
     // decimal override on an architectural style must not inherit its ×12.
     const parent = switchDimStyle(base, from, to);
-    const effective = switchDimStyle({ ...base, ...e.styleOverrides }, from, to);
-    const own: DimStyleOverrides = { ...e.styleOverrides };
+    const source: SwitchStyle = { ...base, ...e.styleOverrides };
+    const own: SwitchStyle = { ...e.styleOverrides };
+    // A local decimal choice is independent of the parent's remembered inch format.
+    if (own.unitFormat !== undefined) source.inchFormat = own.inchFormat;
+    const effective = switchDimStyle(source, from, to);
+    if (own.unitFormat !== undefined && effective.inchFormat !== undefined) own.inchFormat = effective.inchFormat;
+    else delete own.inchFormat;
     const copy = <K extends keyof DimStyleOverrides>(key: K) => {
       if (effective[key] !== undefined) own[key] = effective[key];
     };
@@ -384,6 +422,12 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
     if ((effective.linearFactor ?? 1) !== (parent.linearFactor ?? 1)) own.linearFactor = effective.linearFactor ?? 1;
     if ((effective.unitFormat ?? 2) !== (parent.unitFormat ?? 2)) own.unitFormat = effective.unitFormat ?? 2;
     if (effective.precision !== parent.precision) own.precision = effective.precision;
+    for (const key of [...SHOWN_LENGTHS, 'altScale'] as const) {
+      if (effective[key] !== undefined && effective[key] !== parent[key]) own[key] = effective[key];
+    }
+    if (effective.autoToleranceDigits !== undefined && (own.toleranceUpper !== undefined || own.toleranceLower !== undefined)) {
+      own.tolerancePrecision = own.autoToleranceDigits = effective.autoToleranceDigits;
+    }
     return { ...e, styleOverrides: own };
   }
   const overrides: SwitchStyle = switchDimStyle(e.styleOverrides, from, to);

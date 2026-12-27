@@ -505,10 +505,10 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
   const previousKey = previous.name.toLowerCase();
   const sameName = style.name.toLowerCase() === previousKey;
   const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
-  // An unnamed F2D dimension uses the current style. Editing it in place should
-  // update that dimension too. Switching styles or resolving a name collision
-  // still needs a snapshot of the old fallback.
-  const editInPlace = sameName && (!savedPrevious || sameDimStyleDefinition(savedPrevious, previous));
+  // Unnamed inch and foot dimensions should follow the current style's format.
+  // Keep the existing snapshot behavior for metric drawings and name collisions.
+  const imperial = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const editInPlace = imperial && sameName && (!savedPrevious || sameDimStyleDefinition(savedPrevious, previous));
   const usesFallback = (entity: CadEntity) => entity.type === 'dimension' &&
     (entity.styleName ? !names.has(entity.styleName) : !editInPlace);
   const legacyEntities = doc.entities.some(usesFallback);

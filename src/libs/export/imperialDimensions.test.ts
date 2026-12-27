@@ -1,10 +1,11 @@
+import { resolveCommandComma, isLengthSpaceStep } from '../../engine/commandStepComma';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
 import { chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
-import { commitNumberDraft } from '../../components/numberInputModel';
+import { isPartialNumberDraft, commitNumberDraft } from '../../components/numberInputModel';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { parseDxf } from '@dxf/parser';
@@ -232,6 +233,15 @@ it('matches inch displays in local overrides, respecting explicit factors and de
   expect(label(applyUnitChange(arch, { units: 'ft' }).doc)).toBe('192.00');
 });
 
+it.each(['mm', 'cm', 'm'] as const)('retains the original unnamed style snapshot in %s', units => {
+  const d = createBlankDocument('Test', units);
+  const { styleName, ...unnamed } = dim(sample());
+  d.entities = [unnamed];
+  const next = setCurrentDimStyle(d, { ...d.dimStyle, precision: 6 });
+  expect(resolveDimStyle(dim(next), next).precision).toBe(d.dimStyle.precision);
+  expect(next.dimStyle.precision).toBe(6);
+});
+
 it('updates unnamed F2D dimensions when editing their current style in place', () => {
   const d = sample();
   delete dim(d).styleName;
@@ -316,5 +326,102 @@ it('translates accepted and rejected DIMLUNIT choices like the live options', as
       expect(commandHistoryLine(replies[i], lang)).toBe(`DIMLUNIT = ${i + 2} (${shown})`);
       expect(commandHistoryLine(retry, lang)).toContain(`${i + 2} ${shown}`);
     }
+  }
+});
+
+it.each(['ft','in'] as const)('converts saved custom styles before the first dimension in %s', from => {
+  const to = from === 'ft' ? 'in' : 'ft';
+  const d = createBlankDocument('Frame', from);
+  const own = { ...d.dimStyle, ...chooseLinearFormat(d.dimStyle, from, 4), name: 'Detail' };
+  const doc = setCurrentDimStyle(d, own);
+  for (const empty of [true, false]) {
+    if (!empty) doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1: {x:0,y:0}, p2:{x:16,y:0} });
+    const moved = applyUnitChange(doc, { units: to }).doc;
+    const saved = moved.dimStyles!.find(s => s.name === own.name)!;
+    const result = setCurrentDimStyle(moved, saved);
+    result.entities = [{ ...dim(sample()), styleName: saved.name, p2: {x:16,y:0} }];
+    expect(label(deserializeProject(serializeProject(result)))).toBe(to === 'ft' ? "16'-0\"" : "1'-4\"");
+  }
+});
+
+it('keeps alternate units when the primary number stays in inches', () => {
+  const d = apply(sample(), 'DIMLUNIT', '4');
+  const dual = setCurrentDimStyle(d, { ...d.dimStyle, altUnits:true, altScale:25.4, altPrecision:1, altSuffix:'mm' });
+  const ft = apply(dual, 'UNITSWITCH', 'ft');
+  expect(label(ft)).toBe("16'-0\" [4876.8 mm]");
+  expect(label(apply(ft, 'UNITSWITCH', 'in'))).toBe(label(dual));
+  const decimal = apply(ft,'DIMLUNIT','2');
+  expect(label(decimal)).toContain('[4876.8 mm]');
+  expect(label(apply(decimal,'DIMLUNIT','4'))).toBe(label(dual));
+});
+
+it('restores effective local scales and formats through metric units', () => {
+  const arch = apply(sample(), 'DIMLUNIT', '4');
+  const ft = apply(arch, 'UNITSWITCH', 'ft');
+  dim(ft).styleOverrides = {linearFactor:24};
+  const back = (d: CadDocument) => apply(deserializeProject(serializeProject(apply(d,'UNITSWITCH','mm'))),'UNITSWITCH','ft');
+  expect.soft(label(back(ft))).toBe("32'-0\"");
+  dim(arch).styleOverrides = {unitFormat:2};
+  const decimal = back(arch);
+  expect.soft(Number(label(decimal))).toBe(16);
+  expect.soft(resolveDimStyle(dim(decimal), decimal).linearFactor).toBe(1);
+  const local = apply(sample(),'DIMLUNIT','2');
+  dim(local).styleOverrides = { unitFormat:4, precision:4, zeroSuppression:1 };
+  expect.soft(label(back(local))).toBe("16'-0\"");
+});
+
+it('keeps physical rounding and tolerances on global and local format changes', () => {
+  const ft = apply(apply(sample(),'DIMLUNIT','2'),'UNITSWITCH','ft');
+  dim(ft).p2.x = 16.04;
+  const d = setCurrentDimStyle(ft,{...ft.dimStyle,roundOff:0.1,toleranceUpper:0.01,toleranceLower:0.02,toleranceMode:'symmetrical',tolerancePrecision:2});
+  const arch = apply(d,'DIMLUNIT','4');
+  expect.soft(label(arch)).toBe("16'-0\" ±0.12");
+  expect.soft(arch.dimStyle.toleranceLower).toBeCloseTo(0.24);
+  expect.soft(label(apply(arch,'DIMLUNIT','2'))).toBe(label(d));
+  dim(d).styleOverrides = chooseLinearFormat(d.dimStyle,'ft',4,true);
+  expect.soft(label(d)).toBe("16'-0\" ±0.12");
+  const reset = followLinearFormat(dim(d),d.dimStyle,'ft');
+  expect.soft(reset.styleOverrides).toBeUndefined();
+  dim(d).styleOverrides = { toleranceUpper:0.02 };
+  expect.soft(label(apply(d,'DIMLUNIT','4'))).toBe("16'-0\" ±0.24");
+});
+
+it('asks before reading a decimal comma within the inch part as a point', () => {
+  const d = sample();
+  const circle = handleCommandInput(startCommand('CIRCLE',d,new Set()).nextState!, '0,0', d,null,1).nextState!;
+  const offset = startCommand('OFFSET',d,new Set()).nextState!;
+  for (const state of [circle,offset]) for (const text of ["1'-4,5\"", "1′ 4,5″"]) {
+    const run = (mode:'decimal'|'separator') => ({ ...withTypedCommaMode(mode,()=> handleCommandInput(state,text,d,null,1)), refused:false });
+    expect.soft(resolveCommandComma(state,null,run).decision.kind).toBe('ask');
+    expect(run('decimal').readings.some(r=>r.as==='number' && r.value===16.5)).toBe(true);
+  }
+  withInputUnits('in',()=>{
+    for (const text of ["1'-4 5/1","1'-4."]) expect.soft(isPartialNumberDraft(text,false,true)).toBe(true);
+  });
+});
+
+it('reserves Space for distances, not counts and numeric choices', () => {
+  const d = sample();
+  for (const cmd of ['DIMLUNIT','POLYGON','DIVIDE','DIMSCALE']) {
+    expect(isLengthSpaceStep(startCommand(cmd,d,new Set()).nextState!)).toBe(false);
+  }
+  const array = { ...startCommand('LINE', d, new Set()).nextState!, name: '-ARRAY' as const };
+  expect(isLengthSpaceStep({ ...array, mode: 'R_COLS' })).toBe(false);
+  expect(isLengthSpaceStep({ ...array, mode: 'R_COLSP' })).toBe(true);
+  expect(isLengthSpaceStep({ ...array, mode: 'PA_VALUE', numbers: [0] })).toBe(false);
+  expect(isLengthSpaceStep({ ...array, mode: 'PA_VALUE', numbers: [1] })).toBe(true);
+  for (const cmd of ['LINE','OFFSET','CIRCLE']) expect(isLengthSpaceStep(startCommand(cmd,d,new Set()).nextState!)).toBe(true);
+});
+
+it('reopens dual units and independent factors after switching through feet', async () => {
+  const d = apply(sample(), 'DIMLUNIT', '4');
+  const dual = setCurrentDimStyle(d, { ...d.dimStyle, altUnits: true, altScale: 25.4, altPrecision: 1, altSuffix: 'mm' });
+  const ft = apply(dual, 'UNITSWITCH', 'ft');
+  dim(ft).styleOverrides = { linearFactor: 24 };
+  const back = apply(apply(ft, 'UNITSWITCH', 'mm'), 'UNITSWITCH', 'ft');
+  for (const restored of [deserializeProject(serializeProject(back)),
+    ...(['AC1015', 'AC1024', 'AC1032'] as const).map(version => parseDxf(writeDxf(back, { version }))),
+    (await parseDwg(writeDwgR2000(back))).doc]) {
+    expect.soft(label(restored)).toBe("32'-0\" [9753.6 mm]");
   }
 });

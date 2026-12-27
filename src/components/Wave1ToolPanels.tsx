@@ -1883,6 +1883,10 @@ const StylesPanel: React.FC<{
               style={{ ...dsBase, ...formatPatch, zeroSuppression: dsZero, precision: dsPrec, decimalSeparator: dsSep, unitSuffix: dsSuffix }}
               changeFormat={format => {
                 const defaults = chooseLinearFormat(dsBase, doc.settings.units, format);
+                const draft = chooseLinearFormat({ ...dsBase, ...formatPatch, unitFormat: dsFormat,
+                  toleranceUpper: dsTolUp, toleranceLower: dsTolLo }, doc.settings.units, format);
+                if (draft.toleranceUpper !== undefined && (dsTolMode !== 'none' || dsBase.toleranceUpper !== undefined)) setDsTolUp(draft.toleranceUpper);
+                if (draft.toleranceLower !== undefined && (dsTolMode !== 'none' || dsBase.toleranceLower !== undefined)) setDsTolLo(draft.toleranceLower);
                 setDsFormat(format);
                 if (fractional(format) && !fractional(dsFormat)) setDsPrec(defaults.precision ?? dsBase.precision);
                 if (!fractional(format) && fractional(dsFormat) && !fractional(dsBase.unitFormat)) setDsPrec(dsBase.precision);
@@ -1966,7 +1970,13 @@ const StylesPanel: React.FC<{
                 };
                 const edited = (d: typeof doc) => {
                   const next = buildEditedDimStyle(d, dsBase, dsName, dsDraft);
-                  if (formatPatch.unitFormat !== undefined) Object.assign(next, formatPatch, { precision: dsPrec });
+                  if (formatPatch.unitFormat !== undefined) {
+                    // The two tolerance inputs already show the new unit and may have been edited since.
+                    const { toleranceUpper, toleranceLower, ...format } = formatPatch;
+                    Object.assign(next, format, { precision: dsPrec });
+                    if (toleranceUpper !== undefined) next.toleranceUpper = dsTolUp;
+                    if (toleranceLower !== undefined) next.toleranceLower = dsTolLo;
+                  }
                   if (dsZero !== (dsBase.zeroSuppression ?? 0) || formatPatch.zeroSuppression !== undefined) next.zeroSuppression = dsZero;
                   return next;
                 };

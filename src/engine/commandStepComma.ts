@@ -11,6 +11,7 @@
  * so a new single-number step can never silently misread a comma-pair as coordinates.
  */
 import { decideTypedComma, type CommaReading, type TypedCommaMode, promptExpectsNumber, type CommaStepRole } from '@core/index';
+import { isAngleInputStep } from './angleInput';
 import type { ActiveCommandState } from './commandRunner';
 
 const DIM_CONSTRAINT_CMDS = new Set([
@@ -28,6 +29,40 @@ const ARC_NUM_OR_POINT_MODES = new Set(['SER', 'SEA', 'SCA', 'SCL', 'CSA', 'CSL'
 const ARRAY_NUMBER_MODES = new Set(['R_ROWS', 'R_COLS', 'R_ROWSP', 'R_COLSP', 'PO_COUNT', 'PO_FILL', 'PA_VALUE']);
 
 const COMMA_LIST_CMDS = new Set(['TCOUNT', 'ARRAYEDIT']);
+
+/** Space may begin the fractional part of a distance or coordinate. Counts,
+ * format codes and dimensionless settings still use Space to submit. */
+export function isLengthSpaceStep(state: ActiveCommandState): boolean {
+  if (!state || isAngleInputStep(state)) return false;
+  if (state.pointModifier) return true;
+  const { name, mode, step } = state;
+  switch (name) {
+    case 'POLYGON': return step !== 0 || mode === 'EDGE' || mode === 'CENTER';
+    case '-ARRAY': return mode === 'R_ROWSP' || mode === 'R_COLSP' || (mode === 'PA_VALUE' && state.numbers?.[0] === 1);
+    case 'SCALE': return step !== 1 || mode === 'REF_BASE' || mode === 'REF_NEW';
+    case 'HATCH': return mode !== 'WAIT_PAT_SCALE' && mode !== 'WAIT_PAT_ANGLE';
+    case 'SPIRAL': return mode !== 'TURNS';
+    case 'PLACEBLOCK':
+    case 'XATTACH': return mode !== 'SCALE_INPUT' && mode !== 'ROT_INPUT';
+    case 'DIVIDE':
+    case 'DIMLUNIT':
+    case 'DIMSCALE':
+    case 'CANNOSCALE':
+    case 'CETRANSPARENCY':
+    case 'TCOUNT':
+    case 'ARRAYEDIT':
+    case 'DCANGLE':
+    case 'WORKSHEET': return false;
+  }
+  if (commandStepCommaRole(state) !== 'number-only') return true;
+  return lengthCommands.has(name);
+}
+
+const lengthCommands = new Set([
+  'OFFSET', 'RECTANG', 'CIRCLE', 'FILLET', 'FILLETRAD', 'CHAMFER', 'LENGTHEN', 'TEXT', 'ARCTEXT',
+  'SKETCHDIM', 'DONUT', 'MLINE', 'MEASURE', 'PEDIT', 'SKETCH', 'SYMOFFSET', 'SLOT', 'SLOTEQUAL',
+  'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', ...DIM_CONSTRAINT_CMDS,
+]);
 
 /**
  * Determine whether `state` expects only one number (`number-only`), a number or a real point (`number-or-point`),

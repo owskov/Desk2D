@@ -4,8 +4,10 @@ import { fractional, linearFormats } from '@core/dimensionUnits';
 import { effectiveLinearFactor, formatNumberWithDimStyle } from '@core/entityOps';
 import type { CadUnit, DimStyle } from '@core/types';
 
-export function formatOptions(tr: (key: string) => string) {
-  return linearFormats.map((name, i) => ({ value: String(i + 2), label: tr(name) }));
+export function formatOptions(tr: (key: string) => string, current = 2) {
+  const options = linearFormats.map((name, i) => ({ value: String(i + 2), label: tr(name) }));
+  if (current < 2 || current > 5) options.unshift({ value: String(current), label: `DIMLUNIT ${current}` });
+  return options;
 }
 export function dimensionPrecision(style: DimStyle) {
   if (!fractional(style.unitFormat)) return style.precision;
@@ -38,8 +40,7 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
     <label className="span-2">
       {tr('Dimension format')} · {tr('Style')}
       <select data-testid="dimstyle-format" value={format} onChange={e => changeFormat(Number(e.target.value))}>
-        {(format < 2 || format > 5) && <option value={format}>DIMLUNIT {format}</option>}
-        {formatOptions(tr).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {formatOptions(tr, format).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
     <DimensionZeros format={format} zin={zin} changeZero={changeZero} />
