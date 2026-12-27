@@ -111,7 +111,7 @@ export function steelSection(family: SteelFamily, size = steelSizes(family)[0], 
     const [h, b] = values;
     const t = values[values.length - 1];
     if (family === 'CHS') {
-      return { name, size, standard, dimensions: `Ø${h} · t=${t}`, contours: [], circles: [h / 2, h / 2 - t] };
+      return { name, size, standard, dimensions: `Ø${h} · t=${t} mm`, contours: [], circles: [h / 2, h / 2 - t] };
     }
     // Calculation radii, EN 10210-2 and EN 10219-2 Annex A. Hot-finished
     // corners do not have concentric inner and outer arcs.
@@ -119,7 +119,7 @@ export function steelSection(family: SteelFamily, size = steelSizes(family)[0], 
     const ro = t * (hot ? 1.5 : t <= 6 ? 2 : t <= 10 ? 2.5 : 3);
     const ri = hot ? t : ro - t;
     return {
-      name, size, standard, dimensions: `h=${h} · b=${b} · t=${t} · rₒ=${+ro.toFixed(3)} · rᵢ=${+ri.toFixed(3)}`,
+      name, size, standard, dimensions: `h=${h} · b=${b} · t=${t} · rₒ=${+ro.toFixed(3)} · rᵢ=${+ri.toFixed(3)} mm`,
       contours: [contour(rectangle(b / 2, h / 2, ro)), contour(rectangle(b / 2 - t, h / 2 - t, ri).reverse())],
       circles: [],
     };
@@ -137,8 +137,9 @@ export function steelSection(family: SteelFamily, size = steelSizes(family)[0], 
     const tip = f + u * slope, root = tip - (b - tw) * slope;
     corners = [[-x, -y], [x, -y], [x, -tip, toe], [tw - x, -root, r],
       [tw - x, root, r], [x, tip, toe], [x, y], [-x, y]];
-    dimensions += ` · r₂=${toe} · ${slope * 100}%`;
+    dimensions += ` · r₂=${toe} mm · ${slope * 100}%`;
   } else {
+    dimensions += ' mm';
     corners = [[-x, -y], [x, -y], [x, -f], [w, -f, r], [w, f, r], [x, f],
       [x, y], [-x, y], [-x, f], [-w, f, r], [-w, -f, r], [-x, -f]];
   }

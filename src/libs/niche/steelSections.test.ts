@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeBlockLocalBounds, createBlankDocument, type BlockDefinition } from '@core/index';
+import { buildBom, computeBlockLocalBounds, createBlankDocument, type BlockDefinition } from '@core/index';
 import { bulgeToArc, polylineSignedArea, pt } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
@@ -74,6 +74,14 @@ const dimensions = {
 };
 
 describe('Steel sections in STDPART', () => {
+  it.each([['160', '5.5 mm · 8%'], ['320', '8.8 mm · 5%']])('keeps the UPN %s slope separate from lengths in the preview and F2D', (steelSize, suffix) => {
+    const { doc, blockName } = insertStandardPartInDocument(createBlankDocument('Channel', 'mm'), { kind: 'UPN', steelSize });
+    const saved = deserializeProject(serializeProject(doc));
+    for (const drawing of [doc, saved]) {
+      expect(drawing.blocks[blockName].description).toContain('r₂=' + suffix);
+    }
+  });
+
   it.each(['HEA', 'HEB', 'IPE', 'UPN'] as const)('measures all %s sections across the web, flange and fillets', kind => {
     const sizes = steelSizes(kind);
     expect(sizes).toHaveLength(reference[kind].length);
@@ -133,6 +141,9 @@ describe('Steel sections in STDPART', () => {
     const a = insertStandardPartInDocument(createBlankDocument('Steel', 'in'), params);
     const b = insertStandardPartInDocument(a.doc, params, pt(5, 6), Math.PI / 2);
     expect(a.blockName).toBe(b.blockName);
+    expect(buildBom(b.doc).rows.map(row => row.values)).toMatchObject([
+      { qty: 2, 'attr:PART_NO': 'HEA 200', 'attr:STANDARD': 'EN 10365' },
+    ]);
     expect(b.doc.entities[1]).toMatchObject({
       type: 'insert', scaleX: 1 / 25.4, rotation: Math.PI / 2,
       attributes: { PART_NO: 'HEA 200', STANDARD: 'EN 10365', SIZE: '200' },

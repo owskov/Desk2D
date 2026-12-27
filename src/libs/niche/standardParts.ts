@@ -239,7 +239,7 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     const section = steelSection(params.kind, params.steelSize, params.hollowStandard);
     const standardId = section.standard.replace(' ', '');
     blockName = `${params.kind}_${section.size}_${standardId}`;
-    description = `${section.name} · ${section.standard} · ${section.dimensions} mm`;
+    description = `${section.name} · ${section.standard} · ${section.dimensions}`;
     attDefs = [
       mkHiddenBomAtt('PART_NO', 'PART_NO', section.name, 0),
       mkHiddenBomAtt('STANDARD', 'STANDARD', section.standard, -4),
