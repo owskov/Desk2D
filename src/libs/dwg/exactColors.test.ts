@@ -34,6 +34,17 @@ describe('exact colors in DWG', () => {
     expect(serializeDrawingDwg(back).notices).toEqual([]);
   });
 
+  it('stops packed R2000 application names at the first zero byte, even within a wide character', () => {
+    const colorIndex = hexToClosestAci('#58a6ff');
+    const read = (bytes: string) => {
+      const appName = Buffer.from(bytes, 'latin1').toString('utf16le');
+      const xdata = [{ appName, value: [{ code: 1000, value: '#58a6ff' }] }];
+      return dwgEntityColor({ colorIndex, xdata }).color;
+    };
+    expect(read('DESK2D_COLOR\0ABC')).toBe('#58a6ff');
+    expect(read('DESK2D_COLOR2\0AB')).toBe(aciToHex(colorIndex));
+  });
+
   it('uses the stored color only while the file index is still the nearest, and marks true colors from the file', () => {
     const xdata = [{ appName: 'DESK2D_COLOR', value: [{ code: 1000, value: '#58a6ff' }] }];
     const nearest = hexToClosestAci('#58a6ff');

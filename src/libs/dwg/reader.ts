@@ -2214,10 +2214,13 @@ function normalizeXdataAppName(raw: unknown): string {
   let out = '';
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
+    // The byte string can end halfway through a UTF-16 unit. Ignore any following buffer contents.
+    if (!(c & 0xff)) break;
     out += String.fromCharCode(c & 0xff);
-    if (c > 0xff) out += String.fromCharCode(c >>> 8);
+    if (c <= 0xff) break;
+    out += String.fromCharCode(c >>> 8);
   }
-  return out.replace(/\0+$/, '').trim().toUpperCase();
+  return out.trim().toUpperCase();
 }
 
 /**
