@@ -172,7 +172,7 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
     }
   });
 
-  it('keeps ALL entities that expand into multiple DXF records inside their group (clipped/dynamic INSERT, bound XREF, LEADER, TABLE, MLINE, ARCTEXT, jogged DIMENSION, REGION)', () => {
+  it('keeps native and expanded DXF entities inside their group (clipped/dynamic INSERT, bound XREF, LEADER, TABLE, MLINE, ARCTEXT, jogged DIMENSION, REGION)', () => {
     const doc = createBlankDocument('MultiRecordGroups', 'mm');
     const base = makeBaseProps(doc);
     const blk = makeTileBlock('BOX_BLK', 20);
@@ -356,7 +356,7 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
     expect(groupByName('BoundRef').length).toBe(2);
     expect(groupByName('LeaderGrp').length).toBeGreaterThan(1);
     expect(groupByName('TableGrp').length).toBeGreaterThan(4);
-    expect(groupByName('MLineGrp').length).toBeGreaterThan(1);
+    expect(groupByName('MLineGrp')).toMatchObject([{ type: 'mline', width: mline.width, points: mline.points }]);
     expect(groupByName('JoggedGrp').length).toBeGreaterThan(1);
     expect(groupByName('ArcTextGrp').length).toBe(3);
     expect(groupByName('RegionGrp').length).toBe(1);

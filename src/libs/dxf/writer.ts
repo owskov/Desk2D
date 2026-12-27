@@ -1,4 +1,4 @@
-import { exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
+import { withLoadedReferences, exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
@@ -3036,10 +3036,11 @@ function* buildDxfSteps(
     handleSeq.images = { dict: b.nextHandle(), fileOf: options?.imageFile ?? imageLinkFile, defs: new Map(), reactors: [] };
   }
   const spaces = [doc.entities, ...blockList.map(block => block.entities), ...(doc.layouts ?? []).map(l => l.paperEntities ?? [])];
-  const wallDict = spaces.some(space => space.some(e => e.type === 'mline')) ? b.nextHandle() : undefined;
+  const geometrySpaces = withLoadedReferences(spaces);
+  const wallDict = geometrySpaces.some(space => space.some(e => e.type === 'mline')) ? b.nextHandle() : undefined;
   if (wallDict) handleSeq.wallStyle = b.nextHandle();
-  const maskVars = spaces.some(space => space.some(e => e.type === 'wipeout')) ? b.nextHandle() : undefined;
-  const frame = doc.settings.wipeoutFrame || spaces.some(space => space.some(e => e.type === 'wipeout' && e.showFrame));
+  const maskVars = geometrySpaces.some(space => space.some(e => e.type === 'wipeout')) ? b.nextHandle() : undefined;
+  const frame = doc.settings.wipeoutFrame || geometrySpaces.some(space => space.some(e => e.type === 'wipeout' && e.showFrame));
   const layerHandleMap = new Map<string, string>();
   const layerHandles = doc.layers.map((l) => {
     const h = b.nextHandle();

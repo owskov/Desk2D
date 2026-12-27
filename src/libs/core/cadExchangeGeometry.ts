@@ -86,7 +86,7 @@ export function patternRecord(e: HatchEntity, custom?: CustomPatDefinition) {
 /** Resolve references only within the owning space, and only for unambiguous single objects. */
 export function restoreHatchLinks(doc: CadDocument, links: ReadonlyMap<string, string[][]>, handleOf: (e: CadEntity) => string | undefined) {
   if (!links.size) return;
-  for (const space of [doc.entities, ...Object.values(doc.blocks).map(b => b.entities), ...(doc.layouts ?? []).map(l => l.paperEntities ?? [])]) {
+  for (const space of drawingSpaces(doc)) {
     const ids = new Map<string, string>();
     for (const e of space) {
       const handle = handleOf(e);
@@ -115,7 +115,7 @@ export function hatchSources(e: HatchEntity) {
 
 export function hideMaskFrames(doc: CadDocument) {
   doc.settings.wipeoutFrame = false;
-  for (const space of [doc.entities, ...Object.values(doc.blocks).map(b => b.entities), ...(doc.layouts ?? []).map(l => l.paperEntities ?? [])]) {
+  for (const space of drawingSpaces(doc)) {
     for (const e of space) if (e.type === 'wipeout') e.showFrame = false;
   }
 }
@@ -159,10 +159,27 @@ export function readCustomPattern(patterns: CustomPatDefinition[], name: string,
 
 export const exchangeIssues = ['cadExchange.wall', 'cadExchange.frame', 'cadExchange.boundary', 'cadExchange.pattern'] as const;
 
+/** Bound references can introduce classes and styles even when model space contains only an XREF. */
+export function withLoadedReferences(spaces: CadEntity[][]) {
+  const all = new Set(spaces);
+  for (const space of all) {
+    for (const e of space) if (e.type === 'xref' && e.loaded && e.entities) all.add(e.entities);
+  }
+  return [...all];
+}
+
+function drawingSpaces(doc: CadDocument) {
+  return withLoadedReferences([
+    doc.entities,
+    ...Object.values(doc.blocks).map(b => b.entities),
+    ...(doc.layouts ?? []).map(l => l.paperEntities ?? []),
+  ]);
+}
+
 /** Only report limitations present in this drawing, in both single-file and batch saves. */
 export function exchangeLosses(doc: CadDocument) {
   let visible = false, hidden = false, fixed = false, detached = false, replaced = false;
-  for (const space of [doc.entities, ...Object.values(doc.blocks).map(b => b.entities), ...(doc.layouts ?? []).map(l => l.paperEntities ?? [])]) {
+  for (const space of drawingSpaces(doc)) {
     let boundaries: Set<string> | undefined;
     for (const e of space) {
       if (e.type === 'wipeout') {
