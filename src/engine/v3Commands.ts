@@ -165,6 +165,7 @@ import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState,
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { startLayerDelete } from './layerDeleteCommand';
+import { formatDrawingScale, parseDrawingScale, QUICK_DRAWING_SCALES } from '@core/drawingScale';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -1626,8 +1627,8 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     pushUndo: true,
     selection: ids,
     logs: [historyLineCount(ids.size,
-      'CANNOSCALE: 1 object is now annotative and follows 1:{scale}.', 'CANNOSCALE: {count} objects are now annotative and follow 1:{scale}.',
-      { scale: getActiveAnnotationScale(doc) })],
+      'CANNOSCALE: 1 object is now annotative and follows {scale}.', 'CANNOSCALE: {count} objects are now annotative and follow {scale}.',
+      { scale: formatDrawingScale(getActiveAnnotationScale(doc)) })],
   };
 }
 
@@ -2542,9 +2543,9 @@ export function tryStartV3Command(
         nextState: {
           name: 'CANNOSCALE',
           step: 0,
-          prompt: `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
+          prompt: `CANNOSCALE: Current ${formatDrawingScale(cur)}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
           options: [
-            ...[1, 2, 5, 10, 20, 50, 100].map((n) => ({ label: `${n === cur ? '● ' : ''}1:${n}`, keyword: `1:${n}` })),
+            ...QUICK_DRAWING_SCALES.map((n) => ({ label: `${n === cur ? '● ' : ''}${formatDrawingScale(n)}`, keyword: formatDrawingScale(n) })),
             { label: selCount > 0 ? `Make ${selCount} selected annotative` : 'Select Text to Make Annotative', keyword: 'MAKEANNO' },
           ],
           points: [],
@@ -4479,18 +4480,17 @@ export function tryHandleV3CommandInput(
 
     case 'CANNOSCALE': {
       const raw = rawInput.trim().toUpperCase();
-      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: getActiveAnnotationScale(doc) })] };
+      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept {scale}.', { scale: formatDrawingScale(getActiveAnnotationScale(doc)) })] };
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
-      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
-      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
-      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
+      const n = parseDrawingScale(raw, { readComma: parseCommandNumber }) ?? NaN;
+      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50 or 5:1, or pick one of the options.'] };
       // Same limit as the project file loader, so a saved drawing always opens again.
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
       return {
         nextState: null,
         docPatch: (d) => applyAnnotationScale(d, n),
         pushUndo: true,
-        logs: [historyLine('CANNOSCALE: Annotative scale set to 1:{scale}.', { scale: n })],
+        logs: [historyLine('CANNOSCALE: Annotative scale set to {scale}.', { scale: formatDrawingScale(n) })],
       };
     }
 

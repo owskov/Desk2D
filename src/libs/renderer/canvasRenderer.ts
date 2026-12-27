@@ -160,6 +160,7 @@ import {
   titleBlockColumns,
   viewportModelCullBounds,
 } from '@core/paperSheet';
+import { formatDrawingScale } from '@core/drawingScale';
 import type { AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
@@ -4616,7 +4617,7 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      ctx.fillText(vp.scale > 0 ? `VP 1:${vp.scale}` : 'VP FIT', vx + 4, vy + 11);
+      ctx.fillText(vp.scale > 0 ? `VP ${formatDrawingScale(vp.scale)}` : 'VP FIT', vx + 4, vy + 11);
       ctx.restore();
     }
   } else {

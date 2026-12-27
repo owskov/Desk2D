@@ -138,6 +138,7 @@ import {
   viewportModelCullBounds,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
+import { formatDrawingScale } from '@core/drawingScale';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -3722,7 +3723,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
-      `TILEDPLOT: Drawing at 1:${grid.scale} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
+      `TILEDPLOT: Drawing at ${formatDrawingScale(grid.scale)} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
     );
   }
 
@@ -3836,7 +3837,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 
         // Tile assembly label in bottom margin, cleanly clear of the bottom-left registration crosshair
         ops.push('0.15 0.15 0.15 rg');
-        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale 1:${grid.scale} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
+        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale ${formatDrawingScale(grid.scale)} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
         const footerX = printRect.x + arm + 2 * MM_TO_PT;
         const footerY = Math.max(3, Math.min(marginPt - arm - 7.5, marginPt * 0.3));
         ops.push(textOp(lbl, footerX, footerY, 6.5, false));
@@ -3849,7 +3850,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   return assemblePdfBinary(pages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA: Boolean(options.pdfA),
-    title: options.title ?? `${doc.name} (Tiled 1:${grid.scale})`,
+    title: options.title ?? `${doc.name} (Tiled ${formatDrawingScale(grid.scale)})`,
   });
 }
 
