@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Kabinetprojectie",
   "cmd.history::Cavalier": "Cavalièreprojectie",
   "cmd.history::Dimetric": "Dimetrisch",
-  "cmd.history::Cylinder": "Cilinder"
+  "cmd.history::Cylinder": "Cilinder",
+  "Use style value": "Stijlwaarde gebruiken",
+  "Upper and lower": "Boven en onder",
+  "Fit / suffix": "Passing / achtervoegsel",
+  "Save without activating": "Opslaan zonder activeren",
+  "Style saved": "Stijl opgeslagen"
 }

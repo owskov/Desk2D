@@ -1804,6 +1804,20 @@ body {
   font-size: 11px;
   font-family: var(--font-mono);
 }
+.dim-tolerance {
+  border-block: 1px solid var(--border-bright);
+  padding-block: 6px;
+  margin-block: 7px;
+}
+.dim-tol-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) 24px;
+  gap: 4px;
+}
+.dim-tol-row label { overflow-wrap: anywhere; }
+.dim-tol-row.prop-row :is(input, select) { width: 100%; min-width: 0; }
+.dim-tol-row .mini-btn { padding: 2px; min-height: 24px; font-size: 15px; }
+.dim-tolerance .prop-hint { margin: 0; text-align: right; }
 .prop-row.col textarea,
 .prop-row.col input {
   width: 100%;

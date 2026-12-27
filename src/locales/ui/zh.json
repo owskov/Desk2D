@@ -12170,5 +12170,10 @@
   "cmd.history::Cabinet": "斜二测",
   "cmd.history::Cavalier": "斜等测",
   "cmd.history::Dimetric": "二等轴测",
-  "cmd.history::Cylinder": "圆柱"
+  "cmd.history::Cylinder": "圆柱",
+  "Use style value": "使用样式值",
+  "Upper and lower": "上偏差和下偏差",
+  "Fit / suffix": "配合 / 后缀",
+  "Save without activating": "保存但不激活",
+  "Style saved": "样式已保存"
 }

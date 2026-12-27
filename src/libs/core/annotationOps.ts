@@ -1,6 +1,7 @@
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
-import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
+import { spaceEntities } from './spaceEntities';
+import { computeDimensionGeometry, resolveDimStyle, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 import { COMMAND_CATALOG } from './commands';
@@ -343,6 +344,80 @@ export function buildEditedDimStyle(
     if (values.decimalSeparator === ',') next.decimalSeparator = ',';
     else delete next.decimalSeparator;
   }
+  return next;
+}
+
+export function selectedDimStyle(doc: CadDocument, ids: ReadonlySet<string>): DimStyle {
+  if (!ids.size) return doc.dimStyle;
+  let selected: DimStyle | undefined;
+  for (const e of spaceEntities(doc)) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    const style = (e.styleName && findDimStyleByName(doc, e.styleName)) || doc.dimStyle;
+    if (selected && selected !== style) return doc.dimStyle;
+    selected = style;
+  }
+  return selected ?? doc.dimStyle;
+}
+
+export function hasMeasuredValue(dim: DimensionEntity): boolean {
+  return (!dim.textOverride?.trim() || dim.textOverride.includes('<>')) &&
+    ((dim.dimType !== 'angular' && dim.dimType !== 'arcLength') || !!dim.p3);
+}
+
+export type DimToleranceField = 'toleranceMode' | 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision' | 'dimPost';
+
+export function dimSuffix(style: DimStyle): string {
+  const post = style.dimPost;
+  if (post === undefined) return style.unitSuffix ?? '';
+  return post.slice(post.includes('<>') ? post.indexOf('<>') + 2 : 0).trimStart();
+}
+
+/** Properties uses signed deviations. DIMTM stores the amount subtracted from the measurement.
+ * Undefined removes just this override. A symmetrical amount is a single field backed by both bounds. */
+export function editDimTolerance<K extends DimToleranceField>(
+  dim: DimensionEntity, doc: CadDocument, key: K, value: DimStyle[K] | undefined,
+): DimensionEntity {
+  if (!hasMeasuredValue(dim)) return dim;
+  const style = resolveDimStyle(dim, doc);
+  const own = { ...dim.styleOverrides };
+  if (value === undefined) {
+    if (own[key] === undefined) return dim;
+    delete own[key];
+    if (key === 'toleranceUpper' && style.toleranceMode === 'symmetrical') delete own.toleranceLower;
+  } else if (key === 'dimPost') {
+    const suffix = String(value).trim();
+    if (suffix === dimSuffix(style) || suffix.includes('<>')) return dim;
+    const post = style.dimPost ?? '';
+    const prefix = post.includes('<>') ? post.slice(0, post.indexOf('<>')) : '';
+    own.dimPost = prefix + '<>' + (suffix ? ' ' + suffix : '');
+  } else if (key === 'toleranceMode') {
+    if (value === (style.toleranceMode ?? 'none')) return dim;
+    own.toleranceMode = value as DimStyle['toleranceMode'];
+    if (value === 'symmetrical') {
+      own.toleranceUpper = Math.abs(style.toleranceUpper ?? 0.05);
+      own.toleranceLower ??= style.toleranceLower ?? 0;
+    } else if (value !== 'none') {
+      if (style.toleranceUpper === undefined) own.toleranceUpper = 0.05;
+      if (style.toleranceLower === undefined) own.toleranceLower = 0;
+    }
+  } else {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return dim;
+    if (key === 'tolerancePrecision') {
+      if (!Number.isInteger(value) || value < 0 || value > 8) return dim;
+      own.tolerancePrecision = value;
+    } else if (style.toleranceMode === 'symmetrical') {
+      own.toleranceUpper = Math.abs(value);
+      if (own.toleranceMode !== 'symmetrical') own.toleranceLower = own.toleranceUpper;
+    } else if (key === 'toleranceLower') {
+      own.toleranceLower = -value || 0;
+    } else {
+      own.toleranceUpper = value;
+    }
+    if (own[key] === style[key]) return dim;
+  }
+  const next = { ...dim };
+  if (Object.keys(own).length) next.styleOverrides = own;
+  else delete next.styleOverrides;
   return next;
 }
 

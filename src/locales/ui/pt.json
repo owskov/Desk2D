@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Cavaleira reduzida",
   "cmd.history::Cavalier": "Cavaleira",
   "cmd.history::Dimetric": "Dimétrica",
-  "cmd.history::Cylinder": "Cilindro"
+  "cmd.history::Cylinder": "Cilindro",
+  "Use style value": "Usar valor do estilo",
+  "Upper and lower": "Superior e inferior",
+  "Fit / suffix": "Ajuste / sufixo",
+  "Save without activating": "Salvar sem ativar",
+  "Style saved": "Estilo salvo"
 }

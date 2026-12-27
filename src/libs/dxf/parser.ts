@@ -4836,6 +4836,9 @@ function* parseDxfCore(
   if (doc.dimStyle.dimPost === undefined) delete doc.dimStyle.dimPost;
   if (doc.dimStyle.altPost === undefined) delete doc.dimStyle.altPost;
   if (doc.dimStyle.altSuffix === undefined) delete doc.dimStyle.altSuffix;
+  // Match the style table's implicit defaults. A header repeating them must not pin automatic precision.
+  if (doc.dimStyle.angularPrecision === Math.min(doc.dimStyle.precision, 2)) delete doc.dimStyle.angularPrecision;
+  if (doc.dimStyle.tolerancePrecision === doc.dimStyle.precision) delete doc.dimStyle.tolerancePrecision;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;

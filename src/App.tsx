@@ -13680,10 +13680,12 @@ export const App: React.FC = () => {
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
       // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
       const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
+      // The style name is focused automatically. Escape closes the untouched form in one step.
+      const inUntouchedDimStyle = target?.closest('[data-style-tab="dim"]') && (target as HTMLElement).dataset.d2dTyped !== '1';
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock && !inUntouchedDimStyle) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
@@ -13804,7 +13806,7 @@ export const App: React.FC = () => {
           return;
         }
         // A focused list (select) holds nothing typed, so Esc closes the panel there too.
-        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock || inUntouchedDimStyle)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -13974,7 +13976,7 @@ export const App: React.FC = () => {
     // Mark docked-panel fields the user has typed in since focusing them (see the Escape rule above).
     const onPanelInput = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
-      if (el?.closest?.('.modal-docked')) el.dataset.d2dTyped = '1';
+      if (el?.closest?.('.modal-docked, [data-style-tab="dim"]')) el.dataset.d2dTyped = '1';
     };
     const onPanelFocus = (ev: Event) => {
       const el = ev.target as HTMLElement | null;

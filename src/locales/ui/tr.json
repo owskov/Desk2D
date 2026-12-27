@@ -12169,5 +12169,10 @@
   "cmd.history::Cabinet": "Kabine",
   "cmd.history::Cavalier": "Kavalyer",
   "cmd.history::Dimetric": "Dimetrik",
-  "cmd.history::Cylinder": "Silindir"
+  "cmd.history::Cylinder": "Silindir",
+  "Use style value": "Stil değerini kullan",
+  "Upper and lower": "Üst ve alt",
+  "Fit / suffix": "Geçme / son ek",
+  "Save without activating": "Etkinleştirmeden kaydet",
+  "Style saved": "Stil kaydedildi"
 }

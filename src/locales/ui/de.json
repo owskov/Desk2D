@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Kabinettprojektion",
   "cmd.history::Cavalier": "Kavalierprojektion",
   "cmd.history::Dimetric": "Dimetrisch",
-  "cmd.history::Cylinder": "Zylinder"
+  "cmd.history::Cylinder": "Zylinder",
+  "Use style value": "Stilwert verwenden",
+  "Upper and lower": "Oben und unten",
+  "Fit / suffix": "Passung / Suffix",
+  "Save without activating": "Ohne Aktivierung speichern",
+  "Style saved": "Stil gespeichert"
 }

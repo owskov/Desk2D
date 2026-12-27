@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Kabinettprojeksjon",
   "cmd.history::Cavalier": "Kavalerprojeksjon",
   "cmd.history::Dimetric": "Dimetrisk",
-  "cmd.history::Cylinder": "Sylinder"
+  "cmd.history::Cylinder": "Sylinder",
+  "Use style value": "Bruk stilens verdi",
+  "Upper and lower": "Øvre og nedre",
+  "Fit / suffix": "Pasning / suffiks",
+  "Save without activating": "Lagre uten å aktivere",
+  "Style saved": "Stilen er lagret"
 }

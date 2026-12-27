@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Rzut gabinetowy",
   "cmd.history::Cavalier": "Rzut kawalerski",
   "cmd.history::Dimetric": "Dimetria",
-  "cmd.history::Cylinder": "Walec"
+  "cmd.history::Cylinder": "Walec",
+  "Use style value": "Użyj wartości stylu",
+  "Upper and lower": "Górna i dolna",
+  "Fit / suffix": "Pasowanie / przyrostek",
+  "Save without activating": "Zapisz bez aktywacji",
+  "Style saved": "Zapisano styl"
 }

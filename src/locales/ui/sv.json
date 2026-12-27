@@ -12102,5 +12102,10 @@
   "cmd.history::Cabinet": "Kabinettprojektion",
   "cmd.history::Cavalier": "Kavaljersprojektion",
   "cmd.history::Dimetric": "Dimetrisk",
-  "cmd.history::Cylinder": "Cylinder"
+  "cmd.history::Cylinder": "Cylinder",
+  "Use style value": "Använd stilens värde",
+  "Upper and lower": "Övre och undre",
+  "Fit / suffix": "Passning / suffix",
+  "Save without activating": "Spara utan att aktivera",
+  "Style saved": "Stilen har sparats"
 }
