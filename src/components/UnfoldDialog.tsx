@@ -16,7 +16,7 @@ function insidePreference() {
 const shapes = { L:[true], U:[true,true], Z:[true,false], Ω:[true,false,false,true] };
 const corner = (up = true): Bend => ({angle:90,up,mode:'K',value:0.44});
 
-type Form = Profile & {notes:boolean; invalidPick?:boolean};
+type Form = Profile & {notes:boolean; invalidPick?:boolean; noBend?:boolean};
 type Props = {
   doc: CadDocument; selectedIds: Set<string>; onClose: () => void;
   onPlace?: (req: PlaceEntitiesRequest) => void; onPick?: (prompt: string) => void;
@@ -59,7 +59,7 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
     if ((saved && !draft.picking) || !selectedIds.size) return initial;
     const e = selectedIds.size===1 && doc.entities.find(e=>selectedIds.has(e.id));
     const picked = e && e.type==='polyline' && !e.closed && profileFromPoints(e.vertices);
-    return picked ? {...initial,...picked,invalidPick:false} : {...initial,invalidPick:true};
+    return picked ? {...initial,...picked,invalidPick:false} : {...initial,invalidPick:true,noBend:!!e && (e.type==='line' || (e.type==='polyline' && e.vertices.length<3))};
   });
   const patch = (change:Partial<Form>) => set(prev=>({...prev,...change}));
   const editBend = (i:number, change:Partial<Bend>) =>
@@ -76,7 +76,8 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
     const message = field==='angle' ? '0° < α < 180°' : field==='length' && issue?.min
       ? '≥ '+issue.min.toLocaleString(lang,{maximumSignificantDigits:8})+' '+units
       : field==='value' ? (p.bends[index!].mode==='K' ? '0 ≤ K ≤ 1' : 'BA > 0') : '> 0';
-    return <div><NumberInput aria-label={label} aria-invalid={bad} value={Number.isFinite(value)?value:''}
+    // Remount on a change of method even if a keyboard or assistive selection kept focus in the old field.
+    return <div><NumberInput key={label} aria-label={label} aria-invalid={bad} value={Number.isFinite(value)?value:''}
       step="any" onChange={e=>change(Number(e.target.value))} onDraftChange={()=>change(NaN)} keepInvalidDraft />
       {bad && <small role="alert">{message}</small>}</div>;
   };
@@ -99,7 +100,8 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
             <button key={name} className="btn-secondary" onClick={()=>patch(preset(name))}>{name}</button>)}
           <button className="btn-secondary" onClick={pick}>{tr('Pick profile →')}</button>
         </div>
-        {badProfile && <small role="alert">{tr('Use one open, straight-sided polyline without crossings, or choose L, U, Z or Ω.')}</small>}
+        {badProfile && <small role="alert">{p.invalidPick && p.noBend ? tr('A single line has no bend. Select a polyline with at least two straight segments.') : tr('Use one open, straight-sided polyline without crossings, or choose L, U, Z or Ω.')}</small>}
+        {!p.invalidPick && <>
         <div className="uf-row">{[false,true].map(inside=>
           <label key={String(inside)} className="check-inline"><input type="radio" name="uf-size" checked={p.inside===inside}
             onChange={()=>{patch({inside});try { localStorage.setItem(sizeKey,inside?'1':'0'); } catch { /* local storage unavailable */ }}}/>
@@ -122,7 +124,7 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
                   const mode = e.target.value as Bend['mode'];
                   const current = flat.bends[i];
                   const value = mode==='K'?0.44:!current?NaN:mode==='BA'?current.ba:2*current.outsideSetback-current.ba;
-                  editBend(i,{mode,value});
+                  editBend(i,{mode,value:+value.toPrecision(6)});
                 }}><option>K</option><option>BA</option><option>BD</option></select></td>
                 <td>{number(b.mode+n,b.value,value=>editBend(i,{value}),'value',i)}</td>
               </>}
@@ -134,6 +136,7 @@ export function UnfoldDialog({doc, selectedIds, onClose, onPlace, onPick}: Props
         </div>
         <p>BA = {tr('Bend allowance')} · BD = {tr('Bend deduction from outside dimensions')}</p>
         <p>{tr('K = 0.44 is a starting point. Check it with a test bend on your machine and material.')}</p>
+        </>}
       </section>
       <section className="uf-result" aria-live="polite">
         {!badProfile && !issue && <>

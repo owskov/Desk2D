@@ -1,5 +1,6 @@
 {
   "The laser file always omits lines and labels on BEND.": "Le fichier laser exclut toujours les lignes et les repères du calque BEND.",
+  "A single line has no bend. Select a polyline with at least two straight segments.": "Une seule ligne ne comporte aucun pli. Choisissez une polyligne avec au moins deux segments droits.",
   "Unfold sheet": "Déplier la tôle",
   "Flat pattern with bend lines": "Développé avec lignes de pliage",
   "Bend up": "Vers le haut",

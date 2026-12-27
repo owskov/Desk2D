@@ -19,6 +19,7 @@ export default {
         assert(await dialog.locator('.btn-primary').isDisabled(), 'Rejected K must block placement');
         await k.fill('0.44');
         await dialog.getByLabel('Method 1').selectOption('BA');
+        assert(await dialog.getByLabel('BA 1', {exact:true}).inputValue() === '4.52389', 'Stale bend method value');
         assert(await dialog.locator('.uf-bend').first().getByText(/^BA =/).count() === 1, 'Duplicate BA');
         await dialog.getByLabel('Method 1').selectOption('K');
         const radius = dialog.getByLabel('Inside radius');

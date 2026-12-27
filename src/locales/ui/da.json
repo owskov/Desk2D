@@ -1,5 +1,6 @@
 {
   "The laser file always omits lines and labels on BEND.": "Laserfilen udelader altid linjer og tekst på BEND.",
+  "A single line has no bend. Select a polyline with at least two straight segments.": "En enkelt linje har intet buk. Vælg en polylinje med mindst to lige stykker.",
   "Unfold sheet": "Udfold plade",
   "Flat pattern with bend lines": "Flad plade med bukkelinjer",
   "Bend up": "Buk op",
@@ -11345,8 +11346,8 @@
   "Leave them out": "Lad dem være ude",
   "Save without them": "Gem uden dem",
   "Saved {v0} without dimensions and sheets.": "Gemt {v0} uden mål og ark.",
-  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Ud over emnet ville filen også få målene ({v0}) og arkene ({v1}) med teksten på dem.",
-  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Ud over emnet ville filen også få arkene ({v0}) med teksten på dem.",
+  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Ud over emnet ville filen også få målene ({v0}) og layoutarkene ({v1}) med deres tekst.",
+  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Ud over emnet ville filen også få layoutarkene ({v0}) med deres tekst.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Ud over emnet ville filen også få målene ({v0}).",
   "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skære dem som streger. Lad dem være ude, så rummer filen kun emnet. Din tegning forbliver, som den er.",
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Uden pladetykkelse kan tappene blive for tynde eller mangle. Jeg bekræfter, at pladen er mindst lige så tyk som skæredybden.",

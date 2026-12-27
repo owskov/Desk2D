@@ -1,5 +1,6 @@
 {
   "The laser file always omits lines and labels on BEND.": "激光文件始终排除 BEND 图层上的线段和标注。",
+  "A single line has no bend. Select a polyline with at least two straight segments.": "单条直线没有折弯。请选择至少包含两条直线段的多段线。",
   "Unfold sheet": "钣金展开",
   "Flat pattern with bend lines": "带折弯线的展开图",
   "Bend up": "向上折弯",

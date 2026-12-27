@@ -1,5 +1,6 @@
 {
   "The laser file always omits lines and labels on BEND.": "Laserfilen utelater alltid linjer og tekst på BEND.",
+  "A single line has no bend. Select a polyline with at least two straight segments.": "En enkelt linje har ingen bøy. Velg en polylinje med minst to rette strekk.",
   "Unfold sheet": "Brett ut plate",
   "Flat pattern with bend lines": "Flat plate med bøyelinjer",
   "Bend up": "Bøy opp",
