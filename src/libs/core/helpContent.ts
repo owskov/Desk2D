@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { isLinetypeWord } from './linetypeWords';
 import {
   getLocalizedPowerEditGroupTitle,
   getLocalizedPowerEditLabel,
@@ -362,11 +363,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Layers, Colors, Linetypes, Lineweights & Properties',
     summary: 'Organize drawings cleanly with the Layer Properties Manager, ByLayer inheritance, and Layer States.',
-    keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
+    keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'dotted', 'hidden', 'centerline', 'centre line', 'line type', 'linetype scale', 'ltscale', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
     steps: [
       'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility. + Add keeps the current layer, shown at the top of the panel. To draw on another layer, click ○ next to it, double-click its name or click Make current in the notice.',
       'Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO (or the Restore layers button on the status bar) — previously off layers stay off and your previous active layer is restored unless you switched layers in the meantime. If the previous layer was deleted, the command line names the replacement. Outside isolation, Show All next to the layer counts turns on and thaws all layers in one undo step. Individually hidden objects stay hidden.',
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
+      "A DXF or DWG you open keeps its own linetypes: each is drawn with the file's own pattern, also when Desk2D does not know its name, and saving writes it back under its own name. Choose another linetype in Properties or Layers, and your choice is saved instead.",
+      'A linetype with text or shapes in it (for example GAS_LINE or ZIGZAG) is shown here without them, and opening the file says so. Saving as DXF keeps it as in the file; saving as DWG writes it as before, without the text or shapes.',
+      'Home › Layers & Blocks › Linetype makes lines dashed, dotted, hidden edges or centre lines; the list draws each linetype. Select lines first to change them, or choose with nothing selected for the next lines you draw. ByLayer, the usual choice, follows the layer. If a dashed line still looks solid, it is shorter than one dash or the pattern is too small at this zoom: zoom in, or change LT Scale in Properties.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
       'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
@@ -374,7 +378,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Layer commands (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) work both ways: select an object first, or start the command and click objects on the drawing (including inside blocks and Xrefs). LAYFRZ and LAYOFF accept multiple clicks until Enter or Esc in one Undo step. The current layer is never turned off silently (LAYOFF asks Yes/No) or frozen. LAYON turns on off layers only without thawing frozen layers; LAYTHW thaws frozen layers only.',
       '× in the layer list deletes a layer. If it has objects, you are asked first: the question says how many there are and whether they are hidden or locked, and you choose Move and delete layer, Delete layer and objects, or Cancel. Objects inside blocks and on sheets count too, and one Ctrl+Z undoes it. LAYDEL asks the same on the command line (Enter = Cancel). In the list, a layer that is off has a struck-through ☀, a frozen or locked layer has a framed button, and a layer that is off or frozen has a dashed outline and an italic name.',
     ],
-    relatedCommands: ['LAYER', 'LAYMCUR', 'LAYOFF', 'LAYON', 'LAYFRZ', 'LAYTHW', 'LAYLCK', 'LAYULK', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
+    relatedCommands: ['LAYER', 'LINETYPE', 'LAYMCUR', 'LAYOFF', 'LAYON', 'LAYFRZ', 'LAYTHW', 'LAYLCK', 'LAYULK', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },
   {
     id: 'blocks-xrefs',
@@ -2133,7 +2137,10 @@ export function searchHelpContent(
       { text: orig.description.toLowerCase(), weight: 2 },
       { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
     ], fold);
+    // Everyday words such as "make a line dashed" do not all appear in LINETYPE's own text: list it anyway,
+    // as the Command Line does (linetypeWords.ts).
     if (score > 0) scoredCommands.push({ item: cmd, score });
+    else if (orig.name === 'LINETYPE' && isLinetypeWord(trimmed, lang)) scoredCommands.push({ item: cmd, score: 1 });
   }
   scoredCommands.sort((a, b) => b.score - a.score);
 

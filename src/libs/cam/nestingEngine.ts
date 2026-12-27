@@ -6068,6 +6068,7 @@ export function buildSheetLocalExportDocument(
     ltscale: sourceDoc.settings.ltscale,
     ...(sourceDoc.settings.linetypeUnits ? { linetypeUnits: sourceDoc.settings.linetypeUnits } : {}),
     ...(sourceDoc.settings.linetypePatterns ? { linetypePatterns: { ...sourceDoc.settings.linetypePatterns } } : {}),
+    ...(sourceDoc.settings.linetypeDefinitions ? { linetypeDefinitions: { ...sourceDoc.settings.linetypeDefinitions } } : {}),
   };
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];
