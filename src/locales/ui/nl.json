@@ -11411,6 +11411,8 @@
   "aiStart::500x300 plate + dims": "Plaat 500 × 300 met maten",
   "aiStart::Audit & check": "Tekening controleren",
   "aiStart::Explain selection": "Selectie uitleggen",
+  "aiStart::✦ Write with AI…": "✦ Schrijven met AI…",
+  "aiStart::Show editor": "Editor tonen",
   "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Vraag AI om te tekenen, maten toe te voegen of te controleren, of gebruik de microfoon…",
   "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Bekijk de actieve tekening en vat de eenheden, lagen, aantallen objecten en grenzen samen.",
   "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Teken een montageplaat van 500 × 300 mm met het midden op (0,0) en vier boutgaten van Ø20 op 40 mm van elke hoek. Zet de buitenmaten op de laag DIMENSIONS.",

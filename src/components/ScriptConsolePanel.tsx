@@ -1049,6 +1049,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
                 if (!jsBusy && !scrRun) run();
               }}
               onEdit={editAiProposal}
+              onFocusEditor={() => taRef.current?.focus()}
               onDiscard={discardAiProposal}
               onOpenHelp={props.onOpenHelp}
             />

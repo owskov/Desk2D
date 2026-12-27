@@ -1,7 +1,7 @@
 import { AiPaths } from './AiPaths';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { trBi, trFmt, type AppLanguage } from '@core/i18n';
+import { trBi, trFmt, trUi, type AppLanguage } from '@core/i18n';
 import {
   AI_PROVIDER_PRESETS,
   hasStoredAiSettings,
@@ -44,6 +44,7 @@ export interface ScriptAiAssistProps {
   onProposal: (lang: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => void;
   onRun: () => void;
   onEdit: () => void;
+  onFocusEditor: () => void;
   onDiscard: () => void;
   onOpenHelp: (articleId: string) => void;
 }
@@ -368,7 +369,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
           setExpanded(true);
           requestAnimationFrame(() => requestRef.current?.focus({ preventScroll: true }));
         }}>
-          {t('✨ Write with AI…', '✨ Skriv med AI…')}
+          {trUi('✦ Write with AI…', ui, 'aiStart')}
         </button>
       ) : (
         <div className="script-ai-box">
@@ -437,6 +438,10 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
               <div className="mini-row script-ai-buttons">
                 <button type="button" className="mini-btn" data-testid="script-ai-test" onClick={testConnection}>{t('Test connection', 'Test forbindelse')}</button>
                 <button type="button" className="btn-primary" data-testid="script-ai-save" onClick={saveSetup}>{t('Save', 'Gem')}</button>
+                <button type="button" className="mini-btn" data-testid="script-ai-editor" disabled={busyAi} onClick={() => {
+                  setExpanded(false);
+                  requestAnimationFrame(props.onFocusEditor);
+                }}>{trUi('Show editor', ui, 'aiStart')}</button>
               </div>
               {probe && <div ref={probeRef} role="status" className={`prop-hint ${probe.ok ? '' : 'script-ai-bad'}`} data-testid="script-ai-probe">{probe.text}</div>}
             </div>

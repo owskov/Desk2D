@@ -14,7 +14,7 @@ const drawing = { doc: createBlankDocument(), selectedIds: new Set<string>() };
 const chat = React.createElement(AiAssistantPanel, { ...drawing, activeTabId: 'a', activeTabRevision: 0,
   canUndo: false, hidden: false, mutationBlockReason: null, onApplyDocument: () => ({ applied: false }), onUndo: noop, onClose: noop });
 const script = React.createElement(ScriptAiAssist, { ...drawing, lang: 'lisp', buffer: { code: '' }, openSignal: { withAi: true },
-  busy: false, lastError: null, onProposal: noop, onRun: noop, onEdit: noop, onDiscard: noop, onOpenHelp: noop });
+  busy: false, lastError: null, onProposal: noop, onRun: noop, onEdit: noop, onFocusEditor: noop, onDiscard: noop, onOpenHelp: noop });
 const render = (panel: React.ReactNode, lang: AppLanguage) =>
   renderToStaticMarkup(React.createElement(UiLanguageProvider, { lang, children: panel }));
 beforeAll(async () => { await Promise.all(SUPPORTED_APP_LANGUAGES.map(lang => loadAppLanguage(lang))); });
@@ -30,6 +30,7 @@ it('offers a local setup and a retry without claiming an active connection', () 
 it('accepts a description before saving settings and recommends the actual default model', () => {
   const html = render(script, 'da');
   expect(html).toContain('id="script-ai-request"');
+  expect(html).toContain('Vis editor');
   const model = html.match(/data-testid="script-ai-model"[^>]*value="([^"]+)"/)?.[1];
   expect(model).toBeTruthy();
   expect(html).toContain('ollama pull ' + model);

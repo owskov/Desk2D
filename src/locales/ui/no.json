@@ -11411,6 +11411,8 @@
   "aiStart::500x300 plate + dims": "Plate 500 × 300 med mål",
   "aiStart::Audit & check": "Kontroller tegningen",
   "aiStart::Explain selection": "Forklar utvalget",
+  "aiStart::✦ Write with AI…": "✦ Skriv med KI…",
+  "aiStart::Show editor": "Vis redigering",
   "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Be AI tegne, målsette eller kontrollere, eller bruk mikrofonen…",
   "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Undersøk den aktive tegningen og oppsummer enheter, lag, antall objekter og utstrekning.",
   "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Tegn en monteringsplate på 500 × 300 mm med sentrum i (0,0) og fire bolthull Ø20, 40 mm fra hvert hjørne. Legg yttermålene på laget DIMENSIONS.",

@@ -11478,6 +11478,8 @@
   "aiStart::500x300 plate + dims": "Ölçülü 500 × 300 plaka",
   "aiStart::Audit & check": "Çizimi denetle",
   "aiStart::Explain selection": "Seçimi açıkla",
+  "aiStart::✦ Write with AI…": "✦ YZ ile yaz…",
+  "aiStart::Show editor": "Düzenleyiciyi göster",
   "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "Yapay zekâdan çizim, ölçülendirme veya denetim isteyin ya da mikrofonu kullanın…",
   "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "Etkin çizimi incele ve birimleri, katmanları, nesne sayılarını ve sınırları özetle.",
   "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "Merkezi (0,0) olan 500 × 300 mm bir montaj plakası çiz. Her köşeden 40 mm uzaklıkta dört Ø20 cıvata deliği aç ve dış ölçüleri DIMENSIONS katmanına ekle.",

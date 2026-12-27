@@ -11479,6 +11479,8 @@
   "aiStart::500x300 plate + dims": "标注 500 × 300 板件",
   "aiStart::Audit & check": "检查图纸",
   "aiStart::Explain selection": "解释所选对象",
+  "aiStart::✦ Write with AI…": "✦ 用 AI 编写…",
+  "aiStart::Show editor": "显示编辑器",
   "aiStart::Ask AI to draft, dimension, inspect, or speak with mic…": "请 AI 绘图、标注尺寸或检查图纸，也可使用麦克风…",
   "aiStart::Inspect the active drawing and summarize units, layers, entity counts, and extents.": "查看当前图纸，概述单位、图层、对象数量和图形范围。",
   "aiStart::Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.": "绘制一块以 (0,0) 为中心、尺寸为 500 × 300 毫米的安装板，在距每个角 40 毫米处各绘制一个 Ø20 螺栓孔，并在 DIMENSIONS 图层标注外部尺寸。",
