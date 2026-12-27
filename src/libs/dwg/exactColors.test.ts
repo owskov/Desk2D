@@ -37,7 +37,7 @@ describe('exact colors in DWG', () => {
   it('stops packed R2000 application names at the first zero byte, even within a wide character', () => {
     const colorIndex = hexToClosestAci('#58a6ff');
     const read = (bytes: string) => {
-      const appName = Buffer.from(bytes, 'latin1').toString('utf16le');
+      const appName = new TextDecoder('utf-16le').decode(new TextEncoder().encode(bytes));
       const xdata = [{ appName, value: [{ code: 1000, value: '#58a6ff' }] }];
       return dwgEntityColor({ colorIndex, xdata }).color;
     };
