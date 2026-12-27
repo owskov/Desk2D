@@ -403,6 +403,8 @@ export interface LaserCleanupResult {
   joinedCreated: CadEntity[];
   /** Original model-space IDs per contour, preserved across preview and Apply. */
   joinedOrigins?: ReadonlyMap<string, readonly string[]>;
+  /** Top-level duplicate -> survivor, before optional contour joining. */
+  duplicateOrigins?: ReadonlyMap<string, string>;
   /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
@@ -1420,7 +1422,7 @@ function exactEps(units: CadUnit): number {
 }
 
 /** Geometry heuristics on the remaining (cut-candidate) items — pass 2. */
-function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[]): void {
+function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[], duplicateOrigins?: Map<string, string>): void {
   const { rules } = ctx;
   const tol = Math.max(ctx.tol, 1e-9);
   const eps = exactEps(ctx.units);
@@ -1456,6 +1458,10 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   //    that survives is the most "real" one: keep layer first, then solid, then dashed — never by
   //    file order (a hidden line listed first must not replace the solid outline edge).
   if (rules.duplicates) {
+    const duplicate = (it: FlatItem, kept: FlatItem) => {
+      it.cat = 'duplicates';
+      if (duplicateOrigins && !it.exploded && !kept.exploded) duplicateOrigins.set(it.sourceId, kept.sourceId);
+    };
     const roleKey = (it: FlatItem): string => {
       const eng = engraveByName(it);
       if (eng) return `E:${eng.layer.toLowerCase()}`;
@@ -1477,7 +1483,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (g.length < 2) continue;
       let best = g[0];
       for (const it of g) if (rank(it) < rank(best)) best = it;
-      for (const it of g) if (it !== best) it.cat = 'duplicates';
+      for (const it of g) if (it !== best) duplicate(it, best);
     }
 
     // Near-duplicates within tolerance across rounding boundaries (e.g. 0.00002 mm line pair or 0.0006 mm
@@ -1497,7 +1503,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const my = (l.p1.y + l.p2.y) * 0.5;
         const cx = Math.floor(mx / cell);
         const cy = Math.floor(my / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerLine: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             const bucket = lineGrid.get(`${cx + dx},${cy + dy}`);
@@ -1507,14 +1513,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
               const sameDir = dist(l.p1, prev.p1) <= dupTol && dist(l.p2, prev.p2) <= dupTol;
               const revDir = dist(l.p1, prev.p2) <= dupTol && dist(l.p2, prev.p1) <= dupTol;
               if (sameDir || revDir) {
-                isDup = true;
+                survivor = prev.it;
                 break outerLine;
               }
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy}`;
           const arr = lineGrid.get(k);
@@ -1558,7 +1564,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const cx = Math.floor(c.x / cell);
         const cy = Math.floor(c.y / cell);
         const cr = Math.floor(r / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerCirc: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dr = -1; dr <= 1; dr++) {
@@ -1568,14 +1574,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
                 if (prev.role !== role || prev.full !== full) continue;
                 if (dist(c, prev.c) + Math.abs(r - prev.r) > dupTol) continue;
                 if (full) {
-                  isDup = true;
+                  survivor = prev.it;
                   break outerCirc;
                 }
                 // Partial arcs must match CCW start→end AND midpoint (two complementary 180° semicircles share endpoints!).
                 if (a && b && mid && prev.a && prev.b && prev.mid) {
                   const endsMatch = dist(a, prev.a) <= dupTol && dist(b, prev.b) <= dupTol && dist(mid, prev.mid) <= dupTol;
                   if (endsMatch && Math.abs(sweep - prev.sweep) <= Math.max(1e-3, (2 * dupTol) / Math.max(r, 1e-6))) {
-                    isDup = true;
+                    survivor = prev.it;
                     break outerCirc;
                   }
                 }
@@ -1583,8 +1589,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy},${cr}`;
           const arr = circGrid.get(k);
@@ -2855,7 +2861,8 @@ export function cleanDocumentForLaser(
   protectHoleCircles(flat, ctx, notes);
   // Pass 2: geometry heuristics on what is left.
   const geoWarnings: string[] = [];
-  classifyByGeometry(flat, flat, ctx, notes, geoWarnings);
+  const duplicateOrigins = doc.isoLinks?.length ? new Map<string, string>() : undefined;
+  classifyByGeometry(flat, flat, ctx, notes, geoWarnings, duplicateOrigins);
 
   const counts = emptyLaserCounts();
   const keptRaw: CadEntity[] = [];
@@ -3172,6 +3179,7 @@ export function cleanDocumentForLaser(
     joinedSources: joinedInDrawing,
     joinedCreated: createdInDrawing,
     ...(joinedOrigins ? { joinedOrigins } : {}),
+    ...(duplicateOrigins?.size ? { duplicateOrigins } : {}),
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
     bendLines,
@@ -3711,7 +3719,21 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
     if (ids) recordReplacementSources(piece, ids);
     entities.push(piece);
   }
-  return layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
+  const next = layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
+  // Resolve exact and near-duplicate passes in order. The survivor may itself
+  // be consumed by a join, whose source ids are followed at commit time.
+  const duplicates = result.duplicateOrigins;
+  if (duplicates?.size && doc.isoLinks?.length) {
+    next.isoLinks = doc.isoLinks.map(link => {
+      if (!link.sourceIds.some(id => removed.has(id) && duplicates.has(id))) return link;
+      const ids = link.sourceIds.map(id => {
+        while (removed.has(id) && duplicates.has(id)) id = duplicates.get(id)!;
+        return id;
+      });
+      return { ...link, sourceIds: [...new Set(ids)] };
+    });
+  }
+  return next;
 }
 
 /**

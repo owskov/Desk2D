@@ -215,6 +215,22 @@ describe('ISOLINK — TRIM / BREAK / FILLET pieces and blocks', () => {
     expect(erased.doc.isoLinks).toBeUndefined();
   });
 
+  it.each([false, true])('BREAK propagates through a chain without adopting unrelated edges (reverse=%s)', reverse => {
+    const a = linked(plate(), ['b', 'r']);
+    const b = linked(a.doc, [isoMemberId(a.link.id, 'b', 0)], 'iso-left');
+    const c = linked(b.doc, isoLinkMemberIds(b.doc, b.link.id), 'iso-right');
+    const ids = [...c.doc.isoLinks!];
+    const parts = breakEntityAtPoints(byId(c.doc, 'b'), pt(40, 0), pt(60, 0))!;
+    const after = commit(c.doc, d => ({ ...d, isoLinks: reverse ? ids.reverse() : ids,
+      entities: [...d.entities.filter(e => e.id !== 'b'), ...parts] }));
+    expect(after.doc.isoLinks).toHaveLength(3);
+    const split = parts.map(p => isoMemberId(a.link.id, p.id, 0));
+    expect(getIsoLink(after.doc, b.link.id)?.sourceIds).toEqual(split);
+    expect(getIsoLink(after.doc, c.link.id)?.sourceIds).toEqual(split.map(id => isoMemberId(b.link.id, id, 0)));
+    expect(members(after.doc, c.link.id)).toHaveLength(2);
+    expect(after.warnings).toEqual([]);
+  });
+
   it.each([false, true])('BREAK shares both pieces across independent views (reverse=%s)', (reverse) => {
     const first = linked(plate(), ['b']);
     const second = linked(first.doc, ['b'], 'iso-left', pt(-200, 0));

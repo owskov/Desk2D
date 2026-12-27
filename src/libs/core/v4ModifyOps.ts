@@ -69,6 +69,7 @@ import {
   entityToPrimitives,
   extractClosedLoop,
   joinEntities,
+  recordReplacementSources,
   makeBaseProps,
   sampleSplineEntity,
   sourceIdsForTracedFace,
@@ -4308,6 +4309,7 @@ export function peditAdvanced(
   if (plChainIdx === -1) return { doc, entity: pl };
   const removed = joined.consumedIdsByChain[plChainIdx];
   const newPl = joined.joined[plChainIdx];
+  if (doc.isoLinks?.length) recordReplacementSources(newPl, [...removed]);
   const nextConstraints =
     doc.constraints && doc.constraints.length > 0
       ? doc.constraints.filter((c) => c.entityIds.every((eid) => !removed.has(eid)))

@@ -2508,7 +2508,7 @@ function startCommandInner(
           removedEntities: res.removedEntities,
           changedIds: res.mergedIds,
         },
-        logs: [`OVERKILL (${scopeText}): ${summary}`],
+        logs: [`OVERKILL (${scopeText}): ${summary}`, ...(res.partialIsoOverlap ? [isoLinkText('partialOutline')] : [])],
       };
     }
     case 'GROUP': {

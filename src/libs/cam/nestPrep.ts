@@ -562,7 +562,7 @@ function distToInfiniteLine(p: Point2D, a: Point2D, b: Point2D): number {
 /** How many of these objects Overkill would remove if nothing were linked to them (for the warning only). */
 function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]): number {
   const loose = entities.map((e) => (e.groupId || e.url ? { ...e, groupId: undefined, url: undefined } : e));
-  return overkillDocument({ ...doc, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
+  return overkillDocument({ ...doc, isoLinks: undefined, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
 }
 
 /** Above this many objects in the parts the duplicate check is skipped. */

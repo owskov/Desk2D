@@ -7922,6 +7922,12 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
+  const pieces = explodeGeometry(entity, doc, options);
+  if (pieces && doc.isoLinks?.length) for (const piece of pieces) recordReplacementSources(piece, [entity.id]);
+  return pieces;
+}
+
+function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -7971,7 +7977,6 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
       const path = paths?.get(orig);
       if (path) paths!.set(finalEnt, path);
-      if (doc.isoLinks?.length) recordReplacementSources(finalEnt, [entity.id]);
       return finalEnt;
     });
   }

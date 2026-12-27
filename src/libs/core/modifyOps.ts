@@ -2748,6 +2748,7 @@ export function overkillDocument(
   doc: CadDocument;
   removedCount: number;
   mergedCount: number;
+  partialIsoOverlap?: boolean;
   removedEntities: CadEntity[];
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
@@ -2756,6 +2757,7 @@ export function overkillDocument(
   zSkipped: number;
 } {
   let removedCount = 0;
+  let partialIsoOverlap = false;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
@@ -2849,6 +2851,45 @@ export function overkillDocument(
           const along = (p: typeof k.p1) => ((p.x - k.p1.x) * dx + (p.y - k.p1.y) * dy) / len;
           const a = along(e.p1), b = along(e.p2);
           if (Math.min(len, Math.max(a, b)) - Math.max(0, Math.min(a, b)) <= tol) continue;
+          // Never extend a selected original into an unselected stretch. A
+          // contained free copy can still be removed, in either input order.
+          const keepK = originals?.has(k.id), keepE = originals?.has(e.id);
+          const extendsK = Math.min(a, b) < -tol || Math.max(a, b) > len + tol;
+          const extendsE = Math.min(a, b) > tol || Math.max(a, b) < len - tol;
+          if ((keepK && extendsK) || (keepE && extendsE)) {
+            const different = doc.isoLinks!.some(link =>
+              link.sourceIds.includes(e.id) !== link.sourceIds.includes(k.id));
+            if (different && keepE && keepK) {
+              partialIsoOverlap = true;
+              continue;
+            }
+            if (different) {
+              // Cut only the free line back to the original's endpoints.
+              // A line covering both ends leaves two disjoint stretches.
+              const original = keepK ? k : e, free = keepK ? e : k;
+              const start = along(original.p1) < along(original.p2) ? original.p1 : original.p2;
+              const end = start === original.p1 ? original.p2 : original.p1;
+              const pieces: LineEntity[] = [];
+              for (const point of [free.p1, free.p2]) {
+                const edge = along(point) < along(start) - tol ? start :
+                  along(point) > along(end) + tol ? end : null;
+                if (!edge) continue;
+                pieces.push({ ...free, id: pieces.length ? createId() : free.id,
+                  p1: point === free.p1 ? point : edge, p2: point === free.p1 ? edge : point });
+              }
+              kept[i] = original;
+              for (const piece of pieces) {
+                bucket.push(kept.length);
+                kept.push(piece);
+                comparableKept.push(piece);
+                mergedIdSet.add(piece.id);
+              }
+              mergedCount++;
+              removedEntities.push(free);
+              merged = true;
+              break;
+            }
+          }
         }
         // Collinear overlapping merge
         const m = mergeCollinearSegments({ p1: k.p1, p2: k.p2 }, { p1: e.p1, p2: e.p2 }, tol);
@@ -2905,6 +2946,7 @@ export function overkillDocument(
     doc: cleaned,
     removedCount,
     mergedCount,
+    ...(partialIsoOverlap ? { partialIsoOverlap } : {}),
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,

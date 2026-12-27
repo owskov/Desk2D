@@ -356,6 +356,8 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   const warnings: string[] = [];
   const { ordered, cyclic } = sortLinks(links, byId);
   const replace = new Map<string, CadEntity[]>();
+  // Carry exact JOIN/EXPLODE inputs across projection levels for this edit only.
+  const projectedFrom = new Map<string, string[]>();
   const removed = new Set<string>();
   const resultLinks = new Map<string, IsoLinkDef>();
 
@@ -387,6 +389,39 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
         if (projectsToSomething(piece, next, link.mode)) extra.push(piece.id);
       }
       if (extra.length) link = { ...link, sourceIds: [...link.sourceIds, ...extra] };
+    }
+    // A regenerated upstream view can replace one member with several. Restrict
+    // candidates to that view so coincident independent drawings cannot leak in.
+    if (prev && prevById && replace.size) {
+      const extra = new Set<string>();
+      const dependencies = new Map<string, string[]>();
+      for (const id of link.sourceIds) {
+        const old = prevById.get(id);
+        if (!old?.isoLinkId || !replace.has(old.isoLinkId) || old === byId.get(id)) continue;
+        const group = dependencies.get(old.isoLinkId);
+        if (group) group.push(id);
+        else dependencies.set(old.isoLinkId, [id]);
+      }
+      for (const [owner, changedMembers] of dependencies) {
+        const pieces = replace.get(owner)!;
+        const selected = new Set(link.sourceIds);
+        const inferred: CadEntity[] = [];
+        for (const piece of pieces) {
+          if (prevById.has(piece.id)) continue;
+          const inputs = projectedFrom.get(piece.id);
+          if (!inputs) inferred.push(piece);
+          else if (inputs.some(id => selected.has(id))) {
+            if (!inputs.every(id => selected.has(id))) {
+              return { doc: prev, warnings: [isoLinkText('partialOutline')], blockedLinkId: link.id };
+            }
+            extra.add(piece.id);
+          }
+        }
+        const all = prevMembersByLink.get(owner)?.every(e => selected.has(e.id));
+        const ids = all ? inferred.map(e => e.id) : adoptDerived(changedMembers, inferred, prevById, byId, prev);
+        for (const id of ids) extra.add(id);
+      }
+      if (extra.size) link = { ...link, sourceIds: [...link.sourceIds, ...extra] };
     }
     const changed = prevById ? link.sourceIds.filter((id) => prevById.get(id) !== byId.get(id)) : [];
     if (changed.length > 0 && added.length > 0 && prev) {
@@ -454,6 +489,22 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       replace.set(link.id, expected);
       for (const m of curr) byId.delete(m.id);
       for (const m of expected) byId.set(m.id, m);
+      if (prevById && links.length > 1) {
+        for (const sid of link.sourceIds) {
+          if (prevById.has(sid)) continue;
+          const src = byId.get(sid);
+          const inputs = projectedFrom.get(sid) ?? (src && sourcesOfReplacement(src));
+          if (!inputs) continue;
+          const prior: string[] = [];
+          for (const id of inputs) {
+            for (let k = 0; prevById.has(isoMemberId(link.id, id, k)); k++) prior.push(isoMemberId(link.id, id, k));
+          }
+          if (!prior.length) continue;
+          for (let k = 0; byId.has(isoMemberId(link.id, sid, k)); k++) {
+            projectedFrom.set(isoMemberId(link.id, sid, k), prior);
+          }
+        }
+      }
     }
     resultLinks.set(link.id, link);
   }
