@@ -1,4 +1,9 @@
 {
+  "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Parçaları kaldır ({v0}) · Geometri: {v1} · Metin: {v2}",
+  "Texts only · Delete: {v0} · Move: {v1}": "Yalnız metin · Sil: {v0} · Taşı: {v1}",
+  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "Listelenen parçalar delikleri ve etiketleriyle birlikte etkin çizimden kaldırılsın mı? Dosya kaydedilmez. Ctrl+Z tümünü geri getirir.",
+  "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Etkin çizimde yalnızca listedeki metinler değişir. Tüm geometri korunur. Ctrl+Z metinleri geri getirir.",
+  "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "Parçalar kaldırılamıyor. Kilidi açık parçaları tüm delikleri ve etiketleriyle seçin veya kopyalarını dışa aktarın.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Boş bir sayfada LINE komutunu deneyin. İki noktaya tıklayıp bitirmek için Enter tuşuna basın.",
   "You are offline. Videos need internet. You can still draw and use F1 Help.": "Çevrimdışısınız. Videolar için internet gerekir. Çizime devam edebilir ve F1 yardımını kullanabilirsiniz.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Diş en kısa kenardan daha geniş. Üç diş için {max} {unit} veya daha azını deneyin.",

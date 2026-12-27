@@ -1415,6 +1415,7 @@
         "Tilpas filnavnsskabelonen (fx {part}_{material}_{thickness}_{qty}x), origojustering (0,0), og eksportér som ZIP-arkiv med Excel BOM CSV, gem direkte i en lokal mappe, eller åbn de opdelte emner som Desk2D-faner."
       ],
       "tips": [
+        "Markér hele emner med huller, før du åbner Opdel emner. Kun deres tekster vises. Hver fane får filens eksportnavn. Ved delvalg fjerner du de afkrydsede emner og deres tekster fra originalen, når du bekræfter. Gem kopier først. Ctrl+Z gendanner det hele på én gang.",
         "Når du genåbner en opdelt DXF- eller F2D-fil i Desk2D uden markering, vises dens brugerdefinerede egenskabsfelter i panelet Egenskaber under Brugerdefinerede egenskaber.",
         "Brug Gem som kundeprofil og Eksportér/Importér JSON til at standardisere opdelingsregler på tværs af kunder.",
         "Træk skillelinjen mellem kortet og emnelisten (eller fokusér den og brug ←/→) for at give kortet mere plads; dobbeltklik for at nulstille. Fravælg Nærbillede for at skjule nærbilledpanelet.",

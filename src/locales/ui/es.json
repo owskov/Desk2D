@@ -1,4 +1,9 @@
 {
+  "Remove parts ({v0}) · Geometry: {v1} · Texts: {v2}": "Quitar piezas ({v0}) · Geometría: {v1} · Textos: {v2}",
+  "Texts only · Delete: {v0} · Move: {v1}": "Solo texto · Eliminar: {v0} · Mover: {v1}",
+  "Remove the listed parts, holes and labels from the active drawing? No files will be saved. Ctrl+Z restores them.": "¿Quitar del dibujo activo las piezas indicadas con sus orificios y textos? No se guardará ningún archivo. Ctrl+Z lo restaura todo.",
+  "Only the listed texts change in the active drawing. All geometry stays. Ctrl+Z restores the texts.": "Solo cambian los textos indicados en el dibujo activo. Se conserva toda la geometría. Ctrl+Z restaura los textos.",
+  "Cannot remove parts. Select complete, unlocked parts with all holes and labels, or export copies instead.": "No se pueden quitar las piezas. Selecciona piezas completas y desbloqueadas con todos sus orificios y textos o exporta copias.",
   "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Enter para terminar.",
   "You are offline. Videos need internet. You can still draw and use F1 Help.": "Está sin conexión. Los vídeos requieren internet. Puede seguir dibujando y usar la ayuda F1.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "El dedo es más ancho que el borde más corto. Pruebe con {max} {unit} o menos para que quepan tres dedos.",

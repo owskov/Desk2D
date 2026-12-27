@@ -1376,6 +1376,7 @@
         "Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs."
       ],
       "tips": [
+        "Select whole parts with their holes before opening Split Parts. Only their labels appear. Each tab uses the export filename. Removing a subset deletes the checked parts and their labels from the original after confirmation. Save copies first. Ctrl+Z restores everything in one step.",
         "When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.",
         "Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.",
         "Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel.",

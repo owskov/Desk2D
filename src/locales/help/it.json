@@ -1356,6 +1356,7 @@
         "Personalizza il modello nome file (es. {part}_{material}_{thickness}_{qty}x), l'allineamento all'origine (0,0) ed esporta come archivio ZIP con BOM Excel CSV, salva direttamente in una cartella locale o apri le parti divise come schede in Desk2D."
       ],
       "tips": [
+        "Seleziona pezzi interi con i fori prima di separarli. Vengono mostrati solo i relativi testi. Ogni scheda prende il nome del file esportato. Con una selezione parziale, la conferma rimuove i pezzi spuntati e i loro testi dall’originale. Salva prima delle copie. Ctrl+Z ripristina tutto in una volta.",
         "Quando riapri un file DXF o F2D suddiviso in Desk2D senza nulla selezionato, i relativi campi personalizzati compaiono nel pannello Proprietà sotto Proprietà personalizzate.",
         "Usa Salva come profilo cliente ed Esporta/Importa JSON per standardizzare le regole di suddivisione per i diversi clienti.",
         "Trascina il divisore tra la mappa e l'elenco parti (oppure portalo a fuoco e usa ←/→) per dare più spazio alla mappa; fai doppio clic per ripristinarlo. Deseleziona Dettaglio per nascondere il pannello ravvicinato.",

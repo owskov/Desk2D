@@ -1427,6 +1427,7 @@
         "Pas het bestandsnaamsjabloon aan (bijv. {part}_{material}_{thickness}_{qty}x) en de oorsprongsuitlijning (0,0), en exporteer als ZIP-archief met Excel-stuklijst-CSV, sla direct op in een lokale map of open gesplitste onderdelen als Desk2D-tabbladen."
       ],
       "tips": [
+        "Selecteer vóór het splitsen hele delen met gaten. Alleen hun teksten verschijnen. Elk tabblad krijgt de naam van het exportbestand. Bij een deelkeuze verwijdert u na bevestiging de aangevinkte delen en hun teksten uit het origineel. Sla eerst kopieën op. Ctrl+Z herstelt alles in één keer.",
         "Wanneer je een gesplitst DXF- of F2D-bestand zonder selectie terug opent in Desk2D, verschijnen de vrije aangepaste eigenschappenvelden in het paneel Eigenschappen onder Aangepaste eigenschappen.",
         "Gebruik Opslaan als klantprofiel en JSON exporteren/importeren om splitsregels per klant te standaardiseren.",
         "Sleep de scheidingslijn tussen de kaart en de onderdelenlijst (of focus deze en gebruik ←/→) om de kaart meer ruimte te geven; dubbelklik om te resetten. Vink Close-up uit om het close-uppaneel te verbergen.",

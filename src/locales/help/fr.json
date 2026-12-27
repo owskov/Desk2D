@@ -1458,6 +1458,7 @@
         "Personnalisez le modèle de nom de fichier (ex. {part}_{material}_{thickness}_{qty}x), l'alignement à l'origine (0,0), et exportez en archive ZIP avec nomenclature CSV pour Excel, enregistrez directement dans un dossier local ou ouvrez les pièces séparées en onglets Desk2D."
       ],
       "tips": [
+        "Sélectionnez les pièces entières avec leurs trous avant la séparation. Seuls leurs textes apparaissent. Chaque onglet porte le nom du fichier exporté. En cas de sélection partielle, la confirmation retire les pièces cochées et leurs textes du dessin original. Enregistrez d’abord des copies. Ctrl+Z rétablit tout en une fois.",
         "Lorsque vous rouvrez un fichier DXF ou F2D séparé dans Desk2D sans rien sélectionner, ses champs de propriétés personnalisées libres apparaissent dans l'inspecteur de Propriétés sous Propriétés personnalisées.",
         "Utilisez Enregistrer comme profil client et Exporter/Importer JSON pour standardiser les règles de séparation entre différents clients.",
         "Faites glisser le séparateur entre la carte et la liste des pièces (ou donnez-lui le focus et utilisez ←/→) pour agrandir la carte ; double-cliquez dessus pour réinitialiser. Décochez Gros plan pour masquer le panneau de gros plan.",
