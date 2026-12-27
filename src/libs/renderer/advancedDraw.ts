@@ -9,6 +9,7 @@
  * fading set by the caller keep working.
  */
 import { cadFontPx } from './cadText';
+import { regionFillPaint, type PlotFillPaint } from '@core/plotFillStyle';
 import { resolveParameters } from '../parametric/expressions';
 import {
   arcSweepCCW,
@@ -290,18 +291,21 @@ export function drawRegionEntity(
   color: string,
   selected: boolean,
   hovered: boolean,
+  fill: PlotFillPaint | null = regionFillPaint(entity, color),
 ): void {
   const loops = screenLoops(entity.loops, toScreen);
   if (loops.length === 0) return;
 
   ctx.save();
-  ctx.save();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = color;
-  ctx.globalAlpha *= clamp01(entity.fillOpacity ?? 0.16);
-  traceLoops(ctx, loops);
-  ctx.fill('evenodd');
-  ctx.restore();
+  if (fill) {
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = fill.color;
+    ctx.globalAlpha *= fill.alpha;
+    traceLoops(ctx, loops);
+    ctx.fill('evenodd');
+    ctx.restore();
+  }
 
   ctx.strokeStyle = selected ? SELECT_COLOR : color;
   ctx.lineWidth = Math.max(ctx.lineWidth || 1, selected ? 2.3 : hovered ? 2.25 : 1);

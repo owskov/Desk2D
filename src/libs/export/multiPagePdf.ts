@@ -58,6 +58,7 @@ import {
   resolvePlotGradientPaint,
   resolvePlotSectionFillPaint,
   resolvePlotEntityAlpha,
+  regionFillPaint,
   SheetPlotColorContext,
   type InlineTextColor,
   getPdfUnderlayWorldEntities,
@@ -67,6 +68,10 @@ import {
   isEntityVisible,
   layoutToleranceCell,
   parseToleranceCellTokens,
+  paperPointSizeMm,
+  plotPointSettings,
+  modelPlotExtents,
+  pointMarkBBox,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -1778,7 +1783,7 @@ interface PdfImageRegistry {
   byDataUrl: Map<string, string>;
   register: (dataUrl: string) => { name: string; decoded: PdfDecodedImage } | null;
   extGStates: Array<{ name: string; alpha: number }>;
-  registerAlpha: (alpha: number) => string;
+  registerAlpha: (alpha: number, minimum?: number) => string;
   extraFonts: Array<{ name: string; baseFont: string }>;
   registerFont: (baseFont: string) => string;
 }
@@ -1814,8 +1819,8 @@ function createPdfImageRegistry(): PdfImageRegistry {
       byName.set(name, decoded);
       return { name, decoded };
     },
-    registerAlpha(alpha: number): string {
-      const clamped = Math.max(0.01, Math.min(1, alpha));
+    registerAlpha(alpha: number, minimum = 0.01): string {
+      const clamped = Math.max(minimum, Math.min(1, alpha));
       const key = clamped.toFixed(3);
       const existing = byAlpha.get(key);
       if (existing) return existing;
@@ -1856,6 +1861,7 @@ interface RenderTarget {
   ocgByLayer?: Map<string, string>;
   /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
   windowHeightPt: number;
+  fitPoints?: boolean;
   /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
   inPaperSpace?: boolean;
   /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
@@ -2090,7 +2096,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       // The same mark as on screen (PDMODE), sized for paper (PDSIZE, see plotPointMarkSizeMm).
       const shape = pointMarkerShape(doc.settings.pdmode);
       if (!shape) break;
-      const s = plotPointMarkSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT) * MM_TO_PT;
+      const s = paperPointSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT, t.fitPoints) * MM_TO_PT;
       const c = tx(entity.position);
       const at = (p: Point2D): Point2D => ({ x: c.x + p.x * s, y: c.y + p.y * s });
       solid();
@@ -2268,9 +2274,23 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       break;
     }
 
-    case 'region':
-      for (const loop of entity.loops) stroke(loop, true);
+    case 'region': {
+      // Fill all rings together. Filling each closed outline separately would paint over the holes.
+      const paint = regionFillPaint(entity, style.color, secStyle, ctx);
+      if (paint) {
+        ops.push('q', colorOps(paint.color));
+        if (paint.alpha < 1 && t.imageRegistry) {
+          // A PDF graphics state replaces (rather than multiplies) the enclosing alpha.
+          ops.push(`/${t.imageRegistry.registerAlpha(entityAlpha * paint.alpha, 0)} gs`);
+        }
+        if (loopsPath(entity.loops)) ops.push('f*');
+        ops.push('Q');
+      }
+      for (const loop of entity.loops) {
+        if (loop.length >= 2) ops.push(`${pathOps(loop.map(tx))} h S`);
+      }
       break;
+    }
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
@@ -2685,21 +2705,10 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
   return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
 }
 
-/**
-/**
- * Box of a point's whole mark when PDSIZE is absolute: the mark is printed at the scale of the sheet.
- * Relative marks have a size on paper and are kept clear by `pointMarkPadPt`. Undefined for anything else.
- */
-function pointMarkBBox(e: CadEntity, doc: CadDocument): ReturnType<typeof emptyBBox> | undefined {
-  if (e.type !== 'point' || !(doc.settings.pdsize > 0)) return undefined;
-  const shape = pointMarkerShape(doc.settings.pdmode);
-  const r = shape ? doc.settings.pdsize * pointMarkerReach(shape) : 0;
-  const { x, y } = e.position;
-  return { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
-}
+export { modelPlotExtents } from '@core/plotExtents';
 
 /**
- * Room (page points) a fitted window keeps free at its edges so no point mark is cut: the relative mark
+ * Room (page points) a tiled print keeps free at its edges so no point mark is cut: the relative mark
  * size, or the smallest mark on paper. 0 when the window prints no points.
  */
 function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHeightPt: number): number {
@@ -2707,15 +2716,6 @@ function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHei
   if (!shape || !doc.entities.some((e) => e.type === 'point' && isEntityPlotted(e, doc, frozen))) return 0;
   const sizeMm = doc.settings.pdsize > 0 ? POINT_MARK_MIN_MM : plotPointMarkSizeMm(doc.settings.pdsize, 0, windowHeightPt / MM_TO_PT);
   return Math.max(sizeMm * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0) * MM_TO_PT;
-}
-
-/**
- * Extents of what a model window prints (plotExtents): no Plot-off, hidden or frozen layers, no XLINE/RAY.
- * Points with an absolute PDSIZE count with their whole mark.
- * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
- */
-export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
-  return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
 }
 
 /** The model window of a sheet without viewports, in PDF points: inside the border, above the title block (or edge-to-edge in Full page mode). */
@@ -2772,7 +2772,8 @@ function renderModelWindow(
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
-  let bb = windowBox ?? (modelPlotExtents(doc, frozenLayers) ?? emptyBBox());
+  // Fit reserves marker space on paper. Counting absolute model radii too would shrink the drawing twice.
+  let bb = windowBox ?? (scale > 0 ? modelPlotExtents(doc, frozenLayers) : plotExtents(doc, doc.entities, { frozenLayers })) ?? emptyBBox();
   let painted: typeof bb | undefined;
   const fitSheet = scale === 0 && !center && !clipPolygonPt && !windowBox && twistRad === 0;
   if (fitSheet) {
@@ -2783,7 +2784,7 @@ function renderModelWindow(
       bounds: (e) => {
         const arc = multilineArcPlotBounds(e, doc);
         anyArc ||= !!arc;
-        return arc ?? pointMarkBBox(e, doc);
+        return arc;
       },
     });
     if (anyArc && union) painted = union;
@@ -2791,7 +2792,6 @@ function renderModelWindow(
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
   const size = bboxSize(bb);
-  const padMm = scale > 0 ? 0 : pointMarkPadPt(doc, frozen, rect.height) / MM_TO_PT;
   const rectMm = { x: rect.x / MM_TO_PT, y: rect.y / MM_TO_PT, width: rect.width / MM_TO_PT, height: rect.height / MM_TO_PT };
   const baseCenter = center ?? bboxCenter(bb);
   const vpt = computeViewportModelTransform(
@@ -2802,8 +2802,7 @@ function renderModelWindow(
       viewTwistAngle: twistRad,
     },
     doc.settings.units,
-    { size, center: bboxCenter(bb) },
-    padMm,
+    { size, center: bboxCenter(bb), points: scale > 0 ? undefined : plotPointSettings(doc, frozen) },
   );
   let ptPerUnit = vpt.paperMmPerModelUnit * MM_TO_PT;
   let viewCenter: Point2D = { x: vpt.modelCx, y: vpt.modelCy };
@@ -2858,6 +2857,7 @@ function renderModelWindow(
     imageRegistry,
     ocgByLayer,
     windowHeightPt: rect.height,
+    fitPoints: scale <= 0,
     fieldSpace: 'model',
   };
   const cull = viewportModelCullBounds(
