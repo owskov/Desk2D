@@ -176,6 +176,8 @@ it('separates fixed paper heights from text following CANNOSCALE and opens Prope
   const d = drawing();
   const cmd = startCommand('CANNOSCALE', d, new Set()).nextState!;
   expect(cmd.prompt).toContain('Fixed paper height: 2');
+  const plain = { ...d, entities: d.entities.map(e => setPaperHeight(d,e,undefined)) };
+  expect(startCommand('CANNOSCALE', plain, new Set()).nextState?.prompt).toContain('Fixed paper height: 0');
   const pick = handleCommandInput(cmd,'PAPERHEIGHT',d,null,1);
   expect(pick.togglePanel).toBe('properties');
   expect(pick.selection).toEqual(new Set(['a','b']));

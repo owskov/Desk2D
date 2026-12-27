@@ -24,8 +24,7 @@ export default {
         await ctx.waitRaf(page);
         const value = async () => (await ctx.getActiveDoc(page)).entities.find(e => e.type === 'dimension').paperHeightMm;
         assert.equal(await value(), 3.5);
-        await height.press('Tab');
-        await page.keyboard.press('Control+z');
+        await page.locator('button[title^="Undo"]').first().click();
         await ctx.waitRaf(page);
         assert.equal(await value(), 2.5);
         assert.deepEqual(guards.telemetry.pageErrors, []);
