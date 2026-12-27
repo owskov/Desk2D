@@ -67,6 +67,7 @@ import {
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   paperPointSizeMm,
@@ -1893,7 +1894,23 @@ const GDT_MATERIAL_SYMBOLS: Record<string, string> = {
   P: 'Ⓟ',
 };
 
-function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean): Point2D[] {
+/**
+ * The longest chord of an arc of radius `r` (drawing units) whose bulge stays under PDF_ARC_SAGITTA_PT on the
+ * sheet, so large arcs print smooth instead of as visible straight pieces (maal-hjaelpebue-02 F5).
+ */
+const PDF_ARC_SAGITTA_PT = 0.03;
+function pdfArcChord(r: number, ptPerUnit: number): number | undefined {
+  const s = PDF_ARC_SAGITTA_PT / ptPerUnit;
+  if (!(s > 0) || !Number.isFinite(s) || !(r > s)) return undefined;
+  return 2 * Math.sqrt(2 * r * s - s * s);
+}
+
+/** A sampled arc that prints smooth at this sheet scale. */
+function pdfArcPoints(arc: Parameters<typeof sampleArc>[0], ptPerUnit: number, minSegs: number): Point2D[] {
+  return sampleArc(arc, pdfArcChord(arc.radius, ptPerUnit), minSegs);
+}
+
+function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean, ptPerUnit: number): Point2D[] {
   const pieces = decomposePolyline(vertices, closed);
   const pts: Point2D[] = [];
   pieces.forEach((pc, i) => {
@@ -1901,11 +1918,17 @@ function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], close
       if (i === 0) pts.push(pc.p1);
       pts.push(pc.p2);
     } else {
-      const arc = sampleArc(pc.arc, undefined, 16);
+      const arc = pdfArcPoints(pc.arc, ptPerUnit, 16);
       pts.push(...(i === 0 ? arc : arc.slice(1)));
     }
   });
   return pts;
+}
+
+/** A whole circle's steps that print smooth at this sheet scale: at least `min`, at most 512. */
+function pdfCircleSteps(radius: number, ptPerUnit: number, min = 64): number {
+  const chord = pdfArcChord(radius, ptPerUnit);
+  return chord ? Math.min(512, Math.max(min, Math.ceil((2 * Math.PI * radius) / chord))) : min;
 }
 
 function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
@@ -2059,15 +2082,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'polyline':
       if (entity.width && entity.width > 0) ops.push(`${n(Math.max(lwPt, entity.width * ptPerUnit))} w`);
-      stroke(polylinePoints(entity.vertices, entity.closed), entity.closed);
+      stroke(polylinePoints(entity.vertices, entity.closed, ptPerUnit), entity.closed);
       break;
 
     case 'circle':
-      stroke(circlePoints(entity.center, entity.radius), true);
+      stroke(circlePoints(entity.center, entity.radius, pdfCircleSteps(entity.radius, ptPerUnit)), true);
       break;
 
     case 'arc':
-      stroke(sampleArc(entity, undefined, 24));
+      stroke(pdfArcPoints(entity, ptPerUnit, 24));
       break;
 
     case 'ellipse':
@@ -2318,7 +2341,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           { x: x + w, y: top }, { x: x - w, y: top }];
         const cuts = hasBreaks ? dimensionStrokeBreaks(entity, g, doc) : [];
         const paths = hasBreaks ? sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'arc'))
-          : [sampleArc(g.arc, undefined, 24)];
+          : [pdfArcPoints(g.arc, ptPerUnit, 24)];
         for (const path of paths) {
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
@@ -2327,9 +2350,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        stroke(g.jogPath);
+        for (const seg of joggedDimensionSegments(entity, g, doc)) stroke(seg);
       } else if (g.arc) {
-        stroke(sampleArc(g.arc, undefined, 24));
+        stroke(pdfArcPoints(g.arc, ptPerUnit, 24));
         for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
         for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
@@ -2346,6 +2369,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
+      // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+      if (!hasBreaks) for (const arc of g.arcExtensions ?? []) stroke(pdfArcPoints(arc, ptPerUnit, 8));
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {
@@ -2449,11 +2474,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, t.inPaperSpace);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
           solid();
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           for (const s of strokes) stroke(s);
           break;
         }
@@ -2462,7 +2487,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           origin,
           effH,
           rotation,
-          'left',
+          align,
           rs.bold,
           rs.widthFactor,
           rs.obliqueDeg,

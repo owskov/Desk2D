@@ -2462,11 +2462,11 @@ export function sharpenPolylineEntity(pl: PolylineEntity): { polyline: PolylineE
 }
 
 /** AutoCAD FILLET Polyline with R>0: rounds every corner, replacing old corner fillets with the new radius. */
-export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number } {
+export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number; rounded: number } {
   const res = refilletPolylineVertices(pl.vertices, pl.closed, radius);
   const copy = cloneEntity(pl);
   copy.vertices = res.vertices;
-  return { polyline: copy, replaced: res.replaced };
+  return { polyline: copy, replaced: res.replaced, rounded: res.rounded };
 }
 
 export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full' | 'spline_invalid';

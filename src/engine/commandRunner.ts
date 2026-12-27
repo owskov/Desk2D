@@ -114,6 +114,7 @@ import {
   defaultTextHeightForUnits,
   createCenterMark,
   createId,
+  createJoggedRadiusDim,
   detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
@@ -421,6 +422,8 @@ export interface CommandUndoProgress {
 export interface CommandUndoEntry {
   before: CommandUndoProgress;
   after: CommandUndoProgress;
+  /** How many items this step made for the done line (FILLET Polyline rounds several corners in one step). Default 1. */
+  count?: number;
 }
 
 export interface CommandStepUndoEntry<T = ActiveCommandState> {
@@ -466,6 +469,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** DIMRADIUS / DIMDIAMETER: the picked arc's extent (radians, counter-clockwise) for the extension arc (maal-hjaelpebue). */
+  arcExtent?: { start: number; end: number };
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -1530,6 +1535,8 @@ export interface CommandActionResult {
   amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
+  /** How many items this committed step counts as on the done line (e.g. corners rounded by FILLET Polyline). Default 1. */
+  stepCount?: number;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
   outcome?: CommandActionOutcome;
   /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
@@ -5251,7 +5258,10 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
   const n = state.commandUndoHistory?.length ?? 0;
   if (n <= 0) return null;
   switch (state.name) {
-    case 'FILLET': return `FILLET: Done (${n} ${n === 1 ? 'corner' : 'corners'} rounded).`;
+    case 'FILLET': {
+      const corners = state.commandUndoHistory!.reduce((sum, e) => sum + (e.count ?? 1), 0);
+      return `FILLET: Done (${corners} ${corners === 1 ? 'corner' : 'corners'} rounded).`;
+    }
     case 'CHAMFER': return `CHAMFER: Done (${n} ${n === 1 ? 'corner' : 'corners'} chamfered).`;
     case 'OFFSET':
     case 'SYMOFFSET': return `${state.name}: Done (${n} ${n === 1 ? 'offset' : 'offsets'} created).`;
@@ -5311,6 +5321,7 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
     const entry: CommandUndoEntry = {
       before: captureCommandProgress(prevState),
       after: captureCommandProgress(next),
+      ...(res.stepCount !== undefined && res.stepCount !== 1 ? { count: res.stepCount } : {}),
     };
     const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
     // Repeating tools that stay anchored at step > 0 (COPY base point, RAY start, MATCHPROP source)
@@ -7505,6 +7516,7 @@ function handleCommandPointInner(
           nextState: filletFirstPick(state, radius),
           docPatch: applyFilletPoly,
           pushUndo: true,
+          stepCount: sharpZero ? sharpZero.sharpened : refillet!.rounded,
           logs: [
             sharpZero
               ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
@@ -8093,7 +8105,7 @@ function handleCommandPointInner(
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta, d) : e)),
         };
         return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
       };
@@ -8543,6 +8555,7 @@ function handleCommandPointInner(
             step: 1,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            arcExtent: hit.arcExtent,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -8559,6 +8572,8 @@ function handleCommandPointInner(
         p2: state.points[1],
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        // The picked arc's extent: an arc in a block gives no binding, so the dimension keeps it (maal-hjaelpebue-02).
+        ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
       };
       const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
@@ -12393,7 +12408,7 @@ export function computeCommandPreview(
         for (const e of doc.entities) {
           if (ids && !ids.has(e.id)) continue;
           if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-            const st = stretchEntity(e, box, delta);
+            const st = stretchEntity(e, box, delta, doc);
             if (st !== e) entities.push(st);
           }
         }
@@ -12493,6 +12508,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
+          ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
         });
       }
       break;
@@ -12569,6 +12585,22 @@ export function computeCommandPreview(
           p2: state.points[1],
           p3: state.points[2],
           textPos: cursor,
+        });
+      }
+      break;
+
+    case 'DIMJOGGED':
+      if (state.points.length >= 2) {
+        const [center, rim] = state.points;
+        const jogCenter = state.points.length >= 3 ? state.points[2] : cursor;
+        const textPos =
+          state.points.length >= 3
+            ? cursor
+            : { x: (rim.x + cursor.x) * 0.5, y: (rim.y + cursor.y) * 0.5 };
+        const previewDim = createJoggedRadiusDim(doc, center, rim, jogCenter, textPos);
+        entities.push({
+          ...base(),
+          ...previewDim,
         });
       }
       break;

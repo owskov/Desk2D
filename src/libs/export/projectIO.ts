@@ -22,6 +22,7 @@ import {
   sanitizeIsoLinks,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
+import { withMeasuredArcExtents } from '@core/radialArcExtent';
 import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
@@ -571,7 +572,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.styleName === undefined || typeof e.styleName === 'string') &&
         (e.styleOverrides === undefined || isValidDimStyleFields(e.styleOverrides, false)) &&
         (e.textOverride === undefined || typeof e.textOverride === 'string') &&
-        (e.breaks === undefined || isValidPointArray(e.breaks))
+        (e.breaks === undefined || isValidPointArray(e.breaks)) &&
+        (e.arcExtent === undefined || (isPlainObject(e.arcExtent) && isFiniteNum(e.arcExtent.start) && isFiniteNum(e.arcExtent.end)))
       );
     case 'tolerance':
       return (
@@ -889,6 +891,8 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.lineColor !== undefined && !isValidColorString(ds.lineColor)) return false;
   if (ds.tickStyle !== undefined && ds.tickStyle !== 'arrow' && ds.tickStyle !== 'archtick' && ds.tickStyle !== 'dot') return false;
   if (ds.altUnits !== undefined && typeof ds.altUnits !== 'boolean') return false;
+  if (ds.suppressExt1 !== undefined && typeof ds.suppressExt1 !== 'boolean') return false;
+  if (ds.suppressExt2 !== undefined && typeof ds.suppressExt2 !== 'boolean') return false;
   if (ds.altScale !== undefined && (!isFiniteNum(ds.altScale) || ds.altScale <= 0)) return false;
   if (ds.altSuffix !== undefined && typeof ds.altSuffix !== 'string') return false;
   if (ds.altPrecision !== undefined && (typeof ds.altPrecision !== 'number' || !Number.isInteger(ds.altPrecision) || ds.altPrecision < 0 || ds.altPrecision > 8)) return false;
@@ -1553,14 +1557,15 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     !tracesChanged &&
     !foldersChanged
   ) {
-    return doc;
+    return withMeasuredArcExtents(doc);
   }
-  return {
+  // Radius and diameter dimensions saved before the extension arc learn the arc they measure (maal-hjaelpebue-01).
+  return withMeasuredArcExtents({
     ...doc,
     entities: cleanEntities,
     blocks: cleanBlocks,
     ...(layoutsChanged ? { layouts: cleanLayouts } : {}),
     ...(tracesChanged && cleanTraces ? { traces: cleanTraces } : {}),
     ...(foldersChanged && cleanFolders ? { paletteFolders: cleanFolders } : {}),
-  };
+  });
 }

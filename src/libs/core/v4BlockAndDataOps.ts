@@ -19,7 +19,7 @@ import {
 import { tableNameKey } from './tableNames';
 import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
 import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
-import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
+import { estimateTextWidth, leaderPointsLeft, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
@@ -51,8 +51,11 @@ function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => bool
       const last = e.points[e.points.length - 1];
       if (e.text && last) {
         const th = Math.max(0.1, e.textHeight || 2.5);
-        const at = leaderTextOrigin(last, th);
-        texts.push({ minX: last.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + Math.max(th, estimateTextWidth(e.text, th)), maxY: at.y + th * TEXT_ASCENT });
+        // On the side the text is aligned to: right-aligned before the last point when the leader points left.
+        const left = leaderPointsLeft(e.points);
+        const at = leaderTextOrigin(last, th, left);
+        const w = Math.max(th, estimateTextWidth(e.text, th));
+        texts.push({ minX: left ? at.x - w : last.x, minY: at.y - th * TEXT_DESCENT, maxX: left ? last.x : at.x + w, maxY: at.y + th * TEXT_ASCENT });
       }
     } else if (OBSTACLE_TYPES.has(e.type)) {
       const b = entityBBox(e, doc);

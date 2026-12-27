@@ -1448,7 +1448,7 @@ export function tryComputeV4Preview(
       for (const e of doc.entities) {
         if (ids && !ids.has(e.id)) continue;
         if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-          const st = stretchEntityMulti(e, windows, delta);
+          const st = stretchEntityMulti(e, windows, delta, doc);
           if (st !== e) entities.push(st);
         }
       }

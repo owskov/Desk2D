@@ -38,6 +38,7 @@ import {
   type Point2D,
 } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
+import { withMeasuredArcExtent } from '../core/radialArcExtent';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
 type Anchor = { ref: Ref; point: Point2D; entity: CadEntity };
@@ -62,7 +63,8 @@ const ARC_LOST_TEXT: Partial<Record<DimensionEntity['dimType'], string>> = {
  * user's own without the measured value (`<>`) is kept.
  */
 function withoutArc(dim: DimensionEntity): DimensionEntity {
-  const { assocRef1: _r1, assocRef2: _r2, assocRef3: _r3, ...rest } = dim;
+  // The arc is gone, so there is no arc end to extend from either.
+  const { assocRef1: _r1, assocRef2: _r2, assocRef3: _r3, arcExtent: _ext, ...rest } = dim;
   return withLostDimensionValue(rest as DimensionEntity, ARC_LOST_TEXT[dim.dimType]);
 }
 
@@ -1165,7 +1167,8 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
       }
     }
     const nextP3 = entity.p3 ? (follow(entity.assocRef3, entity.p3) ?? entity.p3) : undefined;
-    return attach(entity, nextP1, nextP2 ?? entity.p2, nextP3);
+    // A radius or diameter keeps the arc it measures, for its extension arc (maal-hjaelpebue-01).
+    return withMeasuredArcExtent(attach(entity, nextP1, nextP2 ?? entity.p2, nextP3), get);
   });
 }
 
