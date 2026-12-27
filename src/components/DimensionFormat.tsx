@@ -50,7 +50,8 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
 
 /** DIMZIN modes 0,1,2,3 show neither, both, feet only and inches only.
  * XOR 2 toggles the feet choice, XOR 3 the inches choice, preserving all other flags. */
-export function DimensionZeros({ format, zin, changeZero }: {
+export function DimensionZeros({ format, zin, changeZero, disabled }: {
+  disabled?: boolean;
   format: number;
   zin: number;
   changeZero: (value: number) => void;
@@ -59,7 +60,7 @@ export function DimensionZeros({ format, zin, changeZero }: {
   const feet = format === 3 || format === 4;
   const zeroBox = (label: string, mask: number, checked: boolean) => (
     <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-      <input style={{ width: 'auto' }} type="checkbox" checked={checked} onChange={() => changeZero(zin ^ mask)} />
+      <input style={{ width: 'auto' }} type="checkbox" disabled={disabled} checked={checked} onChange={() => changeZero(zin ^ mask)} />
       {label}
     </label>
   );

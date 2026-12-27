@@ -1,3 +1,4 @@
+import { convertDimStyleUnits, fitDimDisplay } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
@@ -139,4 +140,22 @@ it('rejects invalid F2D fields, leaving legacy style and length fields absent', 
   delete obj.document.dimStyle.fractionFormat;
   obj.document.entities[0].styleOverrides = { fractionFormat: -1 };
   expect(() => deserializeProject(JSON.stringify(obj))).toThrow();
+});
+
+it('removes the inch conversion when switching a foot style to metric and keeps custom multipliers', () => {
+  const d = apply(apply(sample(), 'DIMLUNIT', '4'), 'UNITSWITCH', 'ft');
+  dim(d).styleOverrides = { linearFactor: 24 };
+  const mm = apply(d, 'UNITSWITCH', 'mm');
+  expect.soft(mm.dimStyle.linearFactor).toBe(1);
+  expect.soft(dim(mm).styleOverrides?.linearFactor).toBe(2);
+  expect.soft(Number(label(mm))).toBeCloseTo(9753.6, 3);
+});
+it('matches inch display factors at insert and paste boundaries', () => {
+  const feet = apply(apply(sample(), 'DIMLUNIT', '4'), 'UNITSWITCH', 'ft');
+  const mm = createBlankDocument('Part', 'mm');
+  const converted = convertDimStyleUnits(feet.dimStyle, feet.dimStyle, 'ft', 'mm');
+  expect.soft(fitDimDisplay(converted, mm).linearFactor).toBe(1);
+  const target = fitDimDisplay(convertDimStyleUnits(mm.dimStyle, mm.dimStyle, 'mm', 'ft'), feet);
+  expect.soft(target.unitFormat).toBe(4);
+  expect.soft(target.linearFactor).toBe(12);
 });

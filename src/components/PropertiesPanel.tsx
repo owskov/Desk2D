@@ -583,7 +583,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v)) } };
         })}
       {linearOnly && single?.type === 'dimension' && (
-        <DimensionZeros format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
+        <DimensionZeros disabled={targetsLocked} format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
           changeZero={zeroSuppression => updateSingle(c => {
             if (c.type === 'dimension') c.styleOverrides = { ...c.styleOverrides, zeroSuppression };
           })} />

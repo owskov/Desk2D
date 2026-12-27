@@ -77,10 +77,19 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
     for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key];
     return out as T;
   }
-  if (out.unitFormat === 3 || out.unitFormat === 4) {
-    if (from === 'in') out.inchFormat = out.unitFormat;
+  const fromInches = from === 'ft' && inchDisplay(s.unitFormat) && (s.linearFactor ?? 1) > 0;
+  if (fromInches) {
+    out.linearFactor = (s.linearFactor ?? 1) / 12;
+    for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * factor / 12;
+  }
+  if (out.unitFormat === 3 || out.unitFormat === 4 || (fromInches && out.unitFormat === 5)) {
+    if (from === 'in' || fromInches) out.inchFormat = out.unitFormat;
     out.unitFormat = 2;
-  } else if (to === 'in' && out.unitFormat === 2 && (out.inchFormat === 3 || out.inchFormat === 4)) {
+  } else if ((to === 'in' || to === 'ft') && out.unitFormat === 2 && inchDisplay(out.inchFormat)) {
+    if (to === 'ft' && (s.linearFactor ?? 1) > 0) {
+      out.linearFactor = (s.linearFactor ?? 1) * 12;
+      for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * factor * 12;
+    }
     out.unitFormat = out.inchFormat;
     delete out.inchFormat;
   }
@@ -173,7 +182,9 @@ export function convertDimStyleUnits<T extends Partial<DimStyle>>(part: T, whole
   const lfac = whole.linearFactor ?? 1;
   // DIMLFAC that turns the source unit into the labelled one: the label is the shown unit.
   const viaFactor = Boolean(main && main.label.unit !== from && lfac > 0 && near(lfac, docUnitToMm(from) / docUnitToMm(main.label.unit)));
-  const shownFrom: CadUnit = viaFactor ? main!.label.unit : from;
+  const sourceInches = from === 'ft' && inchDisplay(whole.unitFormat) && lfac > 0;
+  const shownFrom: CadUnit = viaFactor ? main!.label.unit : sourceInches ? 'in' : from;
+  if (sourceInches && !viaFactor && (isStyle || has('linearFactor') || has('unitFormat'))) out.linearFactor = lfac / 12;
   const shownTo: CadUnit = viaFactor ? shownFrom : to;
   const g = docUnitToMm(shownFrom) / docUnitToMm(shownTo);
   for (const k of SHOWN_LENGTHS) if (typeof part[k] === 'number') out[k] = part[k]! * g;
@@ -217,10 +228,14 @@ type Host = Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>;
 /** At a drawing boundary the receiving style decides how a converted distance is read. */
 export function fitDimDisplay<T extends Partial<DimStyle>>(s: T, host: Host, base = host.dimStyle, swapped = false): T {
   const to = host.settings.units;
-  const format = to !== 'in' && (base.unitFormat === 3 || base.unitFormat === 4) ? 2 : base.unitFormat ?? 2;
+  const format = to !== 'in' && to !== 'ft' && (base.unitFormat === 3 || base.unitFormat === 4) ? 2 : base.unitFormat ?? 2;
   const out: SwitchStyle = { ...s, unitFormat: format, precision: swapped ? s.precision : base.precision };
   delete out.inchFormat;
   delete out.autoToleranceDigits;
+  if (to === 'ft' && inchDisplay(format) && (s.linearFactor ?? 1) > 0 && (primaryLabel(s)?.label.unit ?? to) === to) {
+    out.linearFactor = (s.linearFactor ?? 1) * 12;
+    for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key] * 12;
+  }
   if (base.decimalSeparator !== undefined) out.decimalSeparator = base.decimalSeparator;
   else delete out.decimalSeparator;
   if (s.toleranceUpper !== undefined || s.toleranceLower !== undefined) out.tolerancePrecision = toleranceDigits(out);
@@ -281,7 +296,7 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
   }
   if (!e.styleOverrides) return e;
   const from = doc.settings.units;
-  if ((from === 'in' && to === 'ft') || (from === 'ft' && to === 'in')) {
+  if ((from === 'in' && to === 'ft') || from === 'ft') {
     // Convert the effective style, then store only the differences. A local
     // decimal override on an architectural style must not inherit its ×12.
     const parent = switchDimStyle(base, from, to);
