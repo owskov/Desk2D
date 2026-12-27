@@ -12,6 +12,7 @@ import {
 } from '@core/index';
 import { renderCadScene, renderPaperSpaceLayout, renderPlotPreview } from '../renderer/canvasRenderer';
 import { exportDocumentToPdf } from './pdfExporter';
+import { exportDocumentToSvg } from './svgExporter';
 import { deserializeProject, serializeProject } from './projectIO';
 
 // pdf-fyld-visning-01 (Point A): Plot Preview and Paper Space must match the exported vector PDF
@@ -294,6 +295,54 @@ function makeLayout(over: Partial<LayoutConfig> = {}): LayoutConfig {
     ...over,
   };
 }
+
+describe('SVG plot fills', () => {
+  it.each([false, true])('matches vector PDF even inside blocks and clipped Xrefs (monochrome %s)', (monochrome) => {
+    const doc = makeRichFillsDoc();
+    const xr = doc.entities.find((e): e is XrefEntity => e.type === 'xref')!;
+    xr.clipPolygon = rectLoop(0, 0, 25, 20);
+    xr.opacity = 0.5;
+    const grad = doc.entities.find((e): e is GradientEntity => e.type === 'gradient')!;
+    grad.opacity = 0.55;
+    delete grad.transparency;
+    grad.loops.push(rectLoop(165, 65, 10, 10));
+    doc.ctbTable = [{ sourceColor: '#facc15', outputColor: '#0055aa', lineweightMm: 0.25, screening: 60 }];
+    const pdf = parsePdfPaintWithAlpha(exportDocumentToPdf(doc, makeLayout({ monochrome })));
+    const svg = exportDocumentToSvg(doc, { monochrome });
+    const fills = [...svg.matchAll(/fill="(#[\da-f]+)" fill-opacity="([\d.]+)"/gi)]
+      .map(([, hex, alpha]) => ({ rgb: hexToRgb255(hex), alpha: Number(alpha) }));
+    expect(fills).toEqual(pdf.fills);
+    expect(svg).toContain('<g clip-path="url(#clip-1)">');
+    expect(svg).not.toMatch(/<g [^>]*opacity=/);
+    expect(svg).toMatch(/<path d="M 160 [^"]+ Z M 165 [^"]+ Z"[^>]+fill-rule="evenodd" stroke="none"/);
+  });
+
+  it('keeps region holes, intentional transparency and section overrides separate from drafting fades', () => {
+    const doc = createBlankDocument('Regions', 'mm');
+    doc.layers[0].transparency = 0.5;
+    doc.sectionStyles = [{ id: 's', name: 'S', strokeColor: '#123456', lineweight: 0.3, fillColor: '#208060', fillOpacity: 0.6 }];
+    const base = makeBaseProps(doc);
+    doc.entities = [
+      { ...base, id: 'r', type: 'region', sectionStyleId: 's', fillOpacity: 1, loops: [rectLoop(0, 0, 40, 40), rectLoop(10, 10, 20, 20)] },
+      { ...base, id: 'c', type: 'circle', center: { x: 60, y: 20 }, radius: 10, sectionStyleId: 's' },
+    ];
+    const svg = exportDocumentToSvg(doc);
+    expect(svg).toMatch(/<path d="M [^"]+ Z M [^"]+ Z" fill="#208060" fill-opacity="0.3" fill-rule="evenodd"[^>]+stroke-opacity="0.5"/);
+    expect(svg).toMatch(/<circle [^>]+fill="#208060" fill-opacity="0.6"/);
+    expect(exportDocumentToSvg(doc, { monochrome: true })).not.toContain('fill-opacity=');
+    expect(exportDocumentToSvg(doc, { cutFile: true, background: false })).not.toContain('fill-opacity=');
+  });
+
+  it('leaves soft fills in screen snapshots and the linework of cutting files alone', () => {
+    const doc = makeRichFillsDoc();
+    const preview = exportDocumentToSvg(doc, { underlays: true, theme: 'dark' });
+    expect(preview).toContain('fill-opacity="0.35"');
+    expect(preview).toContain('<g opacity="0.45">');
+    const cut = exportDocumentToSvg(doc, { constructionLines: false, background: false });
+    expect(cut).not.toContain('fill-opacity=');
+    expect(cut).toContain('fill="none"');
+  });
+});
 
 describe('pdf-fyld-visning-01 (Point A): Plot Preview & Paper Space match PDF opacity & colour', () => {
   it('fills one even-odd region after reopening, preserving holes, islands and independent outline opacity', () => {
