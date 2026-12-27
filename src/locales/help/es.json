@@ -525,7 +525,10 @@
       ],
       "tips": [
         "Escribir otro comando mientras Hueco en muro o Conectar cable esperan simplemente finaliza la herramienta e inicia el nuevo comando. En Etiqueta de estancia, el texto escrito es el nombre de la estancia: pulsa primero Enter o Esc.",
-        "Selecciona dos símbolos eléctricos primero y ejecuta Conectar cable: haz clic en los terminales deseados o pulsa Enter para unir los terminales libres más cercanos."
+        "Selecciona dos símbolos eléctricos primero y ejecuta Conectar cable: haz clic en los terminales deseados o pulsa Enter para unir los terminales libres más cercanos.",
+        "Mis bloques guarda sus propios bloques en este equipo para todos los dibujos. En la Biblioteca de símbolos abra Guardar bloques de este dibujo en Mis bloques, marque los bloques que desee y elija Guardar. Solo se guardan los bloques marcados, cada uno con los bloques que contiene, sus campos, capas y unidad. Si Mis bloques ya tiene otro bloque con ese nombre, Desk2D le pregunta si desea reemplazarlo o conservar ambos.",
+        "Justo después de Crear bloque, la barra bajo la línea de comandos ofrece Guardar en Mis bloques. Un clic guarda allí el nuevo bloque, sin ningún cuadro de diálogo. Desk2D solo pregunta si Mis bloques ya tiene otro bloque con el mismo nombre.",
+        "Para usar un bloque de otro dibujo, abra Insertar bloque y elija Traer bloques de un archivo…. Elija un archivo DWG, DXF o .f2d, marque los bloques que quiera y tráigalos. Los bloques que contienen, sus campos y capas vienen con ellos, al tamaño correcto para la unidad de este dibujo. Su dibujo sigue abierto, todavía no se coloca nada y un solo Deshacer quita los bloques traídos. Después elija Colocar en el lienzo →."
       ]
     },
     "dimensions-annotation": {

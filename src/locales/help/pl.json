@@ -522,7 +522,10 @@
       ],
       "tips": [
         "Wpisanie innego polecenia, gdy Otwór w ścianie lub Połącz przewód oczekuje na kliknięcie, po prostu kończy narzędzie i uruchamia nowe polecenie. W Etykiecie pomieszczenia wpisywany tekst jest nazwą pomieszczenia — najpierw naciśnij Enter lub Esc.",
-        "Zaznacz najpierw dwa symbole elektryczne i uruchom Połącz przewód: kliknij wybrane zaciski lub naciśnij Enter, aby połączyć najbliższe wolne zaciski."
+        "Zaznacz najpierw dwa symbole elektryczne i uruchom Połącz przewód: kliknij wybrane zaciski lub naciśnij Enter, aby połączyć najbliższe wolne zaciski.",
+        "Moje bloki przechowują Twoje bloki na tym komputerze dla każdego rysunku. W Bibliotece symboli otwórz Zapisz bloki z tego rysunku w Moich blokach, zaznacz potrzebne bloki i wybierz Zapisz. Zapisywane są tylko zaznaczone bloki, każdy z blokami w nim, polami, warstwami i jednostką. Jeśli Moje bloki mają już inny blok o tej nazwie, Desk2D pyta, czy go zastąpić, czy zachować oba.",
+        "Zaraz po Utwórz blok pasek pod wierszem poleceń oferuje Zapisz w Moich blokach. Jedno kliknięcie zapisuje tam nowy blok, bez okna dialogowego. Desk2D pyta tylko wtedy, gdy Moje bloki mają już inny blok o tej samej nazwie.",
+        "Aby użyć bloku z innego rysunku, otwórz Wstaw blok i wybierz Pobierz bloki z pliku…. Wybierz plik DWG, DXF lub .f2d, zaznacz potrzebne bloki i pobierz je. Bloki w ich wnętrzu, ich pola i warstwy przychodzą razem z nimi, w rozmiarze właściwym dla jednostki tego rysunku. Twój rysunek zostaje otwarty, nic nie jest jeszcze wstawiane, a jedno Cofnij usuwa pobrane bloki. Potem wybierz Wstaw na rysunek →."
       ]
     },
     "dimensions-annotation": {

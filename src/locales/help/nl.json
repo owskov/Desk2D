@@ -566,7 +566,10 @@
       ],
       "tips": [
         "Typ je een andere opdracht terwijl Wandopening of Draad verbinden wacht, dan wordt het gereedschap automatisch afgesloten en start de nieuwe opdracht. Bij Ruimtelabel is getypte tekst de ruimtenaam: druk eerst op Enter of Esc.",
-        "Selecteer eerst twee elektrosymbolen en start Draad verbinden: klik op de gewenste pinnen, of druk op Enter om de dichtstbijzijnde vrije pinnen te verbinden."
+        "Selecteer eerst twee elektrosymbolen en start Draad verbinden: klik op de gewenste pinnen, of druk op Enter om de dichtstbijzijnde vrije pinnen te verbinden.",
+        "Mijn blokken bewaart je eigen blokken op deze computer voor elke tekening. Open in de Symboolbibliotheek Blokken uit deze tekening opslaan in Mijn blokken, vink de gewenste blokken aan en kies Opslaan. Alleen aangevinkte blokken worden opgeslagen, elk met de blokken erin, de velden, lagen en eenheid. Heeft Mijn blokken al een ander blok met die naam, dan vraagt Desk2D of het vervangen moet worden of dat beide blijven.",
+        "Direct na Blok maken biedt de balk onder de opdrachtregel Opslaan in Mijn blokken aan. Eén klik slaat het nieuwe blok daar op, zonder dialoogvenster. Desk2D vraagt alleen iets als Mijn blokken al een ander blok met dezelfde naam heeft.",
+        "Wil je een blok uit een andere tekening gebruiken, open dan Blok invoegen en kies Blokken uit een bestand ophalen…. Kies een DWG-, DXF- of .f2d-bestand, vink de blokken aan die je wilt en haal ze op. De blokken erin, hun velden en lagen komen mee, op de juiste grootte voor de eenheid van deze tekening. Je tekening blijft open, er wordt nog niets geplaatst en één keer Ongedaan maken verwijdert de opgehaalde blokken. Kies daarna Op canvas plaatsen →."
       ]
     },
     "dimensions-annotation": {

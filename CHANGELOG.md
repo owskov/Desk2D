@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Fetch blocks from another drawing.** Insert Block has Fetch blocks from a file…. Pick a DWG, DXF or .f2d file, tick the named blocks you want, and fetch them into the drawing you work in. The blocks inside them, their fields and layers come along, at the right size for the drawing's unit (for example inches to mm). A block that knows its own unit, such as a gear, keeps it, so INSERT by name later gives the right size too. Nothing is placed: the first fetched block is chosen, so Place on Canvas puts it on the cursor. One Undo removes what was fetched, and Cancel changes nothing. A name already used by a different block asks Keep both or Replace. A drawing without blocks says how to get them, and a file that cannot be read or has no named blocks says so. The file is read on this computer only and is not added to recent files.
 - Unfold sheet (UNFOLD, Preview) on Output turns a profile into a flat pattern with bend lines. Ordinary DXF keeps the BEND layer. Laser file (DXF) leaves out objects on BEND.
 
 ### Changed
 
+- **Save a new block to My Blocks with one click.** Right after Create Block, the bar under the command line names the block and offers Save to My Blocks. One click saves it there, with no new dialog, and the bar says when it is saved. Desk2D only asks when My Blocks already has a different block with the same name, and says so when there is no room left or the browser does not allow storing it.
+- **Choose which blocks go to My Blocks.** In the Symbol Library, Save blocks from this drawing to My Blocks now lists the drawing's blocks with check boxes and a small picture of each, and only the blocks you tick are saved. Before, one click saved every block in the drawing. Each block still brings the blocks inside it, its fields, layers and unit. A block that is already in My Blocks exactly like this is marked and cannot be ticked again. A block whose name My Blocks already uses for a different block is marked too, and Desk2D asks whether to replace it or keep both when you save; it never overwrites without asking.
 - Sketch Dim keeps the length preview when you place it near another edge. Choose Angle to measure between two edges. Horizontal and Vertical distance now let you pick a side of a selected polyline instead of its full span. Sketch Dim, Radius and Diameter accept clicks at the centre of a circle as well as on its rim.
 
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
@@ -136,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Blocks saved in My Blocks by beta.38 keep the blocks inside them.** Beta.38 kept My Blocks inside the drawing. Placing such a block from the Symbol Library now brings the blocks inside it again, from the copy beta.38 saved. When those inner blocks were never saved, the tile says so, and Desk2D shows why instead of placing a broken block.
 - **Block fields.** Add a field in the Block Editor and edit its default and prompt in Properties. You can also place a field beside a copy of a named block. Save Block keeps formatting and the values on existing copies. Sync Fields updates imported field positions and formatting. Length fields linked to stretch grips now convert with the drawing units.
 - **SVG export** now matches vector PDF for solid hatches, gradient midtones, section fills and external references. Region holes stay open and intentional transparency is preserved.
 - **2D Nesting** shows the same sizes as the cut list for rotated parts. It measures along and across fixed grain, or along the drawing axes when no grain is set.

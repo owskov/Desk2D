@@ -562,7 +562,10 @@
       ],
       "tips": [
         "Geben Sie einen anderen Befehl ein, während „Wandöffnung“ oder „Leitung verbinden“ aktiv wartet, wird das Werkzeug einfach beendet und der neue Befehl gestartet. Bei „Raumstempel“ ist getippter Text der Raumname: Drücken Sie dort zuerst Enter oder Esc.",
-        "Wählen Sie zuerst zwei Elektrosymbole aus und starten Sie „Leitung verbinden“: Klicken Sie die gewünschten Pins an oder drücken Sie Enter, um die nächstgelegenen freien Pins zu verbinden."
+        "Wählen Sie zuerst zwei Elektrosymbole aus und starten Sie „Leitung verbinden“: Klicken Sie die gewünschten Pins an oder drücken Sie Enter, um die nächstgelegenen freien Pins zu verbinden.",
+        "Meine Blöcke speichert Ihre eigenen Blöcke auf diesem Computer für jede Zeichnung. Öffnen Sie in der Symbolbibliothek Blöcke aus dieser Zeichnung in Meine Blöcke speichern, wählen Sie die gewünschten Blöcke und klicken Sie auf Speichern. Nur ausgewählte Blöcke werden gespeichert, jeweils mit den Blöcken darin, ihren Feldern, Layern und ihrer Einheit. Hat Meine Blöcke schon einen anderen Block mit diesem Namen, fragt Desk2D, ob er ersetzt werden soll oder ob beide bleiben.",
+        "Direkt nach Block erstellen bietet die Leiste unter der Befehlszeile In Meine Blöcke speichern an. Ein Klick speichert den neuen Block dort, ohne Dialog. Desk2D fragt nur, wenn Meine Blöcke schon einen anderen Block mit demselben Namen hat.",
+        "Um einen Block aus einer anderen Zeichnung zu verwenden, öffnen Sie Block einfügen und wählen Sie Blöcke aus einer Datei holen…. Wählen Sie eine DWG-, DXF- oder .f2d-Datei, haken Sie die gewünschten Blöcke an und holen Sie sie. Die Blöcke darin, ihre Felder und Layer kommen mit, in der richtigen Größe für die Einheit dieser Zeichnung. Ihre Zeichnung bleibt offen, noch wird nichts platziert, und ein Rückgängig entfernt die geholten Blöcke. Wählen Sie dann Auf Zeichenfläche platzieren →."
       ]
     },
     "dimensions-annotation": {

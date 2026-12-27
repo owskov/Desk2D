@@ -21,7 +21,8 @@ export { convertDimStyleUnits, scaleDimLengths } from './dimensionUnits';
 // with other units. A drawing whose units were not declared (or not representable) is never converted.
 
 const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-const UNIT_NAMES: Record<CadUnit, string> = { mm: 'millimeters', cm: 'centimeters', m: 'meters', in: 'inches', ft: 'feet' };
+/** The English word for each unit (translated in the UI under `app.history` and in the history under `cmd.history`). */
+export const UNIT_NAMES: Record<CadUnit, string> = { mm: 'millimeters', cm: 'centimeters', m: 'meters', in: 'inches', ft: 'feet' };
 
 /** The units a copy remembers about the drawing it came from. */
 export interface ClipboardUnits {

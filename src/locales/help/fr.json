@@ -571,7 +571,10 @@
       ],
       "tips": [
         "Saisir une autre commande pendant qu'Ouverture de mur ou Connecter un fil attend termine simplement l'outil et lance la nouvelle commande. Dans Étiquette de pièce, le texte saisi correspond au nom de la pièce : appuyez d'abord sur Enter ou Esc.",
-        "Sélectionnez d'abord deux symboles électriques puis lancez Connecter un fil : cliquez sur les broches voulues ou appuyez sur Enter pour relier les broches libres les plus proches."
+        "Sélectionnez d'abord deux symboles électriques puis lancez Connecter un fil : cliquez sur les broches voulues ou appuyez sur Enter pour relier les broches libres les plus proches.",
+        "Mes blocs conserve vos propres blocs sur cet ordinateur pour tous les dessins. Dans la Bibliothèque de symboles, ouvrez Enregistrer des blocs de ce dessin dans Mes blocs, cochez les blocs voulus et choisissez Enregistrer. Seuls les blocs cochés sont enregistrés, chacun avec les blocs qu’il contient, ses champs, ses calques et son unité. Si Mes blocs contient déjà un autre bloc de ce nom, Desk2D demande s’il faut le remplacer ou garder les deux.",
+        "Juste après Créer un bloc, la barre sous la ligne de commande propose Enregistrer dans Mes blocs. Un clic y enregistre le nouveau bloc, sans boîte de dialogue. Desk2D ne pose une question que si Mes blocs contient déjà un autre bloc du même nom.",
+        "Pour utiliser un bloc d’un autre dessin, ouvrez Insérer un bloc et choisissez Récupérer des blocs d’un fichier…. Choisissez un fichier DWG, DXF ou .f2d, cochez les blocs voulus et récupérez-les. Les blocs qu’ils contiennent, leurs champs et leurs calques suivent, à la bonne taille pour l’unité de ce dessin. Votre dessin reste ouvert, rien n’est encore placé et une seule annulation retire les blocs récupérés. Choisissez ensuite Placer sur le canevas →."
       ]
     },
     "dimensions-annotation": {

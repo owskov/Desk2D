@@ -1,12 +1,15 @@
-// Suite 08 · 8.G[my_blocks] — "Save this drawing's blocks as My Blocks" keeps them for every drawing (mine-blokke-vaek-01).
+// Suite 08 · 8.G[my_blocks] — "Save blocks from this drawing to My Blocks" keeps the ticked ones for every drawing
+// (mine-blokke-vaek-01, mine-blokke-valg-01: only ticked blocks, each with the blocks it holds).
 //
 // Mouse-first, like a user: open a drawing in cm with a block that holds a nested block, a field with a default value
-// and a line on its own coloured layer → Symbol Library › Save blocks → a NEW drawing in mm still lists My Blocks
+// and a line on its own coloured layer → Symbol Library › tick FRAME › Save (only FRAME) › tick LEAF › Save → a NEW drawing in mm still lists My Blocks
 // (Symbol Library and Insert Block) → placing it brings the nested block, the field default, the layer with its
 // colour and the right size (cm → mm = ×10). After a reload (restart) and in a new browser tab the blocks are still
 // there. A name that already exists asks Replace / Keep both (on save and on insert), never a silent overwrite.
 // Rename and delete in My Blocks; deleting leaves drawings alone. A failing save says so (no success line).
-// My Blocks save to a file and load back. The drawings are synthetic (built here).
+// My Blocks save to a file and load back. Right after Create Block, the result bar saves the new block to My Blocks
+// with one click, and blocks an older Desk2D (beta.38) kept inside a drawing are placed with the blocks they hold
+// (mine-blokke-valg-01). The drawings are synthetic (built here).
 
 const LEAF_LINE = { from: [0, 0], to: [0, 20] };
 
@@ -53,11 +56,20 @@ export default {
       };
       const tileNamed = (p, name) =>
         p.locator('.symlib-tile').filter({ has: p.locator('.symlib-tile-title', { hasText: new RegExp(`^${name}$`) }) }).first();
-      const saveBlocks = async (p = page) => {
+      const openSaveList = async (p = page) => {
         await openPalette(p);
         const details = p.locator('details.symlib-save');
         if (!(await details.evaluate((d) => d.open))) await details.locator('summary').click();
-        await details.getByRole('button', { name: 'Save blocks', exact: true }).click();
+        return details;
+      };
+      // mine-blokke-valg-01: tick the blocks to save (a block already saved exactly like this cannot be ticked).
+      const saveBlocks = async (p = page, names = ['FRAME', 'LEAF']) => {
+        const details = await openSaveList(p);
+        for (const n of names) {
+          const box = details.locator(`[data-testid="my-blocks-save-list-check"][data-block="${n}"]`);
+          if (await box.isEnabled()) await box.check();
+        }
+        await details.getByTestId('my-blocks-save-btn').click();
         await waitRaf(p);
       };
       const clickWorld = async (p, x, y) => {
@@ -107,13 +119,30 @@ export default {
         return { ...doc, entities: [], layers, blocks: { FRAME: frame, LEAF: leaf }, settings: { ...doc.settings, units } };
       };
 
-      await recordStep('Save blocks as My Blocks', 'Insert › Symbol Library › Save this drawing’s blocks', 'Succeeds and lists FRAME and LEAF', async () => {
+      await recordStep('Save only the ticked block', 'Insert › Symbol Library › Save blocks from this drawing › tick FRAME', 'Only FRAME is saved; nothing without a tick', async () => {
         await openF2d(page, 'frames-cm.f2d', await buildDrawing({ units: 'cm', frameLength: 9 }));
         assert((await getActiveDoc(page)).settings.units === 'cm', 'The synthetic drawing must open in cm');
-        await saveBlocks();
+        const details = await openSaveList();
+        const rows = await details.locator('[data-testid="my-blocks-save-list-check"]').evaluateAll((els) => els.map((e) => `${e.dataset.block}:${e.checked}`));
+        assert(rows.join(',') === 'FRAME:false,LEAF:false', `The list must show FRAME and LEAF, none ticked, got ${rows.join(',')}`);
+        assert(await details.getByTestId('my-blocks-save-btn').isDisabled(), 'With no tick, Save must be disabled');
+        assert(await details.getByTestId('my-blocks-save-hint').isVisible(), 'With no tick, a hint must say what to do');
+        assert(/holds 1 block/.test(await details.getByTestId('my-blocks-save-list').innerText()), 'FRAME must say it holds 1 block');
+        await saveBlocks(page, ['FRAME']);
         const tiles = await myTiles();
-        assert(tiles.some((t) => /FRAME$/.test(t)) && tiles.some((t) => /LEAF$/.test(t)), `My Blocks must list FRAME and LEAF after saving, got [${tiles.join(', ')}]`);
-        assert(/Saved 2 drawing blocks/.test(await logs()), `The save must report 2 blocks:\n${await logs()}`);
+        assert(tiles.join(',') === 'FRAME', `Only the ticked FRAME may be saved, got [${tiles.join(', ')}]`);
+        assert(/Saved 1 drawing block\b/.test(await logs()), `The save must report 1 block:\n${await logs()}`);
+        return `My Blocks: ${tiles.join(', ')}`;
+      });
+
+      await recordStep('Save a second ticked block', 'Symbol Library › tick LEAF', 'FRAME shows Already in My Blocks; LEAF is added', async () => {
+        const details = await openSaveList();
+        const frame = details.locator('[data-testid="my-blocks-save-list-check"][data-block="FRAME"]');
+        assert(await frame.isDisabled(), 'FRAME, saved exactly like this, cannot be ticked again');
+        assert(/Already in My Blocks/.test(await details.getByTestId('my-blocks-save-list').innerText()), 'FRAME must say Already in My Blocks');
+        await saveBlocks(page, ['LEAF']);
+        const tiles = await myTiles();
+        assert(tiles.some((t) => /FRAME$/.test(t)) && tiles.some((t) => /LEAF$/.test(t)) && tiles.length === 2, `My Blocks must list FRAME and LEAF, got [${tiles.join(', ')}]`);
         await closePalette();
         return `My Blocks: ${tiles.join(', ')}`;
       });
@@ -232,6 +261,8 @@ export default {
         await ctx.startBlankViaRibbon(page);
         // Same unit (cm) as the saved blocks: LEAF is identical (not asked about), FRAME differs.
         await openF2d(page, 'other-frame-cm.f2d', await buildDrawing({ units: 'cm', frameLength: 40 }));
+        const list = (await openSaveList()).getByTestId('my-blocks-save-list');
+        assert(/different block with this name/.test(await list.innerText()), 'FRAME must be marked as a different block of the same name before saving');
         await saveBlocks();
         const question = page.getByTestId('confirm-dialog');
         await question.waitFor({ timeout: 4000 });
@@ -306,6 +337,71 @@ export default {
         const tiles = await myTiles();
         assert(tiles.includes('FRAME') && tiles.includes('LEAF'), `Loading the file must bring FRAME and LEAF back, got [${tiles.join(', ')}]`);
         return `${download.suggestedFilename()}: ${data.blocks.length} blocks out and back`;
+      });
+
+      await recordStep('Save a new block right after Create Block', 'Insert › Create Block › result bar › Save to My Blocks', 'One click, no dialog; listed in My Blocks', async () => {
+        await closePalette();
+        await ctx.startBlankViaRibbon(page);
+        for (const input of ['LINE', '0,0', '100,0', '100,40', '']) await submitCli(page, input);
+        await esc();
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'E');
+        await waitRaf(page);
+        await clickWorld(page, 50, 0);
+        await clickWorld(page, 100, 20);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds.length === 2, 'Both lines must be selected before Create Block');
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Create Block$/i);
+        const dialog = page.locator('.modal-card');
+        await dialog.getByLabel('Block Name').fill('PLATE_A');
+        await dialog.getByRole('button', { name: /^Create Block \(/ }).click();
+        await dialog.waitFor({ state: 'detached', timeout: 4000 });
+        const bar = page.getByTestId('command-outcome-bar');
+        await bar.waitFor({ timeout: 4000 });
+        assert(/PLATE_A/.test(await bar.innerText()) && /My Blocks/.test(await bar.innerText()), `The result bar must offer My Blocks for PLATE_A, got: ${await bar.innerText()}`);
+        await page.getByTestId('outcome-save-my-blocks-btn').click();
+        await waitRaf(page);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).openModal === null, 'Saving a new name must not open a dialog');
+        await page.waitForFunction(() => /Saved "PLATE_A" to My Blocks/.test((window.__DESK2D_TEST__.getStateSummary().lastLogs || []).join('\n')), null, { timeout: 4000 });
+        await openPalette();
+        const tiles = await myTiles();
+        assert(tiles.includes('PLATE_A'), `PLATE_A must be in My Blocks, got [${tiles.join(', ')}]`);
+        return `Result bar: Save to My Blocks → My Blocks: ${tiles.join(', ')}`;
+      });
+
+      await recordStep('Blocks saved inside a drawing by beta.38', 'Open an older .f2d › Symbol Library › My Blocks / FRAME › click', 'Placed with LEAF; a block without its inner blocks says why', async () => {
+        await closePalette();
+        // beta.38 kept "My Blocks" inside the drawing (paletteFolders): a copy of every block of that drawing.
+        const old = await buildDrawing({ units: 'cm', frameLength: 9 });
+        const broken = { ...old.blocks.FRAME, name: 'BROKEN', entities: old.blocks.FRAME.entities.map((e) => (e.type === 'insert' ? { ...e, id: 'broken-ins', blockName: 'GONE' } : { ...e, id: 'broken-line' })) };
+        const legacyDoc = { ...old, blocks: {}, paletteFolders: [{ id: 'pal-b38', name: 'Old blocks', blocks: { FRAME: old.blocks.FRAME, LEAF: old.blocks.LEAF, BROKEN: broken } }] };
+        await openF2d(page, 'beta38-blocks.f2d', legacyDoc);
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('Old blocks');
+        await waitRaf(page);
+        const frameTile = page.getByTestId('symbol-place-pal-b38:FRAME');
+        await frameTile.click();
+        await waitRaf(page);
+        await clickWorld(page, 0, 0);
+        await esc();
+        let doc = await getActiveDoc(page);
+        const ins = doc.entities.find((e) => e.type === 'insert' && e.blockName === 'FRAME');
+        assert(ins, `The old FRAME must be placed:\n${await logs()}`);
+        assert(doc.blocks.LEAF?.entities?.length === 1 && doc.blocks.FRAME.entities.some((e) => e.type === 'insert' && e.blockName === 'LEAF'),
+          `FRAME must come with its inner block LEAF from the data beta.38 saved, got blocks [${Object.keys(doc.blocks).join(', ')}]`);
+        const brokenTile = page.getByTestId('symbol-place-pal-b38:BROKEN');
+        assert(/missing/i.test(await brokenTile.innerText()), `The broken tile must say its inner blocks are missing, got: ${await brokenTile.innerText()}`);
+        const before = (await getActiveDoc(page)).entities.length;
+        await brokenTile.click();
+        await waitRaf(page);
+        const warning = await page.getByTestId('symbol-place-warning').innerText();
+        assert(/BROKEN/.test(warning) && /GONE/.test(warning) && /draw the block again/.test(warning), `Clicking the broken block must say why and what to do when the old drawing is gone, got: ${warning}`);
+        const state = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        assert(state.activeCommand?.name !== 'PLACEBLOCK', 'A broken old block must not be put on the cursor');
+        doc = await getActiveDoc(page);
+        assert(doc.entities.length === before && !doc.blocks.BROKEN, 'A broken old block must not be placed');
+        await page.getByTestId('symbol-search-input').fill('');
+        return `Old FRAME placed with LEAF; BROKEN: ${warning}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
