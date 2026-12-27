@@ -502,6 +502,7 @@
         "rzut"
       ],
       "steps": [
+        "Wyszukaj ogrzewanie lub spawanie. Przed wstawieniem podaj a (spoina pachwinowa) lub s oraz długość. Możesz wybrać obie strony lub spoinę dookoła.",
         "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie. Start -> Rzut -> Drzwi / okno otwiera ją od razu na Drzwi i okna; Ściana (MLINE) w tej samej grupie rysuje ściany podwójną linią (wpisz W, aby podać grubość).",
         "Podczas wstawiania naciśnij R, aby obrócić o 90° (Shift+R w drugą stronę) oraz F, aby odbić. Kliknij inny symbol w palecie, aby przełączyć bez przerywania. Enter lub Esc kończy; drugie Esc zamyka paletę.",
         "Symbole są rysowane w rzeczywistym rozmiarze i automatycznie przeliczane na jednostki rysunku (drzwi 90 cm stają się 900 na rysunku w mm). Każdy kafelek podaje rozmiar; użyj Rozmiar % dla innych wielkości. Ostatnie i ★ Ulubione zapewniają szybki dostęp jednym kliknięciem. Zmień grubość opcją Szerokość (W). Zacznij lub zakończ ściankę działową na innej ścianie, aby je połączyć. Kliknij ścianę, aby wyśrodkować drzwi lub okno i wyciąć otwór. Ctrl+Z cofa obie czynności. Zmień jedną z szerokości w palecie. Drzwi 900 mm wymagają otworu 980 mm z ościeżnicą. F odbija bez przesuwania. Nowy symbol ma własną skalę i kąt.",

@@ -536,6 +536,7 @@
         "plantegning"
       ],
       "steps": [
+        "Søg efter varme eller svejs. Indtast a-mål for kantsømme eller s-mål for stumpsømme og angiv længden før placering. Vælg eventuelt begge sider og ring.",
         "Fanen Indsæt -> Symbolbibliotek (TOOLPALETTES) åbner en fastgjort palette, der forbliver åben: vælg en kategori eller søg, og klik derefter på et symbol. Det følger markøren med live-forhåndsvisning og OSNAP — klik for at indsætte, og fortsæt med at klikke for flere. Start -> Plantegning -> Dør / vindue åbner den direkte på Døre og vinduer; Væg (MLINE) i samme gruppe tegner vægge som dobbeltlinje (skriv W for tykkelsen).",
         "Under placering roterer R 90° (Shift+R den anden vej), og F vender symbolet. Klik på et andet symbol i paletten for at skifte uden at stoppe. Enter eller Esc afslutter; endnu et tryk på Esc lukker paletten.",
         "Symboler tegnes i fuld størrelse og konverteres automatisk til tegningens enheder (en 90 cm dør bliver 900 i en mm-tegning). Hver flise viser størrelsen; brug Størrelse % til andre mål. Seneste og ★ Favoritter holder dine mest brugte symboler ét klik væk. Vælg Bredde (W) for at ændre vægtykkelsen. Start eller slut en skillevæg på en anden væg for at samle dem. Klik på væggen for at centrere døren eller vinduet og skære hullet. Ctrl+Z fortryder begge dele. Ret enten dørmål eller hulmål i paletten. En dør på 900 mm kræver et hul på 980 mm med karm. F spejler på stedet. Et nyt symbol starter med sin egen skala og vinkel.",

@@ -528,6 +528,7 @@
         "planritning"
       ],
       "steps": [
+        "Sök efter värme eller svets. Ange a-mått för kälsvets eller s-mått och längd före placering. Välj vid behov båda sidor eller runt om.",
         "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler. Start → Planritning → Dörr / fönster öppnar det direkt på Dörrar och fönster; Vägg (MLINE) i samma grupp ritar väggar som dubbellinje (skriv W för tjockleken).",
         "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
         "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort. Ändra väggtjockleken med Bredd (W). Börja eller avsluta en mellanvägg på en annan vägg för att foga ihop dem. Klicka på väggen för att centrera dörren eller fönstret och skapa öppningen. Ctrl+Z ångrar båda stegen. Ändra en av bredderna i paletten. En dörr på 900 mm behöver 980 mm med karm. F speglar på plats. En ny symbol har egen skala och vinkel.",

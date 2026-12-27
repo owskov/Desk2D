@@ -1138,6 +1138,30 @@ export default {
         return 'Both opening orders work; Escape ends placement first; WIREREPORT starts from active placement';
       });
 
+      await recordStep('Weld dimensions', 'Insert -> Symbol Library', 'Fields on the cursor', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-100, -80, 120, 80);
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('welding');
+        await page.getByTestId('symbol-place-WELD-FILLET').click();
+        await page.getByTestId('weld-size').fill('4');
+        await page.getByTestId('weld-length').fill('60');
+        await page.getByTestId('weld-both').check();
+        await page.getByTestId('weld-around').check();
+        await clickWorld(-50, 0);
+        await page.getByTestId('weld-size').fill('3');
+        await clickWorld(10, 0);
+        await esc();
+        const doc = await getActiveDoc(page);
+        const [first, second] = inserts(doc);
+        assert(first?.attributes?.A === 'a4' && second?.attributes?.A === 'a3', 'A copy changed an earlier throat size');
+        assert(second.attributes.A_OTHER === 'a3' && second.attributes.LENGTH === '60' && second.attributes.LENGTH_OTHER === '60',
+          'Missing reverse side or length');
+        assert(doc.blocks[first.blockName].entities.some(e => e.type === 'circle'), 'Missing all-around ring');
+        await closePalette();
+        return 'Two copies keep their own weld dimensions on both sides and the ring';
+      });
+
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);

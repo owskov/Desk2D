@@ -519,6 +519,7 @@
         "plantegning"
       ],
       "steps": [
+        "Søk etter varme eller sveis. Angi a-mål for kilsveis eller s-mål og lengde før plassering. Velg eventuelt begge sider eller rundt hele.",
         "Sett inn-fanen -> Symbolbibliotek (TOOLPALETTES) åpner en forankret palett som forblir åpen: velg en kategori eller søk, og klikk på et symbol. Det følger markøren med sanntids forhåndsvisning og OSNAP – klikk for å stemple, og fortsett å klikke for flere. Hjem -> Plantegning -> Dør / vindu åpner det direkte på Dører og vinduer; Vegg (MLINE) i samme gruppe tegner vegger som dobbel linje (skriv W for tykkelsen).",
         "Under plassering trykker du R for å rotere 90° (Shift+R motsatt vei) og F for å speilvende. Klikk på et annet symbol i paletten for å bytte uten å stoppe. Enter eller Esc avslutter; et nytt trykk på Esc lukker paletten.",
         "Symboler tegnes i reell størrelse og konverteres automatisk til tegningsenhetene dine (en 90 cm dør blir 900 i en mm-tegning). Hver flis viser størrelsen; bruk Størrelse % for andre størrelser. Nylige og ★ Favoritter gir ettklikks tilgang til symbolene du bruker oftest. Velg Bredde (W) for å endre veggtykkelsen. Start eller avslutt en skillevegg på en annen vegg for å koble dem sammen. Klikk på veggen for å sentrere døren eller vinduet og lage åpningen. Ctrl+Z angrer begge deler. Endre en av breddene i paletten. En dør på 900 mm trenger 980 mm med karm. F speiler på stedet. Et nytt symbol har egen skala og vinkel.",

@@ -499,6 +499,7 @@
         "kat planı"
       ],
       "steps": [
+        "Isıtma veya kaynak arayın. Yerleştirmeden önce a (köşe) veya s ve uzunluğu girin. İki tarafı veya tüm çevreyi seçebilirsiniz.",
         "Ekle sekmesi -> Sembol kitaplığı (TOOLPALETTES) açık kalan yerleşik bir palet açar: bir kategori seçin veya arama yapın, ardından bir sembole tıklayın. Sembol canlı önizleme ve OSNAP ile imleci takip eder — yerleştirmek için tıklayın, daha fazlası için tıklamaya devam edin. Ana -> Kat planı -> Kapı / pencere onu doğrudan Kapılar ve pencereler bölümünde açar; aynı gruptaki Duvar (MLINE) duvarları çift çizgi olarak çizer (kalınlık için W yazın).",
         "Yerleştirirken 90° döndürmek için R'ye (diğer yöne Shift+R), çevirmek için F'ye basın. Durmadan değiştirmek için paletteki başka bir sembole tıklayın. Enter veya Esc işlemi bitirir; ikinci bir Esc paleti kapatır.",
         "Semboller gerçek boyutta çizilir ve otomatik olarak çizim birimlerinize dönüştürülür (90 cm'lik bir kapı, mm çiziminde 900 olur). Her karo boyutu gösterir; başka boyutlar için Boyut %'yi kullanın. Son kullanılanlar ve ★ Sık kullanılanlar, sık kullandığınız sembolleri bir tık uzağınızda tutar. Duvar kalınlığını Genişlik (W) ile değiştirin. Birleştirmek için bölmeyi başka bir duvarda başlatın veya bitirin. Kapı ya da pencereyi ortalayıp boşluk açmak için duvara tıklayın. Ctrl+Z her iki işlemi geri alır. Palette iki genişlikten birini değiştirin. 900 mm kapı için kasayla birlikte 980 mm gerekir. F yerinde aynalar. Yeni simgenin kendi ölçeği ve açısı vardır.",
