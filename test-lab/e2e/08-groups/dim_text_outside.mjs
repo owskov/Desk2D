@@ -340,10 +340,15 @@ export default {
             if (x < 0 || y < 0 || x >= width || y >= height) throw Error(`Outside canvas: ${x},${y} of ${width}×${height}`);
             return (y * width + x) * 4;
           };
-          // Empty area above and left of the chain, or inside the A3 margin clear of the frame.
-          const ref = px(paper ? api.paperToScreen(15, 282) : api.worldToScreen(-55, 65, 0));
+          // Empty area above and left of the chain, or 10 mm inside the A3 frame.
+          const ref = px(paper ? api.paperToScreen(20, 277) : api.worldToScreen(-55, 65, 0));
           const bg = index(...ref);
+          const [frameLeft, frameTop] = paper ? px(api.paperToScreen(13, 284)) : [0, 0];
+          const [frameRight, frameBottom] = paper ? px(api.paperToScreen(407, 35)) : [width - 1, height - 1];
           const ink = (x, y) => {
+            // Fit can put a missing label's expected position off the sheet. Neither
+            // the frame nor the desktop outside the drawing window is dimension ink.
+            if (paper && (x < frameLeft || x > frameRight || y < frameTop || y > frameBottom)) return false;
             const i = index(x, y);
             return Math.abs(data[i] - data[bg]) + Math.abs(data[i + 1] - data[bg + 1]) + Math.abs(data[i + 2] - data[bg + 2]) > 90;
           };
@@ -356,16 +361,14 @@ export default {
           let project = (x, y) => px(api.worldToScreen(x, y, 0));
           if (paper) {
             // Exclude the frame and title block. The dimension line is the longest horizontal row.
-            const [left, top] = px(api.paperToScreen(13, 284));
-            const [right, bottom] = px(api.paperToScreen(407, 35));
-            let row = top, most = 0;
-            for (let y = top; y <= bottom; y++) {
+            let row = frameTop, most = 0;
+            for (let y = frameTop; y <= frameBottom; y++) {
               let count = 0;
-              for (let x = left; x <= right; x++) if (ink(x, y)) count++;
+              for (let x = frameLeft; x <= frameRight; x++) if (ink(x, y)) count++;
               if (count > most) { most = count; row = y; }
             }
             const stems = [];
-            for (let x = left; x <= right; x++) {
+            for (let x = frameLeft; x <= frameRight; x++) {
               if (ink(x, row + 20) && !ink(x - 1, row + 20)) stems.push(x);
             }
             if (stems.length !== 4) throw Error(`Layout 1: expected four extension lines below row ${row}, got ${stems}`);
