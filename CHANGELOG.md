@@ -400,6 +400,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Recent Drawings in the browser.** Opening an older file through the file picker now offers the newer local copy in a separate tab. Files with the same name in different folders stay separate when the browser can identify both files. Desk2D finishes updating the local copy before starting a download so reloading immediately can reopen the latest drawing.
 - **Cropped PDF pages.** PDF Import now trims strokes at the visible page edges. Previously, hidden extensions could become extra lines in a saved drawing or DXF. For drawings made with an earlier version, reimport the original PDF and check the lengths before cutting.
 - **Drawings embedded in a PDF.** PDF Import now clips strokes and fills to each embedded drawing's frame, including rotated and nested frames. Earlier imports may contain hidden line extensions. Reimport the original PDF and verify the lengths before cutting.
+- SVG import now combines overlapping shapes in a clip path. Lines and fills stay continuous across the overlap, while separate shapes still leave a gap.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
