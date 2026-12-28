@@ -195,6 +195,62 @@ export default {
           return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
         });
 
+      await recordStep('Change hinge side in Properties', 'Pick the swing arc, flip, Undo, Redo, save and reopen F2D',
+        'The hinge goes to the opposite jamb in one step. All four openings stay put.', async () => {
+          await esc();
+          const props = page.locator('[data-side-panel="props"]');
+          if (!await props.isVisible()) await page.keyboard.press('Control+1');
+          await props.waitFor({ state: 'visible', timeout: 5000 });
+          await waitRaf(page);
+          const before = await getActiveDoc(page);
+          const door = before.entities.find(e => e.type === 'insert');
+          const holes = doc => doc.entities.find(e => e.type === 'mline').openings;
+          const original = JSON.stringify(holes(before));
+          assert(holes(before).length === 4, 'Expected one opening per door');
+          const check = async (stage, flipped) => {
+            const doc = await getActiveDoc(page);
+            const d = doc.entities.find(e => e.id === door.id);
+            assert(near(d.position.x, flipped ? 1900 : 1000) && near(d.position.y, 0) &&
+              !!d.dynamicValues?.flipX === flipped && JSON.stringify(holes(doc)) === original,
+              `${stage}: hinge ${JSON.stringify(d.position)}, opening ${JSON.stringify(holes(doc)?.find(o => o.insertId === d.id))}`);
+          };
+          await clickWorld(1000 + 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          const flip = props.getByLabel('Flip Hinge Side', { exact: true });
+          const depth = (await summary()).undoDepth;
+          await flip.click({ timeout: 5000 });
+          await waitRaf(page);
+          assert((await summary()).undoDepth === depth + 1, 'One hinge edit must add one undo step');
+          await check('Flip', true);
+          await esc();
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          await check('Undo', false);
+          await page.keyboard.press('Control+y');
+          await waitRaf(page);
+          await check('Redo', true);
+
+          await page.evaluate(() => {
+            Object.defineProperty(window, 'showSaveFilePicker', {
+              configurable: true,
+              value: async ({ suggestedName }) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true }),
+            });
+          });
+          await page.getByTestId('cli-input').press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill('hinge');
+          await page.getByTestId('save-as-fmt-f2d').click();
+          await page.getByTestId('save-as-confirm-btn').click();
+          await page.locator('.doc-tab.active[title^="hinge.f2d"]:not([title*="*"])').waitFor({ timeout: 10000 });
+          const bytes = await page.evaluate(async () => {
+            const file = await (await navigator.storage.getDirectory()).getFileHandle('hinge.f2d');
+            return Array.from(new Uint8Array(await (await file.getFile()).arrayBuffer()));
+          });
+          const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+          await chooser.setFiles([{ name: 'reopened-hinge.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
+          await page.locator('.doc-tab.active[title^="reopened-hinge"]').waitFor({ timeout: 10000 });
+          await check('Reopen', true);
+          return 'Hinge 1000 → 1900 → 1000 → 1900, opening 960–1940 through F2D reopen';
+        });
+
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
     } finally {
       await context.close();
