@@ -358,7 +358,7 @@ export default {
         assert(near(ins[1].rotation, Math.PI / 2, 1e-6), `R did not rotate 90°: ${ins[1].rotation}`);
         assert(ins[2].scaleX < 0 || ins[2].scaleY < 0, 'F did not flip the symbol');
 
-        // Typing a command while stamping: "R" then "O" goes to the command line (no stray rotation)
+        // R acts immediately. O alone is also a valid command, so the editable draft must not undo R.
         const rotBefore = (await summary()).activeCommand;
         await page.keyboard.press('r');
         await page.keyboard.press('o');
@@ -366,8 +366,10 @@ export default {
         const cliVal = await page.locator('[data-testid="cli-input"]').inputValue();
         assert(/^RO/i.test(cliVal), `Typed "RO" while placing did not reach the command line: "${cliVal}"`);
         const pb = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand);
-        assert(pb?.name === 'PLACEBLOCK' && pb.prompt === rotBefore.prompt, `Typing "RO" changed the placement state: ${pb?.prompt}`);
+        assert(pb?.name === 'PLACEBLOCK' && pb.prompt !== rotBefore.prompt, `R was undone before submission: ${pb?.prompt}`);
         await page.locator('[data-testid="cli-input"]').fill('');
+        await waitRaf(page);
+        assert((await summary()).activeCommand?.prompt === rotBefore.prompt, 'Erasing the draft must remove its rotation');
 
         // Esc finishes without orphans; palette stays docked
         await esc();

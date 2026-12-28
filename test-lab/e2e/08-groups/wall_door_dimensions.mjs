@@ -129,6 +129,34 @@ export default {
             assert(!rot || rot[1] === pr[2], `After ${what} the history says rotated to ${rot?.[1]}° but the door shows ${pr[2]}°`);
             assert(!flip || flip[1] === pr[1], `After ${what} the history says scale ${flip?.[1]} but the door shows ${pr[1]}`);
           };
+          // A deliberate turn before FROM must survive, even when every letter is an instant key candidate.
+          const turns = s => s.lastLogs.filter(l => /^PLACEBLOCK: (Rotated|Flipped)/.test(l));
+          for (const delay of [1000, 0]) {
+            await page.keyboard.press('r');
+            await waitRaf(page);
+            const intended = await summary();
+            assert(/rot 90°/.test(intended.activeCommand?.prompt), 'R must act immediately');
+            await page.waitForTimeout(delay);
+            await page.keyboard.type('frox', { delay });
+            await page.keyboard.press('Backspace');
+            await page.keyboard.press('m');
+            await waitRaf(page);
+            assert(/rot 180°/.test((await summary()).activeCommand?.prompt), 'Do not reinterpret keys before Enter');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            const accepted = await summary();
+            assert(/^FROM /.test(accepted.activeCommand?.prompt), `FROM rejected at ${delay} ms: ${accepted.lastLogs}`);
+            assert(JSON.stringify(turns(accepted)) === JSON.stringify(turns(intended)),
+              `FROM removed an intentional turn or left extra history: ${accepted.lastLogs}`);
+            await page.keyboard.press('Control+z');
+            await waitRaf(page);
+            assert((await summary()).activeCommand?.prompt === intended.activeCommand.prompt, 'Undo FROM must restore the deliberate rotation');
+            await page.getByTestId('cli-input').focus();
+            await page.keyboard.press('Shift+R');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            assert((await summary()).activeCommand?.prompt === flipBefore.prompt, 'Reverse turn must restore placement');
+          }
           const typeFrom = async () => {
             for (const inp of ['FROM', '0,3000', '@1000,0']) {
               await page.keyboard.type(inp, { delay: 60 });

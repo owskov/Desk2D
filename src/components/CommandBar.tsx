@@ -73,7 +73,7 @@ interface CommandBarProps {
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => string | void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
   hatchRepair?: { label: string; onClick: () => void };
@@ -459,9 +459,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (trimmed || !activeCommand) {
       clearCliHint();
     }
-    if (trimmed) {
-      setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
-    }
     if (!activeCommand) {
       setCliPreviewCommand(null);
     }
@@ -472,7 +469,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
       ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
       : undefined;
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    const submitted = onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    // Placement keys can be part of a word or separate actions. Recall the actual answer.
+    const recall = typeof submitted === 'string' ? submitted.trim() : trimmed;
+    if (recall) setCmdHistory((prev) => [recall, ...prev.slice(0, 49)]);
   };
 
   const pendingSelectAllRef = useRef(false);
