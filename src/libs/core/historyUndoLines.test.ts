@@ -36,6 +36,16 @@ const sample = (template: string): string[] => {
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
 describe('Undo/Redo and plot history lines (#284)', () => {
+  it('names sheet creation separately from plotting in the app language', () => {
+    const app = sourceFiles.find(({ file }) => file === 'App.tsx')!.text;
+    const label = /case 'workingDrawing':\s*return '([^']+)'/.exec(app)?.[1];
+    expect(commandHistoryLine(`UNDO: ${label}`, 'da')).toBe('Fortrudt: Arbejdstegning');
+    expect(commandHistoryLine(`REDO: ${label}`, 'da')).toBe('Gentaget: Arbejdstegning');
+    expect(commandHistoryLine(`UNDO: ${label}`, 'en')).toBe('UNDO: Working Drawing');
+    expect(commandHistoryLine(`REDO: ${label}`, 'en')).toBe('REDO: Working Drawing');
+    expect(app).toMatch(/case 'plot':\s*return 'Plot \/ PDF'/);
+  });
+
   it('translates the UNDO prefix and the sheet label in German and Danish, keeping the sheet name', () => {
     const line = 'UNDO: Sheet "Layout 1 (A4)" (A4)';
     expect(commandHistoryLine(line, 'de')).toBe('Rückgängig: Blatt "Layout 1 (A4)" (A4)');

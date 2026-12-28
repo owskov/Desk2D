@@ -12737,5 +12737,13 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: O diâmetro interno deve ser 0 ou maior.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: O diâmetro externo deve ser maior que 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: O diâmetro externo deve ser pelo menos igual ao diâmetro interno ({value}).",
-  "Plot off": "Plotagem desativada"
+  "Plot off": "Plotagem desativada",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Uma linha por linha de dobra: distância até a aresta de referência, extensão e comprimento. A compensação de dobra não é calculada.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Uma linha de dobra que não é paralela a X ou Y mostra ? como posição. Confira-a no desenho.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Direção, ângulo ou raio interno da dobra não informados. A folha mostra ? para cada valor ausente.",
+  "Enter the bend data as direction, angle and inside radius.": "Informe os dados da dobra como direção, ângulo e raio interno.",
+  "Choose up or down as the bend direction.": "Escolha para cima ou para baixo como direção da dobra.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "O ângulo de dobra deve ser maior que 0 e no máximo 180 graus.",
+  "A bend inside radius must be 0 or more.": "O raio interno da dobra deve ser 0 ou maior.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Informe direção, ângulo e raio interno de cada dobra. Valores vazios aparecem como ? na folha. Nada é estimado."
 }

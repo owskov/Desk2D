@@ -1669,7 +1669,7 @@ function defaultDialogUndoLabel(dlg: ActiveDialog, dlgTab?: string): string | un
     case 'aliases': return 'Custom Aliases';
     case 'dataLink': return 'CSV / Excel Data Link';
     case 'wireReport': return 'Electrical Wire Report';
-    case 'workingDrawing': return 'Plot / PDF';
+    case 'workingDrawing': return 'Working Drawing';
     case 'superhatch': return 'SuperHatch';
     case 'attributes': return 'Edit Attribute Values';
     case 'xref': return 'Xref Manager';

@@ -12737,5 +12737,13 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: El diámetro interior debe ser 0 o mayor.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: El diámetro exterior debe ser mayor que 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: El diámetro exterior debe ser al menos igual al diámetro interior ({value}).",
-  "Plot off": "Trazado desactivado"
+  "Plot off": "Trazado desactivado",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Una fila por línea de pliegue: distancia desde el borde de referencia, extensión y longitud. No se calcula el desarrollo del pliegue.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Una línea de pliegue que no es paralela a X o Y muestra ? como posición. Compruébela en el dibujo.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "No se ha indicado el sentido, el ángulo o el radio interior del pliegue. La hoja muestra ? para cada valor que falta.",
+  "Enter the bend data as direction, angle and inside radius.": "Indique los datos del pliegue como sentido, ángulo y radio interior.",
+  "Choose up or down as the bend direction.": "Elija hacia arriba o hacia abajo como sentido del pliegue.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "El ángulo de pliegue debe ser mayor que 0 y como máximo de 180 grados.",
+  "A bend inside radius must be 0 or more.": "El radio interior del pliegue debe ser 0 o mayor.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Indique el sentido, el ángulo y el radio interior de cada pliegue. Los valores vacíos aparecen como ? en la hoja. No se supone nada."
 }

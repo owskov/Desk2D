@@ -12737,5 +12737,13 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innvendig diameter må være 0 eller større.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Utvendig diameter må være større enn 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Utvendig diameter må være minst like stor som innvendig diameter ({value}).",
-  "Plot off": "Plotting av"
+  "Plot off": "Plotting av",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Én rad per bøyelinje: avstand fra referansekanten, utstrekning og lengde. Bøyetillegg beregnes ikke.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "En bøyelinje som ikke er parallell med X eller Y, viser ? som posisjon. Kontroller den på tegningen.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Retning, vinkel eller innvendig radius for bøy er ikke angitt. Arket viser ? for hver manglende verdi.",
+  "Enter the bend data as direction, angle and inside radius.": "Angi bøyedata som retning, vinkel og innvendig radius.",
+  "Choose up or down as the bend direction.": "Velg opp eller ned som bøyeretning.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "En bøyevinkel må være over 0 og høyst 180 grader.",
+  "A bend inside radius must be 0 or more.": "En innvendig bøyeradius må være 0 eller mer.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Angi retning, vinkel og innvendig radius for hver bøy. Tomme verdier vises som ? på arket. Ingenting gjettes."
 }
