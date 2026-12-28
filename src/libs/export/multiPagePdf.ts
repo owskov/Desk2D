@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { pdfArcChord, pdfCircleSteps } from './pdfSampling';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
@@ -2811,6 +2812,8 @@ function renderModelWindow(
   viewTwistAngle = 0,
 ): number {
   let { doc } = ctx;
+  const marks = railMarks(doc);
+  if (marks.length) doc = { ...doc, entities: [...doc.entities, ...marks] };
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 

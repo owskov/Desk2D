@@ -1,3 +1,4 @@
+import { railIndex, isRail } from '@core/wireRails';
 import { editConflict, transferJoinedEdges } from './engine/contourTransfer';
 import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
@@ -4377,12 +4378,29 @@ export const App: React.FC = () => {
                   warningSet.add('A door/window now runs into a wall corner or past a wall end — its opening stays where it was. Move it back along the wall.');
                 }
               }
+              if (nextDoc.entities.some(isRail) && railIndex(nextDoc).invalid.size) {
+                const text = trUi('Select one unlocked horizontal or vertical line in model space.', editLangRef.current);
+                screenWarningsRef.current.add(text);
+                recordOutcome(false, [text], true);
+                return prev;
+              }
               if ((nextDoc.wireNets?.length ?? 0) > 0) {
                 const rerouted = rerouteConnectedWires(nextDoc);
+                if (rerouted.blocked) {
+                  const text = trUi('No clear route. Pick another point on the rail or press Esc.', editLangRef.current);
+                  screenWarningsRef.current.add(text);
+                  recordOutcome(false, [text], true);
+                  return prev;
+                }
                 nextDoc = rerouted.doc;
                 if (rerouted.removedWithComponentCount > 0) {
                   const n = rerouted.removedWithComponentCount;
-                  const text = formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
+                  const lostRail = tab.doc.entities.some(isRail) && tab.doc.entities.some(e =>
+                    isRail(e) && !nextDoc.entities.some(x => isRail(x) && x.rail.key === e.rail.key));
+                  const text = lostRail
+                    ? n === 1 ? trUi('One wire removed with the rail', editLangRef.current)
+                      : n + ' · ' + trUi('Removed wires after deleting the rail', editLangRef.current)
+                    : formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
                   screenWarningsRef.current.add(text);
                   warningSet.add(text);
                 }
@@ -4660,6 +4678,9 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        const removedRail = trUi('Removed wires after deleting the rail', editLangRef.current);
+        const removedOne = trUi('One wire removed with the rail', editLangRef.current);
+        setFileNotice(message => message === removedOne || message?.endsWith(' · ' + removedRail) ? null : message);
         clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, doc.id);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
@@ -11391,6 +11412,10 @@ export const App: React.FC = () => {
       if (resolved === 'BCLOSE') {
         recordUsageCommand(resolved, effectiveSource);
         handleCloseBedit();
+        return;
+      }
+      if (resolved === 'MAKERAIL' && (currentTab.beditSession || doc.activeTraceId || doc.activeSpace !== 'model')) {
+        appendLogs(['Select one unlocked horizontal or vertical line in model space.']);
         return;
       }
       if (resolved === 'TRACE' && currentTab.beditSession) {

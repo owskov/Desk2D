@@ -1165,7 +1165,10 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
   if (layer) return trFmt('Created layer "{name}".', { name: layer[1] }, lang);
-  if (line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
+  if (line === 'Select one unlocked horizontal or vertical line in model space.' ||
+      line === 'Click a pin or a rail. Enter or Esc finishes.' || line === 'Click a symbol pin. Esc cancels.' ||
+      line === 'No clear route. Pick another point on the rail or press Esc.' ||
+      line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
