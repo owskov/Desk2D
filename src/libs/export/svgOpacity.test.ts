@@ -85,6 +85,25 @@ describe('SVG opacity calculations before generating outlines', () => {
       .toMatchObject([{ type: 'hatch', solidOpacity: .4 }, { type: 'line' }]);
   });
 
+  it.each(['\n', '\r\n', '\r'])('reads wrapped RGB alpha in both syntaxes with %j', newline => {
+    const body = `<rect width="21" height="8" fill="rgba(0,0,0,calc(50% +${newline} 50%))"/>
+      <line x2="37" stroke="rgb(0 0 0 / calc(80% /${newline} 2))"/>`;
+    const { doc } = importSvgToCadDocument(`<svg>${body}</svg>`, 'wrapped');
+    expect(doc.entities).toMatchObject([{ type: 'hatch', solidOpacity: 1 }, { type: 'line', transparency: .6 }]);
+    expect(cutOutlines(doc, 'outlines').entities.map(e => e.type)).toEqual(['line', 'polyline']);
+  });
+
+  it.each(['calc(50% -\n 50%)', 'calc(1 +\n )', 'calc(1px\n)', 'calc(1)\n junk', '1\n2'])(
+    'does not turn zero or malformed wrapped alpha into cutting paths for %s', alpha => {
+      const body = `<rect width="21" height="8" fill="rgb(0 0 0 / ${alpha})"/>
+        <line x2="37" stroke="rgba(0,0,0,${alpha})"/>`;
+      const { doc } = importSvgToCadDocument(
+        `<svg width="160mm" height="130mm" viewBox="0 0 160 130">${body}${pair(90)}</svg>`, 'wrapped');
+      expect(cutOutlines(doc, 'outlines').entities).toMatchObject([
+        { type: 'line', p1: { x: 90 } }, { type: 'polyline' },
+      ]);
+    });
+
   it.each(['var(--alpha)', 'calc(1 / 0)', 'calc(sin(0deg))', 'calc('.repeat(80) + '1' + ')'.repeat(80)])(
     'stops the entire import when the winning opacity cannot be resolved (%s)', value => {
       expect(() => read(`style="opacity:0;opacity:${value}"`)).toThrow(/opacity/i);

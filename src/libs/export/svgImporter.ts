@@ -1095,8 +1095,8 @@ function opacity(value: string | undefined, inherited: number) {
 // commas and division signs of its own.
 function rgbPaint(value: string) {
   const body = value.slice(value.indexOf('(') + 1, -1).trim();
-  const parts = /^([^\s,/]+)\s*,\s*([^\s,/]+)\s*,\s*([^\s,/]+)(?:\s*,\s*(.+))?$/.exec(body)
-    ?? /^([^\s,/]+)\s+([^\s,/]+)\s+([^\s,/]+)(?:\s*\/\s*(.+))?$/.exec(body);
+  const parts = /^([^\s,/]+)\s*,\s*([^\s,/]+)\s*,\s*([^\s,/]+)(?:\s*,\s*([\s\S]+))?$/.exec(body)
+    ?? /^([^\s,/]+)\s+([^\s,/]+)\s+([^\s,/]+)(?:\s*\/\s*([\s\S]+))?$/.exec(body);
   if (!parts) return;
   const channels = parts.slice(1, 4).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
   if (!channels.every(Number.isFinite)) return;
