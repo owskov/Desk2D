@@ -92,9 +92,60 @@ function dxfWithPictures(paths) {
   return rows.map(([code, value]) => `${String(code).padStart(3)}\n${value}`).join('\n') + '\n';
 }
 
+// Read the six stored entries produced by eTransmit. Follow the central directory
+// to each local record so that text in a different member cannot stand in for a file.
+function readPicturePackage(zip, assert) {
+  const end = zip.length - 22;
+  assert(end >= 0 && zip.readUInt32LE(end) === 0x06054b50 && zip.readUInt16LE(end + 20) === 0,
+    'Expected the eTransmit ZIP end record');
+  const count = zip.readUInt16LE(end + 10);
+  assert(count === 6 && zip.readUInt16LE(end + 8) === count && zip.readUInt32LE(end + 4) === 0,
+    'eTransmit ZIP with 2 images must have 6 entries, got ' + count);
+  const directory = zip.readUInt32LE(end + 16);
+  assert(directory + zip.readUInt32LE(end + 12) === end, 'Invalid ZIP directory extent');
+  const files = new Map(), names = new Set(), ranges = [];
+  let pos = directory;
+  for (let i = 0; i < count; i++) {
+    assert(pos + 46 <= end && zip.readUInt32LE(pos) === 0x02014b50, 'Missing ZIP directory entry');
+    const flags = zip.readUInt16LE(pos + 8);
+    const size = zip.readUInt32LE(pos + 24);
+    const length = zip.readUInt16LE(pos + 28);
+    const attributes = zip.readUInt32LE(pos + 38);
+    const fileType = attributes >>> 28;
+    const local = zip.readUInt32LE(pos + 42);
+    assert(!(attributes & 0x18) && (fileType === 0 || fileType === 8), 'Expected a regular ZIP file entry');
+    assert((flags === 0 || flags === 0x800) && zip.readUInt16LE(pos + 10) === 0 &&
+      zip.readUInt32LE(pos + 20) === size && zip.readUInt16LE(pos + 30) === 0 &&
+      zip.readUInt16LE(pos + 34) === 0, 'Expected a stored eTransmit member');
+    assert(pos + 46 + length <= end && local + 30 + length + size <= directory,
+      'ZIP member outside archive bounds');
+    const rawName = zip.subarray(pos + 46, pos + 46 + length);
+    const name = rawName.toString('utf8');
+    const key = name.normalize('NFC').toLowerCase();
+    assert(Buffer.from(name).equals(rawName) && (flags === 0x800 || /^[\x00-\x7f]+$/.test(name)) &&
+      !/[\\\0]/.test(name) && name.split('/').every(part => part && part !== '.' && part !== '..') &&
+      !names.has(key), 'Invalid or ambiguous ZIP path: ' + name);
+    names.add(key);
+    // Flags through filename length include method, CRC and both sizes.
+    assert(zip.readUInt32LE(local) === 0x04034b50 && zip.readUInt16LE(local + 28) === 0 &&
+      zip.subarray(local + 6, local + 28).equals(zip.subarray(pos + 8, pos + 30)) &&
+      zip.subarray(local + 30, local + 30 + length).equals(rawName), 'ZIP headers disagree for ' + name);
+    const start = local + 30 + length;
+    const bytes = zip.subarray(start, start + size);
+    assert(zlib.crc32(bytes) === zip.readUInt32LE(pos + 16), 'ZIP CRC mismatch for ' + name);
+    files.set(name, bytes);
+    ranges.push([local, start + size]);
+    pos += 46 + length + zip.readUInt16LE(pos + 32);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  assert(pos === end && ranges.every(([offset], i) => offset === (i ? ranges[i - 1][1] : 0)) &&
+    ranges.at(-1)[1] === directory, 'Unexpected gap, overlap or extra ZIP member');
+  return files;
+}
+
 // The two unrotated pictures in D1 must keep their own frames in both exchange
 // copies. Read the actual group pairs independently of the app's DXF importer.
-function checkPictureLinks(text, prefix, expected, assert) {
+function checkPictureLinks(text, prefix, expected, assert, files) {
   const lines = text.trimEnd().split(/\r?\n/);
   const frames = [], definitions = new Map();
   let section = '';
@@ -141,6 +192,11 @@ function checkPictureLinks(text, prefix, expected, assert) {
     const frame = frames.find(f => definitions.get(f.handle) === file);
     assert(frame, 'No IMAGE links to ' + file);
     checkPictureFrame(frame, picture, assert);
+    if (files) {
+      const bytes = files.get(file);
+      assert(bytes, 'Missing linked picture in eTransmit ZIP: ' + file);
+      assert(bytes.equals(picture.bytes), 'Changed picture bytes in eTransmit ZIP: ' + file);
+    }
   }
 }
 
@@ -597,27 +653,24 @@ export default {
           await pkgResult.waitFor({ state: 'visible', timeout: 5000 });
           const resultText = await pkgResult.innerText();
           const zipBytes = fs.readFileSync(await zipDl.path());
-          const zipView = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
-          let eocdEntries = -1;
-          for (let i = zipBytes.length - 22; i >= 0; i--) {
-            if (zipView.getUint32(i, true) === 0x06054b50) {
-              eocdEntries = zipView.getUint16(i + 10, true);
-              break;
-            }
-          }
-          assert(eocdEntries === 6, `eTransmit ZIP with 2 images must have 6 entries, got ${eocdEntries}`);
+          const members = readPicturePackage(zipBytes, assert);
           assert(resultText.includes('6 files'), `eTransmit result card must show "6 files", got "${resultText}"`);
           assert(resultText.includes('images/'), `eTransmit result card must explain images/ unpacking, got "${resultText}"`);
 
-          const zipLatin1 = zipBytes.toString('latin1');
-          const zipDxfMatch = /0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\r?\n?/.exec(zipLatin1);
-          assert(zipDxfMatch, 'eTransmit ZIP must contain the exported DXF');
-          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxfMatch[0]), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
-          assert(zipDxfMatch[0].includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
-          assert(zipDxfMatch[0].includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
-          checkPictureLinks(zipDxfMatch[0], 'images/', expected, assert);
+          const dxfs = [...members.keys()].filter(name => /\.dxf$/i.test(name));
+          assert(dxfs.length === 1 && !dxfs[0].includes('/'), 'Expected one DXF at the ZIP root');
+          const packedDxf = members.get(dxfs[0]).toString('latin1');
+          // A layout comment (999) may precede the first section. Nothing may follow the first EOF.
+          const drawing = /^(?:999\r?\n[^\r\n]*\r?\n)*0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\b/.exec(packedDxf);
+          assert(drawing && drawing[0] === packedDxf.trimEnd(), 'Expected one complete eTransmit DXF');
+          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(packedDxf), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
+          assert(packedDxf.includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
+          assert(packedDxf.includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+          checkPictureLinks(packedDxf, 'images/', expected, assert, members);
 
-          const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(zipBytes.toString('utf8'));
+          const manifests = [...members.keys()].filter(name => /^(?:[^/]+_)?manifest\.txt$/i.test(name));
+          assert(manifests.length === 1, 'Expected one eTransmit manifest at the ZIP root');
+          const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(members.get(manifests[0]).toString('utf8'));
           assert(manifestMatch, 'eTransmit ZIP must contain manifest');
           assert(manifestMatch[0].includes('Package files (6)'), `Manifest must report Package files (6), got:\n${manifestMatch[0]}`);
           assert(manifestMatch[0].includes('Images (2)\r\n'), `Manifest must report Images (2) for 2 images (not 3), got:\n${manifestMatch[0]}`);
